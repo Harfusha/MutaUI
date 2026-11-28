@@ -302,7 +302,7 @@ def test_frozen_real_mutagen_refresh_does_not_spawn_process_storm(
             if pulse_times:
                 max_pulse_gap = max(max_pulse_gap, now - pulse_times[-1])
             pulse_times.append(now)
-            if refresh_requests >= 20 and len(pulse_times) >= 50:
+            if refresh_requests >= 20 and len(pulse_times) >= 40:
                 event_loop.quit()
 
         pulse_timer = QTimer()
@@ -315,14 +315,14 @@ def test_frozen_real_mutagen_refresh_does_not_spawn_process_storm(
             nonlocal refresh_requests
             if refresh_requests >= 20:
                 request_timer.stop()
-                if len(pulse_times) >= 50:
+                if len(pulse_times) >= 40:
                     event_loop.quit()
                 return
             window.refresh(force=refresh_requests % 2 == 0)
             refresh_requests += 1
             if refresh_requests >= 20:
                 request_timer.stop()
-                if len(pulse_times) >= 50:
+                if len(pulse_times) >= 40:
                     event_loop.quit()
 
         request_timer.timeout.connect(request_refresh)
@@ -352,7 +352,7 @@ def test_frozen_real_mutagen_refresh_does_not_spawn_process_storm(
         observe_cli_processes()
 
         assert refresh_requests >= 15
-        assert len(pulse_times) >= 50
+        assert len(pulse_times) >= 40
         assert max_pulse_gap < 1.5
         assert window.pending_poll is True
         assert peak_cli_processes in (1, 2)

@@ -297,6 +297,18 @@ def test_migrate_settings_creates_exact_backup_and_is_idempotent(tmp_path):
     assert not migrate_settings_file(path).migrated
 
 
+def test_migrate_current_settings_does_not_rewrite_or_create_backup(tmp_path):
+    path = tmp_path / "settings.json"
+    original = json.dumps(DEFAULT_SETTINGS).encode("utf-8")
+    path.write_bytes(original)
+
+    result = migrate_settings_file(path)
+
+    assert not result.migrated
+    assert result.backup_path is None
+    assert path.read_bytes() == original
+
+
 def test_load_legacy_settings_reports_pending_migration_without_mutating_file(tmp_path):
     path = tmp_path / "settings.json"
     original = b'{"schema_version": 0, "interval": 8}'

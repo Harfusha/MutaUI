@@ -54,7 +54,9 @@ def _crash_fixture(appdata: Path) -> None:
 
 
 def _run_packaged_restart(executable: Path) -> None:
-    with tempfile.TemporaryDirectory(prefix="mutaui-crash-recovery-") as temp_name:
+    with tempfile.TemporaryDirectory(
+        prefix="mutaui-crash-recovery-", ignore_cleanup_errors=True
+    ) as temp_name:
         root = Path(temp_name)
         appdata = root / "roaming"
         marker = appdata / "crash-fixture.json"

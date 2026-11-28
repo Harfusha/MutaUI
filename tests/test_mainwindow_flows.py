@@ -3018,6 +3018,36 @@ def test_apply_snapshot_updates_optional_diagnostics_and_missing_version(window,
     assert window._version_label_text == "Version: unavailable"
 
 
+def test_existing_profile_marks_onboarding_complete(tmp_path, monkeypatch, qapp):
+    import mutaui.ui.main_window as main_window_module
+    from settings import DEFAULT_SETTINGS
+
+    monkeypatch.setattr(main_window_module, "settings_path", lambda: tmp_path / "settings.json")
+    monkeypatch.setattr(main_window_module.QTimer, "singleShot", lambda *_args: None)
+    monkeypatch.setattr(
+        main_window_module.MainWindow, "_attach_health_network_monitor", lambda _self: None
+    )
+    monkeypatch.setattr(
+        main_window_module,
+        "load_settings",
+        lambda _path: SimpleNamespace(
+            values={**DEFAULT_SETTINGS, "binary": "mutagen.exe", "onboarding_completed": False},
+            warnings=[],
+        ),
+    )
+
+    window = main_window_module.MainWindow(demo=False, history_path=":memory:")
+    try:
+        assert window.conf["onboarding_completed"]
+    finally:
+        window.timer.stop()
+        window.metric_timer.stop()
+        window.tail_timer.stop()
+        window._allow_exit = True
+        window.close()
+        window.history.close()
+
+
 def test_creation_wizard_rejects_invalid_forward_endpoint_and_warns_on_public_bind(
     window, monkeypatch
 ):
