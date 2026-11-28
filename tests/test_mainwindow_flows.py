@@ -3008,12 +3008,13 @@ def test_creation_wizard_loads_custom_ignore_presets_and_discloses_store_warning
 def test_apply_snapshot_updates_optional_diagnostics_and_missing_version(window, monkeypatch):
     observed = []
     window.diagnostics_view = object()
+    window.pages.setCurrentIndex(7)
     monkeypatch.setattr(window, "update_diagnostics", lambda snapshot: observed.append(snapshot))
     snapshot = app_module.Snapshot(binary=window.client.binary)
 
     window.apply_snapshot(snapshot)
 
-    assert observed == [snapshot]
+    assert observed == [snapshot, snapshot]
     assert window._version_label_text == "Version: unavailable"
 
 
@@ -3943,6 +3944,27 @@ def test_apply_snapshot_fresh_daemon_updates_status_and_traffic(window, monkeypa
     assert samples == [True]
     assert "Daemon online" in window.side_state.text()
     assert "Refreshed" in window.updated.text()
+
+
+def test_apply_snapshot_clears_previous_partial_status_notice(window, monkeypatch):
+    window.demo = False
+    logged = []
+    monkeypatch.setattr(window, "add_log", logged.append)
+
+    partial = app_module.Snapshot(
+        binary=window.snapshot.binary,
+        daemon=True,
+        sync_status="incomplete",
+        sync_error="temporary list failure",
+    )
+    window.apply_snapshot(partial)
+    assert window._last_snapshot_notice == "temporary list failure"
+    assert logged == ["temporary list failure"]
+
+    window.apply_snapshot(app_module.Snapshot(binary=window.snapshot.binary, daemon=True))
+
+    assert window._last_snapshot_notice == ""
+    assert logged == ["temporary list failure"]
 
 
 def test_apply_snapshot_offline_without_previous_sessions_shows_retry(window, monkeypatch):
