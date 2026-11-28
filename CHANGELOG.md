@@ -1,3 +1,13 @@
+# Mutagen Control v9.5.0 — Settings Migration & Diagnostics
+
+## [9.5.0] — 2026-11-28
+
+### Improved
+- Hardened legacy settings and profile migration with conflict detection and non-overwriting copies.
+- Improved session health observation in diagnostics and refreshed related documentation.
+
+---
+
 # Mutagen Control v9.4.0 — Nemo Integration & Unsigned Release
 
 ## [9.4.0] — 2026-11-28

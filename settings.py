@@ -211,9 +211,9 @@ def migrate_legacy_profile() -> tuple[Path, ...]:
                 )
         if not destination.exists():
             plan[relative] = (source, source_digest)
-        for source_root, _candidate, digest in candidates:
-            source_root = str(source_root.resolve())
-            receipt_updates.setdefault(source_root, {})[relative.as_posix()] = digest
+        for candidate_root, _candidate, digest in candidates:
+            receipt_source_root = str(candidate_root.resolve())
+            receipt_updates.setdefault(receipt_source_root, {})[relative.as_posix()] = digest
 
     copied: list[Path] = []
     for relative, (source, _source_digest) in plan.items():
@@ -241,8 +241,8 @@ def migrate_legacy_profile() -> tuple[Path, ...]:
             temporary.unlink(missing_ok=True)
 
     if receipt_updates:
-        for source_root, entries in receipt_updates.items():
-            receipt.setdefault(source_root, {}).update(entries)
+        for receipt_source_root, entries in receipt_updates.items():
+            receipt.setdefault(receipt_source_root, {}).update(entries)
         _atomic_write_bytes(
             receipt_path,
             json.dumps({"schema_version": 1, "sources": receipt}, sort_keys=True, indent=2).encode(
