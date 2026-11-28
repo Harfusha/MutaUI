@@ -25,6 +25,100 @@ METRIC_COLUMNS = (
     "tray_idle_seconds",
     "cli_launches",
 )
+HISTORY_SCHEMA_VERSION = 5
+
+
+def _add_missing_columns(
+    db: sqlite3.Connection, table: str, columns: tuple[tuple[str, str], ...]
+) -> None:
+    existing = {row[1] for row in db.execute(f"PRAGMA table_info({table})")}
+    for name, kind in columns:
+        if name not in existing:
+            db.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
+
+
+def _verify_history_schema(db: sqlite3.Connection) -> None:
+    required = {
+        "metrics": {"ts", *METRIC_COLUMNS},
+        "events": {"id", "ts", "severity", "message"},
+        "remote_metrics": {"host", "ts", *REMOTE_COLUMNS},
+    }
+    for table, expected in required.items():
+        actual = {row[1] for row in db.execute(f"PRAGMA table_info({table})")}
+        if not expected <= actual:
+            raise sqlite3.DatabaseError(
+                f"History schema v{HISTORY_SCHEMA_VERSION} is incomplete: {table}"
+            )
+    indexes = {row[1] for row in db.execute("PRAGMA index_list(events)")}
+    remote_indexes = {row[1] for row in db.execute("PRAGMA index_list(remote_metrics)")}
+    if "idx_events_ts" not in indexes or "idx_remote_ts" not in remote_indexes:
+        raise sqlite3.DatabaseError(f"History schema v{HISTORY_SCHEMA_VERSION} is missing indexes.")
+
+
+def _migrate_history_schema(db: sqlite3.Connection) -> None:
+    version = db.execute("PRAGMA user_version").fetchone()[0]
+    if version < 0:
+        raise sqlite3.DatabaseError(f"History database schema version is invalid: {version}.")
+    if version > HISTORY_SCHEMA_VERSION:
+        raise sqlite3.DatabaseError(
+            f"History database schema v{version} is newer than supported v{HISTORY_SCHEMA_VERSION}."
+        )
+    if version == HISTORY_SCHEMA_VERSION:
+        _verify_history_schema(db)
+        return
+
+    db.execute("BEGIN IMMEDIATE")
+    try:
+        for target_version in range(version + 1, HISTORY_SCHEMA_VERSION + 1):
+            if target_version == 1:
+                db.execute(
+                    "CREATE TABLE IF NOT EXISTS metrics (ts REAL PRIMARY KEY, cpu REAL, memory REAL, "
+                    "read_rate REAL, write_rate REAL, forward_out_rate REAL, forward_in_rate REAL, "
+                    "processes INTEGER, active_sessions INTEGER, problem_sessions INTEGER)"
+                )
+                db.execute(
+                    "CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY AUTOINCREMENT, "
+                    "ts REAL NOT NULL, severity TEXT NOT NULL, message TEXT NOT NULL)"
+                )
+                db.execute(
+                    "CREATE TABLE IF NOT EXISTS remote_metrics (host TEXT NOT NULL, ts REAL NOT NULL, "
+                    "cpu REAL, mem_used REAL, mem_total REAL, agent_cpu REAL, agent_mem REAL, "
+                    "agent_count INTEGER, net_rx_rate REAL, net_tx_rate REAL, "
+                    "agent_read_rate REAL, agent_write_rate REAL, PRIMARY KEY (host, ts))"
+                )
+            elif target_version == 2:
+                _add_missing_columns(
+                    db, "metrics", (("tray_idle_seconds", "REAL"), ("cli_launches", "INTEGER"))
+                )
+            elif target_version == 3:
+                _add_missing_columns(
+                    db,
+                    "remote_metrics",
+                    (
+                        ("root_used", "REAL"),
+                        ("root_total", "REAL"),
+                        ("uptime_sec", "REAL"),
+                        ("load1", "REAL"),
+                    ),
+                )
+            elif target_version == 4:
+                db.execute("CREATE INDEX IF NOT EXISTS idx_events_ts ON events(ts)")
+                db.execute("CREATE INDEX IF NOT EXISTS idx_remote_ts ON remote_metrics(ts)")
+            db.execute(f"PRAGMA user_version={target_version}")
+        _verify_history_schema(db)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+
+
+def migrate_history_database(path: Path | str) -> None:
+    """Upgrade an on-disk history database in one transaction before normal use."""
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with sqlite3.connect(target, timeout=5) as db:
+        db.execute("PRAGMA busy_timeout=5000")
+        _migrate_history_schema(db)
 
 
 # Remote metrics are opt-in and keyed by an SSH endpoint identifier.
@@ -107,45 +201,19 @@ class HistoryStore:
 
     def __init__(self, path: Path | str = ":memory:", retention_hours: int = 48) -> None:
         self.path = str(path)
-        if self.path != ":memory:":
-            Path(self.path).parent.mkdir(parents=True, exist_ok=True)
-        self.db = sqlite3.connect(self.path, timeout=5)
+        if self.path == ":memory:":
+            self.db = sqlite3.connect(self.path, timeout=5)
+            self.db.execute("PRAGMA busy_timeout=5000")
+            _migrate_history_schema(self.db)
+        else:
+            migrate_history_database(self.path)
+            self.db = sqlite3.connect(self.path, timeout=5)
         self.retention_hours = retention_hours
         self.db.execute("PRAGMA busy_timeout=5000")
         self.db.execute("PRAGMA journal_mode=WAL")
         # History is replaceable measurement data; NORMAL reduces sync-to-disk
         # overhead while retaining SQLite consistency and WAL crash recovery.
         self.db.execute("PRAGMA synchronous=NORMAL")
-        self.db.execute(
-            "CREATE TABLE IF NOT EXISTS metrics (ts REAL PRIMARY KEY, cpu REAL, memory REAL, "
-            "read_rate REAL, write_rate REAL, forward_out_rate REAL, forward_in_rate REAL, "
-            "processes INTEGER, active_sessions INTEGER, problem_sessions INTEGER, "
-            "tray_idle_seconds REAL, cli_launches INTEGER)"
-        )
-        # Older local histories lack these measurements; preserve rows as unknown.
-        existing_metric_cols = {row[1] for row in self.db.execute("PRAGMA table_info(metrics)")}
-        for column, kind in (("tray_idle_seconds", "REAL"), ("cli_launches", "INTEGER")):
-            if column not in existing_metric_cols:
-                self.db.execute(f"ALTER TABLE metrics ADD COLUMN {column} {kind}")
-        self.db.execute(
-            "CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY AUTOINCREMENT, "
-            "ts REAL NOT NULL, severity TEXT NOT NULL, message TEXT NOT NULL)"
-        )
-        self.db.execute("CREATE INDEX IF NOT EXISTS idx_events_ts ON events(ts)")
-        self.db.execute(
-            "CREATE TABLE IF NOT EXISTS remote_metrics (host TEXT NOT NULL, ts REAL NOT NULL, "
-            "cpu REAL, mem_used REAL, mem_total REAL, agent_cpu REAL, agent_mem REAL, "
-            "agent_count INTEGER, net_rx_rate REAL, net_tx_rate REAL, "
-            "agent_read_rate REAL, agent_write_rate REAL, root_used REAL, root_total REAL, "
-            "uptime_sec REAL, load1 REAL, PRIMARY KEY (host, ts))"
-        )
-        # Migration from v4 without discarding any historical metrics.
-        existing_cols = {row[1] for row in self.db.execute("PRAGMA table_info(remote_metrics)")}
-        for col in ("root_used", "root_total", "uptime_sec", "load1"):
-            if col not in existing_cols:
-                self.db.execute(f"ALTER TABLE remote_metrics ADD COLUMN {col} REAL")
-        self.db.execute("CREATE INDEX IF NOT EXISTS idx_remote_ts ON remote_metrics(ts)")
-        self.db.commit()
         self._last_prune = 0.0
 
     def add(self, sample: Sample) -> None:

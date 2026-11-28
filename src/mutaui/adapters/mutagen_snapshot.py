@@ -91,6 +91,3 @@ def from_session_dict(
         measured_at=measured_at,
         stale_reason=stale_reason,
     )
-
-
-from_legacy_session = from_session_dict

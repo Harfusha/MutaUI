@@ -30,12 +30,8 @@ from insights import local_self_check, safe_diagnostic_report, session_log_repor
 from mutagen_client import Snapshot, human_bytes
 from mutaui import __version__ as APP_VERSION
 from mutaui.adapters.mutagen_snapshot import from_session_dict
-from mutaui.services.health_tracker import HealthObservation
-from mutaui.services.session_doctor import (
-    FRESHNESS_SECONDS,
-    SessionDoctorContext,
-    diagnose_sessions,
-)
+from mutaui.services.session_doctor import SessionDoctorContext, diagnose_sessions
+from mutaui.services.session_health_observer import observe_session_health
 from mutaui.ui.conflict_inspector_dialog import ConflictInspectorDialog
 from mutaui.ui.localization import set_localized_text, set_localized_tooltip
 from mutaui.ui.preferences import active_language, translate_text
@@ -271,46 +267,15 @@ class DiagnosticsMixin:
             and issue.certainty == "confirmed"
         }
         health_now = time.monotonic()
-        health_results = []
-        for session in sessions:
-            session_kind = session.identity.kind
-            source_timestamp = (
-                snap.sync_observed_at if session_kind == "sync" else snap.forward_observed_at
-            )
-            timestamp_age = (
-                (datetime.now().astimezone() - source_timestamp).total_seconds()
-                if source_timestamp is not None
-                else None
-            )
-            if (
-                session.stale_reason is not None
-                or timestamp_age is None
-                or not 0 <= timestamp_age <= FRESHNESS_SECONDS
-            ):
-                continue
-            observation_key = (
-                f"{session_kind}:{source_timestamp.isoformat()}"
-                if source_timestamp is not None
-                else f"{session_kind}:stale"
-            )
-            raw_status = session.native_config.get("status")
-            paused = session.native_config.get("paused") is True
-            scan_in_progress = raw_status in (7, "7") or "scan" in session.state.casefold()
-            health_results.append(
-                self.health_tracker.observe(
-                    HealthObservation(
-                        session_identifier=session.identity.identifier,
-                        observation_key=observation_key,
-                        observed_at=session.measured_at,
-                        state=session.state,
-                        confirmed_failure=session.identity.identifier in failed_sessions,
-                        intentional_pause=paused,
-                        scan_in_progress=scan_in_progress,
-                        command_duration_seconds=snap.command_durations.get(f"{session_kind} list"),
-                    ),
-                    now=health_now,
-                )
-            )
+        health_results = observe_session_health(
+            self.health_tracker,
+            sessions,
+            failed_sessions=failed_sessions,
+            sync_observed_at=snap.sync_observed_at,
+            forward_observed_at=snap.forward_observed_at,
+            command_durations=snap.command_durations,
+            now=health_now,
+        )
         notes = [
             "Authoritative snapshot: "
             + ("yes" if report.authoritative else "NO — refresh required"),

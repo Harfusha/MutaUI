@@ -19,8 +19,8 @@ import pytest
 from forward_configuration import forward_configuration_rows
 from ignore_presets import path_aware_ignore_rule
 from mutagen_client import MutagenClient, MutagenError
-from mutaui.adapters.cli_executor import LegacyMutagenExecutor
-from mutaui.adapters.mutagen_snapshot import from_legacy_session
+from mutaui.adapters.cli_executor import MutagenCliExecutor
+from mutaui.adapters.mutagen_snapshot import from_session_dict
 from mutaui.projects.native_project import load_native_project
 from mutaui.projects.project_actions import (
     ProjectActionError,
@@ -594,7 +594,7 @@ def test_local_sync_against_isolated_mutagen_daemon(tmp_path, monkeypatch, short
             if item.get("identifier") == created_identifier
         )
         original_configuration = extract_sync_configuration(original)
-        snapshot = from_legacy_session("sync", original, measured_at=datetime.now(UTC))
+        snapshot = from_session_dict("sync", original, measured_at=datetime.now(UTC))
         original_arguments = ("sync", "create", *create_options)
         help_text = client.command(["sync", "create", "--help"], readonly=True)
         proposals = {"watch.mode": "force-poll"}
@@ -658,7 +658,7 @@ def test_local_sync_against_isolated_mutagen_daemon(tmp_path, monkeypatch, short
             if item.get("identifier") == created_identifier
         )
         current_configuration = extract_sync_configuration(current)
-        current_snapshot = from_legacy_session("sync", current, measured_at=datetime.now(UTC))
+        current_snapshot = from_session_dict("sync", current, measured_at=datetime.now(UTC))
         current_validation = validate_native_command_snapshot(
             current_snapshot,
             command_arguments=replacement_arguments,
@@ -1161,7 +1161,7 @@ def test_native_project_start_and_terminate_against_isolated_mutagen(
     monkeypatch.setenv("MUTAGEN_DATA_DIRECTORY", str(daemon_data))
     monkeypatch.setenv("MUTAGEN_DISABLE_AUTOSTART", "0")
     client = MutagenClient(binary)
-    executor = LegacyMutagenExecutor(client)
+    executor = MutagenCliExecutor(client)
     planner = ActionPlanner(now=time.monotonic)
 
     def run_project_action(action, *, shell_consent=False):

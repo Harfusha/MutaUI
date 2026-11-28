@@ -1,4 +1,7 @@
 import json
+import sqlite3
+import sys
+from pathlib import Path
 
 import pytest
 
@@ -7,8 +10,10 @@ from settings import (
     DEFAULT_SETTINGS,
     SettingsValidationError,
     load_settings,
+    migrate_legacy_profile,
     migrate_settings_file,
     rollback_settings_migration,
+    settings_path,
     validate_settings,
     write_settings,
 )
@@ -58,8 +63,10 @@ def test_legacy_settings_migrate_defaults_and_version(tmp_path):
     path = tmp_path / "settings.json"
     path.write_text(json.dumps({"interval": 8}), encoding="utf-8")
 
+    migration = migrate_settings_file(path)
     loaded = load_settings(path)
 
+    assert migration.migrated is True
     assert loaded.values["interval"] == 8
     assert loaded.values["adaptive_poll"] is True
     assert loaded.values["schema_version"] == 1
@@ -286,7 +293,113 @@ def test_migrate_settings_creates_exact_backup_and_is_idempotent(tmp_path):
     assert result.backup_path is not None
     assert result.backup_path.read_bytes() == original
     assert load_settings(path).values["schema_version"] == DEFAULT_SETTINGS["schema_version"]
+    assert "legacy" not in json.loads(path.read_text(encoding="utf-8"))
     assert not migrate_settings_file(path).migrated
+
+
+def test_legacy_profile_migration_copies_all_files_and_checkpoints_sqlite_wal(
+    tmp_path, monkeypatch
+):
+    home = tmp_path / "home"
+    xdg = home / ".config"
+    legacy = home / ".mutaui"
+    legacy.mkdir(parents=True)
+    original_settings = b'{"interval": 8}\n'
+    (legacy / "settings.json").write_bytes(original_settings)
+    (legacy / "connection-profiles.json").write_text('{"profiles": []}', encoding="utf-8")
+    source_db = sqlite3.connect(legacy / "metrics.sqlite3")
+    source_db.execute("PRAGMA journal_mode=WAL")
+    source_db.execute("CREATE TABLE retained (value TEXT)")
+    source_db.execute("INSERT INTO retained VALUES ('from wal')")
+    source_db.commit()
+
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(Path, "home", lambda: home)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(xdg))
+
+    assert settings_path() == xdg / "MutagenControl" / "settings.json"
+    copied = migrate_legacy_profile()
+    target = settings_path().parent
+    assert {path.name for path in copied} == {
+        "settings.json",
+        "connection-profiles.json",
+        "metrics.sqlite3",
+    }
+    assert (target / "settings.json").read_bytes() == original_settings
+    assert (legacy / "settings.json").read_bytes() == original_settings
+    with sqlite3.connect(target / "metrics.sqlite3") as migrated_db:
+        assert migrated_db.execute("SELECT value FROM retained").fetchone()[0] == "from wal"
+    assert migrate_legacy_profile() == ()
+    migrated = migrate_settings_file(target / "settings.json")
+    assert migrated.migrated
+    assert migrated.backup_path.read_bytes() == original_settings
+    source_db.close()
+
+
+def test_legacy_profile_conflict_stops_before_copying(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    xdg = home / ".config"
+    home_legacy = home / ".mutaui"
+    xdg_legacy = xdg / "mutaui"
+    home_legacy.mkdir(parents=True)
+    xdg_legacy.mkdir(parents=True)
+    (home_legacy / "settings.json").write_text('{"interval": 4}', encoding="utf-8")
+    (xdg_legacy / "settings.json").write_text('{"interval": 8}', encoding="utf-8")
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(Path, "home", lambda: home)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(xdg))
+
+    with pytest.raises(SettingsValidationError, match="Conflicting legacy profile files"):
+        migrate_legacy_profile()
+
+    assert not settings_path().parent.exists()
+
+
+def test_legacy_profile_migration_resumes_after_interrupted_copy(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    xdg = home / ".config"
+    legacy = home / ".mutaui"
+    legacy.mkdir(parents=True)
+    original_settings = b'{"interval": 8}\n'
+    original_profiles = b'{"profiles": []}\n'
+    (legacy / "settings.json").write_bytes(original_settings)
+    (legacy / "connection-profiles.json").write_bytes(original_profiles)
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(Path, "home", lambda: home)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(xdg))
+
+    original_rglob = Path.rglob
+
+    def ordered_rglob(path, pattern):
+        if path.resolve() == legacy.resolve() and pattern == "*":
+            return iter((legacy / "settings.json", legacy / "connection-profiles.json"))
+        return original_rglob(path, pattern)
+
+    monkeypatch.setattr(Path, "rglob", ordered_rglob)
+    original_link = settings_module.os.link
+
+    def interrupt_before_profiles(source, destination, *args, **kwargs):
+        if Path(destination).name == "connection-profiles.json":
+            raise OSError("simulated interrupted migration")
+        return original_link(source, destination, *args, **kwargs)
+
+    monkeypatch.setattr(settings_module.os, "link", interrupt_before_profiles)
+    with pytest.raises(OSError, match="simulated interrupted migration"):
+        migrate_legacy_profile()
+
+    target = settings_path().parent
+    assert (target / "settings.json").read_bytes() == original_settings
+    assert not (target / "connection-profiles.json").exists()
+    assert (legacy / "settings.json").read_bytes() == original_settings
+    assert (legacy / "connection-profiles.json").read_bytes() == original_profiles
+    assert not (target / ".mutagen-profile-migration.json").exists()
+
+    monkeypatch.setattr(settings_module.os, "link", original_link)
+    assert migrate_legacy_profile() == (target / "connection-profiles.json",)
+    assert (target / "connection-profiles.json").read_bytes() == original_profiles
+    assert migrate_legacy_profile() == ()
+    migrated = migrate_settings_file(target / "settings.json")
+    assert migrated.backup_path.read_bytes() == original_settings
 
 
 @pytest.mark.parametrize(
@@ -296,7 +409,7 @@ def test_migrate_settings_creates_exact_backup_and_is_idempotent(tmp_path):
         b"not-json",
         b"\xff",
         b'{"schema_version": 999}',
-        b'{"interval": 1}',
+        b'{"schema_version": null, "interval": 1}',
     ],
 )
 def test_migration_rejects_unsafe_source_without_changing_original(tmp_path, source):

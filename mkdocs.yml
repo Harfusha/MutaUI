@@ -54,7 +54,6 @@ nav:
       - Performance tuning: advanced/performance-tuning.md
   - Reference:
       - Overview: reference/index.md
-      - Configuration fields: reference/configuration-fields.md
       - CLI and capabilities: reference/cli-and-capabilities.md
       - App settings schema: reference/app-settings-schema.md
       - Profile export schema: reference/profile-export-schema.md
@@ -95,7 +94,7 @@ nav:
       - Phase 4 platform & release: reports/phase-4.md
       - Release candidate audit: reports/release-candidate.md
       - Release candidate audit (2026-11-15): reports/release-candidate-2026-11-15.md
-      - Latest acceptance evidence: reports/acceptance-latest.md
+      - Historical acceptance snapshot: reports/acceptance-latest.md
   - Capabilities: capability-matrix.md
   - Profiles and projects:
       - Native projects: project-yaml-editing.md

@@ -220,14 +220,6 @@ def test_m80_release_button_opens_exact_tag_url(qapp: QApplication) -> None:
         )
 
 
-def test_m81_portability_tab_has_migration_and_rollback_actions(qapp: QApplication) -> None:
-    """M81: Settings portability tab exposes migration and rollback actions."""
-    from mutaui.ui.controllers.settings_bundle_controller import SettingsBundleMixin
-
-    assert hasattr(SettingsBundleMixin, "migrate_current_settings")
-    assert hasattr(SettingsBundleMixin, "rollback_current_settings_migration")
-
-
 def test_m82_macos_launchd_registration_detection(tmp_path: Path) -> None:
     """M82: macOS daemon registration detects launchd plist instead of unconditionally failing."""
     fake_plist = tmp_path / "io.mutagen.daemon.plist"

@@ -21,6 +21,7 @@ import pytest
 from PySide6.QtWidgets import QApplication
 
 import app as app_module
+import mutaui.ui.controllers.snapshot_controller as snapshot_controller_module
 from mutagen_client import (
     MutagenError,
     Snapshot,
@@ -173,8 +174,10 @@ def test_m84_independent_sync_and_forward_combinations(
     window.demo = False
     window.client = SimpleNamespace(binary="mutagen.exe")
     window._version_cache = ("0.18.1", app_module.time.monotonic(), "mutagen.exe")
-    monkeypatch.setattr(app_module, "MutagenClient", DualClient)
-    monkeypatch.setattr(app_module, "read_registration", lambda _b: ("registered", "reg_cmd"))
+    monkeypatch.setattr(snapshot_controller_module, "MutagenClient", DualClient)
+    monkeypatch.setattr(
+        snapshot_controller_module, "read_registration", lambda _b: ("registered", "reg_cmd")
+    )
 
     def capture_submit(work, on_result, on_error=None, on_done=None):
         captured.append(work())
@@ -241,8 +244,10 @@ def test_m85_refresh_with_empty_version_retains_sessions_without_crash(window, m
     window.demo = False
     window.client = SimpleNamespace(binary="mutagen.exe")
     window._version_cache = ("", 0.0, "")
-    monkeypatch.setattr(app_module, "MutagenClient", EmptyVersionClient)
-    monkeypatch.setattr(app_module, "read_registration", lambda _b: ("registered", "cmd"))
+    monkeypatch.setattr(snapshot_controller_module, "MutagenClient", EmptyVersionClient)
+    monkeypatch.setattr(
+        snapshot_controller_module, "read_registration", lambda _b: ("registered", "cmd")
+    )
 
     def capture_submit(work, on_result, on_error=None, on_done=None):
         snap = work()

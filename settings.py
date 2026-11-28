@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import hashlib
 import json
 import os
+import shutil
+import sqlite3
 import tempfile
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -20,37 +23,235 @@ CURRENT_SCHEMA_VERSION = 1
 
 
 def settings_path() -> Path:
+    return _config_directory() / "settings.json"
+
+
+def _config_directory() -> Path:
     custom_dir = os.getenv("MUTAGEN_CONTROL_CONFIG_DIR")
     if custom_dir:
-        return Path(custom_dir) / "settings.json"
+        return Path(custom_dir)
     import sys
 
     if sys.platform == "win32":
-        root = Path(os.getenv("APPDATA") or str(Path.home() / ".config")) / "MutagenControl"
-        return root / "settings.json"
+        return Path(os.getenv("APPDATA") or str(Path.home() / ".config")) / "MutagenControl"
     if sys.platform == "darwin":
-        primary = (
-            Path.home() / "Library" / "Application Support" / "MutagenControl" / "settings.json"
-        )
-        if primary.is_file():
-            return primary
-        xdg_root = (
-            Path(os.getenv("XDG_CONFIG_HOME") or str(Path.home() / ".config")) / "MutagenControl"
-        )
-        if (xdg_root / "settings.json").is_file():
-            return xdg_root / "settings.json"
-        return primary
-    # Linux / POSIX: strictly adhere to XDG Base Directory specification
+        return Path.home() / "Library" / "Application Support" / "MutagenControl"
     xdg_config = Path(os.getenv("XDG_CONFIG_HOME") or str(Path.home() / ".config"))
-    primary = xdg_config / "MutagenControl" / "settings.json"
-    if not primary.is_file():
-        legacy_mutaui = Path.home() / ".mutaui" / "settings.json"
-        legacy_config = xdg_config / "mutaui" / "settings.json"
-        if legacy_mutaui.is_file() and not legacy_config.is_file():
-            return legacy_mutaui
-        if legacy_config.is_file():
-            return legacy_config
-    return primary
+    return xdg_config / "MutagenControl"
+
+
+def _legacy_config_directories() -> tuple[Path, ...]:
+    import sys
+
+    if os.getenv("MUTAGEN_CONTROL_CONFIG_DIR"):
+        return ()
+    xdg_config = Path(os.getenv("XDG_CONFIG_HOME") or str(Path.home() / ".config"))
+    if sys.platform == "darwin":
+        return (xdg_config / "MutagenControl",)
+    if sys.platform != "win32":
+        return (Path.home() / ".mutaui", xdg_config / "mutaui")
+    return ()
+
+
+def _file_sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def _backup_sqlite_file(source: Path, destination: Path) -> None:
+    with tempfile.TemporaryDirectory(prefix=".profile-sqlite-", dir=destination.parent) as folder:
+        snapshot = Path(folder) / source.name
+        shutil.copy2(source, snapshot)
+        for suffix in ("-journal", "-wal"):
+            sidecar = source.with_name(source.name + suffix)
+            if sidecar.is_file():
+                shutil.copy2(sidecar, snapshot.with_name(snapshot.name + suffix))
+        source_db = sqlite3.connect(snapshot)
+        target_db = sqlite3.connect(destination)
+        try:
+            source_db.backup(target_db)
+        finally:
+            target_db.close()
+            source_db.close()
+
+
+def _same_sqlite_snapshot(source: Path, destination: Path) -> bool:
+    descriptor, temporary_name = tempfile.mkstemp(
+        prefix=".profile-compare-", dir=destination.parent
+    )
+    os.close(descriptor)
+    temporary = Path(temporary_name)
+    try:
+        _backup_sqlite_file(source, temporary)
+        return _file_sha256(destination) == _file_sha256(temporary)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def migrate_legacy_profile() -> tuple[Path, ...]:
+    """Copy old profile files safely and record imported sources for crash recovery."""
+    target_root = _config_directory()
+    receipt_path = target_root / ".mutagen-profile-migration.json"
+    sources = tuple(
+        source
+        for source in _legacy_config_directories()
+        if source.resolve() != target_root.resolve() and source.is_dir()
+    )
+    if any(source.is_symlink() for source in sources):
+        raise SettingsValidationError("Cannot migrate a linked legacy profile directory.")
+    receipt: dict[str, dict[str, str]] = {}
+    if receipt_path.is_symlink():
+        raise SettingsValidationError("Cannot follow a linked profile migration receipt.")
+    if receipt_path.is_file():
+        try:
+            data = json.loads(receipt_path.read_text(encoding="utf-8"))
+            if data.get("schema_version") != 1 or not isinstance(data.get("sources"), dict):
+                raise ValueError("Unsupported profile migration receipt")
+            receipt = data["sources"]
+            if any(
+                not isinstance(source_root, str)
+                or not isinstance(entries, dict)
+                or any(
+                    not isinstance(relative, str)
+                    or not isinstance(digest, str)
+                    or len(digest) != 64
+                    or any(char not in "0123456789abcdef" for char in digest)
+                    for relative, digest in entries.items()
+                )
+                for source_root, entries in receipt.items()
+            ):
+                raise ValueError("Malformed profile migration receipt")
+        except (OSError, UnicodeError, json.JSONDecodeError, AttributeError, ValueError) as exc:
+            raise SettingsValidationError(f"Profile migration receipt is invalid: {exc}") from exc
+    files: dict[Path, list[tuple[Path, Path, str]]] = {}
+    for source in sources:
+        if (
+            any(
+                (source / f"metrics.sqlite3{suffix}").exists()
+                for suffix in ("-journal", "-wal", "-shm")
+            )
+            and not (source / "metrics.sqlite3").is_file()
+        ):
+            raise SettingsValidationError(
+                f"History database sidecar has no database to recover: {source}"
+            )
+        for path in source.rglob("*"):
+            if path.is_symlink():
+                raise SettingsValidationError(f"Cannot migrate linked profile data: {path}")
+            if not path.is_file():
+                continue
+            relative = path.relative_to(source)
+            if relative.name in {
+                "metrics.sqlite3-journal",
+                "metrics.sqlite3-wal",
+                "metrics.sqlite3-shm",
+            }:
+                continue
+            digest = _file_sha256(path)
+            previous = files.get(relative, [])
+            if previous and previous[0][2] != digest:
+                raise SettingsValidationError(
+                    f"Conflicting legacy profile files need manual resolution: {relative}"
+                )
+            if relative.name == receipt_path.name:
+                raise SettingsValidationError(f"Reserved profile migration filename: {relative}")
+            previous.append((source, path, digest))
+            files[relative] = previous
+
+    plan: dict[Path, tuple[Path, str]] = {}
+    receipt_updates: dict[str, dict[str, str]] = {}
+    for relative, candidates in files.items():
+        source_root, source, source_digest = candidates[0]
+        destination = target_root / relative
+        parent = target_root
+        for part in relative.parts[:-1]:
+            parent /= part
+            if parent.is_symlink():
+                raise SettingsValidationError(
+                    f"Cannot migrate through linked profile data: {parent}"
+                )
+        if destination.is_symlink() or (destination.exists() and not destination.is_file()):
+            raise SettingsValidationError(
+                f"Cannot migrate over non-file profile data: {destination}"
+            )
+        imported = all(
+            receipt.get(str(source_root.resolve()), {}).get(relative.as_posix()) == digest
+            for source_root, _candidate, digest in candidates
+        )
+        if destination.exists() and imported:
+            continue
+        same_source = destination.exists() and _file_sha256(destination) == source_digest
+        same_sqlite = (
+            destination.exists()
+            and relative.name == "metrics.sqlite3"
+            and not imported
+            and not same_source
+            and _same_sqlite_snapshot(source, destination)
+        )
+        if destination.exists() and not imported and not same_source and not same_sqlite:
+            raise SettingsValidationError(
+                f"Conflicting current and legacy profile files need manual resolution: {relative}"
+            )
+        if (
+            relative.name == "metrics.sqlite3"
+            and destination.exists()
+            and not imported
+            and not same_sqlite
+        ):
+            suffixes = ("-journal", "-wal", "-shm")
+            sidecars = tuple(source.with_name(source.name + suffix) for suffix in suffixes) + tuple(
+                destination.with_name(destination.name + suffix) for suffix in suffixes
+            )
+            if any(sidecar.exists() for sidecar in sidecars):
+                raise SettingsValidationError(
+                    "Conflicting history databases need manual resolution before migration."
+                )
+        if not destination.exists():
+            plan[relative] = (source, source_digest)
+        for source_root, _candidate, digest in candidates:
+            source_root = str(source_root.resolve())
+            receipt_updates.setdefault(source_root, {})[relative.as_posix()] = digest
+
+    copied: list[Path] = []
+    for relative, (source, _source_digest) in plan.items():
+        destination = target_root / relative
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        descriptor, temporary_name = tempfile.mkstemp(
+            prefix=".profile-migration-", dir=destination.parent
+        )
+        os.close(descriptor)
+        temporary = Path(temporary_name)
+        try:
+            if relative.name == "metrics.sqlite3":
+                _backup_sqlite_file(source, temporary)
+            else:
+                shutil.copy2(source, temporary)
+            try:
+                os.link(temporary, destination)
+            except FileExistsError as exc:
+                if _file_sha256(destination) != _file_sha256(temporary):
+                    raise SettingsValidationError(
+                        f"Profile changed during migration: {relative}"
+                    ) from exc
+            copied.append(destination)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+    if receipt_updates:
+        for source_root, entries in receipt_updates.items():
+            receipt.setdefault(source_root, {}).update(entries)
+        _atomic_write_bytes(
+            receipt_path,
+            json.dumps({"schema_version": 1, "sources": receipt}, sort_keys=True, indent=2).encode(
+                "utf-8"
+            )
+            + b"\n",
+        )
+
+    return tuple(copied)
 
 
 DEFAULT_SETTINGS: dict[str, Any] = {
@@ -147,7 +348,7 @@ def migrate_settings_file(path: str | Path) -> SettingsMigrationResult:
     version = raw.get("schema_version", 0)
     if type(version) is not int or version < 0 or version > CURRENT_SCHEMA_VERSION:
         raise SettingsValidationError("Settings schema is unsupported; source was left unchanged.")
-    validated = validate_settings(raw)
+    validated = _validate_settings(raw, allow_legacy=True)
     if validated.warnings:
         raise SettingsValidationError(
             "Settings validation failed; source was left unchanged: "
@@ -155,7 +356,7 @@ def migrate_settings_file(path: str | Path) -> SettingsMigrationResult:
         )
     if version == CURRENT_SCHEMA_VERSION:
         return SettingsMigrationResult(False, None, "Settings are already current.")
-    migrated_values = copy.deepcopy(validated.values)
+    migrated_values = {key: copy.deepcopy(validated.values[key]) for key in DEFAULT_SETTINGS}
     migrated_values["schema_version"] = CURRENT_SCHEMA_VERSION
     backup = _exclusive_backup(target, "pre-migration", original)
     try:
@@ -203,6 +404,10 @@ def _is_int(value: Any, minimum: int, maximum: int) -> bool:
 
 
 def validate_settings(raw: Any) -> SettingsLoad:
+    return _validate_settings(raw, allow_legacy=True)
+
+
+def _validate_settings(raw: Any, *, allow_legacy: bool) -> SettingsLoad:
     if not isinstance(raw, dict):
         return SettingsLoad(
             copy.deepcopy(DEFAULT_SETTINGS), ("Settings root must be a JSON object.",)
@@ -212,9 +417,16 @@ def validate_settings(raw: Any) -> SettingsLoad:
     values.update(copy.deepcopy(raw))
     warnings: list[str] = []
 
-    version = raw.get("schema_version", 0)
+    version = raw.get("schema_version")
     if type(version) is not int or version < 0:
-        warnings.append("Settings schema version is invalid; defaults were used for it.")
+        if allow_legacy and "schema_version" not in raw:
+            version = 0
+        else:
+            warnings.append("Settings schema version is invalid; defaults were used for it.")
+            version = CURRENT_SCHEMA_VERSION
+        values["schema_version"] = CURRENT_SCHEMA_VERSION
+    elif version < CURRENT_SCHEMA_VERSION and not allow_legacy:
+        warnings.append("Settings require migration; defaults were used until migration completes.")
         values["schema_version"] = CURRENT_SCHEMA_VERSION
     elif version > CURRENT_SCHEMA_VERSION:
         warnings.append(
@@ -222,7 +434,6 @@ def validate_settings(raw: Any) -> SettingsLoad:
         )
         values["schema_version"] = version
     else:
-        # Version 0 is the legacy unversioned format used by existing releases.
         values["schema_version"] = CURRENT_SCHEMA_VERSION
 
     string_keys = {"binary": 4096}
@@ -418,7 +629,7 @@ def load_settings(path: str | Path) -> SettingsLoad:
         return SettingsLoad(
             copy.deepcopy(DEFAULT_SETTINGS), ("Settings file is unreadable; safe defaults loaded.",)
         )
-    return validate_settings(raw)
+    return _validate_settings(raw, allow_legacy=False)
 
 
 def _load_last_valid_settings(path: Path) -> tuple[bytes, SettingsLoad] | None:

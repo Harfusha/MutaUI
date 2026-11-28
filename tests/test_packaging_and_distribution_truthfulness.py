@@ -200,7 +200,9 @@ def test_packaging_scripts_and_workflows_consistency() -> None:
     """M59, M60, M61, M62, M63, M75, M76, M77: Verify workflow & packaging constraints."""
     build_packages_sh = Path("packaging/linux/build-packages.sh").read_text(encoding="utf-8")
     assert "libc6 (>= 2.38)" in build_packages_sh
-    assert "MUTAUI_VERSION:-9.2.0}" in build_packages_sh
+    assert (
+        "MUTAUI_VERSION:?MUTAUI_VERSION must be set from the project version}" in build_packages_sh
+    )
 
     ci_yml = Path(".github/workflows/ci.yml").read_text(encoding="utf-8")
     # Must not contain hardcoded previous version in SBOM or artifact names

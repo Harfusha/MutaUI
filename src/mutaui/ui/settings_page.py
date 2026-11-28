@@ -255,7 +255,7 @@ def build_settings_page(window: Any) -> QScrollArea:
     projects_layout.addWidget(button("Manage Native Projects…", window.manage_native_projects))
     layout.addWidget(projects_card)
     portability, portability_layout = card()
-    portability_layout.addWidget(label("Import, Export, and Migration", size=16, bold=True))
+    portability_layout.addWidget(label("Import and Export", size=16, bold=True))
     portability_layout.addWidget(
         label(
             "Portable bundles include validated connection profiles and selected safe preferences. Session notes, history, Mutagen state, executable paths, and private keys stay local.",

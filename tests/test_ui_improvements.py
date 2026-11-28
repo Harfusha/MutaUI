@@ -7,6 +7,8 @@ from typing import Any
 from PySide6.QtWidgets import QApplication
 
 import app as app_module
+import mutaui.ui.formatters as formatters_module
+import mutaui.ui.main_window as main_window_module
 
 
 def _app() -> QApplication:
@@ -87,10 +89,11 @@ def test_session_detail_troubleshoot_button_visibility_and_click(
 def test_quick_theme_toggle(tmp_path: Any, monkeypatch: Any) -> None:
     _app()
     monkeypatch.setattr(app_module, "settings_path", lambda: tmp_path / "settings.json")
+    monkeypatch.setattr(formatters_module, "settings_path", lambda: tmp_path / "settings.json")
     monkeypatch.setattr(app_module.QTimer, "singleShot", lambda *_args: None)
     saved_settings: list[dict[str, Any]] = []
     monkeypatch.setattr(
-        app_module, "write_settings", lambda data: saved_settings.append(data.copy())
+        main_window_module, "write_settings", lambda data: saved_settings.append(data.copy())
     )
 
     window = app_module.MainWindow(demo=True)
@@ -557,7 +560,7 @@ def test_troubleshooter_diagnostic_report_export(tmp_path: Any, monkeypatch: Any
     _app()
     from datetime import UTC, datetime
 
-    from mutaui.adapters.mutagen_snapshot import from_legacy_session
+    from mutaui.adapters.mutagen_snapshot import from_session_dict
     from mutaui.domain.models import DiagnosticIssue
     from mutaui.ui.troubleshooter_dialog import TroubleshooterDialog
 
@@ -569,7 +572,7 @@ def test_troubleshooter_diagnostic_report_export(tmp_path: Any, monkeypatch: Any
         "alpha": {"path": "C:\\repo"},
         "beta": {"path": "/var/www"},
     }
-    sess = from_legacy_session("sync", raw, measured_at=datetime.now(UTC))
+    sess = from_session_dict("sync", raw, measured_at=datetime.now(UTC))
     issue = DiagnosticIssue(
         code="agent_incompatible",
         severity="error",
@@ -773,7 +776,7 @@ def test_main_window_theme_branches(tmp_path: Any, monkeypatch: Any) -> None:
 def test_troubleshooter_export_report_edge_cases(tmp_path: Any, monkeypatch: Any) -> None:
     from datetime import UTC, datetime
 
-    from mutaui.adapters.mutagen_snapshot import from_legacy_session
+    from mutaui.adapters.mutagen_snapshot import from_session_dict
     from mutaui.domain.models import DiagnosticIssue
     from mutaui.ui.troubleshooter_dialog import TroubleshooterDialog
 
@@ -785,7 +788,7 @@ def test_troubleshooter_export_report_edge_cases(tmp_path: Any, monkeypatch: Any
         "alpha": {"path": "C:\\a"},
         "beta": {"path": "/b"},
     }
-    sess = from_legacy_session("sync", raw, measured_at=datetime.now(UTC))
+    sess = from_session_dict("sync", raw, measured_at=datetime.now(UTC))
 
     class EmptyReport:
         def __init__(self) -> None:

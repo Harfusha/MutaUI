@@ -29,6 +29,16 @@ from PySide6.QtWidgets import (
 
 import app as app_module
 import mutaui.services.instance_lifecycle as instance_lifecycle
+import mutaui.ui.controllers.command_controller as command_controller_module
+import mutaui.ui.controllers.diagnostics_controller as diagnostics_controller_module
+import mutaui.ui.controllers.monitoring_controller as monitoring_controller_module
+import mutaui.ui.controllers.onboarding_controller as onboarding_controller_module
+import mutaui.ui.controllers.pages_controller as pages_controller_module
+import mutaui.ui.controllers.servers_endpoints_controller as servers_endpoints_controller_module
+import mutaui.ui.controllers.session_actions_controller as session_actions_controller_module
+import mutaui.ui.controllers.settings_bundle_controller as settings_bundle_controller_module
+import mutaui.ui.controllers.snapshot_controller as snapshot_controller_module
+import mutaui.ui.formatters as formatters_module
 import mutaui.ui.session_dialog as session_dialog_module
 import mutaui.ui.ssh_profile_manager as ssh_dialog_module
 import mutaui.ui.tray_status as tray_status_module
@@ -43,6 +53,16 @@ def qapp():
 @pytest.fixture
 def window(tmp_path, monkeypatch, qapp):
     monkeypatch.setattr(app_module, "settings_path", lambda: tmp_path / "settings.json")
+    monkeypatch.setattr(formatters_module, "settings_path", lambda: tmp_path / "settings.json")
+    monkeypatch.setattr(
+        settings_bundle_controller_module, "settings_path", lambda: tmp_path / "settings.json"
+    )
+    monkeypatch.setattr(
+        command_controller_module, "settings_path", lambda: tmp_path / "settings.json"
+    )
+    monkeypatch.setattr(
+        session_actions_controller_module, "settings_path", lambda: tmp_path / "settings.json"
+    )
     monkeypatch.setattr(
         session_dialog_module,
         "_settings_path_provider",
@@ -145,19 +165,6 @@ def test_session_dialog_is_exported_from_its_ui_module():
     assert SessionDialog is app_module.SessionDialog
 
 
-def test_legacy_ui_modules_reexport_canonical_implementations():
-    from mutaui.ui.dialog_components import label as legacy_label
-    from mutaui.ui.portable_import_dialog import PortableImportPreviewDialog as legacy_import_dialog
-    from mutaui.ui.portable_import_preview import PortableImportPreviewDialog
-    from mutaui.ui.ssh_profile_dialog import SSHProfileManagerDialog as legacy_ssh_dialog
-    from mutaui.ui.ssh_profile_manager import SSHProfileManagerDialog
-    from mutaui.ui.widgets.basic import label
-
-    assert legacy_label is label
-    assert legacy_import_dialog is PortableImportPreviewDialog
-    assert legacy_ssh_dialog is SSHProfileManagerDialog
-
-
 def test_global_yaml_actions_are_exported_from_their_ui_module():
     from mutaui.ui import global_config_editor
 
@@ -165,13 +172,6 @@ def test_global_yaml_actions_are_exported_from_their_ui_module():
     assert callable(global_config_editor.load_global_config)
     assert callable(global_config_editor.show_global_yaml_recovery)
     assert callable(global_config_editor.preview_global_config)
-
-
-def test_settings_migration_actions_are_exported_from_their_ui_module():
-    from mutaui.ui import settings_migration
-
-    assert callable(settings_migration.migrate_local_settings)
-    assert callable(settings_migration.rollback_local_settings_migration)
 
 
 def test_quick_navigator_exposes_commands_and_session_match(window):
@@ -394,8 +394,10 @@ def test_show_metric_menu_counts_both_kinds_and_routes_actions(
     window.snapshot = SimpleNamespace(sync=sessions[:2], forward=sessions[2:])
     window.metric_widgets = {metric_key: Button()}
     opened = []
-    monkeypatch.setattr(app_module, "QMenu", Menu)
-    monkeypatch.setattr(app_module, "classify", lambda session, _kind: (session["state"], ""))
+    monkeypatch.setattr(pages_controller_module, "QMenu", Menu)
+    monkeypatch.setattr(
+        pages_controller_module, "classify", lambda session, _kind: (session["state"], "")
+    )
     monkeypatch.setattr(
         window, "open_metric_sessions", lambda kind, key: opened.append((kind, key))
     )
@@ -447,7 +449,7 @@ def test_open_navigator_builds_searchable_session_commands_and_flush_gate(window
         def exec(self):
             return app_module.QDialog.DialogCode.Rejected
 
-    monkeypatch.setattr(app_module, "QuickNavigator", Navigator)
+    monkeypatch.setattr(pages_controller_module, "QuickNavigator", Navigator)
 
     window.open_navigator()
 
@@ -520,7 +522,7 @@ def test_open_navigator_routes_dialog_result(
             result = app_module.QDialog.DialogCode.Accepted
             return result if accepted else app_module.QDialog.DialogCode.Rejected
 
-    monkeypatch.setattr(app_module, "QuickNavigator", Navigator)
+    monkeypatch.setattr(pages_controller_module, "QuickNavigator", Navigator)
     monkeypatch.setattr(window, "set_page", lambda index: events.append(("page", index)))
 
     def focus(kind, identifier):
@@ -630,8 +632,10 @@ def test_open_conflict_inspector_uses_valid_sync_rows_and_marks_staleness(
         def exec(self):
             captured.append("exec")
 
-    monkeypatch.setattr(app_module, "ConflictInspectorDialog", Dialog)
-    monkeypatch.setattr(app_module, "settings_path", lambda: tmp_path / "settings.json")
+    monkeypatch.setattr(diagnostics_controller_module, "ConflictInspectorDialog", Dialog)
+    monkeypatch.setattr(
+        diagnostics_controller_module, "settings_path", lambda: tmp_path / "settings.json"
+    )
     fake_window = SimpleNamespace(
         snapshot=SimpleNamespace(
             sync=[None, {}, {"identifier": 42}, {"identifier": "sync-1"}],
@@ -763,10 +767,16 @@ def test_refresh_monitor_charts_runs_database_work_in_workers(monkeypatch):
     events = []
     rows = [{"ts": 4, "cpu": 5}]
     stats = {"p95": 70, "maximum": 90}
-    monkeypatch.setattr(app_module, "query_metrics_from_file", lambda path, hours: rows)
-    monkeypatch.setattr(app_module, "statistics_from_file", lambda path, hours: stats)
     monkeypatch.setattr(
-        app_module, "set_localized_text", lambda widget, text: events.append(("status", text))
+        monitoring_controller_module, "query_metrics_from_file", lambda path, hours: rows
+    )
+    monkeypatch.setattr(
+        monitoring_controller_module, "statistics_from_file", lambda path, hours: stats
+    )
+    monkeypatch.setattr(
+        monitoring_controller_module,
+        "set_localized_text",
+        lambda widget, text: events.append(("status", text)),
     )
 
     def submit(function, on_result, on_error=None, on_done=None):
@@ -1045,7 +1055,9 @@ def test_apply_resource_metrics_updates_history_status_and_snapshot(
 def test_apply_resource_metrics_shows_alerts_only_when_enabled_and_tray_visible(
     monkeypatch, alerts_enabled, tray_visible, quiet, expected_notifications
 ):
-    monkeypatch.setattr(app_module, "quiet_hours_active", lambda *_args, **_kwargs: quiet)
+    monkeypatch.setattr(
+        monitoring_controller_module, "quiet_hours_active", lambda *_args, **_kwargs: quiet
+    )
     notifications = []
     logs = []
     label = SimpleNamespace(
@@ -1379,21 +1391,25 @@ def test_sync_replacement_rejects_noop_and_replica_proposals(
         lambda *_args, **_kwargs: "--mode string (two-way-safe|one-way-replica)",
     )
     monkeypatch.setattr(
-        app_module, "extract_sync_configuration", lambda _session: {"mode": "two-way-safe"}
+        session_actions_controller_module,
+        "extract_sync_configuration",
+        lambda _session: {"mode": "two-way-safe"},
     )
     monkeypatch.setattr(
-        app_module,
+        session_actions_controller_module,
         "render_sync_replacement_arguments",
         lambda *_args: ("sync", "create", "--mode=one-way-replica", "source", "target"),
     )
-    monkeypatch.setattr(app_module, "from_legacy_session", lambda *_args, **_kwargs: object())
     monkeypatch.setattr(
-        app_module,
+        session_actions_controller_module, "from_session_dict", lambda *_args, **_kwargs: object()
+    )
+    monkeypatch.setattr(
+        session_actions_controller_module,
         "validate_native_command_snapshot",
         lambda *_args, **_kwargs: SimpleNamespace(snapshot_inputs_complete=True),
     )
     monkeypatch.setattr(
-        app_module,
+        session_actions_controller_module,
         "build_reconfiguration_preview",
         lambda *_args, **_kwargs: SimpleNamespace(source_sha256="source-hash", changes=changes),
     )
@@ -1434,21 +1450,25 @@ def test_sync_replacement_cancels_prepared_plan_without_consent(qapp, monkeypatc
         report_error=lambda _message: pytest.fail("unexpected replacement error"),
     )
     monkeypatch.setattr(
-        app_module, "extract_sync_configuration", lambda _session: {"mode": "two-way-safe"}
+        session_actions_controller_module,
+        "extract_sync_configuration",
+        lambda _session: {"mode": "two-way-safe"},
     )
     monkeypatch.setattr(
-        app_module,
+        session_actions_controller_module,
         "render_sync_replacement_arguments",
         lambda *_args: ["sync", "create", "--sync-mode=two-way-safe", "source", "target"],
     )
-    monkeypatch.setattr(app_module, "from_legacy_session", lambda *_args, **_kwargs: object())
     monkeypatch.setattr(
-        app_module,
+        session_actions_controller_module, "from_session_dict", lambda *_args, **_kwargs: object()
+    )
+    monkeypatch.setattr(
+        session_actions_controller_module,
         "validate_native_command_snapshot",
         lambda *_args, **_kwargs: SimpleNamespace(snapshot_inputs_complete=True),
     )
     monkeypatch.setattr(
-        app_module,
+        session_actions_controller_module,
         "build_reconfiguration_preview",
         lambda *_args, **_kwargs: SimpleNamespace(
             source_sha256="source-hash",
@@ -1601,8 +1621,9 @@ def test_settings_exposes_ssh_and_portable_data_tools(window):
     assert "Inspect SSH Profiles…" in titles
     assert "Export Portable Bundle…" in titles
     assert "Import Portable Bundle…" in titles
-    assert "Migrate Settings with Backup…" not in titles
-    assert "Rollback Settings Migration…" not in titles
+    assert "Import and Export" in {
+        widget.text() for widget in window.findChildren(app_module.QLabel)
+    }
 
 
 def test_health_settings_persist_and_update_tracker_without_running_recovery(window):
@@ -1701,26 +1722,6 @@ def test_portable_bundle_actions_export_import_and_rollback_settings(window, tmp
     current = load_settings(current_settings_path).values
     assert current["theme"] == "dark"
     assert current["session_prefs"]["local-id"]["note"] == "local note"
-
-    legacy_bytes = b'{"theme":"light","favorites":{"sync":["s1"],"forward":[]}}\n'
-    current_settings_path.write_bytes(legacy_bytes)
-    window.migrate_local_settings()
-    backup = next(tmp_path.glob("settings.json.pre-migration.*.bak"))
-    assert backup.read_bytes() == legacy_bytes
-    monkeypatch.setattr(
-        app_module.QFileDialog,
-        "getOpenFileName",
-        lambda *_args: (str(backup), "Backup"),
-    )
-    monkeypatch.setattr(
-        app_module.QMessageBox,
-        "question",
-        lambda *_args, **_kwargs: app_module.QMessageBox.StandardButton.Yes,
-    )
-
-    window.rollback_local_settings_migration()
-
-    assert current_settings_path.read_bytes() == legacy_bytes
 
 
 def test_settings_tooltips_use_registry_metadata(window):
@@ -1870,7 +1871,7 @@ def test_session_settings_save_uses_controller_for_typed_proposal(window, monkey
     monkeypatch.setattr(window, "selected_session", lambda _kind: session)
     monkeypatch.setattr(window, "refresh_detail", lambda _kind: None)
     monkeypatch.setattr(window, "add_log", lambda _message: None)
-    monkeypatch.setattr(app_module, "write_settings", lambda _settings: None)
+    monkeypatch.setattr(session_actions_controller_module, "write_settings", lambda _settings: None)
 
     def save(dialog):
         table = next(
@@ -2562,7 +2563,7 @@ def test_manual_release_check_requires_opt_in_and_uses_public_metadata(window, m
             if on_done is not None:
                 on_done()
 
-    monkeypatch.setattr(app_module, "check_for_update", fake_check_for_update)
+    monkeypatch.setattr(onboarding_controller_module, "check_for_update", fake_check_for_update)
     monkeypatch.setattr(window, "submit", inline_submit)
 
     window.check_for_release_update()
@@ -2650,7 +2651,7 @@ def test_release_check_preference_save_persists_onboarding_choice(window, monkey
     def fail_write(_settings):
         raise OSError("settings are read-only")
 
-    monkeypatch.setattr(app_module, "write_settings", fail_write)
+    monkeypatch.setattr(onboarding_controller_module, "write_settings", fail_write)
     window.check_updates_on_startup.setChecked(False)
     window.save_release_check_preference()
     assert errors == ["settings are read-only"]
@@ -3787,7 +3788,11 @@ def test_settings_save_persists_and_refreshes(window, monkeypatch):
     window.set_page(5)
     saved = []
     refreshes = []
-    monkeypatch.setattr(app_module, "write_settings", lambda value: saved.append(value.copy()))
+    monkeypatch.setattr(
+        settings_bundle_controller_module,
+        "write_settings",
+        lambda value: saved.append(value.copy()),
+    )
     monkeypatch.setattr(window, "refresh", lambda **kwargs: refreshes.append(kwargs))
     window.interval_input.setValue(9)
     window.metric_interval_input.setCurrentIndex(window.metric_interval_input.findData(5))
@@ -3832,8 +3837,12 @@ def test_refresh_ignores_result_from_obsolete_generation(window, monkeypatch):
     callbacks = {}
     window.demo = False
     window.poll_backoff.can_retry = lambda _force: True
-    monkeypatch.setattr(app_module, "MutagenClient", lambda binary: SimpleNamespace(binary=binary))
-    monkeypatch.setattr(app_module, "read_registration", lambda _binary: ("registered", ""))
+    monkeypatch.setattr(
+        snapshot_controller_module, "MutagenClient", lambda binary: SimpleNamespace(binary=binary)
+    )
+    monkeypatch.setattr(
+        snapshot_controller_module, "read_registration", lambda _binary: ("registered", "")
+    )
 
     def capture_submit(work, on_result, on_error=None, on_done=None):
         callbacks.update(work=work, result=on_result, error=on_error, done=on_done)
@@ -4049,7 +4058,7 @@ def test_bulk_pause_submits_only_explicit_unique_ids(window, monkeypatch):
             calls.append((kind, action, ids, kwargs))
             return "accepted"
 
-    monkeypatch.setattr(app_module, "MutagenClient", FakeClient)
+    monkeypatch.setattr(session_actions_controller_module, "MutagenClient", FakeClient)
     monkeypatch.setattr(window, "refresh", lambda **kwargs: calls.append(("refresh", kwargs)))
 
     def run_worker(func, on_result, on_error=None, on_done=None):
@@ -4161,7 +4170,7 @@ def test_daemon_stop_requires_successful_preview_and_typed_confirmation(
                 raise ValueError("daemon plan unavailable")
             return plan
 
-    monkeypatch.setattr(app_module, "MutagenClient", FakeClient)
+    monkeypatch.setattr(command_controller_module, "MutagenClient", FakeClient)
     monkeypatch.setattr(window.action_planner, "cancel", cancellations.append)
     monkeypatch.setattr(window, "report_error", errors.append)
     monkeypatch.setattr(
@@ -4224,7 +4233,7 @@ def test_daemon_actions_use_preview_and_required_confirmation(
             calls.append(("execute", kind, action, target, options, kwargs))
             return "daemon started"
 
-    monkeypatch.setattr(app_module, "MutagenClient", FakeClient)
+    monkeypatch.setattr(command_controller_module, "MutagenClient", FakeClient)
     monkeypatch.setattr(
         QMessageBox,
         "question",
@@ -4310,7 +4319,7 @@ def test_create_obeys_daemon_registration_confirmation(window, monkeypatch, regi
             calls.append(("execute", kind, action))
             return f"{kind} {action} completed"
 
-    monkeypatch.setattr(app_module, "MutagenClient", FakeClient)
+    monkeypatch.setattr(command_controller_module, "MutagenClient", FakeClient)
     monkeypatch.setattr(
         QMessageBox,
         "question",
@@ -4388,7 +4397,7 @@ def test_create_session_warns_and_ignores_invalid_saved_profiles(window, monkeyp
     warnings = []
     captured = []
     monkeypatch.setattr(
-        app_module,
+        command_controller_module,
         "load_profile_store",
         lambda _path: SimpleNamespace(valid=False, profiles=(), warnings=("invalid JSON",)),
     )
@@ -4401,7 +4410,7 @@ def test_create_session_warns_and_ignores_invalid_saved_profiles(window, monkeyp
         def exec(self):
             return app_module.QDialog.DialogCode.Rejected
 
-    monkeypatch.setattr(app_module, "SessionDialog", Wizard)
+    monkeypatch.setattr(command_controller_module, "SessionDialog", Wizard)
 
     window.create_session("sync")
 
@@ -4416,7 +4425,7 @@ def test_create_session_runs_only_an_accepted_validated_wizard(window, monkeypat
     captured = {}
     calls = []
     monkeypatch.setattr(
-        app_module,
+        command_controller_module,
         "load_profile_store",
         lambda _path: SimpleNamespace(valid=True, profiles=()),
     )
@@ -4437,7 +4446,7 @@ def test_create_session_runs_only_an_accepted_validated_wizard(window, monkeypat
         def arguments(self):
             return ["--name=reviewed"]
 
-    monkeypatch.setattr(app_module, "SessionDialog", Wizard)
+    monkeypatch.setattr(command_controller_module, "SessionDialog", Wizard)
     monkeypatch.setattr(window, "run_command", lambda *args, **kwargs: calls.append((args, kwargs)))
 
     window.create_session("sync")
@@ -4474,7 +4483,7 @@ def test_single_mutation_passes_confirmed_snapshot_to_planned_client(window, mon
             calls.append((args, kwargs))
             return "accepted"
 
-    monkeypatch.setattr(app_module, "MutagenClient", FakeClient)
+    monkeypatch.setattr(command_controller_module, "MutagenClient", FakeClient)
 
     def run_worker(func, on_result, on_error=None, on_done=None):
         on_result(func())
@@ -4539,7 +4548,7 @@ def test_create_action_uses_action_plan_and_explicit_preview(window, monkeypatch
             calls.append((args, kwargs))
             return "created"
 
-    monkeypatch.setattr(app_module, "MutagenClient", FakeClient)
+    monkeypatch.setattr(command_controller_module, "MutagenClient", FakeClient)
 
     def run_worker(func, on_result, on_error=None, on_done=None):
         on_result(func())
@@ -4605,7 +4614,7 @@ def test_replica_create_requires_backup_choice_and_typed_plan_phrase(window, mon
             return "created"
 
     backup_choice_value = backup_choice
-    monkeypatch.setattr(app_module, "MutagenClient", FakeClient)
+    monkeypatch.setattr(command_controller_module, "MutagenClient", FakeClient)
     monkeypatch.setattr(
         window,
         "submit",
@@ -4670,7 +4679,7 @@ def test_replica_create_cancellation_never_executes(
         def execute(self, *_args, **_kwargs):
             executions.append(True)
 
-    monkeypatch.setattr(app_module, "MutagenClient", FakeClient)
+    monkeypatch.setattr(command_controller_module, "MutagenClient", FakeClient)
     monkeypatch.setattr(QMessageBox, "question", lambda *_args: confirmation)
     typed_prompts = []
     monkeypatch.setattr(
@@ -4828,8 +4837,10 @@ def test_refresh_builds_snapshot_for_cli_failures_and_version_cache(
     window.demo = False
     window.client = SimpleNamespace(binary=binary)
     window._version_cache = (cached_version, cache_time, cache_binary)
-    monkeypatch.setattr(app_module, "MutagenClient", FakeClient)
-    monkeypatch.setattr(app_module, "read_registration", lambda _binary: ("registered", "status"))
+    monkeypatch.setattr(snapshot_controller_module, "MutagenClient", FakeClient)
+    monkeypatch.setattr(
+        snapshot_controller_module, "read_registration", lambda _binary: ("registered", "status")
+    )
     captured = []
 
     def run_worker(func, on_result, on_error=None, on_done=None):
@@ -4867,7 +4878,7 @@ def test_settings_recovery_warning_does_not_claim_safe_defaults(window, monkeypa
 
 
 def test_settings_recovery_warning_is_czech_when_czech_is_active(window, monkeypatch):
-    monkeypatch.setattr(app_module, "active_language", lambda: "cs")
+    monkeypatch.setattr(formatters_module, "active_language", lambda: "cs")
 
     warning = app_module.settings_warning_message(
         ("Settings restored from the last valid settings backup.",)
@@ -4884,6 +4895,7 @@ def test_mainwindow_reports_recovered_settings_on_startup(tmp_path, monkeypatch,
     write_settings(path, {**DEFAULT_SETTINGS, "theme": "dark"})
     path.write_bytes(b"{")
     monkeypatch.setattr(app_module, "settings_path", lambda: path)
+    monkeypatch.setattr(formatters_module, "settings_path", lambda: path)
 
     recovered_window = app_module.MainWindow(demo=True)
     try:
@@ -4981,8 +4993,10 @@ def test_blocked_cli_refresh_never_overlaps_and_forces_one_retry(window, monkeyp
     window.client = SimpleNamespace(binary="mutagen.exe")
     window._version_cache = ("3.2.1", app_module.time.monotonic(), "mutagen.exe")
     window.poll_backoff.can_retry = lambda force=False: True
-    monkeypatch.setattr(app_module, "MutagenClient", SlowClient)
-    monkeypatch.setattr(app_module, "read_registration", lambda _binary: ("registered", "status"))
+    monkeypatch.setattr(snapshot_controller_module, "MutagenClient", SlowClient)
+    monkeypatch.setattr(
+        snapshot_controller_module, "read_registration", lambda _binary: ("registered", "status")
+    )
 
     window.refresh()
     assert started.wait(timeout=2)
@@ -5150,7 +5164,9 @@ def test_toggle_favorite_adds_or_removes_exact_id_and_refreshes_views(
         refresh_detail=lambda kind: events.append(("detail", kind)),
     )
     writes = []
-    monkeypatch.setattr(app_module, "write_settings", lambda conf: writes.append(conf.copy()))
+    monkeypatch.setattr(
+        session_actions_controller_module, "write_settings", lambda conf: writes.append(conf.copy())
+    )
 
     app_module.MainWindow.toggle_favorite(fake_window, "sync")
 
@@ -5178,7 +5194,7 @@ def test_toggle_favorite_preserves_view_on_settings_write_failure(monkeypatch):
     def fail_write(_conf):
         raise OSError("disk full")
 
-    monkeypatch.setattr(app_module, "write_settings", fail_write)
+    monkeypatch.setattr(session_actions_controller_module, "write_settings", fail_write)
 
     app_module.MainWindow.toggle_favorite(fake_window, "sync")
 
@@ -5327,7 +5343,7 @@ def test_session_context_menu_lists_kind_and_state_actions(
         ),
         toggle_sync_startup=lambda: events.append(("startup",)),
     )
-    monkeypatch.setattr(app_module, "QMenu", Menu)
+    monkeypatch.setattr(session_actions_controller_module, "QMenu", Menu)
 
     app_module.MainWindow.session_context_menu(fake_window, kind, "point")
 
@@ -5363,7 +5379,7 @@ def test_session_context_menu_troubleshoot_action(monkeypatch):
         def exec(self, pos):
             pass
 
-    monkeypatch.setattr(app_module, "QMenu", Menu)
+    monkeypatch.setattr(session_actions_controller_module, "QMenu", Menu)
     events = []
     fake_window = SimpleNamespace(
         sync_table=SimpleNamespace(
@@ -5481,7 +5497,7 @@ def test_session_launch_route_waits_for_first_authoritative_snapshot(monkeypatch
     )
     monkeypatch.setattr(
         app_module,
-        "from_legacy_session",
+        "from_session_dict",
         lambda kind, raw, **_kwargs: (kind, raw["identifier"]),
     )
 
@@ -5608,7 +5624,7 @@ def test_open_folder_rejects_missing_or_ambiguous_sync_root(monkeypatch, matches
     )
     monkeypatch.setattr(
         app_module,
-        "from_legacy_session",
+        "from_session_dict",
         lambda kind, raw, **_kwargs: (kind, raw["identifier"]),
     )
     fake_window = SimpleNamespace(
@@ -5693,7 +5709,7 @@ def test_update_diagnostics_auto_safe_recovery_gate(window):
 def test_update_diagnostics_marks_authoritative_empty_snapshot_as_healthy(window, monkeypatch):
     observed_at = datetime.now().astimezone()
     report = SimpleNamespace(authoritative=True, session_count=0, issue_count=0, issues=())
-    monkeypatch.setattr(app_module, "diagnose_sessions", lambda _context: report)
+    monkeypatch.setattr(diagnostics_controller_module, "diagnose_sessions", lambda _context: report)
     snapshot = app_module.Snapshot(
         binary="mutagen",
         daemon=True,
@@ -5725,7 +5741,9 @@ def test_update_diagnostics_compares_successive_authoritative_issue_counts(windo
         authoritative=True, session_count=2, issue_count=2, issues=(issue, issue)
     )
     reports = iter((first, second))
-    monkeypatch.setattr(app_module, "diagnose_sessions", lambda _context: next(reports))
+    monkeypatch.setattr(
+        diagnostics_controller_module, "diagnose_sessions", lambda _context: next(reports)
+    )
     window._doctor_observation_key = None
     window._doctor_previous_issue_count = None
     window._doctor_current_issue_count = 0
@@ -5755,7 +5773,7 @@ def test_update_diagnostics_compares_successive_authoritative_issue_counts(windo
 
 def test_update_diagnostics_keeps_empty_stale_snapshot_unknown(window, monkeypatch):
     report = SimpleNamespace(authoritative=False, session_count=0, issue_count=0, issues=())
-    monkeypatch.setattr(app_module, "diagnose_sessions", lambda _context: report)
+    monkeypatch.setattr(diagnostics_controller_module, "diagnose_sessions", lambda _context: report)
 
     window.update_diagnostics(app_module.Snapshot(binary="mutagen", daemon=False))
 
@@ -5835,7 +5853,7 @@ def test_support_bundle_dialog_previews_export_and_defaults_sensitive_logs_off(q
 
 
 def test_support_bundle_dialog_localizes_czech_copy(qapp, monkeypatch):
-    monkeypatch.setattr(app_module, "active_language", lambda: "cs")
+    monkeypatch.setattr(formatters_module, "active_language", lambda: "cs")
     dialog = app_module.SupportBundleDialog(
         snapshot_preview="{}",
         event_count=0,
@@ -5862,7 +5880,7 @@ def test_support_bundle_routes_full_snapshot_using_previewed_payload(window, mon
 
     window.snapshot = app_module.Snapshot(binary="C:/private/mutagen.exe", sync=[])
     monkeypatch.setattr(window.history, "events", lambda **_kwargs: [])
-    monkeypatch.setattr(app_module, "SupportBundleDialog", AcceptedFullSnapshot)
+    monkeypatch.setattr(diagnostics_controller_module, "SupportBundleDialog", AcceptedFullSnapshot)
     monkeypatch.setattr(
         window,
         "export_snapshot",
@@ -5888,7 +5906,7 @@ def test_support_bundle_routes_local_self_check(window, monkeypatch):
             return app_module.QDialog.DialogCode.Accepted
 
     monkeypatch.setattr(window.history, "events", lambda **_kwargs: [])
-    monkeypatch.setattr(app_module, "SupportBundleDialog", AcceptedSelfCheck)
+    monkeypatch.setattr(diagnostics_controller_module, "SupportBundleDialog", AcceptedSelfCheck)
     monkeypatch.setattr(window, "run_local_self_check", lambda: calls.append("run"))
 
     window.open_support_bundle()
@@ -5955,7 +5973,9 @@ def test_advanced_sync_settings_exposes_optional_performance_assistant(
         captured["assistant_args"] = args
         captured["assistant_kwargs"] = kwargs
 
-    monkeypatch.setattr(app_module, "apply_performance_assistant", run_assistant)
+    monkeypatch.setattr(
+        session_actions_controller_module, "apply_performance_assistant", run_assistant
+    )
 
     window.open_session_preferences("sync")
     dialog = captured["dialog"]
@@ -6058,7 +6078,9 @@ def test_check_alerts_requires_session_and_tray_preferences(
 
     ticks = iter((100.0, 110.0))
     monkeypatch.setattr(app_module.time, "monotonic", lambda: next(ticks))
-    monkeypatch.setattr(app_module, "quiet_hours_active", lambda *_args, **_kwargs: quiet)
+    monkeypatch.setattr(
+        snapshot_controller_module, "quiet_hours_active", lambda *_args, **_kwargs: quiet
+    )
     messages = []
     logs = []
 
@@ -6083,7 +6105,7 @@ def test_check_alerts_requires_session_and_tray_preferences(
         daemon=True,
         sync=[{"identifier": "exact-id", "name": "Exact session"}],
     )
-    monkeypatch.setattr(app_module, "classify", lambda *_args: ("error", "Failed"))
+    monkeypatch.setattr(snapshot_controller_module, "classify", lambda *_args: ("error", "Failed"))
     monkeypatch.setattr(
         insights,
         "state_transitions",
@@ -6565,8 +6587,10 @@ def test_main_self_test_writes_result_and_returns_explicit_status(
 
 
 @pytest.mark.parametrize("primary", [False, True])
-def test_main_forwards_launch_request_or_opens_primary_window(monkeypatch, primary):
+def test_main_forwards_launch_request_or_opens_primary_window(monkeypatch, primary, tmp_path):
     events = []
+    settings_file = tmp_path / "settings.json"
+    settings_file.write_text("{}", encoding="utf-8")
 
     class FakeSignal:
         def connect(self, callback):
@@ -6613,9 +6637,23 @@ def test_main_forwards_launch_request_or_opens_primary_window(monkeypatch, prima
     monkeypatch.setattr(instance_lifecycle, "SingleInstanceBroker", FakeBroker)
     monkeypatch.setattr(app_module, "MainWindow", FakeWindow)
     monkeypatch.setattr(app_module.sys, "platform", "linux")
+    monkeypatch.setattr(app_module, "settings_path", lambda: settings_file)
+    monkeypatch.setattr(app_module, "migrate_legacy_profile", lambda: events.append("profile"))
+    monkeypatch.setattr(
+        app_module, "migrate_settings_file", lambda _path: events.append("settings")
+    )
+    monkeypatch.setattr(
+        app_module, "migrate_history_database", lambda _path: events.append("history")
+    )
 
     assert app_module.main() == (7 if primary else 0)
     assert ("broker", {"command": "open_session", "session_id": "exact-id"}) in events
+    migrations = [
+        event
+        for event in events
+        if isinstance(event, str) and event in {"profile", "settings", "history"}
+    ]
+    assert migrations == (["profile", "settings", "history"] if primary else [])
     assert (
         ("window", False) in events
         if primary
@@ -6680,6 +6718,9 @@ def test_main_focus_command_does_not_forward_launch_request_and_hooks_power_moni
     monkeypatch.setattr(app_module, "QApplication", FakeApplication)
     monkeypatch.setattr(instance_lifecycle, "SingleInstanceBroker", FakeBroker)
     monkeypatch.setattr(app_module, "MainWindow", FakeWindow)
+    monkeypatch.setattr(app_module, "settings_path", lambda: Path("missing-settings.json"))
+    monkeypatch.setattr(app_module, "migrate_legacy_profile", lambda: ())
+    monkeypatch.setattr(app_module, "migrate_history_database", lambda _path: None)
     monitor = {
         "none": None,
         "without_stop": SimpleNamespace(),
@@ -6800,7 +6841,9 @@ def test_portable_import_cancelled_preview_makes_no_changes(tmp_path, window, mo
         "getOpenFileName",
         lambda *_args: (str(bundle_path), "JSON (*.json)"),
     )
-    monkeypatch.setattr(app_module, "PortableImportPreviewDialog", lambda *_args: Preview())
+    monkeypatch.setattr(
+        settings_bundle_controller_module, "PortableImportPreviewDialog", lambda *_args: Preview()
+    )
     monkeypatch.setattr(QMessageBox, "information", lambda *args: messages.append(args))
 
     window.import_portable_bundle()
@@ -6833,7 +6876,9 @@ def test_portable_import_reports_empty_selection_without_writing(tmp_path, windo
         "getOpenFileName",
         lambda *_args: (str(bundle_path), "JSON (*.json)"),
     )
-    monkeypatch.setattr(app_module, "PortableImportPreviewDialog", lambda *_args: Preview())
+    monkeypatch.setattr(
+        settings_bundle_controller_module, "PortableImportPreviewDialog", lambda *_args: Preview()
+    )
     monkeypatch.setattr(QMessageBox, "information", lambda *args: messages.append(args[2]))
 
     window.import_portable_bundle()
@@ -6871,7 +6916,9 @@ def test_portable_import_stops_if_profiles_change_after_preview(tmp_path, window
         "getOpenFileName",
         lambda *_args: (str(bundle_path), "JSON (*.json)"),
     )
-    monkeypatch.setattr(app_module, "PortableImportPreviewDialog", lambda *_args: Preview())
+    monkeypatch.setattr(
+        settings_bundle_controller_module, "PortableImportPreviewDialog", lambda *_args: Preview()
+    )
 
     def change_profiles_then_confirm(*_args, **_kwargs):
         ConnectionProfileStore(profile_path).create(
@@ -6987,7 +7034,7 @@ def test_portable_export_reports_bundle_validation_failure(tmp_path, window, mon
     )
     monkeypatch.setattr(QMessageBox, "question", lambda *_args: QMessageBox.StandardButton.No)
     monkeypatch.setattr(
-        app_module,
+        settings_bundle_controller_module,
         "build_bundle",
         lambda *_args, **_kwargs: SimpleNamespace(valid=False, warnings=("invalid data",)),
     )
@@ -7110,7 +7157,7 @@ def test_diagnostics_escape_untrusted_finding_text_and_render_help_link(window, 
         command_durations={},
         resource_observed_at=None,
     )
-    monkeypatch.setattr(app_module, "diagnose_sessions", lambda _context: report)
+    monkeypatch.setattr(diagnostics_controller_module, "diagnose_sessions", lambda _context: report)
 
     window.update_diagnostics(snapshot)
 
@@ -7172,8 +7219,10 @@ def test_diagnostics_render_fresh_session_health_transitions(window, monkeypatch
         resource_observed_at=observed_at,
     )
     observations = []
-    monkeypatch.setattr(app_module, "from_legacy_session", lambda *_args, **_kwargs: session)
-    monkeypatch.setattr(app_module, "diagnose_sessions", lambda _context: report)
+    monkeypatch.setattr(
+        diagnostics_controller_module, "from_session_dict", lambda *_args, **_kwargs: session
+    )
+    monkeypatch.setattr(diagnostics_controller_module, "diagnose_sessions", lambda _context: report)
     monkeypatch.setattr(
         window.health_tracker,
         "observe",
@@ -7209,10 +7258,14 @@ def test_portable_import_cancel_and_preview_rejection_leave_files_untouched(
         app_module.QFileDialog, "getOpenFileName", lambda *_args: (str(source), "JSON")
     )
     monkeypatch.setattr(
-        app_module, "load_bundle", lambda _payload: SimpleNamespace(valid=True, data={"items": {}})
+        settings_bundle_controller_module,
+        "load_bundle",
+        lambda _payload: SimpleNamespace(valid=True, data={"items": {}}),
     )
     monkeypatch.setattr(
-        app_module, "PortableImportPreviewDialog", lambda *_args: SimpleNamespace(exec=lambda: 0)
+        settings_bundle_controller_module,
+        "PortableImportPreviewDialog",
+        lambda *_args: SimpleNamespace(exec=lambda: 0),
     )
     monkeypatch.setattr(QMessageBox, "warning", lambda *args: warnings.append((args[1], args[2])))
     monkeypatch.setattr(QMessageBox, "information", lambda *args: warnings.append(args[2]))
@@ -7249,14 +7302,14 @@ def test_portable_import_with_no_selections_does_not_write_any_files(tmp_path, w
         app_module.QFileDialog, "getOpenFileName", lambda *_args: (str(source), "JSON")
     )
     monkeypatch.setattr(
-        app_module,
+        settings_bundle_controller_module,
         "load_bundle",
         lambda _payload: SimpleNamespace(
             valid=True,
             data={"items": {"preferences": {}, "connection_profiles": [], "ignore_presets": []}},
         ),
     )
-    monkeypatch.setattr(app_module, "PortableImportPreviewDialog", Preview)
+    monkeypatch.setattr(settings_bundle_controller_module, "PortableImportPreviewDialog", Preview)
     monkeypatch.setattr(QMessageBox, "information", lambda *args: messages.append(args[2]))
     monkeypatch.setattr(QMessageBox, "warning", lambda *args: pytest.fail(args[2]))
 
@@ -7295,7 +7348,7 @@ def test_portable_import_confirmation_cancel_keeps_preferences_unchanged(
         app_module.QFileDialog, "getOpenFileName", lambda *_args: (str(source), "JSON")
     )
     monkeypatch.setattr(
-        app_module,
+        settings_bundle_controller_module,
         "load_bundle",
         lambda _payload: SimpleNamespace(
             valid=True,
@@ -7308,8 +7361,10 @@ def test_portable_import_confirmation_cancel_keeps_preferences_unchanged(
             },
         ),
     )
-    monkeypatch.setattr(app_module, "PortableImportPreviewDialog", Preview)
-    monkeypatch.setattr(app_module, "selected_preferences", lambda *_args: {"theme": "dark"})
+    monkeypatch.setattr(settings_bundle_controller_module, "PortableImportPreviewDialog", Preview)
+    monkeypatch.setattr(
+        settings_bundle_controller_module, "selected_preferences", lambda *_args: {"theme": "dark"}
+    )
     monkeypatch.setattr(
         QMessageBox,
         "question",
@@ -7404,7 +7459,9 @@ def test_daemon_stop_never_runs_without_both_confirmations(
             pytest.fail("Rejected confirmation must not consent to the stop plan")
 
     preview_texts = []
-    monkeypatch.setattr(app_module, "MutagenClient", lambda *_args, **_kwargs: Client())
+    monkeypatch.setattr(
+        command_controller_module, "MutagenClient", lambda *_args, **_kwargs: Client()
+    )
     monkeypatch.setattr(
         QMessageBox,
         "question",
@@ -7450,7 +7507,9 @@ def test_bulk_action_registration_prompt_scopes_impact_and_honors_cancel(window,
             pytest.fail("Registration must not be consented after Cancel")
 
     questions = []
-    monkeypatch.setattr(app_module, "MutagenClient", lambda *_args, **_kwargs: Client())
+    monkeypatch.setattr(
+        command_controller_module, "MutagenClient", lambda *_args, **_kwargs: Client()
+    )
     monkeypatch.setattr(
         QMessageBox,
         "question",
@@ -7507,7 +7566,7 @@ def test_endpoint_details_render_forwarding_capability_and_last_error(window, mo
     window.snapshot = SimpleNamespace(daemon=True, sync=[], forward=[session])
     window.endpoint_combo.addItem("Forward test", ("forward", "forward-exact-1"))
     window.endpoint_combo.setCurrentIndex(window.endpoint_combo.count() - 1)
-    monkeypatch.setattr(app_module, "inspect_session", lambda *_args: data)
+    monkeypatch.setattr(servers_endpoints_controller_module, "inspect_session", lambda *_args: data)
 
     window.update_endpoint_details()
 
@@ -7939,7 +7998,7 @@ def test_export_monitor_png_handles_cancel_failure_and_success(window, monkeypat
         def save(self, _path, _format):
             return next(save_results)
 
-    monkeypatch.setattr(app_module, "QPixmap", Image)
+    monkeypatch.setattr(monitoring_controller_module, "QPixmap", Image)
     errors = []
     logs = []
     monkeypatch.setattr(window, "report_error", errors.append)
@@ -8068,7 +8127,8 @@ def test_health_network_monitor_handles_optional_backend_states(monkeypatch, sce
         assert fake_window._health_network_reachability == "online"
         assert connects == [fake_window._health_network_changed]
     else:
-        assert not hasattr(fake_window, "_health_network_information")
+        assert fake_window._health_network_information is None
+        assert fake_window._health_network_reachability is None
 
 
 @pytest.mark.parametrize("verified", [True, False])
@@ -8111,22 +8171,26 @@ def test_sync_replacement_migrates_verified_provenance_preferences_and_favorite(
         lambda *args, **kwargs: finishes.append((args, kwargs)),
     )
     monkeypatch.setattr(
-        app_module,
+        session_actions_controller_module,
         "extract_sync_configuration",
         lambda _session: {"mode": "two-way-safe"},
     )
     new_arguments = ("sync", "create", "--mode=one-way-safe", "source", "target")
     monkeypatch.setattr(
-        app_module, "render_sync_replacement_arguments", lambda *_args: new_arguments
+        session_actions_controller_module,
+        "render_sync_replacement_arguments",
+        lambda *_args: new_arguments,
     )
-    monkeypatch.setattr(app_module, "from_legacy_session", lambda *_args, **_kwargs: object())
     monkeypatch.setattr(
-        app_module,
+        session_actions_controller_module, "from_session_dict", lambda *_args, **_kwargs: object()
+    )
+    monkeypatch.setattr(
+        session_actions_controller_module,
         "validate_native_command_snapshot",
         lambda *_args, **_kwargs: SimpleNamespace(snapshot_inputs_complete=True),
     )
     monkeypatch.setattr(
-        app_module,
+        session_actions_controller_module,
         "build_reconfiguration_preview",
         lambda *_args, **_kwargs: SimpleNamespace(
             source_sha256="source-hash",
@@ -8147,14 +8211,16 @@ def test_sync_replacement_migrates_verified_provenance_preferences_and_favorite(
         recovery_uncertain=not verified,
     )
     monkeypatch.setattr(
-        app_module,
+        session_actions_controller_module,
         "replace_non_project_mutagen_session",
         lambda *_args, **_kwargs: receipt,
     )
     logs = []
     saved_settings = []
     monkeypatch.setattr(
-        app_module, "write_settings", lambda data: saved_settings.append(data.copy())
+        session_actions_controller_module,
+        "write_settings",
+        lambda data: saved_settings.append(data.copy()),
     )
     monkeypatch.setattr(window, "add_log", logs.append)
     monkeypatch.setattr(window, "report_error", lambda message: pytest.fail(message))

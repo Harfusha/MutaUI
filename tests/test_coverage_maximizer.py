@@ -11,6 +11,8 @@ import pytest
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 import app as app_module
+import mutaui.ui.controllers.settings_bundle_controller as settings_bundle_controller_module
+import mutaui.ui.formatters as formatters_module
 from connection_profiles import (
     ConnectionProfile,
     ConnectionProfileStore,
@@ -28,10 +30,6 @@ from mutaui.ui.global_config_editor import (
     load_global_config,
     preview_global_config,
 )
-from mutaui.ui.settings_migration import (
-    migrate_local_settings,
-    rollback_local_settings_migration,
-)
 from portable_bundle import _sanitize_records
 
 
@@ -40,77 +38,7 @@ def _get_app() -> QApplication:
 
 
 # -----------------------------------------------------------------------------
-# 1. settings_migration.py coverage
-# -----------------------------------------------------------------------------
-def test_settings_migration_error_and_cancellation(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    _get_app()
-    dummy_window = SimpleNamespace()
-    warned: list[str] = []
-    informed: list[str] = []
-
-    monkeypatch.setattr(
-        "mutaui.ui.settings_migration.QMessageBox.warning",
-        lambda *args: warned.append(str(args[-1])),
-    )
-    monkeypatch.setattr(
-        "mutaui.ui.settings_migration.QMessageBox.information",
-        lambda *args: informed.append(str(args[-1])),
-    )
-
-    # 1.1 migrate_local_settings OSError branch
-    def fail_migrate(_path: Any) -> Any:
-        raise OSError("Disk write failed")
-
-    monkeypatch.setattr("mutaui.ui.settings_migration.migrate_settings_file", fail_migrate)
-    migrate_local_settings(dummy_window, tmp_path / "settings.json")
-    assert any("Disk write failed" in w for w in warned)
-
-    # 1.2 migrate_local_settings without backup_path
-    monkeypatch.setattr(
-        "mutaui.ui.settings_migration.migrate_settings_file",
-        lambda _p: SimpleNamespace(message="Migrated successfully", backup_path=None),
-    )
-    migrate_local_settings(dummy_window, tmp_path / "settings.json")
-    assert any("Migrated successfully" in i for i in informed)
-
-    # 1.3 rollback cancelled at file picker
-    monkeypatch.setattr(
-        "mutaui.ui.settings_migration.QFileDialog.getOpenFileName",
-        lambda *a, **k: ("", ""),
-    )
-    rollback_local_settings_migration(dummy_window, tmp_path / "settings.json")
-
-    # 1.4 rollback cancelled at question prompt
-    monkeypatch.setattr(
-        "mutaui.ui.settings_migration.QFileDialog.getOpenFileName",
-        lambda *a, **k: (str(tmp_path / "backup.bak"), "Backups"),
-    )
-    from PySide6.QtWidgets import QMessageBox
-
-    monkeypatch.setattr(
-        "mutaui.ui.settings_migration.QMessageBox.question",
-        lambda *a, **k: QMessageBox.StandardButton.Cancel,
-    )
-    rollback_local_settings_migration(dummy_window, tmp_path / "settings.json")
-
-    # 1.5 rollback raising OSError
-    monkeypatch.setattr(
-        "mutaui.ui.settings_migration.QMessageBox.question",
-        lambda *a, **k: QMessageBox.StandardButton.Yes,
-    )
-
-    def fail_rollback(_p: Any, _b: Any) -> Any:
-        raise OSError("Permission denied restoring backup")
-
-    monkeypatch.setattr("mutaui.ui.settings_migration.rollback_settings_migration", fail_rollback)
-    rollback_local_settings_migration(dummy_window, tmp_path / "settings.json")
-    assert any("Permission denied restoring backup" in w for w in warned)
-
-
-# -----------------------------------------------------------------------------
-# 2. global_config_editor.py coverage
+# 1. global_config_editor.py coverage
 # -----------------------------------------------------------------------------
 def test_global_config_editor_branches(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     _get_app()
@@ -259,7 +187,10 @@ def test_settings_bundle_controller_branches(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     _get_app()
-    monkeypatch.setattr(app_module, "settings_path", lambda: tmp_path / "settings.json")
+    monkeypatch.setattr(
+        settings_bundle_controller_module, "settings_path", lambda: tmp_path / "settings.json"
+    )
+    monkeypatch.setattr(formatters_module, "settings_path", lambda: tmp_path / "settings.json")
     monkeypatch.setattr(app_module.QTimer, "singleShot", lambda *_args: None)
     window = app_module.MainWindow(demo=True)
     window.set_page(5)
@@ -291,7 +222,7 @@ def test_settings_bundle_controller_branches(
         raise IgnorePresetError("Corrupt preset JSON")
 
     monkeypatch.setattr(
-        app_module,
+        settings_bundle_controller_module,
         "IgnorePresetManagerDialog",
         fail_preset_dialog,
     )
@@ -300,7 +231,7 @@ def test_settings_bundle_controller_branches(
 
     # 3.3 manage_connection_profiles with invalid store
     monkeypatch.setattr(
-        app_module,
+        settings_bundle_controller_module,
         "load_profile_store",
         lambda _p: SimpleNamespace(valid=False, warnings=["Schema version invalid"]),
     )
@@ -310,7 +241,7 @@ def test_settings_bundle_controller_branches(
     # 3.4 manage_ssh_profiles
     exec_called = []
     monkeypatch.setattr(
-        app_module,
+        settings_bundle_controller_module,
         "SSHProfileManagerDialog",
         lambda _w: SimpleNamespace(exec=lambda: exec_called.append(True)),
     )
@@ -321,7 +252,7 @@ def test_settings_bundle_controller_branches(
     def fail_write(_conf: Any) -> None:
         raise OSError("Read-only file system")
 
-    monkeypatch.setattr(app_module, "write_settings", fail_write)
+    monkeypatch.setattr(settings_bundle_controller_module, "write_settings", fail_write)
     window.binary_edit.setText("")
     window.save_settings()
     assert any("Read-only file system" in c for c in criticals)

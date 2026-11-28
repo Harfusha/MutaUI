@@ -13,6 +13,8 @@ from types import SimpleNamespace
 import pytest
 
 import app as app_module
+import mutaui.ui.controllers.onboarding_controller as onboarding_controller_module
+import mutaui.ui.controllers.pages_controller as pages_controller_module
 
 
 class TextRecorder:
@@ -41,11 +43,15 @@ def test_onboarding_cli_picker_cancel_invalid_and_valid(monkeypatch: pytest.Monk
         lambda *_args: (selected[0], ""),
     )
     monkeypatch.setattr(
-        app_module,
+        onboarding_controller_module,
         "MutagenClient",
         lambda path: SimpleNamespace(binary="" if path == "invalid" else path),
     )
-    monkeypatch.setattr(app_module, "set_localized_text", lambda target, text: target.setText(text))
+    monkeypatch.setattr(
+        onboarding_controller_module,
+        "set_localized_text",
+        lambda target, text: target.setText(text),
+    )
 
     app_module.MainWindow.choose_onboarding_cli(dialog)
     assert dialog._onboarding_pending_client is None
@@ -75,7 +81,11 @@ def test_onboarding_cli_and_local_smoke_refuse_missing_binary(
         submit=lambda func, callback, **kwargs: queued.append((func, callback, kwargs)),
         show_onboarding_cli_result=lambda _result: None,
     )
-    monkeypatch.setattr(app_module, "set_localized_text", lambda target, text: target.setText(text))
+    monkeypatch.setattr(
+        onboarding_controller_module,
+        "set_localized_text",
+        lambda target, text: target.setText(text),
+    )
 
     app_module.MainWindow.check_onboarding_cli(dialog)
     app_module.MainWindow.run_onboarding_local_test(dialog)
@@ -114,7 +124,7 @@ def test_onboarding_completion_updates_and_rolls_back_settings(
 ) -> None:
     written: list[dict[str, object]] = []
     monkeypatch.setattr(
-        app_module,
+        onboarding_controller_module,
         "write_settings",
         lambda conf: written.append(dict(conf)),
     )
@@ -156,7 +166,7 @@ def test_onboarding_completion_updates_and_rolls_back_settings(
     def fail_save(_conf: object) -> None:
         raise OSError("read-only profile")
 
-    monkeypatch.setattr(app_module, "write_settings", fail_save)
+    monkeypatch.setattr(onboarding_controller_module, "write_settings", fail_save)
     failed_dialog = SimpleNamespace(
         conf={"onboarding_completed": False, "check_updates_on_startup": False},
         _onboarding_pending_client=None,
@@ -188,7 +198,9 @@ def test_log_tail_picker_cancel_selection_and_render_coalescing(
     )
     monkeypatch.setattr(app_module.QFileDialog, "getOpenFileName", lambda *_args: (selected[0], ""))
     monkeypatch.setattr(
-        app_module, "FileTail", lambda path, **kwargs: SimpleNamespace(path=path, **kwargs)
+        pages_controller_module,
+        "FileTail",
+        lambda path, **kwargs: SimpleNamespace(path=path, **kwargs),
     )
     app_module.MainWindow.choose_tail_file(dialog)
     assert dialog.tail_file is None

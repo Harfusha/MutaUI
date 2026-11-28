@@ -37,9 +37,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from insights import AlertEngine
 from log_stream import FileTail
 from mutagen_client import classify
+from mutaui.services.alert_engine import AlertEngine
 from mutaui.ui.formatters import write_settings
 from mutaui.ui.localization import (
     _LOCALIZED_ITEM_ROLE,
@@ -211,8 +211,7 @@ class PagesMixin:
             "errors": "Issues",
         }
         state_sets = {"running": {"active", "busy"}, "paused": {"paused"}, "errors": {"error"}}
-        menu_cls = getattr(sys.modules.get("app"), "QMenu", QMenu)
-        menu = menu_cls(self)
+        menu = QMenu(self)
         for kind, title in (("sync", "Sync"), ("forward", "Forwarding")):
             sessions = sessions_by_kind[kind]
             wanted = state_sets.get(metric_key)

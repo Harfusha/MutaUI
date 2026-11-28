@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from mutaui.adapters.cli_executor import LegacyMutagenExecutor
-from mutaui.adapters.mutagen_snapshot import from_legacy_session
+from mutaui.adapters.cli_executor import MutagenCliExecutor
+from mutaui.adapters.mutagen_snapshot import from_session_dict
 from mutaui.domain.models import SessionConfiguration, SessionIdentity, _freeze
 
 FIXTURE = Path(__file__).parent / "fixtures" / "mutagen_sync.json"
@@ -18,7 +18,7 @@ def test_golden_sync_snapshot_preserves_orientation_and_unknown_fields():
     native = json.loads(FIXTURE.read_text(encoding="utf-8"))
     measured_at = datetime(2026, 11, 12, tzinfo=UTC)
 
-    snapshot = from_legacy_session("sync", native, measured_at=measured_at)
+    snapshot = from_session_dict("sync", native, measured_at=measured_at)
 
     assert snapshot.identity.identifier == "sync-golden-001"
     assert snapshot.identity.name == "duplicate names are allowed"
@@ -34,7 +34,7 @@ def test_snapshot_maps_string_protocols_from_current_mutagen_cli():
     native["alpha"]["protocol"] = "local"
     native["beta"]["protocol"] = "ssh"
 
-    snapshot = from_legacy_session("sync", native, measured_at=datetime.now(UTC))
+    snapshot = from_session_dict("sync", native, measured_at=datetime.now(UTC))
 
     assert snapshot.alpha_or_source.kind == "local"
     assert snapshot.beta_or_destination.kind == "ssh"
@@ -45,12 +45,12 @@ def test_snapshot_ids_must_exist_but_names_need_not_be_unique():
     native.pop("identifier")
 
     with pytest.raises(ValueError, match="identifier"):
-        from_legacy_session("sync", native, measured_at=datetime.now(UTC))
+        from_session_dict("sync", native, measured_at=datetime.now(UTC))
 
 
 def test_snapshot_is_frozen_and_native_mapping_is_read_only():
     native = json.loads(FIXTURE.read_text(encoding="utf-8"))
-    snapshot = from_legacy_session("sync", native, measured_at=datetime.now(UTC))
+    snapshot = from_session_dict("sync", native, measured_at=datetime.now(UTC))
 
     with pytest.raises((AttributeError, TypeError)):
         snapshot.identity.identifier = "other"  # type: ignore[misc]
@@ -63,7 +63,7 @@ def test_snapshot_is_frozen_and_native_mapping_is_read_only():
 def test_forward_adapter_keeps_source_destination_orientation():
     native = json.loads(FORWARD_FIXTURE.read_text(encoding="utf-8"))
 
-    snapshot = from_legacy_session("forward", native, measured_at=datetime.now(UTC))
+    snapshot = from_session_dict("forward", native, measured_at=datetime.now(UTC))
 
     assert snapshot.identity.identifier == "forward-exact-id"
     assert snapshot.alpha_or_source.spec == "/local"
@@ -75,7 +75,7 @@ def test_adapter_rejects_invalid_label_shapes():
     native["labels"] = {"bad": 3}
 
     with pytest.raises(ValueError, match="labels"):
-        from_legacy_session("sync", native, measured_at=datetime.now(UTC))
+        from_session_dict("sync", native, measured_at=datetime.now(UTC))
 
 
 def test_recursive_freezer_handles_mappings_sequences_sets_and_scalars():
@@ -111,7 +111,7 @@ def test_legacy_cli_adapter_keeps_argument_boundaries_and_options():
             return "native output"
 
     client = FakeClient()
-    executor = LegacyMutagenExecutor(client, clock=lambda: 10.0)
+    executor = MutagenCliExecutor(client, clock=lambda: 10.0)
 
     result = executor.run(["sync", "pause", "session id"], timeout_seconds=7, readonly=False)
 

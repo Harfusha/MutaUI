@@ -27,9 +27,6 @@ class MutagenClientProtocol(Protocol):
     def command(self, args: list[str], *, timeout: int = 35, readonly: bool = False) -> str: ...
 
 
-LegacyMutagenClient = MutagenClientProtocol
-
-
 class MutagenCliExecutor:
     """Wrap the Mutagen CLI client without changing command or error behavior."""
 
@@ -49,6 +46,3 @@ class MutagenCliExecutor:
         stdout = self._client.command(list(arguments), timeout=timeout_seconds, readonly=readonly)
         elapsed = max(0.0, self._clock() - started)
         return CommandResult(arguments, 0, stdout, "", elapsed)
-
-
-LegacyMutagenExecutor = MutagenCliExecutor

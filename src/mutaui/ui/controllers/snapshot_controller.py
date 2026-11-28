@@ -77,27 +77,14 @@ class SnapshotLifecycleMixin:
         self._refresh_generation += 1
         generation = self._refresh_generation
         self._poll_started_at = time.monotonic()
-        app_mod = sys.modules.get("app")
-        mutagen_client_cls = (
-            getattr(app_mod, "MutagenClient", MutagenClient)
-            if app_mod is not None
-            and getattr(app_mod, "MutagenClient", MutagenClient) is not MutagenClient
-            else MutagenClient
-        )
-        read_registration_fn = (
-            getattr(app_mod, "read_registration", read_registration)
-            if app_mod is not None
-            and getattr(app_mod, "read_registration", read_registration) is not read_registration
-            else read_registration
-        )
         binary = self.client.binary
-        client = mutagen_client_cls(binary)
+        client = MutagenClient(binary)
         cached_version, cache_at, cache_binary = self._version_cache
         version_valid = cache_binary == binary and time.monotonic() - cache_at < 600
 
         def work() -> Snapshot:
             snap = Snapshot(binary=client.binary)
-            snap.registration, snap.registration_command = read_registration_fn(client.binary)
+            snap.registration, snap.registration_command = read_registration(client.binary)
             if not client.binary:
                 snap.daemon = False
                 snap.daemon_state = "unconfigured"

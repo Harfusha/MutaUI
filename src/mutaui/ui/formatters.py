@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from html import escape as html_escape
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QFrame, QWidget
@@ -19,11 +19,6 @@ from settings import write_settings as save_settings_file
 
 
 def get_settings_path() -> Path:
-    import sys
-
-    app_mod = sys.modules.get("app")
-    if app_mod is not None and hasattr(app_mod, "settings_path"):
-        return Path(app_mod.settings_path())
     return settings_path()
 
 
@@ -32,11 +27,6 @@ def read_settings() -> dict[str, Any]:
 
 
 def get_active_language() -> str:
-    import sys
-
-    app_mod = sys.modules.get("app")
-    if app_mod is not None and hasattr(app_mod, "active_language"):
-        return cast(str, app_mod.active_language())
     return active_language()
 
 
@@ -55,16 +45,6 @@ def settings_warning_message(warnings: tuple[str, ...]) -> str | None:
 
 
 def write_settings(data: dict[str, Any]) -> None:
-    import sys
-
-    app_mod = sys.modules.get("app")
-    if (
-        app_mod is not None
-        and hasattr(app_mod, "write_settings")
-        and app_mod.write_settings is not write_settings
-    ):
-        app_mod.write_settings(data)
-        return
     save_settings_file(get_settings_path(), data)
 
 

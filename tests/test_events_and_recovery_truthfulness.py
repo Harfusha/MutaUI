@@ -355,7 +355,7 @@ def test_m27_export_metrics_runs_via_worker_submission(
 
 def test_m28_resource_alerts_visible_in_app_even_during_quiet_hours(tmp_path: Path):
     """M28: Exceeded CPU/RAM limits remain visible in UI runtime labels even when notifications silenced."""
-    from src.mutaui.services.alert_engine import AlertEngine
+    from mutaui.services.alert_engine import AlertEngine
 
     class FakeHost(MonitoringMixin):
         def __init__(self):
@@ -402,7 +402,7 @@ def test_m29_portable_import_rolls_back_all_files_on_later_step_failure(
     """M29: If save_settings_file fails during portable import, ignore and profile stores are rolled back."""
     from PySide6.QtWidgets import QMessageBox
 
-    import src.mutaui.ui.controllers.settings_bundle_controller as sbc
+    import mutaui.ui.controllers.settings_bundle_controller as sbc
 
     profile_file = tmp_path / "profiles.json"
     ignore_file = tmp_path / "ignore-presets.json"

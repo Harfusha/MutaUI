@@ -41,5 +41,10 @@ def page(self):
 
 
 def test_production_app_has_no_detectable_layout_mixups():
-    source = (Path(__file__).resolve().parent.parent / "app.py").read_text(encoding="utf-8")
-    assert find_qt_layout_misuses(source) == []
+    root = Path(__file__).resolve().parent.parent
+    for module in (
+        "src/mutaui/ui/main_window.py",
+        "src/mutaui/ui/controllers/pages_controller.py",
+    ):
+        source = (root / module).read_text(encoding="utf-8")
+        assert find_qt_layout_misuses(source) == []

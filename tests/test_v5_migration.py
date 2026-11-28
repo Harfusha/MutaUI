@@ -24,6 +24,7 @@ def test_v4_remote_schema_migrates_without_data_loss(tmp_path):
     result = store.query_remote("user@server:22", hours=1, now=1010)
     assert result and result[0]["cpu"] == 20
     assert result[0]["root_total"] is None
+    assert store.db.execute("PRAGMA user_version").fetchone()[0] == 5
     store.add_remote(
         "user@server:22",
         1001,

@@ -3,7 +3,7 @@ set -euo pipefail
 
 APP_BUNDLE="${1:-dist-platform/MutagenControl}"
 OUTPUT_DIR="${2:-dist}"
-VERSION="${MUTAUI_VERSION:-9.2.0}"
+VERSION="${MUTAUI_VERSION:?MUTAUI_VERSION must be set from the project version}"
 VERSION="${VERSION#v}"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 APP_BUNDLE="$(cd "$ROOT/$APP_BUNDLE" && pwd)"

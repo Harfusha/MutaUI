@@ -330,7 +330,6 @@ def test_ssh_manager_lists_aliases_without_running_ssh(tmp_path, monkeypatch):
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     pytest.importorskip("PySide6.QtWidgets")
     app_module = pytest.importorskip("app")
-    ssh_dialog_module = pytest.importorskip("mutaui.ui.ssh_profile_dialog")
     from PySide6.QtCore import QCoreApplication, QEvent
 
     ssh_dialog_module = pytest.importorskip("mutaui.ui.ssh_profile_manager")

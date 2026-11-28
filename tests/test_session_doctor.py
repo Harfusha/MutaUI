@@ -3,7 +3,7 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from mutaui.adapters.mutagen_snapshot import from_legacy_session
+from mutaui.adapters.mutagen_snapshot import from_session_dict
 from mutaui.services.session_doctor import (
     SessionDoctorContext,
     _error_code,
@@ -22,7 +22,7 @@ def _context(*rows: tuple[str, dict], **changes: object) -> SessionDoctorContext
     sync_at = changes.pop("sync_observed_at", NOW)
     forward_at = changes.pop("forward_observed_at", NOW)
     snapshots = tuple(
-        from_legacy_session(kind, row, measured_at=sync_at if kind == "sync" else forward_at)
+        from_session_dict(kind, row, measured_at=sync_at if kind == "sync" else forward_at)
         for kind, row in rows
     )
     values: dict[str, object] = {

@@ -58,20 +58,20 @@ def test_settings_path_darwin_and_linux_branches(
     darwin_primary.write_text("{}", encoding="utf-8")
     assert settings_path() == darwin_primary
 
-    # 2. darwin fallback to XDG config
+    # 2. XDG remains a migration source, never the active write location.
     darwin_primary.unlink()
     xdg_cfg = tmp_path / "xdg_config"
     monkeypatch.setenv("XDG_CONFIG_HOME", str(xdg_cfg))
     darwin_xdg = xdg_cfg / "MutagenControl" / "settings.json"
     darwin_xdg.parent.mkdir(parents=True, exist_ok=True)
     darwin_xdg.write_text("{}", encoding="utf-8")
-    assert settings_path() == darwin_xdg
+    assert settings_path() == darwin_primary
 
     # 3. darwin defaults to primary when neither exists
     darwin_xdg.unlink()
     assert settings_path() == darwin_primary
 
-    # 4. linux primary does not exist, legacy_mutaui exists
+    # 4. Linux always selects the canonical XDG profile path.
     monkeypatch.setattr(sys, "platform", "linux")
     linux_home = tmp_path / "home_linux"
     monkeypatch.setattr(Path, "home", lambda: linux_home)
@@ -79,13 +79,13 @@ def test_settings_path_darwin_and_linux_branches(
     legacy_mutaui = linux_home / ".mutaui" / "settings.json"
     legacy_mutaui.parent.mkdir(parents=True, exist_ok=True)
     legacy_mutaui.write_text("{}", encoding="utf-8")
-    assert settings_path() == legacy_mutaui
+    assert settings_path() == linux_home / ".config" / "MutagenControl" / "settings.json"
 
     # 5. linux legacy_config in XDG exists
     legacy_config = linux_home / ".config" / "mutaui" / "settings.json"
     legacy_config.parent.mkdir(parents=True, exist_ok=True)
     legacy_config.write_text("{}", encoding="utf-8")
-    assert settings_path() == legacy_config
+    assert settings_path() == linux_home / ".config" / "MutagenControl" / "settings.json"
 
     # 6. linux neither legacy exists -> returns primary
     legacy_mutaui.unlink()
@@ -1388,7 +1388,6 @@ def test_coverage_gap_closers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
     ):
         store._save([prof])
 
-    # 4. SettingsBundleMixin branches
     from mutaui.ui.controllers.settings_bundle_controller import SettingsBundleMixin
 
     class DummyBundle(SettingsBundleMixin):
@@ -1397,14 +1396,6 @@ def test_coverage_gap_closers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
             self.action_planner = None
 
     db = DummyBundle()
-    with patch("mutaui.ui.settings_migration.migrate_local_settings") as mock_mig:
-        db.migrate_current_settings()
-        assert mock_mig.called
-
-    with patch("mutaui.ui.settings_migration.rollback_local_settings_migration") as mock_rb:
-        db.rollback_current_settings_migration()
-        assert mock_rb.called
-
     with patch(
         "mutaui.ui.controllers.settings_bundle_controller.SSHProfileManagerDialog"
     ) as mock_ssh_dlg:

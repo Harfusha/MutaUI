@@ -7,7 +7,7 @@ from typing import Any
 
 from PySide6.QtWidgets import QApplication
 
-from mutaui.adapters.mutagen_snapshot import from_legacy_session
+from mutaui.adapters.mutagen_snapshot import from_session_dict
 from mutaui.domain.models import DiagnosticIssue, SessionSnapshot
 from mutaui.services.session_doctor import (
     SessionDoctorReport,
@@ -30,7 +30,7 @@ def _dummy_session(
         "alpha": {"path": "C:\\repo", "connected": True},
         "beta": {"path": "/var/www", "host": "devbox", "connected": state != "Disconnected"},
     }
-    return from_legacy_session(
+    return from_session_dict(
         "sync",
         raw,
         measured_at=datetime.now(UTC),
@@ -223,7 +223,7 @@ def test_troubleshooter_dialog_halted_fallback_card() -> None:
         "alpha": {"path": "C:\\empty", "connected": True},
         "beta": {"path": "/var/empty", "connected": True},
     }
-    session = from_legacy_session("sync", raw, measured_at=datetime.now(UTC))
+    session = from_session_dict("sync", raw, measured_at=datetime.now(UTC))
     report = SessionDoctorReport(
         issues=(),
         authoritative=True,

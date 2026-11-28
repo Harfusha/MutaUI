@@ -38,12 +38,12 @@ from PySide6.QtWidgets import (
 )
 
 from async_recorder import AsyncRecorder
-from insights import AlertEngine
 from log_stream import FileTail, TrackedLogLines
 from monitoring import ForwardTrafficMeter, HistoryStore
 from mutagen_client import MutagenClient, ProcessSampler, Snapshot, example_snapshot
 from mutaui import __version__
 from mutaui.services.action_planner import ActionPlanner
+from mutaui.services.alert_engine import AlertEngine
 from mutaui.services.health_tracker import HealthTracker
 from mutaui.services.session_notification_gate import SessionNotificationGate
 from mutaui.services.session_provenance import SessionProvenanceStore

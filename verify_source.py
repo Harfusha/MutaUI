@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parent
 MODULES = (
     "app.py",
     "src/mutaui/ui/main_window.py",
+    "src/mutaui/ui/controllers/pages_controller.py",
     "mutagen_client.py",
     "monitoring.py",
     "async_recorder.py",
@@ -170,7 +171,15 @@ def verify() -> None:
             raise RuntimeError("Missing file: " + name)
     for name in MODULES:
         ast.parse((ROOT / name).read_text(encoding="utf-8"), filename=name)
-    mistakes = find_qt_layout_misuses((ROOT / "app.py").read_text(encoding="utf-8"))
+    layout_modules = (
+        "src/mutaui/ui/main_window.py",
+        "src/mutaui/ui/controllers/pages_controller.py",
+    )
+    mistakes = [
+        f"{name}:{issue}"
+        for name in layout_modules
+        for issue in find_qt_layout_misuses((ROOT / name).read_text(encoding="utf-8"))
+    ]
     if mistakes:
         raise RuntimeError("Invalid Qt layout usage:\n" + "\n".join(mistakes))
     project_version = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))[

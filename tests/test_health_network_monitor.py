@@ -143,7 +143,7 @@ def test_missing_qt_network_module_disables_monitor(monkeypatch):
 
 from types import SimpleNamespace
 
-from mutaui.ui.health_network_monitor import health_network_changed
+from mutaui.services.health_network_monitor import health_network_changed
 
 
 def test_network_reachability_change_resets_health_environment(monkeypatch):
@@ -155,7 +155,7 @@ def test_network_reachability_change_resets_health_environment(monkeypatch):
         _health_network_reachability=None,
         health_tracker=tracker,
     )
-    monkeypatch.setattr("mutaui.ui.health_network_monitor.time.monotonic", lambda: 12.5)
+    monkeypatch.setattr("mutaui.services.health_network_monitor.time.monotonic", lambda: 12.5)
 
     health_network_changed(window, "online")
     health_network_changed(window, "online")

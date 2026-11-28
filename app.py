@@ -14,7 +14,6 @@ import sys
 import tempfile  # noqa: F401
 import time
 import traceback  # noqa: F401
-import types
 from collections import deque
 from collections.abc import Callable, Iterable, Mapping, Sequence  # noqa: F401
 from contextlib import suppress  # noqa: F401
@@ -153,12 +152,13 @@ from ignore_presets import (  # noqa: F401
     path_aware_ignore_rule,
     preset_to_record,
 )
-from insights import AlertEngine, local_self_check, safe_diagnostic_report, session_log_report  # noqa: F401
+from insights import local_self_check, safe_diagnostic_report, session_log_report  # noqa: F401
 from log_stream import FileTail, TrackedLogLines
 from monitoring import (
     ForwardTrafficMeter,
     HistoryStore,
     Sample,  # noqa: F401
+    migrate_history_database,
     query_metrics_from_file,  # noqa: F401
     statistics_from_file,  # noqa: F401
 )
@@ -182,15 +182,16 @@ from mutagen_client import (
     validate_session_rows,  # noqa: F401
 )
 from mutaui import __version__ as APP_VERSION
-from mutaui.adapters.cli_executor import LegacyMutagenExecutor, MutagenCliExecutor  # noqa: F401
-from mutaui.adapters.mutagen_snapshot import from_legacy_session  # noqa: F401
-
-
-def from_session_dict(*args: Any, **kwargs: Any) -> Any:
-    return from_legacy_session(*args, **kwargs)
-
-
+from mutaui.adapters.cli_executor import MutagenCliExecutor  # noqa: F401
+from mutaui.adapters.mutagen_snapshot import from_session_dict  # noqa: F401
 from mutaui.services.action_planner import ACTION_SPECS, ActionPlanner, ActionRequest  # noqa: F401
+from mutaui.services.alert_engine import AlertEngine  # noqa: F401
+from mutaui.services.health_network_monitor import (
+    attach_health_network_monitor as attach_health_network_monitor_ui,  # noqa: F401
+)
+from mutaui.services.health_network_monitor import (
+    health_network_changed as apply_health_network_change,  # noqa: F401
+)
 from mutaui.services.health_tracker import (  # noqa: F401
     HealthObservation,
     HealthPolicy,
@@ -229,14 +230,10 @@ from mutaui.services.snapshot_status import (  # noqa: F401
     parse_mutagen_version_output,
 )
 from mutaui.services.update_checker import RELEASES_URL, UpdateCheckResult, check_for_update  # noqa: F401
-from mutaui.ui import global_config_editor, settings_migration  # noqa: F401
+from mutaui.ui import global_config_editor  # noqa: F401
 from mutaui.ui.conflict_inspector_dialog import ConflictInspectorDialog  # noqa: F401
 from mutaui.ui.connection_profiles_dialog import ConnectionProfilesDialog  # noqa: F401
 from mutaui.ui.formatters import read_settings  # noqa: F401
-from mutaui.ui.health_network_monitor import (
-    attach_health_network_monitor as attach_health_network_monitor_ui,  # noqa: F401
-)  # noqa: F401
-from mutaui.ui.health_network_monitor import health_network_changed as apply_health_network_change  # noqa: F401
 from mutaui.ui.ignore_rules import IgnorePresetManagerDialog  # noqa: F401
 from mutaui.ui.localization import (
     _LOCALIZED_ITEM_ROLE,  # noqa: F401
@@ -322,7 +319,13 @@ from portable_bundle import (  # noqa: F401
     selected_preferences,
 )
 from server_groups import group_servers, session_servers  # noqa: F401
-from settings import load_settings, settings_path  # noqa: F401
+from settings import (
+    SettingsValidationError,
+    load_settings,
+    migrate_legacy_profile,
+    migrate_settings_file,
+    settings_path,
+)  # noqa: F401
 from settings import write_settings as save_settings_file  # noqa: F401
 from sync_configuration import (
     SYNC_CONFIG_FIELDS,  # noqa: F401
@@ -335,21 +338,6 @@ from sync_profiles import AdaptivePolling
 
 configure_settings_path_provider(lambda: settings_path())
 
-from mutaui.ui.controllers import (
-    CommandExecutionMixin,
-    DiagnosticsMixin,
-    GlobalConfigMixin,
-    LoggingMixin,
-    MonitoringMixin,
-    OnboardingMixin,
-    PagesMixin,
-    ServersEndpointsMixin,
-    SessionActionsMixin,
-    SessionTableMixin,
-    SettingsBundleMixin,
-    SnapshotLifecycleMixin,
-    TrayMixin,
-)
 from mutaui.ui.formatters import (
     _czech_plural,
     field_format,
@@ -378,54 +366,7 @@ __all__ = [
     "field_format",
     "readable_record_lines",
     "session_detail_html",
-    "CommandExecutionMixin",
-    "DiagnosticsMixin",
-    "GlobalConfigMixin",
-    "LoggingMixin",
-    "MonitoringMixin",
-    "OnboardingMixin",
-    "PagesMixin",
-    "ServersEndpointsMixin",
-    "SessionActionsMixin",
-    "SessionTableMixin",
-    "SettingsBundleMixin",
-    "SnapshotLifecycleMixin",
-    "TrayMixin",
 ]
-
-_target_dict = sys.modules["app"].__dict__ if "app" in sys.modules else globals()
-if __name__ in ("__main__", "app") or "app" not in sys.modules:
-    for _mixin in (
-        DiagnosticsMixin,
-        MonitoringMixin,
-        ServersEndpointsMixin,
-        SessionActionsMixin,
-        PagesMixin,
-        OnboardingMixin,
-        SettingsBundleMixin,
-        TrayMixin,
-        SessionTableMixin,
-        CommandExecutionMixin,
-        SnapshotLifecycleMixin,
-        GlobalConfigMixin,
-        LoggingMixin,
-    ):
-        for _name, _attr in _mixin.__dict__.items():
-            if isinstance(_attr, types.FunctionType):
-                for _k, _v in _attr.__globals__.items():
-                    if _k not in _target_dict:
-                        _target_dict[_k] = _v
-                _rebound = types.FunctionType(
-                    _attr.__code__,
-                    _target_dict,
-                    _attr.__name__,
-                    _attr.__defaults__,
-                    _attr.__closure__,
-                )
-                _rebound.__kwdefaults__ = _attr.__kwdefaults__
-                _rebound.__annotations__ = getattr(_attr, "__annotations__", {})
-                _rebound.__doc__ = _attr.__doc__
-                setattr(MainWindow, _name, _rebound)
 
 
 def main() -> int:
@@ -579,6 +520,15 @@ def main() -> int:
         return 2
     if not primary:
         return 0
+    try:
+        migrate_legacy_profile()
+        settings_file = settings_path()
+        if settings_file.is_file():
+            migrate_settings_file(settings_file)
+        migrate_history_database(settings_path().with_name("metrics.sqlite3"))
+    except (OSError, SettingsValidationError, sqlite3.DatabaseError) as exc:
+        print(f"Mutagen Control: data migration failed: {exc}", file=sys.stderr)
+        return 2
     window = MainWindow(demo=launch.demo)
     from mutaui.services.power_events import install_platform_power_event_monitor
 

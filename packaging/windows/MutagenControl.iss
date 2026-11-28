@@ -1,6 +1,6 @@
 #define MyAppName "Mutagen Control"
 #ifndef MyAppVersion
-#define MyAppVersion "9.1.1"
+#error MyAppVersion must be supplied by the build
 #endif
 #define MyAppPublisher "Mutagen Control"
 #define MyAppExeName "MutagenControl.exe"

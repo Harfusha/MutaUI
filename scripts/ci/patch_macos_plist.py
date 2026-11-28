@@ -10,23 +10,13 @@ from pathlib import Path
 def resolve_version() -> str:
     root = Path(__file__).resolve().parents[2]
     pyproject = root / "pyproject.toml"
-    if pyproject.is_file():
-        try:
-            import tomllib
+    import tomllib
 
-            with pyproject.open("rb") as fp:
-                data = tomllib.load(fp)
-                ver = data.get("project", {}).get("version")
-                if ver:
-                    return str(ver).strip()
-        except Exception:
-            pass
-    init_py = root / "src" / "mutaui" / "__init__.py"
-    if init_py.is_file():
-        for line in init_py.read_text(encoding="utf-8").splitlines():
-            if line.startswith("__version__"):
-                return line.split("=")[1].strip().strip('"').strip("'")
-    return "9.2.0"
+    with pyproject.open("rb") as fp:
+        version = tomllib.load(fp).get("project", {}).get("version")
+    if not isinstance(version, str) or not version.strip():
+        raise ValueError("Project version is missing from pyproject.toml")
+    return version.strip()
 
 
 def patch_plist(plist_path: Path, version: str) -> None:

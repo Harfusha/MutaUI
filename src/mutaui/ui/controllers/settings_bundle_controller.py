@@ -47,16 +47,6 @@ from settings import write_settings as save_settings_file
 
 
 class SettingsBundleMixin:
-    def migrate_current_settings(self: Any) -> None:
-        from mutaui.ui.settings_migration import migrate_local_settings
-
-        migrate_local_settings(self, settings_path())
-
-    def rollback_current_settings_migration(self: Any) -> None:
-        from mutaui.ui.settings_migration import rollback_local_settings_migration
-
-        rollback_local_settings_migration(self, settings_path())
-
     def export_portable_bundle(self: Any) -> None:
         profile_path = settings_path().with_name("connection-profiles.json")
         loaded = load_profile_store(profile_path)

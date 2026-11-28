@@ -29,18 +29,16 @@ from monitoring import (
     statistics_from_file,
 )
 from mutagen_client import human_bytes
+from mutaui.services.health_network_monitor import (
+    attach_health_network_monitor,
+    health_network_changed,
+)
 from mutaui.services.health_tracker import (
     HealthPolicy,
     health_policy_from_settings,
 )
 from mutaui.services.quiet_hours import quiet_hours_active
 from mutaui.ui.formatters import field_format
-from mutaui.ui.health_network_monitor import (
-    attach_health_network_monitor as attach_health_network_monitor_ui,
-)
-from mutaui.ui.health_network_monitor import (
-    health_network_changed as apply_health_network_change,
-)
 from mutaui.ui.localization import set_localized_text, set_localized_tooltip
 from mutaui.ui.preferences import active_language, translate_text
 from mutaui.ui.theme_constants import BG, BLUE, RED, TEAL
@@ -617,7 +615,9 @@ class MonitoringMixin:
         return health_policy_from_settings(self.conf)
 
     def _attach_health_network_monitor(self: Any) -> None:
-        attach_health_network_monitor_ui(self)
+        information, reachability = attach_health_network_monitor(self._health_network_changed)
+        self._health_network_information = information
+        self._health_network_reachability = reachability
 
     def _health_network_changed(self: Any, reachability: object) -> None:
-        apply_health_network_change(self, reachability)
+        health_network_changed(self, reachability)

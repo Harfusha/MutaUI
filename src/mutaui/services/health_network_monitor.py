@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable
 from typing import Any
 
@@ -29,3 +30,10 @@ def attach_health_network_monitor(
     except (ImportError, RuntimeError):
         pass
     return information, reachability
+
+
+def health_network_changed(window: Any, reachability: object) -> None:
+    previous = window._health_network_reachability
+    window._health_network_reachability = reachability
+    if previous is not None and reachability != previous:
+        window.health_tracker.note_environment_event("network_change", now=time.monotonic())
