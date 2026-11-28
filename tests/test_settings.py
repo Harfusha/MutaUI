@@ -297,6 +297,17 @@ def test_migrate_settings_creates_exact_backup_and_is_idempotent(tmp_path):
     assert not migrate_settings_file(path).migrated
 
 
+def test_load_legacy_settings_reports_pending_migration_without_mutating_file(tmp_path):
+    path = tmp_path / "settings.json"
+    original = b'{"schema_version": 0, "interval": 8}'
+    path.write_bytes(original)
+
+    loaded = load_settings(path)
+
+    assert any("require migration" in warning for warning in loaded.warnings)
+    assert path.read_bytes() == original
+
+
 def test_legacy_profile_migration_copies_all_files_and_checkpoints_sqlite_wal(
     tmp_path, monkeypatch
 ):

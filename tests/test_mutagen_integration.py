@@ -469,17 +469,23 @@ def test_gui_reads_existing_isolated_session_without_mutating_it(
     gui_snapshot = """
 import sys
 import time
+import json
+import os
 from pathlib import Path
 from PySide6.QtWidgets import QApplication
+
+binary, settings_path, expected_identifier = sys.argv[1:]
+os.environ["MUTAGEN_CONTROL_CONFIG_DIR"] = str(Path(settings_path).parent)
 import app as app_module
 from mutagen_client import MutagenClient
 
-binary, settings_path, expected_identifier = sys.argv[1:]
-app_module.settings_path = lambda: Path(settings_path)
+Path(settings_path).write_text(
+    json.dumps({"schema_version": 1, "binary": binary}), encoding="utf-8"
+)
 real_client = MutagenClient
-app_module.MutagenClient = lambda _binary='', **kwargs: real_client(binary, **kwargs)
 qapp = QApplication.instance() or QApplication([])
 window = app_module.MainWindow()
+assert window.client.binary == binary
 window.refresh(force=True)
 deadline = time.monotonic() + 20
 while time.monotonic() < deadline:

@@ -2,6 +2,8 @@
 
 Standalone GUI for the existing Mutagen CLI. It does not install a service on the server, open its own SSH session, or install a remote agent. It reads output from `mutagen sync list` and `mutagen forward list` through the local daemon.
 
+[![Support me on Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/harfusha)
+
 Use one desktop interface to review sessions, configure new syncs and forwards, inspect diagnostics, and monitor activity. Mutagen CLI and its daemon remain the source of truth.
 
 ## Platforms and first use
