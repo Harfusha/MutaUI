@@ -309,6 +309,17 @@ def test_migrate_current_settings_does_not_rewrite_or_create_backup(tmp_path):
     assert path.read_bytes() == original
 
 
+def test_migrate_settings_refuses_invalid_values_without_overwriting_source(tmp_path):
+    path = tmp_path / "settings.json"
+    original = b'{"interval": 0}'
+    path.write_bytes(original)
+
+    with pytest.raises(SettingsValidationError, match="Settings validation failed"):
+        migrate_settings_file(path)
+
+    assert path.read_bytes() == original
+
+
 def test_load_legacy_settings_reports_pending_migration_without_mutating_file(tmp_path):
     path = tmp_path / "settings.json"
     original = b'{"schema_version": 0, "interval": 8}'
