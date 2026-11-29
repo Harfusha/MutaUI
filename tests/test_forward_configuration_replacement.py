@@ -29,6 +29,7 @@ def test_endpoint_overrides_take_precedence_over_shared_socket_values():
     assert rows["source.socket.overwriteMode"].current_value == "overwrite"
     assert rows["destination.socket.overwriteMode"].current_value == "leave"
     assert extract_forward_configuration(session) == {
+        "socket": {"owner": "shared", "overwriteMode": "leave"},
         "source": {"socket": {"overwriteMode": "overwrite", "owner": "source"}},
         "destination": {"socket": {"owner": "destination"}},
     }

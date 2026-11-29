@@ -98,20 +98,25 @@ from mutaui.services.sync_configuration import (
 from mutaui.ui.connection_profiles_dialog import (
     ConnectionProfilesDialog as _app_ConnectionProfilesDialog,
 )
+from mutaui.ui.formatters import _czech_plural
 from mutaui.ui.formatters import get_settings_path as _app_settings_path
 from mutaui.ui.formatters import read_settings as _app_read_settings
 from mutaui.ui.formatters import settings_warning_message as _app_settings_warning_message
 from mutaui.ui.localization import _LOCALIZED_ITEM_ROLE as _app_LOCALIZED_ITEM_ROLE
 from mutaui.ui.page_shell import PAGE_ROUTES as _app_PAGE_ROUTES
+from mutaui.ui.portable_import_preview import PortableImportPreviewDialog
 from mutaui.ui.preferences import ADVANCED_ROUTE_IDS
 from mutaui.ui.preferences import active_language as _app_active_language
 from mutaui.ui.preferences import set_active_language as _app_set_active_language
 from mutaui.ui.preferences import translate as _app_translate
 from mutaui.ui.preferences import translate_text as _app_translate_text
+from mutaui.ui.quick_navigator import QuickNavigator
 from mutaui.ui.session_configuration_table import fill_session_configuration_table
+from mutaui.ui.session_dialog import SessionDialog
 from mutaui.ui.settings_page import build_settings_page as _app_build_settings_page
 from mutaui.ui.settings_registry import setting_tooltip as _app_setting_tooltip
 from mutaui.ui.ssh_profile_manager import SSHProfileManagerDialog as _app_SSHProfileManagerDialog
+from mutaui.ui.support_bundle_dialog import SupportBundleDialog
 from mutaui.ui.widgets.graph import Graph as _app_Graph
 from mutaui.ui.widgets.health_ring import HealthRing as _app_HealthRing
 from mutaui.ui.worker import Worker as _app_Worker
@@ -151,7 +156,7 @@ def window(tmp_path, monkeypatch, qapp):
 
 
 def test_quick_navigator_filters_words_and_selects_page(window):
-    navigator = app_module.QuickNavigator(window)
+    navigator = QuickNavigator(window)
 
     navigator.filter("ENDPOINT daemon")
     assert navigator.list.count() == 1
@@ -225,12 +230,6 @@ def test_dashboard_metric_values_follow_light_and_dark_theme(window):
         assert color in value.styleSheet()
 
 
-def test_session_dialog_is_exported_from_its_ui_module():
-    from mutaui.ui.session_dialog import SessionDialog
-
-    assert SessionDialog is app_module.SessionDialog
-
-
 def test_global_yaml_actions_are_exported_from_their_ui_module():
     from mutaui.ui import global_config_editor
 
@@ -241,7 +240,7 @@ def test_global_yaml_actions_are_exported_from_their_ui_module():
 
 
 def test_quick_navigator_exposes_commands_and_session_match(window):
-    navigator = app_module.QuickNavigator(
+    navigator = QuickNavigator(
         window,
         commands=[
             ("open_project", None, None, "Open native project", "mutagen yaml"),
@@ -1627,7 +1626,7 @@ def test_metric_chart_preserves_missing_measurements_instead_of_drawing_zero(win
 
 
 def test_advanced_forward_overwrite_discloses_remote_path_is_uninspected(qapp, monkeypatch):
-    dialog = app_module.SessionDialog("forward", ui_mode="advanced")
+    dialog = SessionDialog("forward", ui_mode="advanced")
     dialog.a.setText("operator@example.test:unix:/run/mutagen-forward.sock")
     dialog.b.setText("tcp:localhost:8080")
     dialog.socket_overwrite_source.setCurrentIndex(
@@ -1748,17 +1747,17 @@ def test_portable_bundle_actions_export_import_and_rollback_settings(window, tmp
         lambda *_args: (str(incoming_path), "JSON (*.json)"),
     )
     monkeypatch.setattr(
-        app_module.PortableImportPreviewDialog,
+        PortableImportPreviewDialog,
         "exec",
         lambda _dialog: _app_QDialog.DialogCode.Accepted,
     )
     monkeypatch.setattr(
-        app_module.PortableImportPreviewDialog,
+        PortableImportPreviewDialog,
         "profile_choices",
         lambda _dialog: {incoming.id: "create"},
     )
     monkeypatch.setattr(
-        app_module.PortableImportPreviewDialog,
+        PortableImportPreviewDialog,
         "selected_preferences",
         lambda _dialog: {"theme"},
     )
@@ -1772,15 +1771,20 @@ def test_portable_bundle_actions_export_import_and_rollback_settings(window, tmp
         current_settings_path,
         {
             "schema_version": 1,
+            "theme": "light",
             "session_prefs": {"local-id": {"note": "local note", "notifications": False}},
         },
     )
+    window.conf["theme"] = "light"
+    window.set_page(5)
+    window.theme_input.setCurrentIndex(window.theme_input.findData("light"))
 
     window.import_portable_bundle()
 
     assert incoming.id in {profile.id for profile in load_profile_store(profile_path).profiles}
     current = load_settings(current_settings_path).values
     assert current["theme"] == "dark"
+    assert window.theme_input.currentData() == "dark"
     assert current["session_prefs"]["local-id"]["note"] == "local note"
 
 
@@ -2104,7 +2108,7 @@ def test_basic_advanced_switch_preserves_in_progress_settings_drafts(window):
 
 
 def test_sync_mode_help_explains_direction_and_data_loss_for_every_mode(window):
-    dialog = app_module.SessionDialog("sync", window, ui_mode="advanced", executable="mutagen.exe")
+    dialog = SessionDialog("sync", window, ui_mode="advanced", executable="mutagen.exe")
     expected_phrases = {
         "two-way-safe": ("changes from alpha and beta flow both ways", "manual resolution"),
         "two-way-resolved": (
@@ -2134,7 +2138,7 @@ def test_sync_mode_help_explains_direction_and_data_loss_for_every_mode(window):
 def test_sync_mode_help_is_czech_when_czech_is_selected(window):
     previous_language = _app_active_language()
     _app_set_active_language("cs")
-    dialog = app_module.SessionDialog("sync", window, ui_mode="advanced", executable="mutagen.exe")
+    dialog = SessionDialog("sync", window, ui_mode="advanced", executable="mutagen.exe")
     expected_phrases = {
         "two-way-safe": ("obousměrná synchronizace", "ručnímu vyřešení"),
         "two-way-resolved": ("alpha vyhrává každý konflikt", "změnu na beta"),
@@ -2152,7 +2156,7 @@ def test_sync_mode_help_is_czech_when_czech_is_selected(window):
 
 
 def test_basic_advanced_switch_preserves_in_progress_sync_wizard_draft(window):
-    dialog = app_module.SessionDialog("sync", window, ui_mode="basic", executable="mutagen.exe")
+    dialog = SessionDialog("sync", window, ui_mode="basic", executable="mutagen.exe")
     window.show()
     dialog.show()
     QApplication.processEvents()
@@ -2177,9 +2181,7 @@ def test_basic_advanced_switch_preserves_in_progress_sync_wizard_draft(window):
 
 
 def test_basic_advanced_switch_preserves_in_progress_forward_wizard_draft(window):
-    dialog = app_module.SessionDialog(
-        "forward", window, ui_mode="advanced", executable="mutagen.exe"
-    )
+    dialog = SessionDialog("forward", window, ui_mode="advanced", executable="mutagen.exe")
     window.show()
     dialog.show()
     QApplication.processEvents()
@@ -2595,9 +2597,9 @@ def test_language_switch_updates_navigation_page_header_and_returns_to_english(
         )
         == "Enable power-saving mode"
     )
-    assert app_module._czech_plural(1, ("jedna", "několik", "mnoho")) == "jedna"
-    assert app_module._czech_plural(3, ("jedna", "několik", "mnoho")) == "několik"
-    assert app_module._czech_plural(12, ("jedna", "několik", "mnoho")) == "mnoho"
+    assert _czech_plural(1, ("jedna", "několik", "mnoho")) == "jedna"
+    assert _czech_plural(3, ("jedna", "několik", "mnoho")) == "několik"
+    assert _czech_plural(12, ("jedna", "několik", "mnoho")) == "mnoho"
     profile_dialog.close()
 
 
@@ -2798,7 +2800,7 @@ def test_session_dialog_validation_blocks_missing_and_risky_inputs(window, monke
         "warning",
         reject_warning,
     )
-    dialog = app_module.SessionDialog("sync", window, ui_mode="advanced")
+    dialog = SessionDialog("sync", window, ui_mode="advanced")
     dialog.validate()
     assert warnings == ["Invalid Endpoint"]
     assert dialog.result() == 0
@@ -2841,7 +2843,7 @@ def test_message_dialog_static_copy_uses_active_language(window, monkeypatch):
         lambda *args: seen.append(args) or QMessageBox.StandardButton.No,
     )
     window.apply_ui_language("cs")
-    dialog = app_module.SessionDialog("sync", window, ui_mode="advanced")
+    dialog = SessionDialog("sync", window, ui_mode="advanced")
     dialog.validate()
 
     assert seen[0][1] == "Neplatný koncový bod"
@@ -2851,7 +2853,7 @@ def test_message_dialog_static_copy_uses_active_language(window, monkeypatch):
 
 
 def test_session_dialog_arguments_drop_blank_ignores(window):
-    dialog = app_module.SessionDialog("sync", window, settings_file=_app_settings_path())
+    dialog = SessionDialog("sync", window, settings_file=_app_settings_path())
     dialog.name.setText(" nightly ")
     dialog.pause.setChecked(True)
     dialog.ignore_vcs.setChecked(True)
@@ -2871,7 +2873,7 @@ def test_session_dialog_arguments_drop_blank_ignores(window):
 
 
 def test_advanced_forward_dialog_builds_endpoint_specific_socket_options(window):
-    dialog = app_module.SessionDialog("forward", window, ui_mode="advanced")
+    dialog = SessionDialog("forward", window, ui_mode="advanced")
     dialog.a.setText("unix:/tmp/source.sock")
     dialog.b.setText("unix:/tmp/destination.sock")
     dialog.socket_overwrite_source.setCurrentIndex(1)
@@ -2890,7 +2892,7 @@ def test_advanced_forward_dialog_builds_endpoint_specific_socket_options(window)
 
 
 def test_forward_socket_options_require_matching_unix_endpoint(window):
-    dialog = app_module.SessionDialog("forward", window, ui_mode="advanced")
+    dialog = SessionDialog("forward", window, ui_mode="advanced")
     dialog.a.setText("tcp:localhost:8080")
     dialog.b.setText("tcp:localhost:8081")
     dialog.socket_owner_source.setText("service")
@@ -2905,7 +2907,7 @@ def test_forward_socket_options_require_matching_unix_endpoint(window):
 
 
 def test_basic_forward_dialog_defaults_unix_socket_overwrite_to_leave(window):
-    dialog = app_module.SessionDialog("forward", window)
+    dialog = SessionDialog("forward", window)
     dialog.a.setText("unix:/tmp/source.sock")
     dialog.b.setText("tcp:localhost:8080")
 
@@ -2916,7 +2918,7 @@ def test_basic_forward_dialog_defaults_unix_socket_overwrite_to_leave(window):
 def test_forward_overwrite_blocks_local_directory_before_action_plan(window, tmp_path):
     directory = tmp_path / "keep-this-directory"
     directory.mkdir()
-    dialog = app_module.SessionDialog("forward", window, ui_mode="advanced")
+    dialog = SessionDialog("forward", window, ui_mode="advanced")
     dialog.a.setText(f"unix:{directory}")
     dialog.b.setText("tcp:localhost:8080")
     dialog.socket_overwrite_source.setCurrentIndex(1)
@@ -2932,7 +2934,7 @@ def test_forward_overwrite_blocks_local_directory_before_action_plan(window, tmp
 
 
 def test_sync_dialog_inherits_global_vcs_and_can_override_it(window):
-    dialog = app_module.SessionDialog("sync", window, settings_file=_app_settings_path())
+    dialog = SessionDialog("sync", window, settings_file=_app_settings_path())
 
     assert dialog.ignore_vcs.checkState() == _app_Qt.CheckState.PartiallyChecked
     assert "--ignore-vcs" not in dialog.arguments()
@@ -2960,7 +2962,7 @@ def test_effective_sync_preview_shows_global_values_and_appended_cli_ignores(
         "information",
         lambda *args: seen.append(args[2]),
     )
-    dialog = app_module.SessionDialog("sync", window)
+    dialog = SessionDialog("sync", window)
     dialog.ignore.setPlainText("*.tmp")
 
     dialog.preview_effective_session_configuration()
@@ -2987,7 +2989,7 @@ def test_effective_forward_preview_shows_global_socket_defaults(window, tmp_path
     monkeypatch.setattr(_app_Path, "home", lambda: tmp_path)
     seen = []
     monkeypatch.setattr(QMessageBox, "information", lambda *args: seen.append(args[2]))
-    dialog = app_module.SessionDialog("forward", window)
+    dialog = SessionDialog("forward", window)
 
     dialog.preview_effective_session_configuration()
 
@@ -2998,7 +3000,7 @@ def test_effective_forward_preview_shows_global_socket_defaults(window, tmp_path
 
 
 def test_creation_wizard_mode_preview_and_ignore_presets(window):
-    basic = app_module.SessionDialog("sync", window, ui_mode="basic", executable="mutagen.exe")
+    basic = SessionDialog("sync", window, ui_mode="basic", executable="mutagen.exe")
     assert [basic.mode.itemText(i) for i in range(basic.mode.count())] == [
         "two-way-safe",
         "one-way-safe",
@@ -3014,7 +3016,7 @@ def test_creation_wizard_mode_preview_and_ignore_presets(window):
     assert "--ignore=node_modules/" in preview
     basic.close()
 
-    advanced = app_module.SessionDialog("sync", window, ui_mode="advanced")
+    advanced = SessionDialog("sync", window, ui_mode="advanced")
     assert "one-way-replica" in [advanced.mode.itemText(i) for i in range(advanced.mode.count())]
     advanced.close()
 
@@ -3107,12 +3109,12 @@ def test_creation_wizard_loads_custom_ignore_presets_and_discloses_store_warning
 
     preset_path = _app_settings_path().with_name("ignore-presets.json")
     IgnorePresetStore(preset_path).create("Node.js", ("custom-build/",))
-    dialog = app_module.SessionDialog("sync", window, settings_file=_app_settings_path())
+    dialog = SessionDialog("sync", window, settings_file=_app_settings_path())
     assert dialog.ignore_presets["Node.js (custom)"] == ("custom-build/",)
     dialog.close()
 
     preset_path.write_text("{ invalid", encoding="utf-8")
-    warning_dialog = app_module.SessionDialog("sync", window, settings_file=_app_settings_path())
+    warning_dialog = SessionDialog("sync", window, settings_file=_app_settings_path())
     assert warning_dialog.ignore_store_warning
     warning_dialog.close()
 
@@ -3169,7 +3171,7 @@ def test_creation_wizard_rejects_invalid_forward_endpoint_and_warns_on_public_bi
         "warning",
         lambda *args: warnings.append(args[1]) or QMessageBox.StandardButton.No,
     )
-    dialog = app_module.SessionDialog("forward", window, executable="mutagen.exe")
+    dialog = SessionDialog("forward", window, executable="mutagen.exe")
     dialog.a.setText("tcp:localhost:70000")
     dialog.b.setText("tcp:localhost:9000")
     dialog.validate()
@@ -3199,7 +3201,7 @@ def test_public_forwarding_listener_requires_explicit_confirmation(
         "warning",
         lambda *args: warnings.append(args[1]) or response,
     )
-    dialog = app_module.SessionDialog("forward", window, executable="mutagen.exe")
+    dialog = SessionDialog("forward", window, executable="mutagen.exe")
     dialog.a.setText("tcp:0.0.0.0:8080")
     dialog.b.setText("tcp:localhost:9000")
 
@@ -3234,7 +3236,7 @@ def test_connection_profile_manager_filters_and_session_wizard_applies_profile(t
     assert manager.table.item(0, 0).data(_app_Qt.ItemDataRole.UserRole).id == work.id
     manager.close()
 
-    wizard = app_module.SessionDialog("sync", window, saved_profiles=(work,))
+    wizard = SessionDialog("sync", window, saved_profiles=(work,))
     wizard.connection_profile.setCurrentIndex(1)
     assert wizard.name.text() == "Python service"
     assert wizard.a.text() == "C:/source"
@@ -3269,7 +3271,7 @@ def test_sync_connection_profile_maps_supported_watch_defaults(
         endpoint_b="./beta",
         defaults=defaults,
     )
-    wizard = app_module.SessionDialog("sync", window, saved_profiles=(profile,))
+    wizard = SessionDialog("sync", window, saved_profiles=(profile,))
 
     wizard.connection_profile.setCurrentIndex(1)
 
@@ -3292,7 +3294,7 @@ def test_sync_connection_profile_ignores_malformed_optional_defaults(window):
             "watch.pollingInterval": 20,
         },
     )
-    wizard = app_module.SessionDialog("sync", window, saved_profiles=(profile,))
+    wizard = SessionDialog("sync", window, saved_profiles=(profile,))
     original_mode = wizard.mode.currentText()
     original_ignore = wizard.ignore.toPlainText()
     original_ignore_vcs = wizard.ignore_vcs.isChecked()
@@ -3326,7 +3328,7 @@ def test_sync_connection_profile_applies_valid_defaults_and_skips_missing_profil
             "watch.pollingInterval": 20,
         },
     )
-    wizard = app_module.SessionDialog("sync", window, saved_profiles=(profile,))
+    wizard = SessionDialog("sync", window, saved_profiles=(profile,))
     monkeypatch.setattr(wizard.profile, "findData", lambda _code: -1)
 
     wizard.connection_profile.setCurrentIndex(1)
@@ -3340,7 +3342,7 @@ def test_sync_connection_profile_applies_valid_defaults_and_skips_missing_profil
 def test_session_wizard_browse_alpha_applies_selected_directory(window, monkeypatch, tmp_path):
     selected = str(tmp_path / "new-source")
     monkeypatch.setattr(_app_QFileDialog, "getExistingDirectory", lambda *_args: selected)
-    wizard = app_module.SessionDialog("sync", window)
+    wizard = SessionDialog("sync", window)
 
     wizard.browse_alpha()
 
@@ -3358,7 +3360,7 @@ def test_forward_connection_profile_does_not_apply_sync_defaults(tmp_path, windo
         endpoint_b="tcp:localhost:80",
         defaults={},
     )
-    wizard = app_module.SessionDialog("forward", window, saved_profiles=(profile,))
+    wizard = SessionDialog("forward", window, saved_profiles=(profile,))
 
     wizard.connection_profile.setCurrentIndex(1)
 
@@ -3369,7 +3371,7 @@ def test_forward_connection_profile_does_not_apply_sync_defaults(tmp_path, windo
 
 
 def test_session_wizard_ignores_missing_or_malformed_selected_profile(window):
-    wizard = app_module.SessionDialog("sync", window)
+    wizard = SessionDialog("sync", window)
     original = (wizard.name.text(), wizard.a.text(), wizard.b.text())
 
     wizard.connection_profile = None
@@ -3567,7 +3569,7 @@ def test_open_group_session_finds_or_reports_plain_table_row(monkeypatch, match_
 
 
 def test_session_dialog_sync_endpoint_validation_matrix(window):
-    wizard = app_module.SessionDialog("sync", window, ui_mode="basic", executable="mutagen")
+    wizard = SessionDialog("sync", window, ui_mode="basic", executable="mutagen")
     invalid = {
         "  ": "Enter both endpoints",
         "-all": "option-like value",
@@ -3586,9 +3588,9 @@ def test_session_dialog_sync_endpoint_validation_matrix(window):
 
 
 def test_session_dialog_forward_endpoint_validation_matrix(window, monkeypatch):
-    wizard = app_module.SessionDialog("forward", window, executable="mutagen")
+    wizard = SessionDialog("forward", window, executable="mutagen")
     monkeypatch.setattr(
-        app_module.SessionDialog,
+        SessionDialog,
         "local_unix_socket_supported",
         staticmethod(lambda: False),
     )
@@ -3632,7 +3634,7 @@ def test_session_dialog_local_unix_socket_capability_is_platform_gated(
     monkeypatch.setattr(session_dialog_module, "os", SimpleNamespace(name=os_name))
     monkeypatch.setattr(session_dialog_module, "sys", system)
 
-    assert app_module.SessionDialog.local_unix_socket_supported() is expected
+    assert SessionDialog.local_unix_socket_supported() is expected
 
 
 @pytest.mark.parametrize(
@@ -3717,7 +3719,7 @@ def test_sync_startup_toggle_confirms_native_lifecycle_semantics(
 def test_ignore_import_is_cancel_safe_and_merges_previewed_rules(window, tmp_path, monkeypatch):
     path = tmp_path / ".dockerignore"
     path.write_bytes(b"ignored/\n")
-    wizard = app_module.SessionDialog("sync", window, executable="mutagen")
+    wizard = SessionDialog("sync", window, executable="mutagen")
     wizard.ignore.setPlainText("cache/\nexisting/")
     monkeypatch.setattr(_app_QFileDialog, "getOpenFileName", lambda *_args: ("", ""))
     wizard.import_ignore_file()
@@ -3758,7 +3760,7 @@ def test_ignore_import_reports_oversized_source_and_cancelled_conversion(
 ):
     path = tmp_path / ".gitignore"
     path.write_bytes(b"x" * (1024 * 1024 + 1))
-    wizard = app_module.SessionDialog("sync", window, executable="mutagen")
+    wizard = SessionDialog("sync", window, executable="mutagen")
     warnings = []
     monkeypatch.setattr(
         _app_QFileDialog,
@@ -3795,7 +3797,7 @@ def test_ignore_import_reports_oversized_source_and_cancelled_conversion(
 
 
 def test_explain_ignore_dialog_cancel_does_not_read_configuration(window, monkeypatch):
-    wizard = app_module.SessionDialog("sync", window, executable="mutagen")
+    wizard = SessionDialog("sync", window, executable="mutagen")
     monkeypatch.setattr(_app_QInputDialog, "getText", lambda *_args: ("", False))
     monkeypatch.setattr(
         session_dialog_module,
@@ -3825,7 +3827,7 @@ def test_explain_ignore_respects_known_global_and_session_provenance(
     expect_global_vcs,
     expect_session_vcs,
 ):
-    wizard = app_module.SessionDialog("sync", window, executable="mutagen")
+    wizard = SessionDialog("sync", window, executable="mutagen")
     wizard.ignore.setPlainText("local/")
     monkeypatch.setattr(
         _app_QInputDialog,
@@ -3892,7 +3894,7 @@ def test_explain_ignore_respects_known_global_and_session_provenance(
 
 
 def test_explain_ignore_shows_warning_when_effective_configuration_is_invalid(window, monkeypatch):
-    wizard = app_module.SessionDialog("sync", window, executable="mutagen")
+    wizard = SessionDialog("sync", window, executable="mutagen")
     monkeypatch.setattr(_app_QInputDialog, "getText", lambda *_args: ("build", True))
     invalid = SimpleNamespace(valid=False, error="invalid yaml")
     valid = SimpleNamespace(valid=True, error="", as_mapping=lambda: {}, origin_for=lambda _key: "")
@@ -3917,7 +3919,7 @@ def test_explain_ignore_shows_warning_when_effective_configuration_is_invalid(wi
 
 @pytest.mark.parametrize("kind", ["sync", "forward"])
 def test_effective_session_preview_explains_empty_configuration(window, monkeypatch, kind):
-    wizard = app_module.SessionDialog(kind, window, executable="mutagen")
+    wizard = SessionDialog(kind, window, executable="mutagen")
     preview = SimpleNamespace(valid=True, source_path="C:/config/mutagen.yml", values=())
     calls = []
 
@@ -3949,7 +3951,7 @@ def test_effective_session_preview_explains_empty_configuration(window, monkeypa
 
 
 def test_effective_session_preview_warns_when_native_configuration_is_invalid(window, monkeypatch):
-    wizard = app_module.SessionDialog("sync", window, executable="mutagen")
+    wizard = SessionDialog("sync", window, executable="mutagen")
     monkeypatch.setattr(
         session_dialog_module,
         "load_effective_sync_configuration",
@@ -4585,7 +4587,9 @@ def test_create_session_demo_mode_never_opens_the_wizard(window, monkeypatch):
     messages = []
     monkeypatch.setattr(QMessageBox, "information", lambda *args: messages.append(args[2]))
     monkeypatch.setattr(
-        app_module, "SessionDialog", lambda *_args, **_kwargs: pytest.fail("demo opened a wizard")
+        command_controller_module,
+        "SessionDialog",
+        lambda *_args, **_kwargs: pytest.fail("demo opened a wizard"),
     )
 
     window.create_session("sync")
@@ -6031,7 +6035,7 @@ def test_safe_diagnostics_export_redacts_machine_identifiers(tmp_path, window, m
 
 
 def test_support_bundle_dialog_previews_export_and_defaults_sensitive_logs_off(qapp):
-    dialog = app_module.SupportBundleDialog(
+    dialog = SupportBundleDialog(
         snapshot_preview='{"sync": [{"alpha": {"path": "C:/private"}}]}',
         event_count=4,
         monitored_line_count=2,
@@ -6046,7 +6050,7 @@ def test_support_bundle_dialog_previews_export_and_defaults_sensitive_logs_off(q
     dialog.mode.setCurrentIndex(dialog.mode.findData("full"))
     assert "C:/private" in dialog.preview.toPlainText()
 
-    long_preview = app_module.SupportBundleDialog(
+    long_preview = SupportBundleDialog(
         snapshot_preview="x" * 2501,
         event_count=0,
         monitored_line_count=0,
@@ -6071,7 +6075,7 @@ def test_support_bundle_dialog_previews_export_and_defaults_sensitive_logs_off(q
 
 def test_support_bundle_dialog_localizes_czech_copy(qapp, monkeypatch):
     monkeypatch.setattr(formatters_module, "active_language", lambda: "cs")
-    dialog = app_module.SupportBundleDialog(
+    dialog = SupportBundleDialog(
         snapshot_preview="{}",
         event_count=0,
         monitored_line_count=0,
@@ -6373,7 +6377,7 @@ def test_grouped_session_notification_localizes_interpolated_count(monkeypatch):
     )
 
     assert messages[0][1] == "Počet relací vyžadujících pozornost: 2"
-    assert messages[1][1] == "Počet obnovených relací: 2"
+    assert len(messages) == 1
 
 
 @pytest.mark.parametrize(
@@ -6739,7 +6743,7 @@ def test_main_self_test_writes_result_and_returns_explicit_status(
             return 2
 
     class FakeWindow:
-        def __init__(self, *, demo, history_path=None):
+        def __init__(self, *, demo, history_path=None, initial_settings=None):
             if window_fails:
                 raise RuntimeError("self-test window failed")
             assert demo is True
@@ -6833,7 +6837,7 @@ def test_main_forwards_launch_request_or_opens_primary_window(monkeypatch, prima
             return primary
 
     class FakeWindow:
-        def __init__(self, demo):
+        def __init__(self, demo, **_kwargs):
             self.demo = demo
             events.append(("window", demo))
 
@@ -6912,7 +6916,7 @@ def test_main_focus_command_does_not_forward_launch_request_and_hooks_power_moni
             return True
 
     class FakeWindow:
-        def __init__(self, demo):
+        def __init__(self, demo, **_kwargs):
             self.demo = demo
             self.health_tracker = SimpleNamespace(
                 note_environment_event=lambda *_args, **_kwargs: None
@@ -7238,9 +7242,7 @@ def test_portable_import_preview_returns_choices_bound_to_profile_id(tmp_path, w
         "Incoming profile", "./source", "host:/destination", kind="sync"
     )
     bundle = load_bundle(build_bundle([profile], {"theme": "dark"}, app_version="8.2").text)
-    dialog = app_module.PortableImportPreviewDialog(
-        window, bundle, existing_profiles=(), existing_ignores=()
-    )
+    dialog = PortableImportPreviewDialog(window, bundle, existing_profiles=(), existing_ignores=())
     selector = dialog.table.cellWidget(0, 3)
     selector.setCurrentIndex(selector.findData("skip"))
 

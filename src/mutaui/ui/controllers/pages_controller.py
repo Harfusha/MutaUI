@@ -936,9 +936,9 @@ class PagesMixin:
             ),
             "darwin": (
                 "On macOS, Mutagen daemon can be launched via launchd user agents "
-                "(~/Library/LaunchAgents). Mutagen CLI's built-in register command is Windows-only.",
+                "(~/Library/LaunchAgents). The Mutagen CLI registers this user agent.",
                 "Na macOS lze službu Mutagen spouštět pomocí uživatelských agentů launchd "
-                "(~/Library/LaunchAgents). Vestavěný příkaz register v CLI je jen pro Windows.",
+                "(~/Library/LaunchAgents). CLI Mutagenu tohoto uživatelského agenta registruje.",
             ),
         }
         autostart_en, autostart_cs = autostart_descriptions.get(
@@ -958,26 +958,29 @@ class PagesMixin:
         reg_btn = button("Register", partial(self.daemon_action, "register"), kind="primary")
         reg_tooltips = {
             "win32": "Adds the Mutagen daemon to Windows Run so it can start automatically at sign-in.",
+            "darwin": "Registers the Mutagen daemon with the macOS user LaunchAgent.",
         }
         set_localized_tooltip(
             reg_btn,
             reg_tooltips.get(
-                sys.platform, "Built-in daemon register command is only supported on Windows."
+                sys.platform, "Built-in daemon register command is not supported on this platform."
             ),
         )
-        reg_btn.setEnabled(sys.platform == "win32")
+        reg_btn.setEnabled(sys.platform in {"win32", "darwin"})
         row.addWidget(reg_btn)
         unreg_btn = button("Unregister", partial(self.daemon_action, "unregister"), kind="danger")
         unreg_tooltips = {
             "win32": "Removes daemon registration — the daemon will not start automatically at sign-in",
+            "darwin": "Removes the Mutagen daemon macOS user LaunchAgent.",
         }
         set_localized_tooltip(
             unreg_btn,
             unreg_tooltips.get(
-                sys.platform, "Built-in daemon unregister command is only supported on Windows."
+                sys.platform,
+                "Built-in daemon unregister command is not supported on this platform.",
             ),
         )
-        unreg_btn.setEnabled(sys.platform == "win32")
+        unreg_btn.setEnabled(sys.platform in {"win32", "darwin"})
         row.addWidget(unreg_btn)
         row.addStretch()
         reg.addLayout(row)

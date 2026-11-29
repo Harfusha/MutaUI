@@ -89,8 +89,11 @@ def test_conflict_filter_and_selection_populate_details(tmp_path):
     assert dialog._selected() is None
 
 
-def test_manual_resolution_button_is_enabled_by_default_and_passes_exact_selection(tmp_path):
+def test_manual_resolution_button_passes_exact_selection_when_platform_gate_is_enabled(
+    tmp_path, monkeypatch
+):
     _app()
+    monkeypatch.setattr(dialog_module, "MANUAL_RESOLUTION_ENABLED", True)
     snapshot = _snapshot(tmp_path)
     selected = []
     dialog = ConflictInspectorDialog(
@@ -104,6 +107,15 @@ def test_manual_resolution_button_is_enabled_by_default_and_passes_exact_selecti
     assert selected[0].session_identifier == "sync-id"
     assert selected[0].relative_path == "src/main.py"
     assert dialog.result() == QDialog.DialogCode.Accepted
+
+
+def test_manual_resolution_button_is_gated_off_on_windows(tmp_path, monkeypatch):
+    _app()
+    monkeypatch.setattr(dialog_module, "MANUAL_RESOLUTION_ENABLED", False)
+    dialog = ConflictInspectorDialog((_snapshot(tmp_path),))
+
+    assert dialog.resolve_selected.isHidden()
+    assert not dialog.resolve_selected.isEnabled()
 
 
 def test_local_conflict_open_requires_contained_existing_path(tmp_path, monkeypatch):

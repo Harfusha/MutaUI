@@ -12,14 +12,22 @@ the losing file. It then asks the caller to flush and verify native convergence.
 If verification fails, it makes a best-effort restore and reports native state
 as uncertain.
 
-`MANUAL_RESOLUTION_ENABLED` is **true** after the Windows and Linux fault suites
-and real Mutagen convergence acceptance passed.
-The gated UI route requires a fresh complete native list, one exact local/local
+`MANUAL_RESOLUTION_ENABLED` remains **false on Windows**. The Windows directory
+and temporary-file handles block path substitution, but Windows refuses the
+atomic replacement while the destination handle is locked against rename. After
+closing that handle, a concurrent writer can change the destination before the
+replace call; the current API cannot conditionally replace only the previously
+hashed file. The gate stays closed until that version can be preserved and
+recovered without exposing it to the active sync session. POSIX writes use the
+verified parent directory descriptor. The public resolver API has no
+caller-controlled override for the safety gate. Native macOS behavior remains
+unverified.
+The UI route requires a fresh complete native list, one exact local/local
 session and conflict digest, a selected winner, an external backup folder, a
 review prompt, and typed exact-session confirmation. It performs an exact-ID
 flush and checks that the same conflict disappeared. The injected tests cover
-backups, freshness, single-file scope, rollback and the UI route on Windows and
-Linux. Real Mutagen 0.18.1 convergence acceptance passes on both platforms.
+backups, freshness, single-file scope, rollback and the UI route. A separate live
+Mutagen test verifies native convergence where the CLI is installed.
 Remote endpoints, directory conflicts, deletion, mass resolution, and replica
 mode remain unsupported.
 

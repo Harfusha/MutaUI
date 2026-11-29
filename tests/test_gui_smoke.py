@@ -11,9 +11,10 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 PySide6 = pytest.importorskip("PySide6")
 from PySide6.QtWidgets import QApplication, QFrame, QScrollArea
 
-from app import MainWindow, SessionDialog
+from app import MainWindow
 from mutaui.services.sync_profiles import PROFILES
 from mutaui.ui.formatters import read_settings
+from mutaui.ui.session_dialog import SessionDialog
 
 
 def test_demo_ui_can_render_all_pages_and_charts(tmp_path, monkeypatch):

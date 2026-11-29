@@ -126,7 +126,9 @@ def audit_directory(root_dir: Path) -> list[NativeLibraryRecord]:
     for root, _, files in os.walk(root_dir):
         for f in files:
             path = Path(root) / f
-            if path.suffix.lower() in extensions or ".so." in f.lower():
+            with path.open("rb") as stream:
+                is_elf = stream.read(4) == b"\x7fELF"
+            if path.suffix.lower() in extensions or ".so." in f.lower() or is_elf:
                 records.append(classify_library(path))
     return records
 

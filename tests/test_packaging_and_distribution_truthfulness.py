@@ -164,6 +164,8 @@ def test_m74_native_library_classification(tmp_path: Path) -> None:
 
     sqlite_lib = tmp_path / "sqlite3.dll"
     sqlite_lib.write_bytes(b"MZfake SQLite dll")
+    elf_program = tmp_path / "mutagen-helper"
+    elf_program.write_bytes(b"\x7fELF executable")
 
     records = audit_directory(tmp_path)
     components = {r.component for r in records}
@@ -171,6 +173,7 @@ def test_m74_native_library_classification(tmp_path: Path) -> None:
     assert "Python Runtime" in components
     assert "OpenSSL" in components
     assert "SQLite" in components
+    assert any(Path(record.path) == elf_program for record in records)
 
 
 def test_m76_m77_glibc_symbol_scanning(tmp_path: Path) -> None:
@@ -282,7 +285,8 @@ def test_documentation_truthfulness_and_notarization_accuracy() -> None:
     # M86: Must not falsely claim notarized DMG
     assert "notarized DMG" not in macos_doc
     assert "notarizovaný DMG" not in macos_doc
-    assert "ad-hoc signed" in macos_doc.lower() or "ad-hoc" in macos_doc.lower()
+    assert "unsigned and unnotarized" in macos_doc.lower()
+    assert "not yet verified" in compat_doc.lower()
 
     # M48: Must explain unsigned Authenticode and SmartScreen
     assert "Authenticode NotSigned" in install_doc

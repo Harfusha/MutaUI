@@ -272,7 +272,10 @@ def _lookup(session: Mapping[str, Any], path: tuple[str, ...]) -> Any:
 
 
 def extract_forward_configuration(session: Mapping[str, Any]) -> dict[str, Any]:
-    result: dict[str, Any] = {}
+    shared_socket = session.get("socket")
+    result: dict[str, Any] = (
+        {"socket": copy.deepcopy(dict(shared_socket))} if isinstance(shared_socket, Mapping) else {}
+    )
     for field in FORWARD_CONFIG_FIELDS:
         value = _lookup(session, field.path)
         if value is _MISSING:

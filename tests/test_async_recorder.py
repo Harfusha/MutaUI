@@ -168,6 +168,25 @@ def test_clearing_events_preserves_following_new_event(tmp_path):
     store.close()
 
 
+def test_clear_events_returns_its_database_commit_result(tmp_path):
+    path = tmp_path / "clear-failure.db"
+    store = HistoryStore(path)
+    store.add_event("retained")
+    store.db.execute(
+        "CREATE TRIGGER reject_event_delete BEFORE DELETE ON events "
+        "BEGIN SELECT RAISE(ABORT, 'delete denied'); END"
+    )
+    store.close()
+
+    recorder = AsyncRecorder(path, flush_seconds=0.01)
+    assert not recorder.clear_events()
+    assert recorder.failed_events == 0
+    assert recorder.close()
+    store = HistoryStore(path)
+    assert [message for _, _, message in store.events()] == ["retained"]
+    store.close()
+
+
 def test_unknown_internal_record_kind_is_reported(tmp_path):
     recorder = AsyncRecorder(tmp_path / "unknown-kind.db", batch_size=1)
     with recorder._condition:

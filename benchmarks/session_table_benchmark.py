@@ -14,13 +14,13 @@ from pathlib import Path
 import psutil
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from PySide6 import __version__ as pyside_version  # noqa: E402
 from PySide6.QtCore import QCoreApplication, QEvent, QSortFilterProxyModel, Qt  # noqa: E402
 from PySide6.QtTest import QSignalSpy  # noqa: E402
 from PySide6.QtWidgets import QApplication, QTableView  # noqa: E402
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from mutaui.adapters.mutagen_client import Snapshot
 from mutaui.ui.main_window import MainWindow
 from mutaui.ui.widgets.session_table import SessionTableModel

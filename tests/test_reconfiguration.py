@@ -311,6 +311,35 @@ def test_forward_preview_uses_forward_configuration_and_records_exact_difference
     assert not preview.execution_enabled
 
 
+def test_forward_snapshot_accepts_native_endpoint_metadata():
+    snapshot = _forward_snapshot(
+        {
+            "socket": {"permissionMode": "0600"},
+            "source": {
+                "protocol": 0,
+                "endpoint": "tcp:localhost:8080",
+                "connected": True,
+                "socket": {"permissionMode": "0600"},
+            },
+            "destination": {
+                "protocol": 1,
+                "endpoint": "tcp:localhost:80",
+                "connected": False,
+                "host": "host",
+                "user": "u",
+                "socket": {"permissionMode": "0600"},
+            },
+        }
+    )
+    result = validate_native_command_snapshot(
+        snapshot,
+        command_arguments=("forward", "create", "tcp:localhost:8080", "u@host:tcp:localhost:80"),
+        command_target_identifier="forward-exact-9",
+    )
+    assert result.unknown_configuration_paths == ()
+    assert result.snapshot_inputs_complete
+
+
 def test_invalid_native_snapshot_and_empty_identifier_fail_closed():
     malformed = _snapshot({"mode": float("nan")})
     validation = validate_native_command_snapshot(

@@ -128,7 +128,9 @@ def _configuration_fields(kind: str) -> frozenset[tuple[str, ...]]:
     fields = SYNC_CONFIG_FIELDS if kind == "sync" else FORWARD_CONFIG_FIELDS
     if kind == "sync":
         return frozenset(("configuration", *field.path) for field in fields)
-    return frozenset(field.path for field in fields)
+    return frozenset(field.path for field in fields) | frozenset(
+        ("socket", name) for name in ("overwriteMode", "owner", "group", "permissionMode")
+    )
 
 
 _SYNC_SESSION_METADATA = frozenset(
@@ -333,6 +335,13 @@ def validate_native_command_snapshot(
         else:
             unknown.extend(_unknown_flat_sync_configuration(snapshot.native_config))
     else:
+        shared_socket = snapshot.native_config.get("socket")
+        if isinstance(shared_socket, Mapping):
+            unknown.extend(
+                _unknown_leaf_paths(shared_socket, prefix=("socket",), known_paths=known_paths)
+            )
+        elif shared_socket is not None:
+            unknown.append("socket")
         for key in ("source", "destination"):
             config = snapshot.native_config.get(key)
             if config is None:
@@ -340,6 +349,10 @@ def validate_native_command_snapshot(
             if not isinstance(config, Mapping):
                 unknown.append(key)
                 continue
+            known_paths = known_paths | frozenset(
+                (key, name)
+                for name in ("protocol", "endpoint", "connected", "host", "port", "user")
+            )
             unknown.extend(_unknown_leaf_paths(config, prefix=(key,), known_paths=known_paths))
     return NativeCommandSnapshotValidation(
         exact_session_identifier=snapshot.identity.identifier,

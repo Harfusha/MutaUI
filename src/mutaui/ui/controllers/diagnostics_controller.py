@@ -182,7 +182,7 @@ class DiagnosticsMixin:
             if len(rows) != 1:
                 raise ConflictResolutionError("The exact session is missing or ambiguous.")
             raw = rows[0]
-            labels = raw.get("labels")
+            labels = raw.get("labels", {})
             if not isinstance(labels, dict) or "io.mutagen.project" in labels:
                 raise ConflictResolutionError(
                     "Project-managed sessions cannot use manual resolution."
@@ -305,7 +305,7 @@ class DiagnosticsMixin:
                 ]
                 if len(current_rows) != 1:
                     return False
-                conflicts = current_rows[0].get("conflicts")
+                conflicts = current_rows[0].get("conflicts", [])
                 return isinstance(conflicts, list) and not any(
                     isinstance(conflict, dict) and conflict.get("root") == record.relative_path
                     for conflict in conflicts
@@ -318,7 +318,6 @@ class DiagnosticsMixin:
                 audit_path=settings_path().with_name("manual-conflict-resolution-audit.jsonl"),
                 current_native_digest=current_digest,
                 flush_and_verify=flush_and_verify,
-                feature_enabled=MANUAL_RESOLUTION_ENABLED,
             )
             if receipt.verified:
                 QMessageBox.information(self, "Conflict resolved", receipt.message)

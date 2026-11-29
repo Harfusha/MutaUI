@@ -29,6 +29,12 @@ def test_forward_configuration_extraction_stops_at_malformed_parent():
     assert extract_forward_configuration({"source": "invalid", "destination": {}}) == {}
 
 
+def test_forward_configuration_preserves_shared_socket_options():
+    assert extract_forward_configuration({"socket": {"permissionMode": "0600"}}) == {
+        "socket": {"permissionMode": "0600"}
+    }
+
+
 @pytest.mark.parametrize(
     "endpoint",
     [

@@ -762,7 +762,9 @@ def test_mutagen_client_edge_branches(monkeypatch: pytest.MonkeyPatch) -> None:
             reg, _ = read_registration("/bin/mutagen")
             assert reg == "other"
     with patch.object(Path, "is_file", return_value=False):
-        assert read_registration("/bin/mutagen") == ("unsupported", "")
+        state, registration_path = read_registration("/bin/mutagen")
+        assert state == "unregistered"
+        assert registration_path.endswith("io.mutagen.mutagen.plist")
 
 
 def test_session_dialog_forward_and_risky_modes(monkeypatch: pytest.MonkeyPatch) -> None:

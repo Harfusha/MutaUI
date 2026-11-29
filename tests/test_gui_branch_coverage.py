@@ -19,6 +19,8 @@ from PySide6.QtWidgets import QMessageBox as _app_QMessageBox
 import app as app_module
 import mutaui.ui.controllers.onboarding_controller as onboarding_controller_module
 import mutaui.ui.controllers.pages_controller as pages_controller_module
+from mutaui.ui.portable_import_preview import PortableImportPreviewDialog
+from mutaui.ui.session_dialog import SessionDialog
 
 
 class TextRecorder:
@@ -259,8 +261,8 @@ def test_portable_import_preview_excludes_missing_controls() -> None:
         table=SimpleNamespace(cellWidget=lambda _row, _column: None),
         ignore_table=SimpleNamespace(cellWidget=lambda _row, _column: None),
     )
-    assert app_module.PortableImportPreviewDialog.profile_choices(dialog) == {}
-    assert app_module.PortableImportPreviewDialog.ignore_choices(dialog) == {}
+    assert PortableImportPreviewDialog.profile_choices(dialog) == {}
+    assert PortableImportPreviewDialog.ignore_choices(dialog) == {}
 
 
 def test_session_dialog_directory_picker_preserves_cancel_and_platform_path(
@@ -270,11 +272,11 @@ def test_session_dialog_directory_picker_preserves_cancel_and_platform_path(
     control = TextRecorder()
     dialog = SimpleNamespace(a=control)
     monkeypatch.setattr(_app_QFileDialog, "getExistingDirectory", lambda *_args: selected[0])
-    app_module.SessionDialog.browse_alpha(dialog)
+    SessionDialog.browse_alpha(dialog)
     assert control.calls == []
 
     selected[0] = "/alpha/beta"
-    app_module.SessionDialog.browse_alpha(dialog)
+    SessionDialog.browse_alpha(dialog)
     expected = os.path.normpath(selected[0]) if os.name == "nt" else selected[0]
     assert control.value == expected
 

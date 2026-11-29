@@ -370,6 +370,29 @@ def test_legacy_profile_migration_copies_all_files_and_checkpoints_sqlite_wal(
     source_db.close()
 
 
+def test_completed_v1_profile_migration_is_upgraded_without_scanning_sources(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    xdg = home / ".config"
+    target = xdg / "MutagenControl"
+    target.mkdir(parents=True)
+    source = home / ".mutaui"
+    source.mkdir()
+    (source / "settings.json").write_text('{"interval": 1}', encoding="utf-8")
+    receipt = target / ".mutagen-profile-migration.json"
+    receipt.write_text(
+        json.dumps({"schema_version": 1, "sources": {str(source): {"settings.json": "a" * 64}}}),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(Path, "home", lambda: home)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(xdg))
+
+    assert migrate_legacy_profile() == ()
+    assert not (target / "settings.json").exists()
+    upgraded = json.loads(receipt.read_text(encoding="utf-8"))
+    assert upgraded["schema_version"] == 2 and upgraded["completed"] is True
+
+
 def test_legacy_profile_conflict_stops_before_copying(tmp_path, monkeypatch):
     home = tmp_path / "home"
     xdg = home / ".config"
@@ -507,6 +530,18 @@ def test_rollback_restores_exact_bytes_and_rejects_non_sibling_backup(tmp_path):
     outside.write_bytes(original)
     with pytest.raises(SettingsValidationError, match="sibling"):
         rollback_settings_migration(path, outside)
+
+
+def test_rollback_accepts_supported_schema_zero_backup(tmp_path):
+    path = tmp_path / "settings.json"
+    original = b'{"schema_version": 0, "interval": 8}'
+    path.write_bytes(original)
+    migrated = migrate_settings_file(path)
+    write_settings(path, DEFAULT_SETTINGS)
+
+    rollback_settings_migration(path, migrated.backup_path)
+
+    assert path.read_bytes() == original
 
 
 def test_rollback_refuses_invalid_current_or_backup_data(tmp_path):

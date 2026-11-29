@@ -40,6 +40,14 @@ def test_adaptive_polling_settles_to_idle_and_wakes_after_change():
     assert policy.interval(enabled=False, normal=7) == 7
 
 
+@pytest.mark.parametrize("status", ["scanning", "staging-alpha", "staging-beta"])
+def test_adaptive_polling_keeps_textual_working_states_fast(status):
+    policy = AdaptivePolling(clock=lambda: 100.0)
+    policy.observe(SimpleNamespace(sync=[{"identifier": "s1", "status": status}], forward=[]))
+    assert policy.busy
+    assert policy.interval(enabled=True, normal=20) == 2
+
+
 def test_session_config_view_does_not_make_up_bandwidth_data():
     txt = native_config_text({"watch": {"mode": 1, "pollingInterval": 20}, "scanMode": 2})
     assert "20" in txt

@@ -8,7 +8,7 @@ Use one desktop interface to review sessions, configure new syncs and forwards, 
 
 ## Platforms and first use
 
-Release automation builds Windows x64 and Ubuntu x86-64 packages. No macOS package is published by the current workflow. Package creation and CI self-tests are not a support guarantee for every OS version; native macOS GUI acceptance and Linux distributions outside Ubuntu CI remain unverified. See the [capability matrix](docs/capability-matrix.md) and [acceptance evidence](docs/acceptance-traceability.md).
+Release automation is configured to build Windows x64, Ubuntu x86-64, macOS ARM64, and macOS Intel packages. The newly enabled macOS matrix has not yet been verified in hosted CI. Package creation and CI self-tests are not a support guarantee for every OS version; native macOS GUI acceptance and Linux distributions outside Ubuntu CI remain unverified. See the [capability matrix](docs/capability-matrix.md) and [acceptance evidence](docs/acceptance-traceability.md).
 
 Install Mutagen CLI separately using the [official installation guide](https://mutagen.io/documentation/introduction/installation). Start MutaUI, confirm onboarding detects the CLI, then create a sync between two disposable local folders. Review the mode and operation preview before starting. Check the result, then stop and remove the test session. Follow the [Windows](docs/getting-started/windows.md), [macOS](docs/getting-started/macos.md), or [Linux](docs/getting-started/linux.md) setup and the [first-sync guide](docs/getting-started/first-sync.md) before connecting important data or SSH endpoints.
 

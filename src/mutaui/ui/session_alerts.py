@@ -80,10 +80,7 @@ def check_alerts(
                 eligible_errors[key] = sess.get("name") or str(identifier)[:14]
             elif state == "paused":
                 paused_keys.add(key)
-            elif (
-                state in ("ok", "connected", "watching", "waiting_for_connection", "staging")
-                and session_notifications
-            ):
+            elif state == "active" and session_notifications:
                 healthy_keys.add(key)
 
     explicit_terminated: set[tuple[str, str]] = getattr(window, "_terminated_session_keys", set())
@@ -108,6 +105,7 @@ def check_alerts(
     for notification in gate.update(
         eligible_errors,
         now=time.monotonic(),
+        healthy_keys=healthy_keys,
         terminated_keys=terminated_keys,
         paused_keys=paused_keys,
         notifications_allowed=notifications_allowed,

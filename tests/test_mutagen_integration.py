@@ -1249,6 +1249,10 @@ def test_native_project_start_and_terminate_against_isolated_mutagen(
 
 
 @pytest.mark.skipif(not _mutagen_binary(), reason="Mutagen CLI is not installed")
+@pytest.mark.skipif(
+    os.name == "nt",
+    reason="Manual conflict resolution remains gated until destination races are recoverable",
+)
 def test_real_native_conflict_resolution_flushes_and_verifies_exact_session(
     tmp_path, monkeypatch, short_daemon_data_dir
 ):
@@ -1360,7 +1364,6 @@ def test_real_native_conflict_resolution_flushes_and_verifies_exact_session(
             audit_path=tmp_path / "audit.jsonl",
             current_native_digest=live_digest,
             flush_and_verify=flush_and_verify,
-            feature_enabled=True,
         )
         assert receipt.verified, receipt.message
         assert (alpha / file_name).read_text(encoding="utf-8") == "alpha wins"

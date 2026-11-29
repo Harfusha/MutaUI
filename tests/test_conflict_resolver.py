@@ -1,6 +1,7 @@
 import errno
 import hashlib
 import json
+import os
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -16,6 +17,57 @@ from mutaui.services.conflict_resolver import (
     manual_resolution_fingerprint,
     prepare_manual_resolution,
 )
+
+
+@pytest.fixture(autouse=True)
+def enable_platform_independent_resolver_unit_tests(monkeypatch, request):
+    if request.node.name != "test_manual_resolution_stays_gated_on_windows_without_compare_replace":
+        monkeypatch.setattr(conflict_resolver, "MANUAL_RESOLUTION_ENABLED", True)
+
+
+def test_manual_resolution_stays_gated_on_windows_without_compare_replace():
+    assert conflict_resolver.MANUAL_RESOLUTION_ENABLED is (os.name != "nt")
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows destination sharing semantics")
+def test_windows_cannot_replace_target_while_its_no_delete_share_handle_is_open(tmp_path):
+    import ctypes
+    from ctypes import wintypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    create_file = kernel32.CreateFileW
+    create_file.argtypes = [
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.LPVOID,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.HANDLE,
+    ]
+    create_file.restype = wintypes.HANDLE
+    close_handle = kernel32.CloseHandle
+    close_handle.argtypes = [wintypes.HANDLE]
+    close_handle.restype = wintypes.BOOL
+    target = tmp_path / "target.txt"
+    temporary = tmp_path / "temporary.txt"
+    target.write_bytes(b"current")
+    temporary.write_bytes(b"replacement")
+    target_handle = create_file(str(target), 0x80000000, 0x0001, None, 3, 0x00200000, None)
+    temporary_handle = create_file(str(temporary), 0x00010000, 0x0001, None, 3, 0x00200000, None)
+    invalid = ctypes.c_void_p(-1).value
+    assert target_handle != invalid and temporary_handle != invalid
+
+    try:
+        with pytest.raises(OSError) as error:
+            conflict_resolver._windows_rename_file(
+                kernel32.SetFileInformationByHandle, temporary_handle, target
+            )
+        assert error.value.winerror in {5, 32}
+    finally:
+        close_handle(target_handle)
+        close_handle(temporary_handle)
+    assert target.read_bytes() == b"current"
 
 
 def _case(tmp_path):
@@ -92,8 +144,9 @@ def _prepare_again(plan, *, planner=None, **overrides):
     )
 
 
-def test_manual_resolver_can_be_explicitly_disabled(tmp_path):
+def test_manual_resolver_can_be_explicitly_disabled(tmp_path, monkeypatch):
     alpha, beta, _backups, plan = _case(tmp_path)
+    monkeypatch.setattr(conflict_resolver, "MANUAL_RESOLUTION_ENABLED", False)
 
     with pytest.raises(ConflictResolutionError, match="disabled"):
         apply_manual_resolution(
@@ -103,11 +156,15 @@ def test_manual_resolver_can_be_explicitly_disabled(tmp_path):
             audit_path=tmp_path / "audit.jsonl",
             current_native_digest=lambda *_: "native-conflict-1",
             flush_and_verify=lambda *_: True,
-            feature_enabled=False,
         )
 
     assert (alpha / "same.txt").read_bytes() == b"ALPHA"
     assert (beta / "same.txt").read_bytes() == b"BETA!"
+
+
+def test_manual_resolution_gate_cannot_be_overridden_by_a_caller():
+    with pytest.raises(TypeError, match="feature_enabled"):
+        apply_manual_resolution(feature_enabled=True)
 
 
 def test_one_file_resolution_backups_both_sides_and_verifies_convergence(tmp_path):
@@ -146,7 +203,6 @@ def test_changed_native_conflict_blocks_before_backup_or_file_write(tmp_path):
             audit_path=tmp_path / "audit.jsonl",
             current_native_digest=lambda *_: "changed",
             flush_and_verify=lambda *_: True,
-            feature_enabled=True,
         )
 
     assert (alpha / "same.txt").read_bytes() == b"ALPHA"
@@ -167,7 +223,6 @@ def test_changed_file_after_preview_blocks_before_backup_or_file_write(tmp_path)
             audit_path=tmp_path / "audit.jsonl",
             current_native_digest=lambda *_: "native-conflict-1",
             flush_and_verify=lambda *_: True,
-            feature_enabled=True,
         )
 
     assert (alpha / "same.txt").read_bytes() == b"ALPHA"
@@ -185,7 +240,6 @@ def test_failed_native_verification_restores_original_losing_copy(tmp_path):
         audit_path=tmp_path / "audit.jsonl",
         current_native_digest=lambda *_: "native-conflict-1",
         flush_and_verify=lambda *_: False,
-        feature_enabled=True,
     )
 
     assert not receipt.verified
@@ -208,7 +262,6 @@ def test_native_conflict_change_after_backup_retains_backups_without_replacement
         audit_path=tmp_path / "audit.jsonl",
         current_native_digest=lambda *_: next(digests),
         flush_and_verify=lambda *_: True,
-        feature_enabled=True,
     )
 
     assert not receipt.verified
@@ -234,7 +287,6 @@ def test_replace_failure_before_commit_keeps_sources_and_both_backups(tmp_path, 
         audit_path=tmp_path / "audit.jsonl",
         current_native_digest=lambda *_: "native-conflict-1",
         flush_and_verify=lambda *_: True,
-        feature_enabled=True,
     )
 
     assert not receipt.verified
@@ -269,7 +321,6 @@ def test_backup_fsync_failure_reports_partial_backup_without_touching_sources(
         audit_path=tmp_path / "audit.jsonl",
         current_native_digest=lambda *_: "native-conflict-1",
         flush_and_verify=lambda *_: True,
-        feature_enabled=True,
     )
 
     assert fsync_calls == 2
@@ -304,7 +355,14 @@ def test_atomic_replace_failure_cleans_temporary_file_and_keeps_sources(
     def fail_rename(*_args, **_kwargs):
         raise OSError("injected rename failure")
 
-    if failure_stage == "temporary-fsync":
+    def fail_windows_operation(*_args):
+        raise OSError("injected Windows replacement failure")
+
+    if os.name == "nt" and failure_stage == "temporary-fsync":
+        monkeypatch.setattr(conflict_resolver, "_windows_flush_file", fail_windows_operation)
+    elif os.name == "nt":
+        monkeypatch.setattr(conflict_resolver, "_windows_rename_file", fail_windows_operation)
+    elif failure_stage == "temporary-fsync":
         monkeypatch.setattr(conflict_resolver.os, "fsync", fail_temporary_fsync)
     else:
         monkeypatch.setattr(conflict_resolver.os, "replace", fail_rename)
@@ -316,14 +374,13 @@ def test_atomic_replace_failure_cleans_temporary_file_and_keeps_sources(
         audit_path=tmp_path / "audit.jsonl",
         current_native_digest=lambda *_: "native-conflict-1",
         flush_and_verify=lambda *_: True,
-        feature_enabled=True,
     )
 
     assert not receipt.verified
     assert not receipt.rollback_attempted
     assert not receipt.recovery_uncertain
     if failure_stage == "temporary-fsync":
-        assert fsync_calls == 5
+        assert fsync_calls == (0 if os.name == "nt" else 5)
     assert (alpha / "same.txt").read_bytes() == b"ALPHA"
     assert (beta / "same.txt").read_bytes() == b"BETA!"
     assert receipt.backup_directory is not None
@@ -353,7 +410,6 @@ def test_failed_restore_keeps_backups_and_marks_recovery_uncertain(tmp_path, mon
         audit_path=tmp_path / "audit.jsonl",
         current_native_digest=lambda *_: "native-conflict-1",
         flush_and_verify=lambda *_: False,
-        feature_enabled=True,
     )
 
     assert replace_calls == 2
@@ -384,7 +440,6 @@ def test_verified_result_reports_when_final_audit_write_fails(tmp_path, monkeypa
         audit_path=audit,
         current_native_digest=lambda *_: "native-conflict-1",
         flush_and_verify=lambda *_: True,
-        feature_enabled=True,
     )
 
     assert receipt.verified
@@ -523,6 +578,114 @@ def test_atomic_replace_rechecks_target_before_write(kind, monkeypatch, tmp_path
             assert stream.read() == b"before"
 
 
+def test_atomic_replace_refuses_parent_replaced_after_preflight(tmp_path):
+    root = tmp_path / "sync"
+    parent = root / "subdir"
+    parent.mkdir(parents=True)
+    target = parent / "file.txt"
+    target.write_bytes(b"before")
+    if os.name == "nt":
+        chain_identity = conflict_resolver._windows_directory_identities(parent)
+        identity = chain_identity[-1]
+    else:
+        chain_identity = ()
+        identity = (parent.stat().st_dev, parent.stat().st_ino)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "file.txt").write_bytes(b"before")
+    parent.rename(root / "original")
+    parent.mkdir()
+    (parent / "file.txt").write_bytes(b"before")
+
+    with pytest.raises(ConflictResolutionError, match="directory changed"):
+        conflict_resolver._atomic_replace(
+            target,
+            b"after",
+            mode=0o600,
+            expected_existing_sha256=hashlib.sha256(b"before").hexdigest(),
+            expected_parent_identity=identity,
+            expected_parent_chain=chain_identity,
+        )
+    assert (outside / "file.txt").read_bytes() == b"before"
+    assert (parent / "file.txt").read_bytes() == b"before"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows directory-handle race")
+def test_windows_atomic_replace_pins_ancestors_during_rename(monkeypatch, tmp_path):
+    root = tmp_path / "sync"
+    parent = root / "subdir"
+    parent.mkdir(parents=True)
+    target = parent / "file.txt"
+    target.write_bytes(b"before")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "file.txt").write_bytes(b"outside")
+    chain = conflict_resolver._windows_directory_identities(parent)
+    original_rename = conflict_resolver._windows_rename_file
+    blocked = []
+    blocked_temporary = []
+
+    def race_ancestor_move(set_info, handle, destination):
+        try:
+            root.rename(tmp_path / "moved-sync")
+        except OSError:
+            blocked.append(True)
+        else:
+            raise AssertionError("Pinned Windows directory was renamed during replacement.")
+        temporary = next(parent.glob(".mutaui-conflict-*"))
+        try:
+            temporary.rename(parent / "attacker-replacement")
+        except OSError:
+            blocked_temporary.append(True)
+        else:
+            raise AssertionError("Open Windows temporary file was renamed during replacement.")
+        return original_rename(set_info, handle, destination)
+
+    monkeypatch.setattr(conflict_resolver, "_windows_rename_file", race_ancestor_move)
+    conflict_resolver._atomic_replace(
+        target,
+        b"after",
+        mode=0o600,
+        expected_existing_sha256=hashlib.sha256(b"before").hexdigest(),
+        expected_parent_identity=chain[-1],
+        expected_parent_chain=chain,
+    )
+
+    assert blocked == [True]
+    assert blocked_temporary == [True]
+    assert target.read_bytes() == b"after"
+    assert not (parent / "attacker-replacement").exists()
+    assert (outside / "file.txt").read_bytes() == b"outside"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows target freshness race")
+def test_windows_atomic_replace_rechecks_target_after_temp_is_ready(monkeypatch, tmp_path):
+    parent = tmp_path / "sync"
+    parent.mkdir()
+    target = parent / "file.txt"
+    target.write_bytes(b"before")
+    chain = conflict_resolver._windows_directory_identities(parent)
+    original_flush = conflict_resolver._windows_flush_file
+
+    def change_target_after_temp_flush(flush_file, handle):
+        original_flush(flush_file, handle)
+        target.write_bytes(b"changed during temp preparation")
+
+    monkeypatch.setattr(conflict_resolver, "_windows_flush_file", change_target_after_temp_flush)
+    with pytest.raises(ConflictResolutionError, match="Target changed immediately"):
+        conflict_resolver._atomic_replace(
+            target,
+            b"after",
+            mode=0o600,
+            expected_existing_sha256=hashlib.sha256(b"before").hexdigest(),
+            expected_parent_identity=chain[-1],
+            expected_parent_chain=chain,
+        )
+
+    assert target.read_bytes() == b"changed during temp preparation"
+    assert not tuple(parent.glob(".mutaui-conflict-*"))
+
+
 def test_prepare_wrong_confirmation_cancels_planner_lease(tmp_path):
     _alpha, _beta, _backups, plan = _case(tmp_path)
     planner = ActionPlanner(now=lambda: 1.0)
@@ -626,7 +789,6 @@ def test_apply_rejects_missing_consent_confirmation_or_audit_target(
             audit_path=tmp_path / audit_path,
             current_native_digest=lambda *_: "native-conflict-1",
             flush_and_verify=lambda *_: True,
-            feature_enabled=True,
         )
 
     assert (alpha / "same.txt").read_bytes() == b"ALPHA"
@@ -648,7 +810,6 @@ def test_initial_audit_failure_stops_before_backup_or_file_changes(tmp_path, mon
             audit_path=tmp_path / "audit.jsonl",
             current_native_digest=lambda *_: "native-conflict-1",
             flush_and_verify=lambda *_: True,
-            feature_enabled=True,
         )
 
     assert not tuple(backups.iterdir())
@@ -668,7 +829,6 @@ def test_alpha_change_after_preview_blocks_before_backup(tmp_path):
             audit_path=tmp_path / "audit.jsonl",
             current_native_digest=lambda *_: "native-conflict-1",
             flush_and_verify=lambda *_: True,
-            feature_enabled=True,
         )
 
     assert not tuple(backups.iterdir())
@@ -692,7 +852,6 @@ def test_file_change_during_backup_stops_before_replacement(tmp_path, monkeypatc
         audit_path=tmp_path / "audit.jsonl",
         current_native_digest=lambda *_: "native-conflict-1",
         flush_and_verify=lambda *_: True,
-        feature_enabled=True,
     )
 
     assert not receipt.verified
@@ -723,7 +882,6 @@ def test_losing_side_changed_after_backup_stops_without_replacement(tmp_path, mo
         audit_path=audit,
         current_native_digest=lambda *_: "native-conflict-1",
         flush_and_verify=lambda *_: True,
-        feature_enabled=True,
     )
 
     assert not receipt.verified
@@ -738,12 +896,22 @@ def test_convergence_failure_refuses_automatic_restore_after_target_changes(tmp_
     audit = tmp_path / "audit.jsonl"
     original_atomic_replace = conflict_resolver._atomic_replace
 
-    def corrupt_after_replace(target, payload, *, mode, expected_existing_sha256):
+    def corrupt_after_replace(
+        target,
+        payload,
+        *,
+        mode,
+        expected_existing_sha256,
+        expected_parent_identity=None,
+        expected_parent_chain=(),
+    ):
         original_atomic_replace(
             target,
             payload,
             mode=mode,
             expected_existing_sha256=expected_existing_sha256,
+            expected_parent_identity=expected_parent_identity,
+            expected_parent_chain=expected_parent_chain,
         )
         target.write_bytes(b"changed immediately after replacement")
 
@@ -755,7 +923,6 @@ def test_convergence_failure_refuses_automatic_restore_after_target_changes(tmp_
         audit_path=audit,
         current_native_digest=lambda *_: "native-conflict-1",
         flush_and_verify=lambda *_: True,
-        feature_enabled=True,
     )
 
     assert not receipt.verified
@@ -766,8 +933,9 @@ def test_convergence_failure_refuses_automatic_restore_after_target_changes(tmp_
     assert (beta / "same.txt").read_bytes() == b"changed immediately after replacement"
 
 
-def test_apply_exception_does_not_cancel_action_that_is_not_consented(tmp_path):
+def test_apply_exception_does_not_cancel_action_that_is_not_consented(tmp_path, monkeypatch):
     _alpha, _beta, _backups, plan = _case(tmp_path)
+    monkeypatch.setattr(conflict_resolver, "MANUAL_RESOLUTION_ENABLED", False)
     plan = replace(plan, action_plan=replace(plan.action_plan, state="prepared"))
 
     with pytest.raises(ConflictResolutionError, match="disabled"):
@@ -778,7 +946,6 @@ def test_apply_exception_does_not_cancel_action_that_is_not_consented(tmp_path):
             audit_path=tmp_path / "audit.jsonl",
             current_native_digest=lambda *_: "native-conflict-1",
             flush_and_verify=lambda *_: True,
-            feature_enabled=False,
         )
 
     assert plan.action_plan.state == "prepared"
@@ -819,7 +986,6 @@ def test_beta_winner_updates_only_alpha_and_verifies(tmp_path):
         audit_path=tmp_path / "audit.jsonl",
         current_native_digest=lambda *_: "native-conflict-1",
         flush_and_verify=lambda session: session == "sync-exact-123",
-        feature_enabled=True,
     )
 
     assert receipt.verified

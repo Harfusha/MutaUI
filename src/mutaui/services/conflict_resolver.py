@@ -24,7 +24,7 @@ from mutaui.services.action_planner import (
 from mutaui.services.conflict_inspector import ConflictRecord, safe_local_conflict_path
 
 Winner = Literal["alpha", "beta"]
-MANUAL_RESOLUTION_ENABLED = True
+MANUAL_RESOLUTION_ENABLED = os.name != "nt"
 MAX_CONFLICT_BYTES = 16 * 1024 * 1024
 
 
@@ -39,6 +39,9 @@ class FileEvidence:
     size_bytes: int
     modified_ns: int
     mode: int
+    parent_device: int
+    parent_inode: int
+    parent_chain_identities: tuple[tuple[int, int], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,25 +90,53 @@ def _file_evidence(root: str, relative_path: str) -> FileEvidence:
     path = safe_local_conflict_path(root, relative_path)
     if path is None or path.is_symlink():
         raise ConflictResolutionError("Both conflict sides must be existing contained local files.")
-    info = path.lstat()
-    if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_CONFLICT_BYTES:
-        raise ConflictResolutionError("Only bounded regular files can enter manual resolution.")
-    digest = hashlib.sha256()
-    total = 0
-    with path.open("rb") as stream:
-        while chunk := stream.read(65536):
-            total += len(chunk)
-            if total > MAX_CONFLICT_BYTES:
-                raise ConflictResolutionError("Conflict file exceeds the size limit.")
-            digest.update(chunk)
-    after = path.lstat()
-    if (after.st_size, after.st_mtime_ns, after.st_ino) != (
-        info.st_size,
-        info.st_mtime_ns,
-        info.st_ino,
-    ):
-        raise ConflictResolutionError("Conflict file changed while it was inspected.")
-    return FileEvidence(path, digest.hexdigest(), total, info.st_mtime_ns, info.st_mode)
+    directory_handles: list[int] = []
+    try:
+        if os.name == "nt":
+            directory_handles, parent_chain = _open_windows_directory_chain(path.parent)
+            path = safe_local_conflict_path(root, relative_path)
+            if path is None or path.is_symlink():
+                raise ConflictResolutionError(
+                    "Conflict path changed or became a reparse point during inspection."
+                )
+        else:
+            parent_chain = ()
+        info = path.lstat()
+        if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_CONFLICT_BYTES:
+            raise ConflictResolutionError("Only bounded regular files can enter manual resolution.")
+        digest = hashlib.sha256()
+        total = 0
+        with path.open("rb") as stream:
+            while chunk := stream.read(65536):
+                total += len(chunk)
+                if total > MAX_CONFLICT_BYTES:
+                    raise ConflictResolutionError("Conflict file exceeds the size limit.")
+                digest.update(chunk)
+        after = path.lstat()
+        if (after.st_size, after.st_mtime_ns, after.st_ino) != (
+            info.st_size,
+            info.st_mtime_ns,
+            info.st_ino,
+        ):
+            raise ConflictResolutionError("Conflict file changed while it was inspected.")
+        if os.name == "nt":
+            parent_device, parent_inode = parent_chain[-1]
+        else:
+            parent = path.parent.stat()
+            parent_device, parent_inode = parent.st_dev, parent.st_ino
+        return FileEvidence(
+            path,
+            digest.hexdigest(),
+            total,
+            info.st_mtime_ns,
+            info.st_mode,
+            parent_device,
+            parent_inode,
+            parent_chain,
+        )
+    finally:
+        if directory_handles:
+            _close_windows_directory_handles(directory_handles)
 
 
 def manual_resolution_fingerprint(
@@ -210,9 +241,387 @@ def _append_audit(path: Path, record: dict[str, object]) -> None:
     safe_append_audit_record(path, record)
 
 
-def _atomic_replace(
-    target: Path, payload: bytes, *, mode: int, expected_existing_sha256: str
+def _open_windows_directory_chain(
+    path: Path,
+    *,
+    expected_identities: tuple[tuple[int, int], ...] = (),
+    add_file: bool = False,
+) -> tuple[list[int], tuple[tuple[int, int], ...]]:
+    """Open and pin every non-reparse directory in an absolute path."""
+    import ctypes
+    from ctypes import wintypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+
+    class _FileTime(ctypes.Structure):
+        _fields_ = [("low", wintypes.DWORD), ("high", wintypes.DWORD)]
+
+    class _ByHandleFileInformation(ctypes.Structure):
+        _fields_ = [
+            ("attributes", wintypes.DWORD),
+            ("creation_time", _FileTime),
+            ("access_time", _FileTime),
+            ("write_time", _FileTime),
+            ("volume_serial", wintypes.DWORD),
+            ("size_high", wintypes.DWORD),
+            ("size_low", wintypes.DWORD),
+            ("links", wintypes.DWORD),
+            ("file_index_high", wintypes.DWORD),
+            ("file_index_low", wintypes.DWORD),
+        ]
+
+    create_file = kernel32.CreateFileW
+    create_file.argtypes = [
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.LPVOID,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.HANDLE,
+    ]
+    create_file.restype = wintypes.HANDLE
+    get_info = kernel32.GetFileInformationByHandle
+    get_info.argtypes = [wintypes.HANDLE, ctypes.POINTER(_ByHandleFileInformation)]
+    get_info.restype = wintypes.BOOL
+    close_handle = kernel32.CloseHandle
+    close_handle.argtypes = [wintypes.HANDLE]
+    close_handle.restype = wintypes.BOOL
+
+    invalid = ctypes.c_void_p(-1).value
+    identities: list[tuple[int, int]] = []
+    handles: list[int] = []
+    if not path.is_absolute() or not path.anchor:
+        raise ConflictResolutionError("Windows conflict path must be absolute.")
+    current = Path(path.anchor)
+    components = [current]
+    for part in path.parts[1:]:
+        current /= part
+        components.append(current)
+    if expected_identities and len(expected_identities) != len(components):
+        raise ConflictResolutionError("Windows directory identity snapshot is incomplete.")
+    try:
+        for index, component in enumerate(components):
+            handle = create_file(
+                str(component),
+                0x0001
+                | 0x0080
+                | 0x00100000
+                | (0x0002 if add_file and index == len(components) - 1 else 0),
+                0x0001 | 0x0002,
+                None,
+                3,
+                0x02000000 | 0x00200000,
+                None,
+            )
+            if handle == invalid:
+                raise ConflictResolutionError(
+                    f"Could not pin Windows directory {component} ({ctypes.get_last_error()})."
+                )
+            handles.append(handle)
+            info = _ByHandleFileInformation()
+            if not get_info(handle, ctypes.byref(info)):
+                raise ctypes.WinError(ctypes.get_last_error())
+            if not info.attributes & 0x10 or info.attributes & 0x400:
+                raise ConflictResolutionError(
+                    "Windows path contains a non-directory or reparse point."
+                )
+            identity = (info.volume_serial, (info.file_index_high << 32) | info.file_index_low)
+            if expected_identities and identity != expected_identities[index]:
+                raise ConflictResolutionError(
+                    "Target directory changed after preview; write refused."
+                )
+            identities.append(identity)
+    except Exception:
+        for handle in reversed(handles):
+            close_handle(handle)
+        raise
+    return handles, tuple(identities)
+
+
+def _close_windows_directory_handles(handles: list[int]) -> None:
+    import ctypes
+    from ctypes import wintypes
+
+    close_handle = ctypes.WinDLL("kernel32", use_last_error=True).CloseHandle
+    close_handle.argtypes = [wintypes.HANDLE]
+    close_handle.restype = wintypes.BOOL
+    for handle in reversed(handles):
+        close_handle(handle)
+
+
+def _windows_directory_identities(path: Path) -> tuple[tuple[int, int], ...]:
+    handles, identities = _open_windows_directory_chain(path)
+    _close_windows_directory_handles(handles)
+    return identities
+
+
+def _windows_flush_file(flush_file: Callable[..., int], handle: int) -> None:
+    import ctypes
+
+    if not flush_file(handle):
+        raise ctypes.WinError(ctypes.get_last_error())
+
+
+def _windows_rename_file(set_info: Callable[..., int], handle: int, target: Path) -> None:
+    import ctypes
+    from ctypes import wintypes
+
+    class _FileRenameInfo(ctypes.Structure):
+        _fields_ = [
+            ("replace_if_exists", wintypes.BOOLEAN),
+            ("root_directory", wintypes.HANDLE),
+            ("file_name_length", wintypes.DWORD),
+            ("file_name", wintypes.WCHAR * 1),
+        ]
+
+    filename = str(target).encode("utf-16-le") + b"\0\0"
+    size = _FileRenameInfo.file_name.offset + len(filename)
+    buffer = ctypes.create_string_buffer(size)
+    info = ctypes.cast(buffer, ctypes.POINTER(_FileRenameInfo)).contents
+    info.replace_if_exists = True
+    info.root_directory = None
+    info.file_name_length = len(filename) - 2
+    ctypes.memmove(
+        ctypes.addressof(buffer) + _FileRenameInfo.file_name.offset, filename, len(filename)
+    )
+    if not set_info(handle, 3, buffer, size):
+        raise ctypes.WinError(ctypes.get_last_error())
+
+
+def _atomic_replace_windows(
+    target: Path,
+    payload: bytes,
+    *,
+    mode: int,
+    expected_existing_sha256: str,
+    expected_parent_identity: tuple[int, int],
+    expected_parent_chain: tuple[tuple[int, int], ...],
 ) -> None:
+    """Atomically replace a file while its full directory chain stays pinned."""
+    import ctypes
+    from ctypes import wintypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+
+    class _FileTime(ctypes.Structure):
+        _fields_ = [("low", wintypes.DWORD), ("high", wintypes.DWORD)]
+
+    class _ByHandleFileInformation(ctypes.Structure):
+        _fields_ = [
+            ("attributes", wintypes.DWORD),
+            ("creation_time", _FileTime),
+            ("access_time", _FileTime),
+            ("write_time", _FileTime),
+            ("volume_serial", wintypes.DWORD),
+            ("size_high", wintypes.DWORD),
+            ("size_low", wintypes.DWORD),
+            ("links", wintypes.DWORD),
+            ("file_index_high", wintypes.DWORD),
+            ("file_index_low", wintypes.DWORD),
+        ]
+
+    create_file = kernel32.CreateFileW
+    create_file.argtypes = [
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.LPVOID,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.HANDLE,
+    ]
+    create_file.restype = wintypes.HANDLE
+    get_info = kernel32.GetFileInformationByHandle
+    get_info.argtypes = [wintypes.HANDLE, ctypes.POINTER(_ByHandleFileInformation)]
+    get_info.restype = wintypes.BOOL
+    read_file = kernel32.ReadFile
+    read_file.argtypes = [
+        wintypes.HANDLE,
+        wintypes.LPVOID,
+        wintypes.DWORD,
+        ctypes.POINTER(wintypes.DWORD),
+        wintypes.LPVOID,
+    ]
+    read_file.restype = wintypes.BOOL
+    write_file = kernel32.WriteFile
+    write_file.argtypes = [
+        wintypes.HANDLE,
+        wintypes.LPCVOID,
+        wintypes.DWORD,
+        ctypes.POINTER(wintypes.DWORD),
+        wintypes.LPVOID,
+    ]
+    write_file.restype = wintypes.BOOL
+    flush_file = kernel32.FlushFileBuffers
+    flush_file.argtypes = [wintypes.HANDLE]
+    flush_file.restype = wintypes.BOOL
+    set_info = kernel32.SetFileInformationByHandle
+    set_info.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD]
+    set_info.restype = wintypes.BOOL
+    close_handle = kernel32.CloseHandle
+    close_handle.argtypes = [wintypes.HANDLE]
+    close_handle.restype = wintypes.BOOL
+
+    invalid = ctypes.c_void_p(-1).value
+    directory_handles: list[int] = []
+    target_handle = None
+    temporary = None
+    temporary_handle = None
+    phase = "pinning target directory"
+
+    def fail(message: str) -> ConflictResolutionError:
+        return ConflictResolutionError(message)
+
+    try:
+        directory_handles, identities = _open_windows_directory_chain(
+            target.parent, expected_identities=expected_parent_chain, add_file=True
+        )
+        if not identities or identities[-1] != expected_parent_identity:
+            raise fail("Target directory changed after preview; write refused.")
+
+        phase = "creating temporary replacement"
+        temporary = target.with_name(f".mutaui-conflict-{uuid4().hex}")
+        temporary_handle = create_file(
+            str(temporary),
+            0x40000000 | 0x00010000,
+            0x0001,
+            None,
+            1,
+            0x00000100 | 0x00200000,
+            None,
+        )
+        if temporary_handle == invalid:
+            temporary_handle = None
+            raise ctypes.WinError(ctypes.get_last_error())
+        phase = "writing temporary replacement"
+        offset = 0
+        while offset < len(payload):
+            chunk = payload[offset : offset + 65536]
+            buffer = ctypes.create_string_buffer(chunk)
+            count = wintypes.DWORD()
+            if not write_file(temporary_handle, buffer, len(chunk), ctypes.byref(count), None):
+                raise ctypes.WinError(ctypes.get_last_error())
+            if not count.value:
+                raise OSError("Windows wrote zero bytes to the temporary conflict file.")
+            offset += count.value
+        phase = "flushing temporary replacement"
+        _windows_flush_file(flush_file, temporary_handle)
+        phase = "setting temporary file permissions"
+        os.chmod(temporary, stat.S_IMODE(mode))
+        phase = "opening current target"
+        target_handle = create_file(
+            str(target), 0x80000000 | 0x0080, 0x0001, None, 3, 0x00200000, None
+        )
+        if target_handle == invalid:
+            target_handle = None
+            raise ctypes.WinError(ctypes.get_last_error())
+        target_info = _ByHandleFileInformation()
+        if not get_info(target_handle, ctypes.byref(target_info)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        if target_info.attributes & (0x10 | 0x400):
+            raise fail("Target changed type or became a reparse point; write refused.")
+        phase = "verifying current target"
+        digest = hashlib.sha256()
+        total = 0
+        while True:
+            buffer = ctypes.create_string_buffer(65536)
+            count = wintypes.DWORD()
+            if not read_file(target_handle, buffer, len(buffer), ctypes.byref(count), None):
+                raise ctypes.WinError(ctypes.get_last_error())
+            if not count.value:
+                break
+            total += count.value
+            if total > MAX_CONFLICT_BYTES:
+                raise fail("Target exceeds the manual conflict size limit.")
+            digest.update(buffer.raw[: count.value])
+        if digest.hexdigest() != expected_existing_sha256:
+            raise fail("Target changed immediately before replacement.")
+        # shortcut: Win32 rejects replacing a destination held without delete sharing, upgrade if conditional replacement becomes available.
+        close_handle(target_handle)
+        target_handle = None
+        phase = "renaming open temporary handle to target"
+        _windows_rename_file(set_info, temporary_handle, target)
+    except OSError as exc:
+        raise fail(f"Windows failed while {phase} ({exc}).") from exc
+    finally:
+        if target_handle is not None:
+            close_handle(target_handle)
+        if temporary_handle is not None:
+            if temporary is not None and temporary.exists():
+                with suppress(OSError):
+                    set_info(
+                        temporary_handle,
+                        4,
+                        ctypes.byref(wintypes.BOOLEAN(True)),
+                        ctypes.sizeof(wintypes.BOOLEAN),
+                    )
+            close_handle(temporary_handle)
+        for handle in reversed(directory_handles):
+            close_handle(handle)
+
+
+def _atomic_replace(
+    target: Path,
+    payload: bytes,
+    *,
+    mode: int,
+    expected_existing_sha256: str,
+    expected_parent_identity: tuple[int, int] | None = None,
+    expected_parent_chain: tuple[tuple[int, int], ...] = (),
+) -> None:
+    if os.name == "nt" and expected_parent_identity is not None:
+        if not expected_parent_chain:
+            raise ConflictResolutionError("Windows directory identity snapshot is required.")
+        _atomic_replace_windows(
+            target,
+            payload,
+            mode=mode,
+            expected_existing_sha256=expected_existing_sha256,
+            expected_parent_identity=expected_parent_identity,
+            expected_parent_chain=expected_parent_chain,
+        )
+        return
+    if os.name != "nt" and expected_parent_identity is not None:
+        flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
+        try:
+            parent_fd = os.open(target.parent, flags)
+        except OSError as exc:
+            raise ConflictResolutionError("Target directory changed; write refused.") from exc
+        temporary_name = f".mutaui-conflict-{uuid4().hex}"
+        try:
+            parent_stat = os.fstat(parent_fd)
+            if (parent_stat.st_dev, parent_stat.st_ino) != expected_parent_identity:
+                raise ConflictResolutionError(
+                    "Target directory changed after preview; write refused."
+                )
+            try:
+                existing_fd = os.open(
+                    target.name, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0), dir_fd=parent_fd
+                )
+            except OSError as exc:
+                raise ConflictResolutionError(
+                    "Target changed type or became a symlink; write refused."
+                ) from exc
+            with os.fdopen(existing_fd, "rb") as stream:
+                if hashlib.file_digest(stream, "sha256").hexdigest() != expected_existing_sha256:
+                    raise ConflictResolutionError("Target changed immediately before replacement.")
+            temporary_fd = os.open(
+                temporary_name,
+                os.O_WRONLY | os.O_CREAT | os.O_EXCL,
+                stat.S_IMODE(mode),
+                dir_fd=parent_fd,
+            )
+            with os.fdopen(temporary_fd, "wb") as stream:
+                stream.write(payload)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temporary_name, target.name, src_dir_fd=parent_fd, dst_dir_fd=parent_fd)
+            return
+        finally:
+            with suppress(OSError):
+                os.unlink(temporary_name, dir_fd=parent_fd)
+            os.close(parent_fd)
     if target.is_symlink() or not target.is_file():
         raise ConflictResolutionError("Target changed type or became a symlink; write refused.")
     if hashlib.sha256(target.read_bytes()).hexdigest() != expected_existing_sha256:
@@ -242,10 +651,9 @@ def _apply_manual_resolution(
     audit_path: str | Path,
     current_native_digest: Callable[[str, str], str | None],
     flush_and_verify: Callable[[str], bool],
-    feature_enabled: bool = MANUAL_RESOLUTION_ENABLED,
 ) -> ManualResolutionReceipt:
     """Back up both local copies, recheck freshness, replace one file, verify or restore."""
-    if not feature_enabled:
+    if not MANUAL_RESOLUTION_ENABLED:
         raise ConflictResolutionError("Manual conflict resolution is disabled by its safety gate.")
     if not consent or plan.action_plan.state != "consented":
         raise ConflictResolutionError("A consented R3 ActionPlan is required.")
@@ -274,9 +682,17 @@ def _apply_manual_resolution(
         raise ConflictResolutionError(
             "Native conflict changed after preview; nothing was modified."
         )
-    if _file_evidence(plan.alpha_root, plan.relative_path).sha256 != plan.alpha.sha256:
+    alpha_now = _file_evidence(plan.alpha_root, plan.relative_path)
+    if (
+        alpha_now.sha256 != plan.alpha.sha256
+        or alpha_now.parent_chain_identities != plan.alpha.parent_chain_identities
+    ):
         raise ConflictResolutionError("ALPHA file changed after preview; nothing was modified.")
-    if _file_evidence(plan.beta_root, plan.relative_path).sha256 != plan.beta.sha256:
+    beta_now = _file_evidence(plan.beta_root, plan.relative_path)
+    if (
+        beta_now.sha256 != plan.beta.sha256
+        or beta_now.parent_chain_identities != plan.beta.parent_chain_identities
+    ):
         raise ConflictResolutionError("BETA file changed after preview; nothing was modified.")
     try:
         backup_directory.mkdir()
@@ -337,6 +753,8 @@ def _apply_manual_resolution(
             winner_bytes,
             mode=target_evidence.mode,
             expected_existing_sha256=target_evidence.sha256,
+            expected_parent_identity=(target_evidence.parent_device, target_evidence.parent_inode),
+            expected_parent_chain=target_evidence.parent_chain_identities,
         )
         replacement_applied = True
         expected_hash = plan.alpha.sha256 if plan.winner == "alpha" else plan.beta.sha256
@@ -367,6 +785,11 @@ def _apply_manual_resolution(
                 original,
                 mode=target_evidence.mode,
                 expected_existing_sha256=expected_winner,
+                expected_parent_identity=(
+                    target_evidence.parent_device,
+                    target_evidence.parent_inode,
+                ),
+                expected_parent_chain=target_evidence.parent_chain_identities,
             )
             restored = hashlib.sha256(target.read_bytes()).hexdigest() == target_evidence.sha256
             _append_audit(
@@ -423,7 +846,6 @@ def apply_manual_resolution(
     audit_path: str | Path,
     current_native_digest: Callable[[str, str], str | None],
     flush_and_verify: Callable[[str], bool],
-    feature_enabled: bool = MANUAL_RESOLUTION_ENABLED,
 ) -> ManualResolutionReceipt:
     """Run the gated resolver and close the exact-target ActionPlan lease."""
     try:
@@ -434,7 +856,6 @@ def apply_manual_resolution(
             audit_path=audit_path,
             current_native_digest=current_native_digest,
             flush_and_verify=flush_and_verify,
-            feature_enabled=feature_enabled,
         )
     except Exception:
         if plan.action_plan.state == "consented":

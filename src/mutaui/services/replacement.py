@@ -159,10 +159,10 @@ class MutagenReplacementBackend:
         if (
             positional
             and first is not None
-            and not _endpoint_matches(first, positional[0])
+            and not _endpoint_matches(first, positional[0], self._kind)
             or len(positional) > 1
             and second is not None
-            and not _endpoint_matches(second, positional[1])
+            and not _endpoint_matches(second, positional[1], self._kind)
         ):
             raise ReplacementCreateError(
                 "Created session endpoints do not match the reviewed command.",

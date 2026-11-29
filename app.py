@@ -48,6 +48,9 @@ from PySide6.QtWidgets import QApplication as _QApplication
 
 from mutaui import __version__ as _APP_VERSION
 from mutaui.adapters.settings import (
+    SettingsLoad as _SettingsLoad,
+)
+from mutaui.adapters.settings import (
     SettingsValidationError as _SettingsValidationError,
 )
 from mutaui.adapters.settings import (
@@ -63,37 +66,13 @@ from mutaui.adapters.settings import (
     settings_path as _settings_path,
 )
 from mutaui.services.monitoring import migrate_history_database as _migrate_history_database
-from mutaui.ui.formatters import (
-    _czech_plural,
-    field_format,
-    readable_record_lines,
-    session_detail_html,
-)
 from mutaui.ui.main_window import MainWindow
-from mutaui.ui.portable_import_preview import PortableImportPreviewDialog
-from mutaui.ui.quick_navigator import QuickNavigator
-from mutaui.ui.session_dialog import SessionDialog
-from mutaui.ui.styles import BORDER
-from mutaui.ui.support_bundle_dialog import SupportBundleDialog
-from mutaui.ui.widgets.basic import button
-from mutaui.ui.widgets.session_table import SessionTableModel
 
 del annotations
 
 __all__ = [
     "MainWindow",
     "main",
-    "QuickNavigator",
-    "SupportBundleDialog",
-    "SessionDialog",
-    "PortableImportPreviewDialog",
-    "SessionTableModel",
-    "BORDER",
-    "_czech_plural",
-    "button",
-    "field_format",
-    "readable_record_lines",
-    "session_detail_html",
 ]
 
 
@@ -162,7 +141,9 @@ def main() -> int:
         )
         result_path.write_text("Self-test started.\n", encoding="utf-8")
     # Windows taskbar icon groups the application with its native window.
-    if _sys.platform == "win32":
+    import sys
+
+    if sys.platform == "win32":
         try:
             import ctypes
 
@@ -266,11 +247,11 @@ def main() -> int:
     if not primary:
         return 0
     try:
-        _prepare_profile_data()
+        prepared_settings = _prepare_profile_data()
     except (OSError, _SettingsValidationError, _sqlite3.DatabaseError) as exc:
         print(f"Mutagen Control: data migration failed: {exc}", file=_sys.stderr)
         return 2
-    window = MainWindow(demo=launch.demo)
+    window = MainWindow(demo=launch.demo, initial_settings=prepared_settings)
     from mutaui.services.power_events import install_platform_power_event_monitor
 
     window._power_event_monitor = install_platform_power_event_monitor(
@@ -286,14 +267,20 @@ def main() -> int:
     return app.exec()
 
 
-def _prepare_profile_data() -> None:
+def _prepare_profile_data() -> _SettingsLoad | None:
     _migrate_legacy_profile()
     settings_file = _settings_path()
+    loaded = None
     if settings_file.is_file():
-        _load_settings(settings_file)
+        loaded = _load_settings(settings_file)
         _migrate_settings_file(settings_file)
+        current = _load_settings(settings_file)
+        loaded = _SettingsLoad(
+            current.values, tuple(dict.fromkeys(loaded.warnings + current.warnings))
+        )
     history_path = _os.environ.get("MUTAUI_SELF_TEST_HISTORY_PATH")
     _migrate_history_database(history_path or settings_file.with_name("metrics.sqlite3"))
+    return loaded
 
 
 if __name__ == "__main__":

@@ -1,13 +1,13 @@
 from PySide6.QtWidgets import QApplication
 
-from app import (
-    BORDER,
+from mutaui.ui.formatters import (
     _czech_plural,
-    button,
     field_format,
     readable_record_lines,
     session_detail_html,
 )
+from mutaui.ui.styles import BORDER
+from mutaui.ui.widgets.basic import button
 
 
 def test_nested_record_details_are_labeled_instead_of_raw_repr():

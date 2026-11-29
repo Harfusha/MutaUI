@@ -17,12 +17,14 @@ def test_pull_request_workflow_does_not_request_release_secrets() -> None:
     assert "refs/tags/" not in workflow
 
 
-def test_ci_and_release_workflows_do_not_schedule_macos_runners() -> None:
-    for workflow_path in (".github/workflows/ci.yml", ".github/workflows/release.yml"):
-        workflow = Path(workflow_path).read_text(encoding="utf-8")
-        assert "os: [windows-latest, ubuntu-latest]" in workflow
-        assert "macos-latest" not in workflow
-        assert "macos-15-intel" not in workflow
+def test_only_release_schedules_the_macos_runners() -> None:
+    ci = Path(".github/workflows/ci.yml").read_text(encoding="utf-8")
+    release = Path(".github/workflows/release.yml").read_text(encoding="utf-8")
+    assert "os: [windows-latest, ubuntu-latest]" in ci
+    assert "macos-15" not in ci
+    assert "macos-15-intel" not in ci
+    assert "macos-15" in release
+    assert "macos-15-intel" in release
 
 
 def test_release_workflow_publishes_without_signing_or_provenance() -> None:

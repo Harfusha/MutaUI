@@ -88,6 +88,8 @@ def test_status_and_counters():
     [
         ("sync", "watching", ("active", "watching")),
         ("sync", "scanning", ("busy", "scanning")),
+        ("sync", "staging-alpha", ("busy", "staging-alpha")),
+        ("sync", "staging-beta", ("busy", "staging-beta")),
         ("sync", "waiting-for-rescan", ("error", "waiting-for-rescan")),
         ("sync", "halted-error", ("error", "halted-error")),
         ("sync", "disconnected", ("idle", "disconnected")),
@@ -95,9 +97,11 @@ def test_status_and_counters():
         ("sync", "new-status", ("error", "Unknown status: new-status")),
         ("forward", "forwarding", ("active", "forwarding")),
         ("forward", "connecting-destination", ("busy", "connecting-destination")),
+        ("forward", "connecting-source", ("busy", "connecting-source")),
         ("forward", "disconnected", ("idle", "disconnected")),
         ("forward", "connecting", ("busy", "connecting")),
         ("forward", "scanning", ("error", "Unknown status: scanning")),
+        ("sync", "Staging-Alpha", ("busy", "Staging-Alpha")),
     ],
 )
 def test_string_session_statuses_are_classified_by_kind(kind, status, expected):
@@ -106,19 +110,37 @@ def test_string_session_statuses_are_classified_by_kind(kind, status, expected):
 
 def test_endpoints():
     assert (
-        endpoint_text({"protocol": 11, "host": "php", "path": "/var/www"})
-        == "docker://php:/var/www"
+        endpoint_text({"protocol": 11, "host": "php", "path": "/var/www"}) == "docker://php/var/www"
     )
     assert (
         endpoint_text({"protocol": 0, "endpoint": "tcp:localhost:5432"}, "forward")
         == "tcp:localhost:5432"
     )
     assert endpoint_text(None) == "—"
+
+
+def test_endpoint_match_is_transport_and_session_type_specific():
+    from mutaui.adapters.mutagen_client import _endpoint_matches
+
+    docker = {"protocol": 11, "host": "container", "path": "/beta"}
+    assert _endpoint_matches(docker, "docker://container/beta", "sync")
+    assert not _endpoint_matches(docker, "/beta", "sync")
+    forwarded = {"protocol": 1, "host": "host", "user": "u", "endpoint": "tcp:localhost:80"}
+    assert _endpoint_matches(forwarded, "u@host:tcp:localhost:80", "forward")
+    assert not _endpoint_matches(forwarded, "tcp:localhost:80", "forward")
     assert human_bytes(23) == "23 B"
     assert human_bytes(1024) == "1.0 KB"
     assert human_bytes(2 * 1024**2) == "2.0 MB"
     assert human_bytes(1024**3) == "1.0 GB"
     assert human_bytes(1024**5) == "1024.0 TB"
+
+
+def test_macos_registration_absence_is_unregistered(tmp_path, monkeypatch):
+    monkeypatch.setattr(mutagen_client.sys, "platform", "darwin")
+    monkeypatch.setattr(mutagen_client.Path, "home", lambda: tmp_path)
+    state, path = read_registration("/opt/mutagen")
+    assert state == "unregistered"
+    assert path.endswith("io.mutagen.mutagen.plist")
 
 
 def test_command_validation_prevents_bulk_actions():
@@ -281,6 +303,42 @@ def test_preflight_ignores_live_counters_but_tracks_configuration():
 
     fingerprint = MutagenClient.session_preflight_fingerprint([original])
 
+    assert MutagenClient.session_preflight_fingerprint([active]) == fingerprint
+    assert MutagenClient.session_preflight_fingerprint([changed]) != fingerprint
+
+
+def test_preflight_ignores_nested_live_telemetry_but_tracks_endpoint_configuration():
+    original = {
+        "identifier": "forward_abc",
+        "source": {
+            "protocol": 0,
+            "endpoint": "tcp:localhost:8080",
+            "connected": True,
+            "totalConnections": 1,
+            "socket": {"permissionMode": "0600"},
+        },
+    }
+    active = {
+        "identifier": "forward_abc",
+        "source": {
+            "protocol": 0,
+            "endpoint": "tcp:localhost:8080",
+            "connected": False,
+            "totalConnections": 2,
+            "socket": {"permissionMode": "0600"},
+        },
+    }
+    changed = {
+        "identifier": "forward_abc",
+        "source": {
+            "protocol": 0,
+            "endpoint": "tcp:localhost:8080",
+            "connected": True,
+            "totalConnections": 1,
+            "socket": {"permissionMode": "0660"},
+        },
+    }
+    fingerprint = MutagenClient.session_preflight_fingerprint([original])
     assert MutagenClient.session_preflight_fingerprint([active]) == fingerprint
     assert MutagenClient.session_preflight_fingerprint([changed]) != fingerprint
 
@@ -934,9 +992,10 @@ def test_execute_terminate_refuses_a_session_that_remains_in_native_status():
     assert client.action_planner.audit[-1].decision == "stale"
 
 
-def test_registration_platform_fallback_and_windows_value_classification(monkeypatch):
+def test_registration_platform_fallback_and_windows_value_classification(monkeypatch, tmp_path):
     monkeypatch.setattr(mutagen_client.sys, "platform", "darwin")
-    assert read_registration("/usr/bin/mutagen") == ("unsupported", "")
+    monkeypatch.setattr(mutagen_client.Path, "home", lambda: tmp_path)
+    assert read_registration("/usr/bin/mutagen")[0] == "unregistered"
     assert mutagen_client._known_mutagen_locations()[0].as_posix() == "/opt/homebrew/bin/mutagen"
 
     class Key:

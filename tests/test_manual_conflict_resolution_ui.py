@@ -17,7 +17,7 @@ def _row(tmp_path, *, labels=None, beta=None, conflicts=None):
     return {
         "identifier": "sync-exact-123",
         "name": "Build tree",
-        "labels": {} if labels is None else labels,
+        **({"labels": labels} if labels is not None else {}),
         "alpha": {"protocol": 0, "path": str(alpha)},
         "beta": {"protocol": 0, "path": str(beta_root)} if beta is None else beta,
         "conflicts": [{"root": "src/main.py"}] if conflicts is None else conflicts,
@@ -33,6 +33,7 @@ def _host():
 
 
 def test_manual_resolution_ui_uses_fresh_exact_session_and_flushes_only_it(tmp_path, monkeypatch):
+    monkeypatch.setattr(controller, "MANUAL_RESOLUTION_ENABLED", True)
     row = _row(tmp_path)
 
     class FakeClient:
@@ -66,6 +67,8 @@ def test_manual_resolution_ui_uses_fresh_exact_session_and_flushes_only_it(tmp_p
                 current["conflicts"] = None
             if self.listing_mode == "flush_conflict_remains":
                 current["conflicts"] = row["conflicts"]
+            if self.listing_mode == "flush_omitted_conflicts":
+                current.pop("conflicts", None)
             return SimpleNamespace(incomplete=False, sessions=sessions)
 
         def execute(self, kind, action, target, *, operator_consent):
@@ -113,6 +116,8 @@ def test_manual_resolution_ui_uses_fresh_exact_session_and_flushes_only_it(tmp_p
             record.native_digest
         )
         assert kwargs["flush_and_verify"]("sync-exact-123")
+        FakeClient.listing_mode = "flush_omitted_conflicts"
+        assert kwargs["flush_and_verify"]("sync-exact-123")
         return SimpleNamespace(
             verified=True, message="Conflict converged.", recovery_instructions=""
         )
@@ -154,6 +159,7 @@ def test_manual_resolution_ui_uses_fresh_exact_session_and_flushes_only_it(tmp_p
     ],
 )
 def test_manual_resolution_rejects_stale_or_unsupported_scope(tmp_path, monkeypatch, mode, message):
+    monkeypatch.setattr(controller, "MANUAL_RESOLUTION_ENABLED", True)
     row = _row(tmp_path)
     record = _record(row)
     if mode == "bad_labels":

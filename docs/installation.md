@@ -59,7 +59,7 @@ Ze stránky GitHub Releases stáhněte instalátor pro Windows x64 nebo přenosn
 
 ### macOS (česky)
 
-Tagovaná vydání poskytují notarizovaný DMG pro Apple Silicon i Intel. Stáhněte jej z GitHub Releases, otevřete a přetáhněte `MutagenControl.app` na zástupce `Applications` v okně DMG. Mutagen CLI nainstalujte zvlášť; oficiální návod uvádí Homebrew i stažení vydání. S Homebrew použijte `brew install mutagen-io/mutagen/mutagen`. Před spuštěním MutaUI ověřte v Terminálu příkazem `mutagen version`, že CLI funguje.
+Tagovaná vydání poskytují nepodepsaný a nenotarizovaný DMG pro Apple Silicon i Intel. Stáhněte jej z GitHub Releases, otevřete a přetáhněte `MutagenControl.app` na zástupce `Applications` v okně DMG. Mutagen CLI nainstalujte zvlášť; oficiální návod uvádí Homebrew i stažení vydání. S Homebrew použijte `brew install mutagen-io/mutagen/mutagen`. Před spuštěním MutaUI ověřte v Terminálu příkazem `mutagen version`, že CLI funguje.
 
 ### Linux (česky)
 

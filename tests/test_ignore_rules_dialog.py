@@ -84,8 +84,8 @@ def test_preset_manager_update_delete_and_empty_selection_paths(tmp_path, monkey
 def test_sync_wizard_loads_saved_custom_presets_and_applies_in_order(tmp_path, monkeypatch):
     _app()
     monkeypatch.setenv("MUTAGEN_CONTROL_CONFIG_DIR", str(tmp_path / "MutagenControl"))
-    from app import SessionDialog
     from mutaui.services.ignore_presets import IgnorePresetStore
+    from mutaui.ui.session_dialog import SessionDialog
 
     IgnorePresetStore(tmp_path / "MutagenControl" / "ignore-presets.json").create(
         "Review", ("cache/", "!cache/keep.txt")
@@ -99,9 +99,9 @@ def test_sync_wizard_loads_saved_custom_presets_and_applies_in_order(tmp_path, m
 
 def test_portable_import_preview_offers_explicit_custom_preset_choice(tmp_path):
     _app()
-    from app import PortableImportPreviewDialog
     from mutaui.services.ignore_presets import IgnorePresetStore, preset_to_record
     from mutaui.services.portable_bundle import build_bundle, load_bundle
+    from mutaui.ui.portable_import_preview import PortableImportPreviewDialog
 
     preset = IgnorePresetStore(tmp_path / "source.json").create("Project", ("dist/",))
     bundle = load_bundle(

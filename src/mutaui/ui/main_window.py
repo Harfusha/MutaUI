@@ -40,7 +40,7 @@ from PySide6.QtWidgets import (
 from mutaui import __version__
 from mutaui.adapters.log_stream import FileTail, TrackedLogLines
 from mutaui.adapters.mutagen_client import MutagenClient, ProcessSampler, Snapshot, example_snapshot
-from mutaui.adapters.settings import load_settings
+from mutaui.adapters.settings import SettingsLoad, load_settings
 from mutaui.services.action_planner import ActionPlanner
 from mutaui.services.alert_engine import AlertEngine
 from mutaui.services.async_recorder import AsyncRecorder
@@ -101,11 +101,17 @@ class MainWindow(
     GlobalConfigMixin,
     LoggingMixin,
 ):
-    def __init__(self, demo: bool = False, *, history_path: str | Path | None = None) -> None:
+    def __init__(
+        self,
+        demo: bool = False,
+        *,
+        history_path: str | Path | None = None,
+        initial_settings: SettingsLoad | None = None,
+    ) -> None:
         super().__init__()
         self.preferences_controller = PreferencesController(self, stylesheet=CSS)
         self.demo = demo
-        self.settings_load = load_settings(settings_path())
+        self.settings_load = initial_settings or load_settings(settings_path())
         self.conf = self.settings_load.values
         self.client = MutagenClient(self.conf.get("binary", ""))
         self.action_planner = ActionPlanner(now=time.monotonic)

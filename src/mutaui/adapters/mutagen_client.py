@@ -62,7 +62,7 @@ _CREATED_SESSION_ID_RE = re.compile(
 BULK_OPERATION_LIMIT = 500
 
 
-def _endpoint_matches(session_endpoint: Any, requested_endpoint: str) -> bool:
+def _endpoint_matches(session_endpoint: Any, requested_endpoint: str, kind: str = "sync") -> bool:
     if not requested_endpoint:
         return True
     req_clean = requested_endpoint.strip()
@@ -72,20 +72,10 @@ def _endpoint_matches(session_endpoint: Any, requested_endpoint: str) -> bool:
             or session_endpoint.strip() == req_clean
         )
     if isinstance(session_endpoint, dict):
-        url = str(session_endpoint.get("url") or "").strip()
-        path = str(session_endpoint.get("path") or "").strip()
-        req_norm = os.path.normpath(req_clean)
-        if path and (os.path.normpath(path) == req_norm or path == req_clean):
-            return True
-        if url and (url == req_clean or req_clean in url):
-            return True
-        if endpoint_text(session_endpoint) == req_clean:
-            return True
-        for v in session_endpoint.values():
-            if isinstance(v, str):
-                v_clean = v.strip()
-                if v_clean == req_clean or os.path.normpath(v_clean) == req_norm:
-                    return True
+        actual = endpoint_text(session_endpoint, kind).strip()
+        return actual == req_clean or (
+            kind == "sync" and os.path.normpath(actual) == os.path.normpath(req_clean)
+        )
     return False
 
 
@@ -119,10 +109,20 @@ def session_preflight_fingerprint(sessions: list[dict[str, Any]]) -> str:
         "alphaFiles",
         "betaFiles",
     }
-    stable_rows = [
-        {key: value for key, value in session.items() if key not in volatile_fields}
-        for session in sessions
-    ]
+    volatile_nested_fields = volatile_fields | {"totalConnections", "connected"}
+
+    def stable(value: Any) -> Any:
+        if isinstance(value, dict):
+            return {
+                key: stable(child)
+                for key, child in value.items()
+                if key not in volatile_nested_fields
+            }
+        if isinstance(value, list):
+            return [stable(child) for child in value]
+        return value
+
+    stable_rows = [stable(session) for session in sessions]
     canonical = json.dumps(
         sorted(stable_rows, key=lambda item: str(item.get("identifier", ""))),
         ensure_ascii=False,
@@ -300,7 +300,7 @@ def endpoint_text(endpoint: Any, kind: str = "sync") -> str:
         port_text = f":{port}" if port else ""
         return f"{who}{host}{port_text}:{path}"
     if proto == 11:
-        return f"docker://{host}:{path}"
+        return f"docker://{host}{path}"
     return path or "—"
 
 
@@ -332,6 +332,8 @@ def classify(session: dict[str, Any], kind: str) -> tuple[str, str]:
             if text_status in {
                 "scanning",
                 "staging",
+                "staging-alpha",
+                "staging-beta",
                 "transitioning",
                 "saving",
                 "reconciling",
@@ -347,7 +349,7 @@ def classify(session: dict[str, Any], kind: str) -> tuple[str, str]:
         else:
             if text_status == "forwarding":
                 return "active", raw
-            if text_status == "connecting-destination":
+            if text_status in {"connecting-source", "connecting-destination"}:
                 return "busy", raw
             if text_status == "disconnected":
                 return "idle", raw
@@ -546,6 +548,7 @@ def read_registration(binary: str) -> tuple[str, str]:
                     return "other", str(plist_path)
                 except OSError:
                     return "unknown", ""
+            return "unregistered", str(plist_path)
         return "unsupported", ""
     try:
         import winreg
@@ -1024,8 +1027,10 @@ class MutagenClient:
         kind = arguments[0]
         ep1_actual = created_item.get("alpha" if kind == "sync" else "source")
         ep2_actual = created_item.get("beta" if kind == "sync" else "destination")
-        if (req_ep1 and ep1_actual is not None and not _endpoint_matches(ep1_actual, req_ep1)) or (
-            req_ep2 and ep2_actual is not None and not _endpoint_matches(ep2_actual, req_ep2)
+        if (
+            req_ep1 and ep1_actual is not None and not _endpoint_matches(ep1_actual, req_ep1, kind)
+        ) or (
+            req_ep2 and ep2_actual is not None and not _endpoint_matches(ep2_actual, req_ep2, kind)
         ):
             self.action_planner.finish(
                 plan.plan_id,

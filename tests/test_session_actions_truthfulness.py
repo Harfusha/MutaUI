@@ -79,7 +79,12 @@ def test_m07_create_binds_to_exact_cli_returned_id_and_endpoints(monkeypatch):
             "identifier": "sync_confirmed_123",
             "name": "my-sync",
             "alpha": {"path": "/local/project"},
-            "beta": {"url": "user@server:/remote/project"},
+            "beta": {
+                "protocol": "ssh",
+                "user": "user",
+                "host": "server",
+                "path": "/remote/project",
+            },
         }
     ]
 

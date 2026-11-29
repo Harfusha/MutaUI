@@ -11,6 +11,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from mutaui.adapters.mutagen_client import classify
+
 if TYPE_CHECKING:
     from mutaui.adapters.mutagen_client import Snapshot
 
@@ -67,23 +69,21 @@ class AdaptivePolling:
         signature_items: list[tuple[str, str, bool, str, int, int, str, int]] = []
         self.busy = False
         for kind, group in (("sync", snapshot.sync), ("forward", snapshot.forward)):
-            busy_statuses = (
-                {"4", "5", "7", "9", "10", "11", "12", "13"} if kind == "sync" else {"1", "2"}
-            )
             for s in group:
+                state = classify(s, kind)[0]
                 signature_items.append(
                     (
                         kind,
                         str(s.get("identifier") or ""),
                         bool(s.get("paused")),
-                        str(s.get("status")),
+                        state,
                         int(s.get("successfulCycles") or 0),
                         len(s.get("conflicts") or []),
                         str(s.get("lastError") or ""),
                         int(s.get("totalConnections") or 0),
                     )
                 )
-                if not s.get("paused") and str(s.get("status")) in busy_statuses:
+                if state == "busy":
                     self.busy = True
         signature = tuple(sorted(signature_items))
         if self.previous_signature != signature or self.busy:

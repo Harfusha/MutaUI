@@ -281,6 +281,7 @@ class SettingsBundleMixin:
             if selected:
                 save_settings_file(settings_file_path, merged_settings)
                 self.conf.update(merged_settings)
+                self._sync_imported_preferences(merged_settings, selected)
                 completed_steps.append("preferences")
             QMessageBox.information(
                 self,
@@ -316,6 +317,27 @@ class SettingsBundleMixin:
                 translate_text("Portable Import", active_language()),
                 f"Import stopped with an error at stage '{failed_stage}': {exc}\n{rollback_status}",
             )
+
+    def _sync_imported_preferences(self: Any, values: dict[str, Any], selected: set[str]) -> None:
+        controls = {
+            "theme": "theme_input",
+            "language": "language_input",
+            "new_sync_profile": "new_sync_profile_input",
+        }
+        for key, name in controls.items():
+            widget = getattr(self, name, None)
+            if key in selected and widget is not None:
+                index = widget.findData(values[key])
+                if index >= 0:
+                    widget.setCurrentIndex(index)
+        for key, name in {
+            "eco_tray": "eco_tray_input",
+            "tray": "tray_input",
+            "alerts": "alert_input",
+        }.items():
+            widget = getattr(self, name, None)
+            if key in selected and widget is not None:
+                widget.setChecked(bool(values[key]))
 
     def save_settings(self: Any) -> None:
         binary = self.binary_edit.text().strip()

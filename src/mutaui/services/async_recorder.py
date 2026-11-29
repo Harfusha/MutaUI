@@ -92,7 +92,10 @@ class AsyncRecorder:
                         None,
                     )
                     victim = info_idx if info_idx is not None else 0
+                    dropped_kind, dropped_value = self._queue[victim]
                     del self._queue[victim]
+                    if dropped_kind == "clear_events":
+                        dropped_value["done"].set()
                     self.dropped += 1
                     self.dropped_events += 1
                 elif kind == "event":
@@ -136,7 +139,10 @@ class AsyncRecorder:
         return self._submit("remote", (host, float(ts), dict(data)))
 
     def clear_events(self) -> bool:
-        return self._submit("clear_events", None)
+        result: dict[str, Any] = {"done": threading.Event(), "succeeded": False}
+        if not self._submit("clear_events", result):
+            return False
+        return bool(result["done"].wait(5.0) and result["succeeded"])
 
     def wait_idle(self, timeout: float = 5.0) -> bool:
         """Testing/shutdown aid, not called during normal GUI rendering."""
@@ -228,16 +234,22 @@ class AsyncRecorder:
                                 store.db.execute("DELETE FROM events")
                             else:
                                 raise ValueError(f"Unknown async recorder record kind: {kind!r}")
+                    for kind, value in batch:
+                        if kind == "clear_events" and isinstance(value, dict):
+                            value["succeeded"] = True
+                            value["done"].set()
                     if time.monotonic() - last_prune >= 600:
                         store.prune()
                         last_prune = time.monotonic()
                 except (sqlite3.Error, OSError, ValueError) as exc:
                     self.failed += len(batch)
-                    for k, _ in batch:
+                    for k, value in batch:
                         if k in ("metric", "remote"):
                             self.failed_metrics += 1
                         elif k == "event":
                             self.failed_events += 1
+                        elif k == "clear_events" and isinstance(value, dict):
+                            value["done"].set()
                     self.last_error = str(exc)[:250]
                 finally:
                     with self._condition:
@@ -248,11 +260,13 @@ class AsyncRecorder:
             with self._condition:
                 lost_count = len(self._queue)
                 self.failed += lost_count
-                for k, _ in self._queue:
+                for k, value in self._queue:
                     if k in ("metric", "remote"):
                         self.failed_metrics += 1
                     elif k == "event":
                         self.failed_events += 1
+                    elif k == "clear_events" and isinstance(value, dict):
+                        value["done"].set()
                 self._queue.clear()
                 self._busy = False
                 self._condition.notify_all()

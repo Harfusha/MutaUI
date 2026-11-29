@@ -9,7 +9,8 @@ import pytest
 from PySide6.QtCore import QModelIndex, QPersistentModelIndex, Qt
 from PySide6.QtWidgets import QApplication, QTableView, QTableWidget
 
-from app import MainWindow, SessionTableModel
+from app import MainWindow
+from mutaui.ui.widgets.session_table import SessionTableModel
 
 
 @pytest.fixture

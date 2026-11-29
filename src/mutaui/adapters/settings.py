@@ -121,6 +121,17 @@ def migrate_legacy_profile() -> tuple[Path, ...]:
                 for source_root, entries in receipt.items()
             ):
                 raise ValueError("Malformed profile migration receipt")
+            if data.get("schema_version") == 1:
+                _atomic_write_bytes(
+                    receipt_path,
+                    json.dumps(
+                        {"schema_version": 2, "completed": True, "sources": receipt},
+                        sort_keys=True,
+                        indent=2,
+                    ).encode("utf-8")
+                    + b"\n",
+                )
+                return ()
         except (OSError, UnicodeError, json.JSONDecodeError, AttributeError, ValueError) as exc:
             raise SettingsValidationError(f"Profile migration receipt is invalid: {exc}") from exc
     sources = tuple(
@@ -396,7 +407,7 @@ def rollback_settings_migration(path: str | Path, backup_path: str | Path) -> Pa
         raw = json.loads(original.decode("utf-8"))
     except (OSError, UnicodeError, json.JSONDecodeError) as exc:
         raise SettingsValidationError(f"Migration backup is unreadable: {exc}") from exc
-    previous = validate_settings(raw)
+    previous = _validate_settings(raw, allow_legacy=True)
     if previous.warnings:
         raise SettingsValidationError("Migration backup is invalid; rollback refused.")
     _exclusive_backup(target, "pre-rollback", target.read_bytes())
