@@ -13,6 +13,7 @@ import psutil
 import PySide6  # noqa: F401
 import pytest
 from PySide6.QtCore import QCoreApplication, QEvent, QThreadPool
+from PySide6.QtCore import QTimer as _app_QTimer
 from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import QApplication
 
@@ -150,7 +151,7 @@ def test_submit_shutdown_ignores_late_callbacks_and_schedules_close(
     closed: list[bool] = []
     scheduled: list[tuple[int, object]] = []
     monkeypatch.setattr(
-        app_module.QTimer,
+        _app_QTimer,
         "singleShot",
         lambda delay, callback: scheduled.append((delay, callback)),
     )
@@ -220,8 +221,8 @@ def test_submit_cleans_up_when_pool_start_raises(qapp: QApplication) -> None:
 def test_mainwindow_close_after_worker_burst_leaves_no_live_workers(
     tmp_path, monkeypatch, qapp: QApplication
 ) -> None:
-    monkeypatch.setattr(app_module, "settings_path", lambda: tmp_path / "settings.json")
-    monkeypatch.setattr(app_module.QTimer, "singleShot", lambda *_args: None)
+    monkeypatch.setenv("MUTAGEN_CONTROL_CONFIG_DIR", str(tmp_path))
+    monkeypatch.setattr(_app_QTimer, "singleShot", lambda *_args: None)
     win = app_module.MainWindow(demo=True)
     win.timer.stop()
     win.metric_timer.stop()
@@ -271,8 +272,8 @@ def test_submit_cleans_up_when_qthreadpool_start_raises(qapp: QApplication) -> N
 
 def test_submit_custom_pool_fallback_and_cleanup(qapp: QApplication) -> None:
     class _SyncWorkerPool:
-        def start(self, runnable: object) -> None:
-            runnable.run()  # type: ignore[attr-defined]
+        def start(self, work: object) -> None:
+            work()  # type: ignore[operator]
 
     results: list[object] = []
     errors: list[str] = []
@@ -342,28 +343,6 @@ def test_custom_pool_failure_and_empty_cleanup(qapp: QApplication) -> None:
     assert host.workers == set()
     cleanup_worker_dispatcher(host)
     deliver_worker_completion(host, 999999, False, None)
-
-    class _SignalsOnlyFinishPool:
-        def start(self, runnable: object) -> None:
-            runnable.signals.finished.emit()  # type: ignore[attr-defined]
-
-    done_flags: list[bool] = []
-    host_finish = SimpleNamespace(
-        workers=set(),
-        _shutdown_pending=False,
-        pool=_SignalsOnlyFinishPool(),
-        report_error=lambda _msg: None,
-        close=lambda: None,
-    )
-    app_module.MainWindow.submit(
-        host_finish,
-        lambda: 1,
-        on_done=lambda: done_flags.append(True),
-    )
-    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
-    gc.collect()
-    assert host_finish.workers == set()
-    assert done_flags == [True]
 
 
 def test_conflict_inspector_task_cleans_up_signals_and_request(tmp_path, monkeypatch, qapp) -> None:

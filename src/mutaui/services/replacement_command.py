@@ -92,6 +92,11 @@ def render_sync_replacement_arguments(
             result.append(f"{flag}={value}")
         else:
             raise ValueError(f"{key} proposal has an unsupported value type.")
+    for flag in ("--no-global-configuration", "--paused"):
+        if flag not in available:
+            raise ValueError(f"Installed Mutagen help does not document {flag}.")
+        if flag not in result:
+            result.append(flag)
     return tuple(result)
 
 

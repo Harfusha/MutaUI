@@ -23,11 +23,6 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from mutaui.services.monitoring import (
-    Sample,
-    query_metrics_from_file,
-    statistics_from_file,
-)
 from mutaui.adapters.mutagen_client import human_bytes
 from mutaui.services.health_network_monitor import (
     attach_health_network_monitor,
@@ -36,6 +31,11 @@ from mutaui.services.health_network_monitor import (
 from mutaui.services.health_tracker import (
     HealthPolicy,
     health_policy_from_settings,
+)
+from mutaui.services.monitoring import (
+    Sample,
+    query_metrics_from_file,
+    statistics_from_file,
 )
 from mutaui.services.quiet_hours import quiet_hours_active
 from mutaui.ui.formatters import field_format

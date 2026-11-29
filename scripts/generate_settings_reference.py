@@ -11,8 +11,8 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "src"))
 
 from mutaui.services.forward_configuration import render_forward_reference  # noqa: E402
-from mutaui.ui.settings_registry import render_reference  # noqa: E402
 from mutaui.services.sync_configuration import render_sync_reference  # noqa: E402
+from mutaui.ui.settings_registry import render_reference  # noqa: E402
 
 
 def main() -> int:

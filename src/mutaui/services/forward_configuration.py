@@ -95,7 +95,7 @@ _SOCKET_FIELDS = (
 FORWARD_CONFIG_FIELDS = tuple(
     ForwardConfigField(
         key=f"{side.lower()}.socket.{native_key}",
-        path=(f"configuration{side.title()}", "socket", native_key),
+        path=(side, "socket", native_key),
         label=f"{side.title()} {label.removeprefix('Socket ')}",
         help_short=short,
         help_full=full,
@@ -271,6 +271,23 @@ def _lookup(session: Mapping[str, Any], path: tuple[str, ...]) -> Any:
     return value
 
 
+def extract_forward_configuration(session: Mapping[str, Any]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for field in FORWARD_CONFIG_FIELDS:
+        value = _lookup(session, field.path)
+        if value is _MISSING:
+            continue
+        target = result
+        for part in field.path[:-1]:
+            child = target.setdefault(part, {})
+            if not isinstance(child, dict):
+                break
+            target = child
+        else:
+            target[field.path[-1]] = copy.deepcopy(value)
+    return result
+
+
 def forward_configuration_rows(
     session: Mapping[str, Any], proposals: Mapping[str, Any] | None = None
 ) -> tuple[ForwardConfigRow, ...]:
@@ -325,6 +342,39 @@ def validate_forward_proposal(key: str, value: Any) -> Any:
         raise ValueError(f"Unsupported forwarding configuration field: {key}")
     _validate(field, value)
     return copy.deepcopy(value)
+
+
+def render_forward_replacement_arguments(
+    original: tuple[str, ...], proposals: Mapping[str, object], help_text: str
+) -> tuple[str, ...]:
+    if len(original) < 4 or original[:2] != ("forward", "create"):
+        raise ValueError("Exact original forwarding create arguments are required.")
+    if any(not isinstance(arg, str) or not arg or "\x00" in arg for arg in original):
+        raise ValueError("Original forwarding arguments are malformed.")
+    if any(arg.casefold() in {"--all", "--all=true"} for arg in original):
+        raise ValueError("Broad session targeting cannot be replayed.")
+    available = set(re.findall(r"--[a-zA-Z][a-zA-Z0-9-]*", help_text))
+    result = list(original)
+    for key, raw_value in proposals.items():
+        value = validate_forward_proposal(key, raw_value)
+        field = _FIELDS_BY_KEY[key]
+        native_name = {
+            "overwriteMode": "overwrite-mode",
+            "permissionMode": "permission-mode",
+        }.get(field.path[-1], field.path[-1])
+        flag = f"--socket-{native_name}"
+        if field.endpoint:
+            flag += f"-{field.endpoint.lower()}"
+        if flag not in available:
+            raise ValueError(f"Installed Mutagen help does not document {flag}.")
+        result = [arg for arg in result if arg.split("=", 1)[0] != flag]
+        result.append(f"{flag}={value}")
+    for flag in ("--no-global-configuration", "--paused"):
+        if flag not in available:
+            raise ValueError(f"Installed Mutagen help does not document {flag}.")
+        if flag not in result:
+            result.append(flag)
+    return tuple(result)
 
 
 def _validate(field: ForwardConfigField, value: Any) -> None:

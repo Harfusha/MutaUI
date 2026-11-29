@@ -58,6 +58,8 @@ def test_empty_conflict_dialog_and_recommendation_status_paths(tmp_path):
         "omitted 2 additional conflict(s)" in label.text() for label in dialog.findChildren(QLabel)
     )
     assert "disabled" in dialog.recommendation_status.text()
+    assert dialog.resolve_selected.isHidden()
+    assert not dialog.resolve_selected.isEnabled()
     dialog._show_details()
     dialog._manage_recommendations()
 
@@ -85,6 +87,23 @@ def test_conflict_filter_and_selection_populate_details(tmp_path):
     assert not dialog.open_alpha.isEnabled()
     assert not dialog.inspect_beta.isEnabled()
     assert dialog._selected() is None
+
+
+def test_manual_resolution_button_is_enabled_by_default_and_passes_exact_selection(tmp_path):
+    _app()
+    snapshot = _snapshot(tmp_path)
+    selected = []
+    dialog = ConflictInspectorDialog(
+        (snapshot,), on_manual_resolution=lambda record: selected.append(record) or True
+    )
+
+    assert not dialog.resolve_selected.isHidden()
+    assert dialog.resolve_selected.isEnabled()
+    dialog._resolve_selected()
+
+    assert selected[0].session_identifier == "sync-id"
+    assert selected[0].relative_path == "src/main.py"
+    assert dialog.result() == QDialog.DialogCode.Accepted
 
 
 def test_local_conflict_open_requires_contained_existing_path(tmp_path, monkeypatch):

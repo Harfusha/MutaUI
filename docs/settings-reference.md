@@ -405,7 +405,7 @@ they do not modify running Mutagen sessions. Verify each field against the insta
 | `maxEntryCount` | `maxEntryCount` | Mutagen default | requires capability verification | A low limit can prevent complete synchronization. | Upper bound on scanned entries. |
 | `maxStagingFileSize` | `maxStagingFileSize` | Mutagen default | requires capability verification | A low limit can prevent large files from synchronizing. | Upper bound for a staged file in bytes. |
 | `compression.algorithm` | `compression.algorithm` | Mutagen default | requires capability verification | Compression trades CPU for network use. | Compression applied to transferred data. |
-| `hash.algorithm` | `hash.algorithm` | Mutagen default | requires capability verification | Hash choice affects CPU cost and compatibility. | Algorithm used to identify content. |
+| `hash.algorithm` | `hash` | Mutagen default | requires capability verification | Hash choice affects CPU cost and compatibility. | Algorithm used to identify content. |
 | `alpha.watch.mode` | `alpha.watch.mode` | Inherited or Mutagen default | requires capability verification | Frequent polling raises resource use. | Endpoint file-change detection. |
 | `alpha.watch.pollingInterval` | `alpha.watch.pollingInterval` | Inherited or Mutagen default | requires capability verification | Low values raise resource use. | Endpoint polling interval in seconds. |
 | `alpha.scanMode` | `alpha.scanMode` | Inherited or Mutagen default | requires capability verification | Full scans can add substantial I/O. | Endpoint tree-scan mode. |
@@ -436,11 +436,11 @@ Existing forwarding sessions are not changed by MutaUI settings.
 
 | Field | Native path | Recommended | Support | Impact | Help |
 | --- | --- | --- | --- | --- | --- |
-| `source.socket.overwriteMode` | `configurationSource.socket.overwriteMode` | leave | requires CLI and platform capability verification | Overwrite may affect existing paths. | How an existing socket path is handled. |
-| `source.socket.owner` | `configurationSource.socket.owner` | Mutagen default | requires CLI and platform capability verification | Can change access ownership. | Owner assigned to a Unix socket where supported. |
-| `source.socket.group` | `configurationSource.socket.group` | Mutagen default | requires CLI and platform capability verification | Can change access ownership. | Group assigned to a Unix socket where supported. |
-| `source.socket.permissionMode` | `configurationSource.socket.permissionMode` | Mutagen default | requires CLI and platform capability verification | May broaden or restrict access. | POSIX mode for a Unix socket. |
-| `destination.socket.overwriteMode` | `configurationDestination.socket.overwriteMode` | leave | requires CLI and platform capability verification | Overwrite may affect existing paths. | How an existing socket path is handled. |
-| `destination.socket.owner` | `configurationDestination.socket.owner` | Mutagen default | requires CLI and platform capability verification | Can change access ownership. | Owner assigned to a Unix socket where supported. |
-| `destination.socket.group` | `configurationDestination.socket.group` | Mutagen default | requires CLI and platform capability verification | Can change access ownership. | Group assigned to a Unix socket where supported. |
-| `destination.socket.permissionMode` | `configurationDestination.socket.permissionMode` | Mutagen default | requires CLI and platform capability verification | May broaden or restrict access. | POSIX mode for a Unix socket. |
+| `source.socket.overwriteMode` | `source.socket.overwriteMode` | leave | requires CLI and platform capability verification | Overwrite may affect existing paths. | How an existing socket path is handled. |
+| `source.socket.owner` | `source.socket.owner` | Mutagen default | requires CLI and platform capability verification | Can change access ownership. | Owner assigned to a Unix socket where supported. |
+| `source.socket.group` | `source.socket.group` | Mutagen default | requires CLI and platform capability verification | Can change access ownership. | Group assigned to a Unix socket where supported. |
+| `source.socket.permissionMode` | `source.socket.permissionMode` | Mutagen default | requires CLI and platform capability verification | May broaden or restrict access. | POSIX mode for a Unix socket. |
+| `destination.socket.overwriteMode` | `destination.socket.overwriteMode` | leave | requires CLI and platform capability verification | Overwrite may affect existing paths. | How an existing socket path is handled. |
+| `destination.socket.owner` | `destination.socket.owner` | Mutagen default | requires CLI and platform capability verification | Can change access ownership. | Owner assigned to a Unix socket where supported. |
+| `destination.socket.group` | `destination.socket.group` | Mutagen default | requires CLI and platform capability verification | Can change access ownership. | Group assigned to a Unix socket where supported. |
+| `destination.socket.permissionMode` | `destination.socket.permissionMode` | Mutagen default | requires CLI and platform capability verification | May broaden or restrict access. | POSIX mode for a Unix socket. |

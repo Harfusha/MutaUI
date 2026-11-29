@@ -11,6 +11,10 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from PySide6.QtCore import QTimer as _app_QTimer
+from PySide6.QtWidgets import QFileDialog as _app_QFileDialog
+from PySide6.QtWidgets import QInputDialog as _app_QInputDialog
+from PySide6.QtWidgets import QMessageBox as _app_QMessageBox
 
 import app as app_module
 import mutaui.ui.controllers.onboarding_controller as onboarding_controller_module
@@ -38,7 +42,7 @@ def test_onboarding_cli_picker_cancel_invalid_and_valid(monkeypatch: pytest.Monk
     status = TextRecorder()
     dialog = SimpleNamespace(onboarding_cli_status=status, _onboarding_pending_client=None)
     monkeypatch.setattr(
-        app_module.QFileDialog,
+        _app_QFileDialog,
         "getOpenFileName",
         lambda *_args: (selected[0], ""),
     )
@@ -196,7 +200,7 @@ def test_log_tail_picker_cancel_selection_and_render_coalescing(
         _tail_render_pending=False,
         _render_pending_tail=lambda: None,
     )
-    monkeypatch.setattr(app_module.QFileDialog, "getOpenFileName", lambda *_args: (selected[0], ""))
+    monkeypatch.setattr(_app_QFileDialog, "getOpenFileName", lambda *_args: (selected[0], ""))
     monkeypatch.setattr(
         pages_controller_module,
         "FileTail",
@@ -213,7 +217,7 @@ def test_log_tail_picker_cancel_selection_and_render_coalescing(
 
     repaint: list[int] = []
     monkeypatch.setattr(
-        app_module.QTimer,
+        _app_QTimer,
         "singleShot",
         lambda delay, callback: repaint.append(delay),
     )
@@ -232,9 +236,7 @@ def test_log_tail_export_cancel_success_and_io_error(
         tail_view=SimpleNamespace(toPlainText=lambda: "local diagnostic data"),
         report_error=lambda error: errors.append(error),
     )
-    monkeypatch.setattr(
-        app_module.QFileDialog, "getSaveFileName", lambda *_args: (destination[0], "")
-    )
+    monkeypatch.setattr(_app_QFileDialog, "getSaveFileName", lambda *_args: (destination[0], ""))
     app_module.MainWindow.export_tail_file(dialog)
     assert not list(tmp_path.iterdir())
 
@@ -267,7 +269,7 @@ def test_session_dialog_directory_picker_preserves_cancel_and_platform_path(
     selected = [""]
     control = TextRecorder()
     dialog = SimpleNamespace(a=control)
-    monkeypatch.setattr(app_module.QFileDialog, "getExistingDirectory", lambda *_args: selected[0])
+    monkeypatch.setattr(_app_QFileDialog, "getExistingDirectory", lambda *_args: selected[0])
     app_module.SessionDialog.browse_alpha(dialog)
     assert control.calls == []
 
@@ -281,9 +283,9 @@ def test_history_clear_respects_optional_recorder(monkeypatch: pytest.MonkeyPatc
     history_clears: list[str] = []
     recorder_clears: list[str] = []
     monkeypatch.setattr(
-        app_module.QMessageBox,
+        _app_QMessageBox,
         "question",
-        lambda *a, **k: app_module.QMessageBox.StandardButton.Yes,
+        lambda *a, **k: _app_QMessageBox.StandardButton.Yes,
     )
     dialog = SimpleNamespace(
         logs=["old"],
@@ -296,8 +298,9 @@ def test_history_clear_respects_optional_recorder(monkeypatch: pytest.MonkeyPatc
     assert history_clears == ["history"]
 
     dialog.recorder = SimpleNamespace(
-        clear_events=lambda: recorder_clears.append("recorder"),
+        clear_events=lambda: recorder_clears.append("recorder") is None,
         wait_idle=lambda timeout=4.0: True,
+        failed_events=0,
         last_error=None,
     )
     app_module.MainWindow.purge_database_history(dialog)
@@ -341,7 +344,7 @@ def test_tray_notification_empty_and_cancelled_selection(monkeypatch: pytest.Mon
         _last_notification_session_keys=(("sync", "sync-id"), ("forward", "forward-id")),
         handle_launch_request=requests.append,
     )
-    monkeypatch.setattr(app_module.QInputDialog, "getItem", lambda *_args, **_kwargs: ("", False))
+    monkeypatch.setattr(_app_QInputDialog, "getItem", lambda *_args, **_kwargs: ("", False))
     app_module.MainWindow.open_notified_issue(grouped)
     assert requests == []
 
@@ -349,7 +352,9 @@ def test_tray_notification_empty_and_cancelled_selection(monkeypatch: pytest.Mon
 def test_open_onboarding_raises_existing_wizard() -> None:
     calls: list[str] = []
     wizard = SimpleNamespace(
-        raise_=lambda: calls.append("raise"), activateWindow=lambda: calls.append("activate")
+        isVisible=lambda: True,
+        raise_=lambda: calls.append("raise"),
+        activateWindow=lambda: calls.append("activate"),
     )
     window = SimpleNamespace(onboarding_wizard=wizard)
 

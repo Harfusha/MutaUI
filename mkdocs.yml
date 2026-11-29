@@ -79,7 +79,6 @@ nav:
       - Coverage audit (2026-11-14): reports/coverage-2026-11-14.md
       - Coverage audit (2026-11-13 baseline): reports/coverage-2026-11-13.md
       - Build and release: developer/build-and-release.md
-      - Build and release alias: developer/build-release.md
       - Performance: developer/performance.md
       - UI visual QA: ui-visual-qa.md
       - Action planner: action-planner.md

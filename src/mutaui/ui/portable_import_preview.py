@@ -13,9 +13,9 @@ from PySide6.QtWidgets import (
 
 from mutaui.services.connection_profiles import ConnectionProfile
 from mutaui.services.ignore_presets import IgnorePreset, preview_preset_import
+from mutaui.services.portable_bundle import PREFERENCE_KEYS, BundleLoad, preview_profile_import
 from mutaui.ui.localization import set_localized_accessible_name, set_localized_title
 from mutaui.ui.widgets.basic import add_localized_item, button, label
-from mutaui.services.portable_bundle import PREFERENCE_KEYS, BundleLoad, preview_profile_import
 
 
 class PortableImportPreviewDialog(QDialog):

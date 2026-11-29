@@ -34,24 +34,25 @@ def _snapshot(
 
 
 def test_native_conflicts_preserve_exact_scope_path_and_change_kinds():
-    records = conflicts_for_snapshot(
-        _snapshot(
-            (
-                {
-                    "root": "src/main.py",
-                    "alphaChanges": [{"path": "src/main.py", "old": {}, "new": {}}],
-                    "betaChanges": [{"path": "src/main.py", "old": {}, "new": None}],
-                },
-            )
-        )
-    )
+    conflict = {
+        "root": "src/main.py",
+        "alphaChanges": [{"path": "src/main.py", "old": {}, "new": {}}],
+        "betaChanges": [{"path": "src/main.py", "old": {}, "new": None}],
+    }
+    records = conflicts_for_snapshot(_snapshot((conflict,)))
 
     assert len(records) == 1
     assert records[0].session_identifier == "sync-exact-id"
     assert records[0].relative_path == "src/main.py"
     assert records[0].alpha_changes[0].kind == "modified"
     assert records[0].beta_changes[0].kind == "deleted"
-    assert records[0].native_digest is None
+    assert (
+        records[0].native_digest == conflicts_for_snapshot(_snapshot((conflict,)))[0].native_digest
+    )
+    assert (
+        records[0].native_digest
+        != conflicts_for_snapshot(_snapshot(({**conflict, "betaChanges": []},)))[0].native_digest
+    )
 
 
 def test_unknown_conflict_details_are_not_guessed_and_filters_are_stable():

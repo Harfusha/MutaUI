@@ -14,8 +14,8 @@ from PySide6.QtWidgets import (
     QWizardPage,
 )
 
-from mutaui.adapters.mutagen_client import MutagenClient
 from mutaui import __version__ as APP_VERSION
+from mutaui.adapters.mutagen_client import MutagenClient
 from mutaui.services.update_checker import (
     RELEASES_URL,
     UpdateCheckResult,
@@ -47,9 +47,12 @@ class OnboardingMixin:
 
     def open_onboarding(self: Any) -> None:
         if self.onboarding_wizard is not None:
-            self.onboarding_wizard.raise_()
-            self.onboarding_wizard.activateWindow()
-            return
+            if self.onboarding_wizard.isVisible():
+                self.onboarding_wizard.raise_()
+                self.onboarding_wizard.activateWindow()
+                return
+            self.onboarding_wizard.deleteLater()
+            self.onboarding_wizard = None
 
         wizard = QWizard(self)
         set_localized_title(wizard, "Welcome to Mutagen Control")
@@ -110,6 +113,9 @@ class OnboardingMixin:
         self.onboarding_test_status = localized_label("Mutagen CLI is ready.")
         self.onboarding_test_status.setWordWrap(True)
         daemon_layout.addWidget(self.onboarding_test_status)
+        run_local_test = localized_button("Run isolated local-only sync test")
+        run_local_test.clicked.connect(self.run_onboarding_local_test)
+        daemon_layout.addWidget(run_local_test)
         start_daemon_btn = localized_button("Start Mutagen daemon")
         start_daemon_btn.clicked.connect(self.start_onboarding_daemon)
         daemon_layout.addWidget(start_daemon_btn)

@@ -188,7 +188,7 @@ def test_windows_atomic_replace_failure_raises_os_error(tmp_path, monkeypatch):
         else "ReplaceFileW is only available on Windows systems."
     )
     with pytest.raises(OSError, match=expected_match):
-        yaml_editor._replace_windows(
+        yaml_editor.replace_file_win32(
             tmp_path / "mutagen.yml",
             tmp_path / "mutagen.yml.tmp",
             tmp_path / "mutagen.yml.bak",

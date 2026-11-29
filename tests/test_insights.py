@@ -2,6 +2,7 @@ import json
 from datetime import UTC, datetime
 from types import SimpleNamespace
 
+from mutaui.services.alert_engine import AlertEngine, _number
 from mutaui.services.insights import (
     _measured_number,
     _safe_age_seconds,
@@ -12,7 +13,6 @@ from mutaui.services.insights import (
     state_transitions,
 )
 from mutaui.services.monitoring import HistoryStore, Sample
-from mutaui.services.alert_engine import AlertEngine, _number
 
 
 def test_local_self_check_checks_paths_database_and_runtime_without_writes(tmp_path):

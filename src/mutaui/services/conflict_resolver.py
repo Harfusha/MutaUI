@@ -24,7 +24,7 @@ from mutaui.services.action_planner import (
 from mutaui.services.conflict_inspector import ConflictRecord, safe_local_conflict_path
 
 Winner = Literal["alpha", "beta"]
-MANUAL_RESOLUTION_ENABLED = False
+MANUAL_RESOLUTION_ENABLED = True
 MAX_CONFLICT_BYTES = 16 * 1024 * 1024
 
 
@@ -106,6 +106,16 @@ def _file_evidence(root: str, relative_path: str) -> FileEvidence:
     ):
         raise ConflictResolutionError("Conflict file changed while it was inspected.")
     return FileEvidence(path, digest.hexdigest(), total, info.st_mtime_ns, info.st_mode)
+
+
+def manual_resolution_fingerprint(
+    record: ConflictRecord, *, alpha_root: str, beta_root: str, native_digest: str
+) -> str:
+    if not native_digest or native_digest != record.native_digest:
+        raise ConflictResolutionError("A current native conflict digest is required.")
+    alpha = _file_evidence(alpha_root, record.relative_path)
+    beta = _file_evidence(beta_root, record.relative_path)
+    return hashlib.sha256(f"{native_digest}\0{alpha.sha256}\0{beta.sha256}".encode()).hexdigest()
 
 
 def prepare_manual_resolution(

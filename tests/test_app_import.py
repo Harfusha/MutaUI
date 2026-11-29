@@ -15,3 +15,10 @@ def test_import_adds_source_package_path_when_missing(monkeypatch):
 
     assert namespace["_SOURCE_PACKAGE_PATH"] == app_path.parent / "src"
     assert source_path in sys.path
+
+
+def test_app_exposes_only_its_declared_entry_point_api():
+    public_names = {name for name in dir(app) if not name.startswith("_")}
+    declared_public_names = {name for name in app.__all__ if not name.startswith("_")}
+
+    assert public_names == declared_public_names

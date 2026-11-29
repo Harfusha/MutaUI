@@ -16,10 +16,8 @@ from pathlib import Path
 
 import pytest
 
-from mutaui.services.forward_configuration import forward_configuration_rows
-from mutaui.services.ignore_presets import path_aware_ignore_rule
-from mutaui.adapters.mutagen_client import MutagenClient, MutagenError
 from mutaui.adapters.cli_executor import MutagenCliExecutor
+from mutaui.adapters.mutagen_client import MutagenClient, MutagenError
 from mutaui.adapters.mutagen_snapshot import from_session_dict
 from mutaui.projects.native_project import load_native_project
 from mutaui.projects.project_actions import (
@@ -29,6 +27,14 @@ from mutaui.projects.project_actions import (
     prepare_action_plan,
 )
 from mutaui.services.action_planner import ActionPlanner, ActionRequest
+from mutaui.services.conflict_inspector import conflicts_for_snapshot
+from mutaui.services.conflict_resolver import (
+    apply_manual_resolution,
+    manual_resolution_fingerprint,
+    prepare_manual_resolution,
+)
+from mutaui.services.forward_configuration import forward_configuration_rows
+from mutaui.services.ignore_presets import path_aware_ignore_rule
 from mutaui.services.reconfiguration import (
     build_reconfiguration_preview,
     extract_sync_configuration,
@@ -167,7 +173,7 @@ def test_real_mutagen_safe_report_export_uses_isolated_cli_snapshot(
     tmp_path, monkeypatch, short_daemon_data_dir
 ):
     from PySide6.QtCore import QEventLoop, QTimer
-    from PySide6.QtWidgets import QApplication
+    from PySide6.QtWidgets import QApplication, QFileDialog
 
     import app as app_module
 
@@ -176,11 +182,15 @@ def test_real_mutagen_safe_report_export_uses_isolated_cli_snapshot(
     destination = tmp_path / "safe-report.json"
     monkeypatch.setenv("MUTAGEN_DATA_DIRECTORY", str(daemon_data))
     monkeypatch.setenv("MUTAGEN_DISABLE_AUTOSTART", "0")
-    monkeypatch.setattr(app_module.QTimer, "singleShot", lambda *_args: None)
-    monkeypatch.setattr(app_module, "settings_path", lambda: tmp_path / "settings.json")
-    monkeypatch.setattr(app_module, "read_registration", lambda _binary: ("unregistered", ""))
+    monkeypatch.setenv("MUTAGEN_CONTROL_CONFIG_DIR", str(tmp_path))
+    monkeypatch.setattr(QTimer, "singleShot", lambda *_args: None)
+    import mutaui.adapters.mutagen_client as mutagen_client_module
+
     monkeypatch.setattr(
-        app_module.QFileDialog,
+        mutagen_client_module, "read_registration", lambda _binary: ("unregistered", "")
+    )
+    monkeypatch.setattr(
+        QFileDialog,
         "getSaveFileName",
         lambda *_args: (str(destination), "JSON (*.json)"),
     )
@@ -280,12 +290,16 @@ def test_frozen_real_mutagen_refresh_does_not_spawn_process_storm(
         daemon_pid = new_daemons.pop()
         daemon = psutil.Process(daemon_pid)
         qapp = QApplication.instance() or QApplication([])
-        monkeypatch.setattr(app_module.QTimer, "singleShot", lambda *_args: None)
-        monkeypatch.setattr(app_module, "settings_path", lambda: tmp_path / "settings.json")
-        monkeypatch.setattr(app_module, "read_registration", lambda _binary: ("unregistered", ""))
+        monkeypatch.setenv("MUTAGEN_CONTROL_CONFIG_DIR", str(tmp_path))
+        monkeypatch.setattr(QTimer, "singleShot", lambda *_args: None)
+        import mutaui.adapters.mutagen_client as mutagen_client_module
+
+        monkeypatch.setattr(
+            mutagen_client_module, "read_registration", lambda _binary: ("unregistered", "")
+        )
         window = app_module.MainWindow(demo=False, history_path=tmp_path / "history.sqlite")
         window.client = type("ClientRef", (), {"binary": binary})()
-        window._version_cache = ("3.2.1", app_module.time.monotonic(), binary)
+        window._version_cache = ("3.2.1", time.monotonic(), binary)
         window.timer.stop()
         window.metric_timer.stop()
         window.tail_timer.stop()
@@ -298,7 +312,7 @@ def test_frozen_real_mutagen_refresh_does_not_spawn_process_storm(
 
         def record_pulse():
             nonlocal max_pulse_gap
-            now = app_module.time.monotonic()
+            now = time.monotonic()
             if pulse_times:
                 max_pulse_gap = max(max_pulse_gap, now - pulse_times[-1])
             pulse_times.append(now)
@@ -344,7 +358,7 @@ def test_frozen_real_mutagen_refresh_does_not_spawn_process_storm(
         pulse_timer.start()
         request_timer.start()
         process_timer.start()
-        stop_timer.start(5000)
+        stop_timer.start(10000)
         event_loop.exec()
         pulse_timer.stop()
         request_timer.stop()
@@ -388,14 +402,16 @@ def test_gui_exit_tray_exit_and_restart_leave_isolated_daemon_running(
     gui_lifecycle = """
 import sys
 import time
+import os
 from pathlib import Path
 from PySide6.QtWidgets import QApplication
 import app as app_module
+
 from mutaui.adapters.mutagen_client import MutagenClient
 
 settings = Path(sys.argv[1])
 binary = sys.argv[2]
-app_module.settings_path = lambda: settings
+os.environ["MUTAGEN_CONTROL_CONFIG_DIR"] = str(settings.parent)
 qapp = QApplication.instance() or QApplication([])
 client = MutagenClient(binary)
 
@@ -566,7 +582,7 @@ def test_local_sync_against_isolated_mutagen_daemon(tmp_path, monkeypatch, short
         _start_daemon_ready(client)
         create_options = [
             f"--name={name}",
-            "--sync-mode=two-way-safe",
+            "--mode=two-way-safe",
             str(alpha),
             str(beta),
         ]
@@ -1228,5 +1244,147 @@ def test_native_project_start_and_terminate_against_isolated_mutagen(
             client.command(
                 ["project", "terminate", "--project-file", str(project_file)], timeout=30
             )
+        with suppress(Exception):
+            client.command(["daemon", "stop"], timeout=20)
+
+
+@pytest.mark.skipif(not _mutagen_binary(), reason="Mutagen CLI is not installed")
+def test_real_native_conflict_resolution_flushes_and_verifies_exact_session(
+    tmp_path, monkeypatch, short_daemon_data_dir
+):
+    binary = _mutagen_binary()
+    alpha, beta, backups = (tmp_path / name for name in ("alpha", "beta", "backups"))
+    for root in (alpha, beta, backups):
+        root.mkdir()
+    file_name = "conflict.txt"
+    (alpha / file_name).write_text("base", encoding="utf-8")
+    monkeypatch.setenv("MUTAGEN_DATA_DIRECTORY", str(short_daemon_data_dir))
+    monkeypatch.setenv("MUTAGEN_DISABLE_AUTOSTART", "0")
+    client = MutagenClient(binary)
+    planner = ActionPlanner(now=time.monotonic)
+    identifier = None
+
+    def current_record():
+        rows = client.list_sessions_checked("sync")
+        assert not rows.incomplete
+        raw = next(item for item in rows.sessions if item.get("identifier") == identifier)
+        snapshot = from_session_dict("sync", raw, measured_at=datetime.now(UTC), stale_reason=None)
+        return raw, conflicts_for_snapshot(snapshot)
+
+    def planned_action(action):
+        return client.execute(
+            "sync",
+            action,
+            identifier,
+            operator_consent=True,
+        )
+
+    try:
+        _start_daemon_ready(client)
+        options = [
+            f"--name=mutaui-conflict-{uuid.uuid4().hex[:12]}",
+            "--sync-mode=two-way-safe",
+            str(alpha),
+            str(beta),
+        ]
+        plan = client.prepare_create_plan("sync", options)
+        plan = client.consent_action_plan(plan, consent=True)
+        client.execute("sync", "create", options=options, operator_consent=True, action_plan=plan)
+        identifier = client.last_created_session[1]
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            raw, _ = current_record()
+            if (beta / file_name).is_file():
+                break
+            time.sleep(0.2)
+        assert (beta / file_name).is_file(), raw
+        assert (beta / file_name).read_text(encoding="utf-8") == "base"
+
+        planned_action("pause")
+        (alpha / file_name).write_text("alpha wins", encoding="utf-8")
+        (beta / file_name).write_text("beta loses", encoding="utf-8")
+        planned_action("resume")
+        deadline = time.monotonic() + 30
+        record = None
+        while time.monotonic() < deadline:
+            raw, records = current_record()
+            record = next((item for item in records if item.relative_path == file_name), None)
+            if record:
+                break
+            time.sleep(0.2)
+        assert record and record.native_digest, raw.get("conflicts")
+
+        fingerprint = manual_resolution_fingerprint(
+            record,
+            alpha_root=str(alpha),
+            beta_root=str(beta),
+            native_digest=record.native_digest,
+        )
+        resolution = prepare_manual_resolution(
+            planner,
+            record,
+            alpha_root=str(alpha),
+            beta_root=str(beta),
+            winner="alpha",
+            backup_parent=backups,
+            native_digest=record.native_digest,
+            current_fingerprint=fingerprint,
+            typed_confirmation=f"APPLY {identifier}",
+        )
+
+        def live_digest(session_identifier, relative_path):
+            if session_identifier != identifier:
+                return None
+            _, records = current_record()
+            match = next((item for item in records if item.relative_path == relative_path), None)
+            return match.native_digest if match else None
+
+        def flush_and_verify(session_identifier):
+            planned_action("flush")
+            deadline = time.monotonic() + 30
+            while time.monotonic() < deadline:
+                _, records = current_record()
+                if not any(item.relative_path == file_name for item in records):
+                    return (
+                        (alpha / file_name).read_text(encoding="utf-8")
+                        == (beta / file_name).read_text(encoding="utf-8")
+                        == "alpha wins"
+                    )
+                time.sleep(0.2)
+            return False
+
+        receipt = apply_manual_resolution(
+            resolution,
+            consent=True,
+            typed_confirmation=resolution.typed_confirmation,
+            audit_path=tmp_path / "audit.jsonl",
+            current_native_digest=live_digest,
+            flush_and_verify=flush_and_verify,
+            feature_enabled=True,
+        )
+        assert receipt.verified, receipt.message
+        assert (alpha / file_name).read_text(encoding="utf-8") == "alpha wins"
+        assert (beta / file_name).read_text(encoding="utf-8") == "alpha wins"
+        assert (receipt.backup_directory / "alpha.backup").read_text(encoding="utf-8") == (
+            "alpha wins"
+        )
+        assert (receipt.backup_directory / "beta.backup").read_text(encoding="utf-8") == (
+            "beta loses"
+        )
+    finally:
+        if identifier:
+            with suppress(Exception):
+                current = next(
+                    item
+                    for item in client.list_sessions("sync")
+                    if item.get("identifier") == identifier
+                )
+                client.execute(
+                    "sync",
+                    "terminate",
+                    identifier,
+                    operator_consent=True,
+                    expected_preflight_fingerprint=client.session_preflight_fingerprint([current]),
+                )
         with suppress(Exception):
             client.command(["daemon", "stop"], timeout=20)

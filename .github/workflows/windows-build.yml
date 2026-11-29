@@ -34,7 +34,9 @@ jobs:
       - name: Run static checks
         run: |
           python -m ruff check .
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python scripts/ci/verify_source.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Run full test suite with branch coverage
         env:
           QT_QPA_PLATFORM: offscreen

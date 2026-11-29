@@ -20,16 +20,26 @@ from PySide6.QtWidgets import (
     QDialog,
     QFileDialog,
     QHBoxLayout,
+    QInputDialog,
     QMessageBox,
     QTextBrowser,
     QVBoxLayout,
     QWidget,
 )
 
-from mutaui.services.insights import local_self_check, safe_diagnostic_report, session_log_report
-from mutaui.adapters.mutagen_client import Snapshot, human_bytes
 from mutaui import __version__ as APP_VERSION
+from mutaui.adapters.mutagen_client import MutagenClient, Snapshot, human_bytes
 from mutaui.adapters.mutagen_snapshot import from_session_dict
+from mutaui.adapters.settings import settings_path
+from mutaui.services.conflict_inspector import ConflictRecord, conflicts_for_snapshot
+from mutaui.services.conflict_resolver import (
+    MANUAL_RESOLUTION_ENABLED,
+    ConflictResolutionError,
+    apply_manual_resolution,
+    manual_resolution_fingerprint,
+    prepare_manual_resolution,
+)
+from mutaui.services.insights import local_self_check, safe_diagnostic_report, session_log_report
 from mutaui.services.session_doctor import SessionDoctorContext, diagnose_sessions
 from mutaui.services.session_health_observer import observe_session_health
 from mutaui.ui.conflict_inspector_dialog import ConflictInspectorDialog
@@ -39,7 +49,6 @@ from mutaui.ui.support_bundle_dialog import SupportBundleDialog
 from mutaui.ui.theme_constants import AMBER, RED, TEAL, TEXT
 from mutaui.ui.troubleshooter_dialog import TroubleshooterDialog
 from mutaui.ui.widgets.basic import button, card, label, localized_label
-from mutaui.adapters.settings import settings_path
 
 
 class DiagnosticsMixin:
@@ -154,7 +163,177 @@ class DiagnosticsMixin:
             self,
             audit_path=settings_path().with_name("mutagen-remote-inspection.jsonl"),
             recommendation_path=settings_path().with_name("conflict-recommendations.json"),
+            on_manual_resolution=getattr(self, "resolve_manual_conflict", None),
         ).exec()
+
+    def resolve_manual_conflict(self: Any, record: ConflictRecord) -> bool:
+        if not MANUAL_RESOLUTION_ENABLED:
+            return False
+        try:
+            client = MutagenClient(self.client.binary, action_planner=self.client.action_planner)
+            observed = client.list_sessions_checked("sync")
+            if observed.incomplete:
+                raise ConflictResolutionError("The current sync list is incomplete; refresh first.")
+            rows = [
+                row
+                for row in observed.sessions
+                if row.get("identifier") == record.session_identifier
+            ]
+            if len(rows) != 1:
+                raise ConflictResolutionError("The exact session is missing or ambiguous.")
+            raw = rows[0]
+            labels = raw.get("labels")
+            if not isinstance(labels, dict) or "io.mutagen.project" in labels:
+                raise ConflictResolutionError(
+                    "Project-managed sessions cannot use manual resolution."
+                )
+            snapshot = from_session_dict("sync", raw, measured_at=datetime.now(UTC))
+            matches = [
+                item
+                for item in conflicts_for_snapshot(snapshot)
+                if item.relative_path == record.relative_path
+                and item.native_digest == record.native_digest
+            ]
+            if len(matches) != 1:
+                raise ConflictResolutionError("The exact native conflict changed; refresh first.")
+            fresh_record = matches[0]
+            alpha = snapshot.alpha_or_source
+            beta = snapshot.beta_or_destination
+            if (
+                alpha is None
+                or beta is None
+                or alpha.kind != "local"
+                or beta.kind != "local"
+                or not alpha.path
+                or not beta.path
+            ):
+                raise ConflictResolutionError(
+                    "Manual resolution supports local/local sessions only."
+                )
+
+            winner_text, accepted = QInputDialog.getItem(
+                self,
+                translate_text("Resolve conflict", active_language()),
+                translate_text("Choose the winning copy", active_language()),
+                ["ALPHA", "BETA"],
+                0,
+                False,
+            )
+            if not accepted:
+                return False
+            winner: Literal["alpha", "beta"] = "alpha" if winner_text == "ALPHA" else "beta"
+            backup_parent = QFileDialog.getExistingDirectory(
+                self,
+                translate_text("Choose backup folder", active_language()),
+                str(Path.home()),
+            )
+            if not backup_parent:
+                return False
+            confirmation = f"APPLY {record.session_identifier}"
+            message = (
+                f"Session: {record.session_identifier}\n"
+                f"Conflict path: {record.relative_path}\n"
+                f"Winning copy: {winner.upper()}\n"
+                f"Back up both files under: {backup_parent}\n\n"
+                "The losing file will be replaced after backups are written."
+            )
+            if (
+                QMessageBox.question(
+                    self,
+                    translate_text("Review manual resolution", active_language()),
+                    message,
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+                    QMessageBox.StandardButton.Cancel,
+                )
+                != QMessageBox.StandardButton.Yes
+            ):
+                return False
+            typed, accepted = QInputDialog.getText(
+                self,
+                translate_text("Confirm exact session", active_language()),
+                f"Type {confirmation} to continue:",
+            )
+            if not accepted:
+                return False
+            fingerprint = manual_resolution_fingerprint(
+                fresh_record,
+                alpha_root=alpha.path,
+                beta_root=beta.path,
+                native_digest=fresh_record.native_digest or "",
+            )
+            plan = prepare_manual_resolution(
+                client.action_planner,
+                fresh_record,
+                alpha_root=alpha.path,
+                beta_root=beta.path,
+                winner=winner,
+                backup_parent=backup_parent,
+                native_digest=fresh_record.native_digest or "",
+                current_fingerprint=fingerprint,
+                typed_confirmation=typed,
+            )
+
+            def current_digest(identifier: str, path: str) -> str | None:
+                listing = client.list_sessions_checked("sync")
+                if listing.incomplete:
+                    return None
+                current_rows = [
+                    row for row in listing.sessions if row.get("identifier") == identifier
+                ]
+                if len(current_rows) != 1:
+                    return None
+                fresh_snapshot = from_session_dict(
+                    "sync", current_rows[0], measured_at=datetime.now(UTC)
+                )
+                matching = [
+                    conflict
+                    for conflict in conflicts_for_snapshot(fresh_snapshot)
+                    if conflict.relative_path == path
+                ]
+                if len(matching) != 1:
+                    return None
+                return matching[0].native_digest
+
+            def flush_and_verify(identifier: str) -> bool:
+                flush_client = MutagenClient(client.binary)
+                flush_client.execute("sync", "flush", identifier, operator_consent=True)
+                listing = flush_client.list_sessions_checked("sync")
+                if listing.incomplete:
+                    return False
+                current_rows = [
+                    row for row in listing.sessions if row.get("identifier") == identifier
+                ]
+                if len(current_rows) != 1:
+                    return False
+                conflicts = current_rows[0].get("conflicts")
+                return isinstance(conflicts, list) and not any(
+                    isinstance(conflict, dict) and conflict.get("root") == record.relative_path
+                    for conflict in conflicts
+                )
+
+            receipt = apply_manual_resolution(
+                plan,
+                consent=True,
+                typed_confirmation=typed,
+                audit_path=settings_path().with_name("manual-conflict-resolution-audit.jsonl"),
+                current_native_digest=current_digest,
+                flush_and_verify=flush_and_verify,
+                feature_enabled=MANUAL_RESOLUTION_ENABLED,
+            )
+            if receipt.verified:
+                QMessageBox.information(self, "Conflict resolved", receipt.message)
+                if hasattr(self, "refresh"):
+                    self.refresh()
+                return True
+            QMessageBox.warning(
+                self,
+                "Conflict resolution incomplete",
+                f"{receipt.message}\n\n{receipt.recovery_instructions}",
+            )
+            return False
+        except Exception as exc:
+            QMessageBox.warning(self, "Conflict resolution refused", str(exc))
+            return False
 
     def open_troubleshooter(self: Any, session_id: str | None = None) -> None:
         sessions = []
@@ -275,6 +454,7 @@ class DiagnosticsMixin:
             forward_observed_at=snap.forward_observed_at,
             command_durations=snap.command_durations,
             now=health_now,
+            prune_missing=report.authoritative,
         )
         notes = [
             "Authoritative snapshot: "

@@ -10,6 +10,8 @@ import sys
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
+MAX_GLIBC_VERSION = (2, 38)
+
 
 @dataclass(frozen=True)
 class NativeLibraryRecord:
@@ -97,7 +99,11 @@ def classify_library(file_path: Path) -> NativeLibraryRecord:
             matched_purpose = str(meta["purpose"])
             break
 
-    glibc_ver = scan_glibc_symbols(file_path) if file_path.suffix in (".so", "") else None
+    glibc_ver = (
+        scan_glibc_symbols(file_path)
+        if re.search(r"\.so(?:\.\d+)*$", name, re.IGNORECASE)
+        else None
+    )
 
     return NativeLibraryRecord(
         name=name,
@@ -120,7 +126,7 @@ def audit_directory(root_dir: Path) -> list[NativeLibraryRecord]:
     for root, _, files in os.walk(root_dir):
         for f in files:
             path = Path(root) / f
-            if path.suffix.lower() in extensions or ".so." in f:
+            if path.suffix.lower() in extensions or ".so." in f.lower():
                 records.append(classify_library(path))
     return records
 
@@ -156,6 +162,17 @@ def main(argv: list[str] | None = None) -> int:
         for comp, count in report_data["components"].items():
             print(f"  - {comp}: {count}")
 
+    unsupported = [
+        record
+        for record in records
+        if record.max_glibc_symbol
+        and tuple(map(int, record.max_glibc_symbol.removeprefix("GLIBC_").split(".")))
+        > MAX_GLIBC_VERSION
+    ]
+    if unsupported:
+        for record in unsupported:
+            print(f"ERROR: {record.name} requires {record.max_glibc_symbol}; maximum is GLIBC_2.38")
+        return 1
     return 0
 
 

@@ -263,8 +263,8 @@ def test_flat_mutagen_list_export_is_read_for_config_and_unknown_roots_block():
 def test_forward_snapshot_validates_source_and_destination_independently():
     snapshot = _forward_snapshot(
         {
-            "configurationSource": {"futureOption": True},
-            "configurationDestination": "invalid-shape",
+            "source": {"socket": {"futureOption": True}},
+            "destination": "invalid-shape",
         }
     )
 
@@ -277,8 +277,8 @@ def test_forward_snapshot_validates_source_and_destination_independently():
     assert result.round_trip_valid
     assert result.command_snapshot_matches_target
     assert result.unknown_configuration_paths == (
-        "configurationDestination",
-        "configurationSource.futureOption",
+        "destination",
+        "source.socket.futureOption",
     )
     assert not result.snapshot_inputs_complete
 
@@ -287,14 +287,17 @@ def test_forward_preview_uses_forward_configuration_and_records_exact_difference
     snapshot = _forward_snapshot(
         {
             "configuration": {"socket": {"overwriteMode": "leave"}},
-            "configurationSource": {"socket": {"overwriteMode": "leave"}},
-            "configurationDestination": None,
+            "source": {"socket": {"overwriteMode": "leave"}},
+            "destination": {"socket": {"overwriteMode": "leave"}},
         }
     )
 
     preview = build_reconfiguration_preview(
         snapshot,
-        {"socket": {"overwriteMode": "overwrite"}},
+        {
+            "source": {"socket": {"overwriteMode": "overwrite"}},
+            "destination": {"socket": {"overwriteMode": "leave"}},
+        },
         command_arguments=("forward", "create", "source", "destination"),
         command_target_identifier="forward-exact-9",
     )
@@ -302,7 +305,7 @@ def test_forward_preview_uses_forward_configuration_and_records_exact_difference
     assert preview.session_kind == "forward"
     assert not preview.clears_sync_history
     assert [(change.path, change.current, change.proposed) for change in preview.changes] == [
-        ("socket.overwriteMode", "leave", "overwrite")
+        ("source.socket.overwriteMode", "leave", "overwrite")
     ]
     assert preview.validation.unknown_configuration_paths == ()
     assert not preview.execution_enabled
@@ -331,8 +334,8 @@ def test_forward_preview_handles_unavailable_configuration_shape():
     snapshot = _forward_snapshot(
         {
             "configuration": "unavailable",
-            "configurationSource": 42,
-            "configurationDestination": None,
+            "source": 42,
+            "destination": None,
         }
     )
 
@@ -344,7 +347,7 @@ def test_forward_preview_handles_unavailable_configuration_shape():
     )
 
     assert preview.changes == ()
-    assert preview.validation.unknown_configuration_paths == ("configurationSource",)
+    assert preview.validation.unknown_configuration_paths == ("source",)
     assert not preview.validation.snapshot_inputs_complete
 
 

@@ -116,9 +116,12 @@ def migrate_history_database(path: Path | str) -> None:
     """Upgrade an on-disk history database in one transaction before normal use."""
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
-    with sqlite3.connect(target, timeout=5) as db:
+    db = sqlite3.connect(target, timeout=5)
+    try:
         db.execute("PRAGMA busy_timeout=5000")
         _migrate_history_schema(db)
+    finally:
+        db.close()
 
 
 # Remote metrics are opt-in and keyed by an SSH endpoint identifier.

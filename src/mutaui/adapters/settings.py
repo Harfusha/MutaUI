@@ -95,22 +95,19 @@ def migrate_legacy_profile() -> tuple[Path, ...]:
     """Copy old profile files safely and record imported sources for crash recovery."""
     target_root = _config_directory()
     receipt_path = target_root / ".mutagen-profile-migration.json"
-    sources = tuple(
-        source
-        for source in _legacy_config_directories()
-        if source.resolve() != target_root.resolve() and source.is_dir()
-    )
-    if any(source.is_symlink() for source in sources):
-        raise SettingsValidationError("Cannot migrate a linked legacy profile directory.")
     receipt: dict[str, dict[str, str]] = {}
     if receipt_path.is_symlink():
         raise SettingsValidationError("Cannot follow a linked profile migration receipt.")
     if receipt_path.is_file():
         try:
             data = json.loads(receipt_path.read_text(encoding="utf-8"))
-            if data.get("schema_version") != 1 or not isinstance(data.get("sources"), dict):
+            if data.get("schema_version") not in (1, 2) or not isinstance(
+                data.get("sources"), dict
+            ):
                 raise ValueError("Unsupported profile migration receipt")
             receipt = data["sources"]
+            if data.get("schema_version") == 2 and data.get("completed") is True:
+                return ()
             if any(
                 not isinstance(source_root, str)
                 or not isinstance(entries, dict)
@@ -126,6 +123,13 @@ def migrate_legacy_profile() -> tuple[Path, ...]:
                 raise ValueError("Malformed profile migration receipt")
         except (OSError, UnicodeError, json.JSONDecodeError, AttributeError, ValueError) as exc:
             raise SettingsValidationError(f"Profile migration receipt is invalid: {exc}") from exc
+    sources = tuple(
+        source
+        for source in _legacy_config_directories()
+        if source.resolve() != target_root.resolve() and source.is_dir()
+    )
+    if any(source.is_symlink() for source in sources):
+        raise SettingsValidationError("Cannot migrate a linked legacy profile directory.")
     files: dict[Path, list[tuple[Path, Path, str]]] = {}
     for source in sources:
         if (
@@ -240,16 +244,17 @@ def migrate_legacy_profile() -> tuple[Path, ...]:
         finally:
             temporary.unlink(missing_ok=True)
 
-    if receipt_updates:
-        for receipt_source_root, entries in receipt_updates.items():
-            receipt.setdefault(receipt_source_root, {}).update(entries)
-        _atomic_write_bytes(
-            receipt_path,
-            json.dumps({"schema_version": 1, "sources": receipt}, sort_keys=True, indent=2).encode(
-                "utf-8"
-            )
-            + b"\n",
-        )
+    for receipt_source_root, entries in receipt_updates.items():
+        receipt.setdefault(receipt_source_root, {}).update(entries)
+    _atomic_write_bytes(
+        receipt_path,
+        json.dumps(
+            {"schema_version": 2, "completed": True, "sources": receipt},
+            sort_keys=True,
+            indent=2,
+        ).encode("utf-8")
+        + b"\n",
+    )
 
     return tuple(copied)
 
@@ -354,7 +359,7 @@ def migrate_settings_file(path: str | Path) -> SettingsMigrationResult:
             "Settings validation failed; source was left unchanged: "
             + "; ".join(validated.warnings)
         )
-    if version == CURRENT_SCHEMA_VERSION:
+    if version == CURRENT_SCHEMA_VERSION and validated.values == raw:
         return SettingsMigrationResult(False, None, "Settings are already current.")
     migrated_values = {key: copy.deepcopy(validated.values[key]) for key in DEFAULT_SETTINGS}
     migrated_values["schema_version"] = CURRENT_SCHEMA_VERSION
@@ -404,7 +409,7 @@ def _is_int(value: Any, minimum: int, maximum: int) -> bool:
 
 
 def validate_settings(raw: Any) -> SettingsLoad:
-    return _validate_settings(raw, allow_legacy=True)
+    return _validate_settings(raw, allow_legacy=False)
 
 
 def _validate_settings(raw: Any, *, allow_legacy: bool) -> SettingsLoad:
@@ -414,13 +419,15 @@ def _validate_settings(raw: Any, *, allow_legacy: bool) -> SettingsLoad:
         )
 
     values = copy.deepcopy(DEFAULT_SETTINGS)
-    values.update(copy.deepcopy(raw))
+    values.update(
+        {key: copy.deepcopy(value) for key, value in raw.items() if key in DEFAULT_SETTINGS}
+    )
     warnings: list[str] = []
 
     version = raw.get("schema_version")
     if type(version) is not int or version < 0:
-        if allow_legacy and "schema_version" not in raw:
-            version = 0
+        if "schema_version" not in raw:
+            version = 0 if allow_legacy else CURRENT_SCHEMA_VERSION
         else:
             warnings.append("Settings schema version is invalid; defaults were used for it.")
             version = CURRENT_SCHEMA_VERSION

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from contextlib import suppress
 from pathlib import Path
 
@@ -40,6 +40,7 @@ from mutaui.services.conflict_recommendations import (
     recommend_conflict_choice,
     save_recommendation_policy,
 )
+from mutaui.services.conflict_resolver import MANUAL_RESOLUTION_ENABLED
 from mutaui.services.diff_integration import (
     DiffIntegrationError,
     copy_local_conflict_for_diff,
@@ -98,6 +99,7 @@ class ConflictInspectorDialog(QDialog):
         audit_path: str | Path | None = None,
         recommendation_path: str | Path | None = None,
         recommendation_policy: ConflictRecommendationPolicy | None = None,
+        on_manual_resolution: Callable[[ConflictRecord], bool] | None = None,
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle(_text("Conflict Inspector"))
@@ -108,6 +110,7 @@ class ConflictInspectorDialog(QDialog):
         )
         self._visible_records: tuple[ConflictRecord, ...] = ()
         self._audit_path = Path(audit_path) if audit_path is not None else None
+        self._on_manual_resolution = on_manual_resolution
         self._recommendation_path = (
             Path(recommendation_path) if recommendation_path is not None else None
         )
@@ -208,8 +211,18 @@ class ConflictInspectorDialog(QDialog):
         self.inspect_beta = QPushButton("Inspect BETA remote copy…")
         self.open_remote_copy = QPushButton("Open inspected copy")
         self.compare_remote_local = QPushButton("Compare with local copy…")
+        self.resolve_selected = QPushButton(_text("Resolve selected conflict…"))
+        self.resolve_selected.setAccessibleName(_text("Resolve selected conflict"))
         self.open_remote_copy.setEnabled(False)
         self.compare_remote_local.setEnabled(False)
+        self.resolve_selected.setVisible(
+            MANUAL_RESOLUTION_ENABLED and self._on_manual_resolution is not None
+        )
+        self.resolve_selected.setEnabled(False)
+        if not self.resolve_selected.isVisible():
+            self.resolve_selected.setToolTip(
+                _text("Manual conflict resolution remains unavailable until its safety gates pass.")
+            )
         self.inspect_alpha.setEnabled(False)
         self.inspect_beta.setEnabled(False)
         if self._audit_path is None:
@@ -224,6 +237,7 @@ class ConflictInspectorDialog(QDialog):
         self.inspect_beta.clicked.connect(lambda: self._inspect_selected_remote("beta"))
         self.open_remote_copy.clicked.connect(self._open_remote_copy)
         self.compare_remote_local.clicked.connect(self._compare_remote_with_local)
+        self.resolve_selected.clicked.connect(self._resolve_selected)
         close.clicked.connect(self.accept)
         actions.addWidget(self.open_alpha)
         actions.addWidget(self.open_beta)
@@ -231,6 +245,7 @@ class ConflictInspectorDialog(QDialog):
         actions.addWidget(self.inspect_beta)
         actions.addWidget(self.open_remote_copy)
         actions.addWidget(self.compare_remote_local)
+        actions.addWidget(self.resolve_selected)
         actions.addWidget(close)
         layout.addLayout(actions)
         self._update_recommendation_status()
@@ -294,14 +309,25 @@ class ConflictInspectorDialog(QDialog):
             self.open_beta.setEnabled(False)
             self.inspect_alpha.setEnabled(False)
             self.inspect_beta.setEnabled(False)
+            self.resolve_selected.setEnabled(False)
 
     def _selected(self) -> ConflictRecord | None:
         row = self.table.currentRow()
         return self._visible_records[row] if 0 <= row < len(self._visible_records) else None
 
+    def _resolve_selected(self) -> None:
+        record = self._selected()
+        if (
+            record is not None
+            and self._on_manual_resolution is not None
+            and self._on_manual_resolution(record)
+        ):
+            self.accept()
+
     def _show_details(self) -> None:
         record = self._selected()
         if record is None:
+            self.resolve_selected.setEnabled(False)
             return
         session = self._snapshots[record.session_identifier]
         details = (
@@ -333,6 +359,9 @@ class ConflictInspectorDialog(QDialog):
         self.inspect_alpha.setEnabled(self._remote_endpoint(record, "alpha") is not None)
         self.inspect_beta.setEnabled(self._remote_endpoint(record, "beta") is not None)
         self._update_compare_enabled(record)
+        self.resolve_selected.setEnabled(
+            MANUAL_RESOLUTION_ENABLED and self._on_manual_resolution is not None
+        )
 
     def _update_compare_enabled(self, record: ConflictRecord | None) -> None:
         if record is None or self._remote_artifact is None or self._remote_artifact_side is None:

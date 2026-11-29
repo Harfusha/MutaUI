@@ -19,9 +19,9 @@ SOURCE = ROOT / "src"
 if str(SOURCE) not in sys.path:
     sys.path.insert(0, str(SOURCE))
 
+from mutaui.adapters.mutagen_client import example_snapshot
 from mutaui.services.endpoint_inspector import summary
 from mutaui.services.monitoring import HistoryStore, Sample
-from mutaui.adapters.mutagen_client import example_snapshot
 
 
 def timed(func: Callable[[], object], repetitions: int = 3) -> float:

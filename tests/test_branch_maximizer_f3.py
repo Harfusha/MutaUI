@@ -30,13 +30,13 @@ from PySide6.QtWidgets import (
 
 import app as app_module
 from mutaui.adapters import mutagen_client
+from mutaui.adapters.settings import settings_path
 from mutaui.services.connection_profiles import ConnectionProfile, ConnectionProfileStore
 from mutaui.services.session_provenance import ProvenanceCapacity, ProvenanceStoreError
 from mutaui.ui.connection_profiles_dialog import ConnectionProfilesDialog
 from mutaui.ui.controllers.command_controller import CommandExecutionMixin
 from mutaui.ui.controllers.diagnostics_controller import DiagnosticsMixin
 from mutaui.ui.ssh_profile_manager import SSHProfileManagerDialog
-from mutaui.adapters.settings import settings_path
 
 
 def _get_app() -> QApplication:
@@ -810,7 +810,10 @@ def test_session_dialog_forward_and_risky_modes(monkeypatch: pytest.MonkeyPatch)
         )
     diag.a.setText("unix:/tmp/source.sock")
     diag.b.setText("unix:/tmp/dest.sock")
-    with patch("mutaui.services.forward_configuration.local_unix_socket_entry_type", return_value="unavailable"):
+    with patch(
+        "mutaui.services.forward_configuration.local_unix_socket_entry_type",
+        return_value="unavailable",
+    ):
         err = diag.forward_socket_error()
         assert err is not None
         assert "cannot be safely inspected" in err
@@ -981,7 +984,12 @@ def test_servers_endpoints_controller_branches() -> None:
 
 def test_snapshot_controller_branches() -> None:
     _get_app()
-    from mutaui.adapters.mutagen_client import MutagenClient, MutagenError, MutagenLaunchError, Snapshot
+    from mutaui.adapters.mutagen_client import (
+        MutagenClient,
+        MutagenError,
+        MutagenLaunchError,
+        Snapshot,
+    )
     from mutaui.ui.controllers.snapshot_controller import SnapshotLifecycleMixin
 
     class DummySnapshot(SnapshotLifecycleMixin):
@@ -1249,9 +1257,8 @@ def test_session_actions_controller_branches() -> None:
 
 def test_coverage_gap_closers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _get_app()
-    from mutaui.services import connection_profiles
-    from mutaui.services import forward_configuration
-    from mutaui.services import sync_configuration
+    from mutaui.services import connection_profiles, forward_configuration, sync_configuration
+
     # 1. sync_configuration socket arguments
     args = [
         "--socket-overwrite-mode=overwrite",

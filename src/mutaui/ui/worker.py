@@ -6,7 +6,7 @@ from collections.abc import Callable
 from contextlib import suppress
 from typing import Any
 
-from PySide6.QtCore import QObject, QRunnable, QThreadPool, QTimer, Signal
+from PySide6.QtCore import QObject, QRunnable, QTimer, Signal
 
 _WORKER_TASK_IDS = itertools.count(1)
 
@@ -153,64 +153,6 @@ def cleanup_worker_dispatcher(host: Any) -> None:
         callbacks.clear()
 
 
-def _submit_custom_pool_worker(
-    host: Any,
-    task_id: int,
-    work: Callable[[], Any],
-    on_result: Callable[[Any], None] | None,
-    on_error: Callable[[str], None] | None,
-    on_done: Callable[[], None] | None,
-) -> None:
-    worker = Worker(work)
-    signals = worker.signals
-    assert signals is not None
-    callbacks = _ensure_host_dict(host, "_worker_callbacks")
-    registry = _ensure_host_dict(host, "_legacy_worker_registry")
-    host.workers.add(task_id)
-    callbacks[task_id] = (on_result, on_error, on_done)
-    resolve_host, _ = _host_resolver(host)
-
-    def _cleanup_signals() -> None:
-        entry = registry.pop(task_id, None)
-        if entry is None:
-            return
-        done_worker, done_signals, connections = entry
-        done_worker.func = None
-        done_worker.signals = None
-        for conn in connections:
-            with suppress(RuntimeError, TypeError):
-                QObject.disconnect(conn)
-        connections.clear()
-        with suppress(RuntimeError):
-            done_signals.deleteLater()
-
-    def _deliver(is_error: bool, payload: object) -> None:
-        resolved_host = resolve_host()
-        if resolved_host is not None:
-            deliver_worker_completion(resolved_host, task_id, is_error, payload)
-        _cleanup_signals()
-
-    def _finished() -> None:
-        _cleanup_signals()
-        resolved_host = resolve_host()
-        if resolved_host is not None and task_id in resolved_host.workers:
-            deliver_worker_completion(resolved_host, task_id, False, None)
-
-    conns = [
-        signals.result.connect(lambda result: _deliver(False, result)),
-        signals.error.connect(lambda message: _deliver(True, message)),
-        signals.finished.connect(_finished),
-    ]
-    registry[task_id] = (worker, signals, conns)
-    try:
-        host.pool.start(worker)
-    except Exception:
-        callbacks.pop(task_id, None)
-        host.workers.discard(task_id)
-        _cleanup_signals()
-        raise
-
-
 def submit_background_task(
     host: Any,
     work: Callable[[], Any],
@@ -222,21 +164,17 @@ def submit_background_task(
     if host._shutdown_pending:
         return
     task_id = next(_WORKER_TASK_IDS)
-    if isinstance(host.pool, QThreadPool):
-        dispatcher, callbacks = ensure_worker_dispatcher(host)
-        dispatcher_ref = weakref.ref(dispatcher)
-        host.workers.add(task_id)
-        callbacks[task_id] = (on_result, on_error, on_done)
+    dispatcher, callbacks = ensure_worker_dispatcher(host)
+    dispatcher_ref = weakref.ref(dispatcher)
+    host.workers.add(task_id)
+    callbacks[task_id] = (on_result, on_error, on_done)
 
-        def _execute() -> None:
-            _run_background_task(task_id, work, dispatcher_ref)
+    def _execute() -> None:
+        _run_background_task(task_id, work, dispatcher_ref)
 
-        try:
-            host.pool.start(_execute)
-        except Exception:
-            callbacks.pop(task_id, None)
-            host.workers.discard(task_id)
-            raise
-        return
-
-    _submit_custom_pool_worker(host, task_id, work, on_result, on_error, on_done)
+    try:
+        host.pool.start(_execute)
+    except Exception:
+        callbacks.pop(task_id, None)
+        host.workers.discard(task_id)
+        raise

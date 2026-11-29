@@ -239,7 +239,9 @@ def test_ssh_g_uses_shell_false_and_rejects_option_injection(monkeypatch):
         stdout = "hostname host.example\nuser adam\n"
         stderr = ""
 
-    monkeypatch.setattr("mutaui.services.ssh_profiles.shutil.which", lambda _name: "C:/OpenSSH/ssh.exe")
+    monkeypatch.setattr(
+        "mutaui.services.ssh_profiles.shutil.which", lambda _name: "C:/OpenSSH/ssh.exe"
+    )
     monkeypatch.setattr(
         "mutaui.services.ssh_profiles.subprocess.run",
         lambda argv, **kwargs: calls.append((argv, kwargs)) or Completed(),
@@ -293,7 +295,9 @@ def test_connection_test_identifies_unknown_and_changed_host_keys(monkeypatch, s
 
     Completed.stderr = stderr
     monkeypatch.setattr("mutaui.services.ssh_profiles.shutil.which", lambda _name: "ssh")
-    monkeypatch.setattr("mutaui.services.ssh_profiles.subprocess.run", lambda *_args, **_kwargs: Completed())
+    monkeypatch.setattr(
+        "mutaui.services.ssh_profiles.subprocess.run", lambda *_args, **_kwargs: Completed()
+    )
 
     result = test_ssh_connection("devbox")
 
@@ -329,7 +333,7 @@ def test_ssh_manager_lists_aliases_without_running_ssh(tmp_path, monkeypatch):
 
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     pytest.importorskip("PySide6.QtWidgets")
-    app_module = pytest.importorskip("app")
+    pytest.importorskip("app")
     from PySide6.QtCore import QCoreApplication, QEvent
 
     ssh_dialog_module = pytest.importorskip("mutaui.ui.ssh_profile_manager")
@@ -349,7 +353,7 @@ def test_ssh_manager_lists_aliases_without_running_ssh(tmp_path, monkeypatch):
         lambda _alias: pytest.fail("opening the manager must not connect"),
     )
 
-    dialog = app_module.SSHProfileManagerDialog(config_path=ssh_config)
+    dialog = ssh_dialog_module.SSHProfileManagerDialog(config_path=ssh_config)
 
     assert dialog.alias_input.count() == 1
     assert dialog.alias_input.currentText() == "devbox"

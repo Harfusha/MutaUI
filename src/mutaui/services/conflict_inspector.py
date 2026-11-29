@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -32,6 +34,14 @@ class ConflictRecord:
 
 def _mapping(value: object) -> Mapping[str, object] | None:
     return value if isinstance(value, Mapping) else None
+
+
+def _json_value(value: object) -> object:
+    if isinstance(value, Mapping):
+        return {key: _json_value(item) for key, item in value.items()}
+    if isinstance(value, Sequence) and not isinstance(value, (str, bytes)):
+        return [_json_value(item) for item in value]
+    return value
 
 
 def _change_kind(value: Mapping[str, object]) -> ChangeKind:
@@ -86,6 +96,15 @@ def conflicts_for_snapshot(snapshot: SessionSnapshot) -> tuple[ConflictRecord, .
         if not isinstance(root, str) or not root:
             root = "(path unavailable)"
         digest_value = conflict.get("digest")
+        native_digest = (
+            digest_value
+            if isinstance(digest_value, str) and digest_value
+            else hashlib.sha256(
+                json.dumps(_json_value(conflict), sort_keys=True, separators=(",", ":")).encode(
+                    "utf-8"
+                )
+            ).hexdigest()
+        )
         records.append(
             ConflictRecord(
                 session_identifier=snapshot.identity.identifier,
@@ -93,7 +112,7 @@ def conflicts_for_snapshot(snapshot: SessionSnapshot) -> tuple[ConflictRecord, .
                 relative_path=root,
                 alpha_changes=_changes(conflict.get("alphaChanges"), root),
                 beta_changes=_changes(conflict.get("betaChanges"), root),
-                native_digest=digest_value if isinstance(digest_value, str) else None,
+                native_digest=native_digest,
                 staging_metadata=_staging_metadata(snapshot.native_config),
             )
         )

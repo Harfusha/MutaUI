@@ -14,12 +14,12 @@ from PySide6.QtWidgets import (
     QTableWidget,
 )
 
-from mutaui.adapters.mutagen_client import classify
 from mutaui.adapters.cli_executor import MutagenCliExecutor
+from mutaui.adapters.mutagen_client import classify
 from mutaui.adapters.mutagen_snapshot import from_session_dict
-from mutaui.ui.preferences import active_language, translate_text
-from mutaui.services.server_groups import session_servers
 from mutaui.adapters.settings import settings_path
+from mutaui.services.server_groups import session_servers
+from mutaui.ui.preferences import active_language, translate_text
 
 
 class SessionTableMixin:
@@ -34,6 +34,11 @@ class SessionTableMixin:
     ) -> None:
         """Reset one compact model while retaining the selected session and scroll."""
         model = table.model()
+        if not table.property("_session_filter_sort_connected"):
+            table.horizontalHeader().sortIndicatorChanged.connect(
+                lambda *_args, table_kind=kind: self.filter_table(table_kind)
+            )
+            table.setProperty("_session_filter_sort_connected", True)
         current = table.currentIndex()
         selection = (
             current.siblingAtColumn(0).data(Qt.ItemDataRole.UserRole) if current.isValid() else ""

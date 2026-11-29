@@ -19,8 +19,10 @@ def observe_session_health(
     forward_observed_at: datetime | None,
     command_durations: Mapping[str, float | None],
     now: float,
+    prune_missing: bool = True,
 ) -> list[SessionHealth]:
-    tracker.prune({session.identity.identifier for session in sessions})
+    if prune_missing:
+        tracker.prune({session.identity.identifier for session in sessions})
     results = []
     for session in sessions:
         session_kind = session.identity.kind

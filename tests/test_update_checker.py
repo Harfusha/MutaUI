@@ -7,13 +7,13 @@ from urllib.request import Request
 
 import pytest
 
+from mutaui.adapters.settings import validate_settings
 from mutaui.services.update_checker import (
     UpdateCheckError,
     _GitHubRedirectHandler,
     _parse_version,
     check_for_update,
 )
-from mutaui.adapters.settings import validate_settings
 
 
 class _Response:

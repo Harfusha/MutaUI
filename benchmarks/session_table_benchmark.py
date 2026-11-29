@@ -21,9 +21,9 @@ from PySide6.QtTest import QSignalSpy  # noqa: E402
 from PySide6.QtWidgets import QApplication, QTableView  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import app as app_module  # noqa: E402
-
-SessionTableModel = app_module.SessionTableModel
+from mutaui.adapters.mutagen_client import Snapshot
+from mutaui.ui.main_window import MainWindow
+from mutaui.ui.widgets.session_table import SessionTableModel
 
 SESSION_SIZES = (0, 1, 10, 100, 500, 1000, 5000)
 REPETITIONS = 30
@@ -200,25 +200,23 @@ def measure_main_window(count: int, repetitions: int = 5) -> dict[str, object]:
     visible = False
     viewport_rendered = False
     filtered_rows = 0
-    original_settings_path = app_module.settings_path
+    original_config_dir = os.environ.get("MUTAGEN_CONTROL_CONFIG_DIR")
 
     with tempfile.TemporaryDirectory(prefix="mutaui-window-benchmark-") as data_dir:
-        app_module.settings_path = lambda: Path(data_dir) / "settings.json"
+        os.environ["MUTAGEN_CONTROL_CONFIG_DIR"] = data_dir
         try:
             for _ in range(repetitions):
                 window = None
                 try:
                     start = time.perf_counter()
-                    window = app_module.MainWindow(demo=True)
+                    window = MainWindow(demo=True)
                     window.timer.stop()
                     window.metric_timer.stop()
                     window.tail_timer.stop()
                     window.refresh = lambda **_kwargs: None
                     window.refresh_resources = lambda *_args, **_kwargs: None
                     window.set_page(1)
-                    window.apply_snapshot(
-                        app_module.Snapshot(binary=window.client.binary, sync=sessions)
-                    )
+                    window.apply_snapshot(Snapshot(binary=window.client.binary, sync=sessions))
                     window.show()
                     window.grab()
                     startup_durations.append((time.perf_counter() - start) * 1000)
@@ -240,7 +238,10 @@ def measure_main_window(count: int, repetitions: int = 5) -> dict[str, object]:
                         window.deleteLater()
                         QApplication.sendPostedEvents(window, QEvent.Type.DeferredDelete)
         finally:
-            app_module.settings_path = original_settings_path
+            if original_config_dir is None:
+                os.environ.pop("MUTAGEN_CONTROL_CONFIG_DIR", None)
+            else:
+                os.environ["MUTAGEN_CONTROL_CONFIG_DIR"] = original_config_dir
 
     return {
         "rows": count,

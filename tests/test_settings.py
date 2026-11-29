@@ -30,7 +30,7 @@ def test_non_object_settings_use_defaults_without_replacing_source(tmp_path):
     assert path.read_text(encoding="utf-8") == "[]"
 
 
-def test_invalid_values_fall_back_and_unknown_keys_survive(tmp_path):
+def test_invalid_values_fall_back_and_unknown_keys_are_dropped(tmp_path):
     path = tmp_path / "settings.json"
     path.write_text(
         json.dumps({"interval": [], "tray": "yes", "future_option": 42}), encoding="utf-8"
@@ -40,7 +40,7 @@ def test_invalid_values_fall_back_and_unknown_keys_survive(tmp_path):
 
     assert loaded.values["interval"] == DEFAULT_SETTINGS["interval"]
     assert loaded.values["tray"] == DEFAULT_SETTINGS["tray"]
-    assert loaded.values["future_option"] == 42
+    assert "future_option" not in loaded.values
     assert loaded.warnings
 
 

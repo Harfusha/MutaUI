@@ -3,13 +3,15 @@ import json
 import pytest
 from PySide6.QtWidgets import QApplication, QDialog, QLineEdit, QMessageBox, QPlainTextEdit
 
-import app as app_module
 from mutaui.services.connection_profiles import (
     CURRENT_SCHEMA_VERSION,
     ConnectionProfileStore,
     ProfileStoreError,
     duplicate_profile,
     load_profile_store,
+)
+from mutaui.ui.connection_profiles_dialog import (
+    ConnectionProfilesDialog as _app_ConnectionProfilesDialog,
 )
 
 
@@ -43,7 +45,7 @@ def test_profile_manager_preserves_identity_when_toggling_favorite(tmp_path):
     _app()
     store = ConnectionProfileStore(tmp_path / "profiles.json")
     profile = store.create("Build", "./source", "dev@example:/srv", kind="sync")
-    dialog = app_module.ConnectionProfilesDialog(None, store)
+    dialog = _app_ConnectionProfilesDialog(None, store)
     dialog.table.selectRow(0)
 
     dialog.toggle_favorite()
@@ -58,9 +60,7 @@ def test_profile_manager_preserves_identity_when_toggling_favorite(tmp_path):
 
 def test_profile_manager_empty_selection_is_a_noop(tmp_path, monkeypatch):
     _app()
-    dialog = app_module.ConnectionProfilesDialog(
-        None, ConnectionProfileStore(tmp_path / "profiles.json")
-    )
+    dialog = _app_ConnectionProfilesDialog(None, ConnectionProfileStore(tmp_path / "profiles.json"))
     monkeypatch.setattr(
         QMessageBox,
         "question",
@@ -77,7 +77,7 @@ def test_profile_manager_empty_selection_is_a_noop(tmp_path, monkeypatch):
 def test_profile_manager_new_profile_cancel_and_invalid_defaults_are_safe(tmp_path, monkeypatch):
     _app()
     store = ConnectionProfileStore(tmp_path / "profiles.json")
-    dialog = app_module.ConnectionProfilesDialog(None, store)
+    dialog = _app_ConnectionProfilesDialog(None, store)
     monkeypatch.setattr(QDialog, "exec", lambda _self: QDialog.DialogCode.Rejected)
     dialog.new_profile()
     assert not store.profiles
@@ -99,7 +99,7 @@ def test_profile_manager_new_profile_cancel_and_invalid_defaults_are_safe(tmp_pa
 def test_profile_manager_creates_and_selects_valid_profile(tmp_path, monkeypatch):
     _app()
     store = ConnectionProfileStore(tmp_path / "profiles.json")
-    dialog = app_module.ConnectionProfilesDialog(None, store)
+    dialog = _app_ConnectionProfilesDialog(None, store)
     warnings = []
     monkeypatch.setattr(QMessageBox, "warning", lambda *_args: warnings.append(_args[-1]))
 
@@ -130,7 +130,7 @@ def test_profile_manager_duplicates_selected_profile_with_new_identity(tmp_path)
     _app()
     store = ConnectionProfileStore(tmp_path / "profiles.json")
     original = store.create("Build", "./source", "dev@example:/srv", kind="sync", tags=("ci",))
-    dialog = app_module.ConnectionProfilesDialog(None, store)
+    dialog = _app_ConnectionProfilesDialog(None, store)
     dialog.table.selectRow(0)
 
     dialog.duplicate_selected()
@@ -149,7 +149,7 @@ def test_profile_manager_delete_requires_confirmation_and_removes_only_local_pro
     _app()
     store = ConnectionProfileStore(tmp_path / "profiles.json")
     profile = store.create("Build", "./source", "dev@example:/srv", kind="sync")
-    dialog = app_module.ConnectionProfilesDialog(None, store)
+    dialog = _app_ConnectionProfilesDialog(None, store)
     dialog.table.selectRow(0)
     answers = iter((QMessageBox.StandardButton.No, QMessageBox.StandardButton.Yes))
     monkeypatch.setattr(QMessageBox, "question", lambda *_args: next(answers))
@@ -166,7 +166,7 @@ def test_profile_manager_reports_local_store_failures(tmp_path, monkeypatch):
     _app()
     store = ConnectionProfileStore(tmp_path / "profiles.json")
     profile = store.create("Build", "./source", "dev@example:/srv", kind="sync")
-    dialog = app_module.ConnectionProfilesDialog(None, store)
+    dialog = _app_ConnectionProfilesDialog(None, store)
     dialog.table.selectRow(0)
     warnings = []
     monkeypatch.setattr(QMessageBox, "warning", lambda *_args: warnings.append(_args[-1]))

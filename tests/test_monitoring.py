@@ -206,6 +206,7 @@ def test_process_sampler_calculates_deltas_and_excludes_other_apps(monkeypatch):
     from types import SimpleNamespace
 
     from mutaui.adapters import mutagen_client
+
     class Process:
         pid = 42
         info = {"name": "mutagen.exe", "memory_info": SimpleNamespace(rss=123456)}

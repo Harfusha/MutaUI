@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import time as _app_time
 from typing import Any
 
+from PySide6.QtCore import QTimer as _app_QTimer
 from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QInputDialog as _app_QInputDialog
+from PySide6.QtWidgets import QMessageBox as _app_QMessageBox
 
 import app as app_module
 import mutaui.ui.formatters as formatters_module
@@ -19,8 +23,8 @@ def test_session_detail_troubleshoot_button_visibility_and_click(
     tmp_path: Any, monkeypatch: Any
 ) -> None:
     _app()
-    monkeypatch.setattr(app_module, "settings_path", lambda: tmp_path / "settings.json")
-    monkeypatch.setattr(app_module.QTimer, "singleShot", lambda *_args: None)
+    monkeypatch.setenv("MUTAGEN_CONTROL_CONFIG_DIR", str(tmp_path))
+    monkeypatch.setattr(_app_QTimer, "singleShot", lambda *_args: None)
     window = app_module.MainWindow(demo=True)
 
     # 1. No session selected -> button should be hidden
@@ -88,9 +92,9 @@ def test_session_detail_troubleshoot_button_visibility_and_click(
 
 def test_quick_theme_toggle(tmp_path: Any, monkeypatch: Any) -> None:
     _app()
-    monkeypatch.setattr(app_module, "settings_path", lambda: tmp_path / "settings.json")
+    monkeypatch.setenv("MUTAGEN_CONTROL_CONFIG_DIR", str(tmp_path))
     monkeypatch.setattr(formatters_module, "settings_path", lambda: tmp_path / "settings.json")
-    monkeypatch.setattr(app_module.QTimer, "singleShot", lambda *_args: None)
+    monkeypatch.setattr(_app_QTimer, "singleShot", lambda *_args: None)
     saved_settings: list[dict[str, Any]] = []
     monkeypatch.setattr(
         main_window_module, "write_settings", lambda data: saved_settings.append(data.copy())
@@ -122,8 +126,8 @@ def test_quick_theme_toggle(tmp_path: Any, monkeypatch: Any) -> None:
 
 def test_dynamic_tray_status_icon(tmp_path: Any, monkeypatch: Any) -> None:
     _app()
-    monkeypatch.setattr(app_module, "settings_path", lambda: tmp_path / "settings.json")
-    monkeypatch.setattr(app_module.QTimer, "singleShot", lambda *_args: None)
+    monkeypatch.setenv("MUTAGEN_CONTROL_CONFIG_DIR", str(tmp_path))
+    monkeypatch.setattr(_app_QTimer, "singleShot", lambda *_args: None)
     window = app_module.MainWindow(demo=True)
 
     statuses = ["healthy", "busy", "paused", "issue", "offline", "unknown", "idle"]
@@ -170,8 +174,8 @@ def test_worst_tray_status_busy_integration() -> None:
 
 def test_tray_controller_lifecycle_and_notifications(tmp_path: Any, monkeypatch: Any) -> None:
     _app()
-    monkeypatch.setattr(app_module, "settings_path", lambda: tmp_path / "settings.json")
-    monkeypatch.setattr(app_module.QTimer, "singleShot", lambda *_args: None)
+    monkeypatch.setenv("MUTAGEN_CONTROL_CONFIG_DIR", str(tmp_path))
+    monkeypatch.setattr(_app_QTimer, "singleShot", lambda *_args: None)
     window = app_module.MainWindow(demo=True)
 
     # show_window coverage
@@ -181,7 +185,7 @@ def test_tray_controller_lifecycle_and_notifications(tmp_path: Any, monkeypatch:
     window._tray_idle_mode = True
     window._tray_idle_started_at = 100.0
     window._tray_idle_seconds_pending = 5.0
-    monkeypatch.setattr(app_module.time, "monotonic", lambda: 110.0)
+    monkeypatch.setattr(_app_time, "monotonic", lambda: 110.0)
     assert window.tray_idle_seconds() == 15.0
     window.commit_tray_idle_sample()
     assert window._tray_idle_seconds_pending == 0.0
@@ -201,21 +205,21 @@ def test_tray_controller_lifecycle_and_notifications(tmp_path: Any, monkeypatch:
     routed.clear()
     window._last_notification_session_keys = (("sync", "s-1"), ("forward", "f-1"))
     monkeypatch.setattr(
-        app_module.QInputDialog, "getItem", lambda *_args, **_kwargs: ("forward: f-1", True)
+        _app_QInputDialog, "getItem", lambda *_args, **_kwargs: ("forward: f-1", True)
     )
     window.open_notified_issue()
     assert routed == [{"command": "open_session", "session_id": "f-1"}]
 
     # open_notified_issue: multiple keys -> QInputDialog rejected
     routed.clear()
-    monkeypatch.setattr(app_module.QInputDialog, "getItem", lambda *_args, **_kwargs: ("", False))
+    monkeypatch.setattr(_app_QInputDialog, "getItem", lambda *_args, **_kwargs: ("", False))
     window.open_notified_issue()
     assert routed == []
 
     # quit_app with pending action blocks quit and warns
     info_shown: list[str] = []
     monkeypatch.setattr(
-        app_module.QMessageBox, "information", lambda *_args: info_shown.append(str(_args))
+        _app_QMessageBox, "information", lambda *_args: info_shown.append(str(_args))
     )
     window.pending_action = True
     window.quit_app()
@@ -227,15 +231,13 @@ def test_tray_controller_lifecycle_and_notifications(tmp_path: Any, monkeypatch:
 
 def test_command_and_snapshot_mixins(tmp_path: Any, monkeypatch: Any) -> None:
     _app()
-    monkeypatch.setattr(app_module, "settings_path", lambda: tmp_path / "settings.json")
-    monkeypatch.setattr(app_module.QTimer, "singleShot", lambda *_args: None)
+    monkeypatch.setenv("MUTAGEN_CONTROL_CONFIG_DIR", str(tmp_path))
+    monkeypatch.setattr(_app_QTimer, "singleShot", lambda *_args: None)
     window = app_module.MainWindow(demo=True)
 
     # report_error adds log and shows critical message box
     crit_shown: list[str] = []
-    monkeypatch.setattr(
-        app_module.QMessageBox, "critical", lambda *_args: crit_shown.append(str(_args))
-    )
+    monkeypatch.setattr(_app_QMessageBox, "critical", lambda *_args: crit_shown.append(str(_args)))
     window.report_error("Test failure message")
     assert any("Test failure message" in log for log in window.logs)
     assert len(crit_shown) == 1
@@ -277,8 +279,8 @@ def test_search_clear_buttons_and_shortcuts(tmp_path: Any, monkeypatch: Any) -> 
     from mutaui.ui.quick_navigator import QuickNavigator
 
     _app()
-    monkeypatch.setattr(app_module, "settings_path", lambda: tmp_path / "settings.json")
-    monkeypatch.setattr(app_module.QTimer, "singleShot", lambda *_args: None)
+    monkeypatch.setenv("MUTAGEN_CONTROL_CONFIG_DIR", str(tmp_path))
+    monkeypatch.setattr(_app_QTimer, "singleShot", lambda *_args: None)
     window = app_module.MainWindow(demo=True)
 
     # 1. Search fields have clear buttons enabled
@@ -345,7 +347,7 @@ def test_search_clear_buttons_and_shortcuts(tmp_path: Any, monkeypatch: Any) -> 
     window.snapshot.sync = [{"identifier": "s-1", "name": "Test"}]
     monkeypatch.setattr(
         "mutaui.ui.controllers.command_controller.QMessageBox.question",
-        lambda *a, **k: app_module.QMessageBox.StandardButton.Yes,
+        lambda *a, **k: _app_QMessageBox.StandardButton.Yes,
     )
     monkeypatch.setattr(window, "submit", lambda *a, **k: None)
     window.run_command("sync", "pause", target="s-1")
@@ -413,8 +415,8 @@ def test_main_window_import_locations() -> None:
 
 def test_session_context_menu_and_copy_paths(tmp_path: Any, monkeypatch: Any) -> None:
     _app()
-    monkeypatch.setattr(app_module, "settings_path", lambda: tmp_path / "settings.json")
-    monkeypatch.setattr(app_module.QTimer, "singleShot", lambda *_args: None)
+    monkeypatch.setenv("MUTAGEN_CONTROL_CONFIG_DIR", str(tmp_path))
+    monkeypatch.setattr(_app_QTimer, "singleShot", lambda *_args: None)
     window = app_module.MainWindow(demo=True)
     window.set_page(1)
 
@@ -467,7 +469,6 @@ def test_session_context_menu_and_copy_paths(tmp_path: Any, monkeypatch: Any) ->
         def exec(self, pos: Any) -> None:
             pass
 
-    monkeypatch.setattr(app_module, "QMenu", lambda *a: DummyMenu())
     monkeypatch.setattr(
         "mutaui.ui.controllers.session_actions_controller.QMenu", lambda *a: DummyMenu()
     )
@@ -496,8 +497,8 @@ def test_session_dialog_initial_path(tmp_path: Any, monkeypatch: Any) -> None:
 
 def test_main_window_drag_and_drop(tmp_path: Any, monkeypatch: Any) -> None:
     _app()
-    monkeypatch.setattr(app_module, "settings_path", lambda: tmp_path / "settings.json")
-    monkeypatch.setattr(app_module.QTimer, "singleShot", lambda *_args: None)
+    monkeypatch.setenv("MUTAGEN_CONTROL_CONFIG_DIR", str(tmp_path))
+    monkeypatch.setattr(_app_QTimer, "singleShot", lambda *_args: None)
     window = app_module.MainWindow(demo=True)
 
     folder = tmp_path / "dropped_folder"
@@ -641,8 +642,8 @@ def test_troubleshooter_diagnostic_report_export(tmp_path: Any, monkeypatch: Any
 
 def test_drag_and_drop_comprehensive(tmp_path: Any, monkeypatch: Any) -> None:
     _app()
-    monkeypatch.setattr(app_module, "settings_path", lambda: tmp_path / "settings.json")
-    monkeypatch.setattr(app_module.QTimer, "singleShot", lambda *_args: None)
+    monkeypatch.setenv("MUTAGEN_CONTROL_CONFIG_DIR", str(tmp_path))
+    monkeypatch.setattr(_app_QTimer, "singleShot", lambda *_args: None)
     window = app_module.MainWindow(demo=True)
 
     class MockMimeData:
@@ -749,8 +750,8 @@ def test_drag_and_drop_comprehensive(tmp_path: Any, monkeypatch: Any) -> None:
 
 def test_main_window_theme_branches(tmp_path: Any, monkeypatch: Any) -> None:
     _app()
-    monkeypatch.setattr(app_module, "settings_path", lambda: tmp_path / "settings.json")
-    monkeypatch.setattr(app_module.QTimer, "singleShot", lambda *_args: None)
+    monkeypatch.setenv("MUTAGEN_CONTROL_CONFIG_DIR", str(tmp_path))
+    monkeypatch.setattr(_app_QTimer, "singleShot", lambda *_args: None)
     window = app_module.MainWindow(demo=True)
 
     # _update_theme_toggle_icon without button
@@ -864,8 +865,8 @@ def test_app_main_cli_branches(monkeypatch: Any) -> None:
 
 def test_session_double_click_and_filter_status(tmp_path: Any, monkeypatch: Any) -> None:
     _app()
-    monkeypatch.setattr(app_module, "settings_path", lambda: tmp_path / "settings.json")
-    monkeypatch.setattr(app_module.QTimer, "singleShot", lambda *_args: None)
+    monkeypatch.setenv("MUTAGEN_CONTROL_CONFIG_DIR", str(tmp_path))
+    monkeypatch.setattr(_app_QTimer, "singleShot", lambda *_args: None)
     window = app_module.MainWindow(demo=True)
     window.apply_snapshot(window.snapshot)
 
@@ -897,8 +898,8 @@ def test_session_double_click_and_filter_status(tmp_path: Any, monkeypatch: Any)
 
 def test_shortcuts_f1_and_ctrl_comma(tmp_path: Any, monkeypatch: Any) -> None:
     _app()
-    monkeypatch.setattr(app_module, "settings_path", lambda: tmp_path / "settings.json")
-    monkeypatch.setattr(app_module.QTimer, "singleShot", lambda *_args: None)
+    monkeypatch.setenv("MUTAGEN_CONTROL_CONFIG_DIR", str(tmp_path))
+    monkeypatch.setattr(_app_QTimer, "singleShot", lambda *_args: None)
     window = app_module.MainWindow(demo=True)
 
     nav_opened: list[bool] = []

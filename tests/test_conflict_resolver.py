@@ -13,6 +13,7 @@ from mutaui.services.conflict_inspector import ConflictRecord
 from mutaui.services.conflict_resolver import (
     ConflictResolutionError,
     apply_manual_resolution,
+    manual_resolution_fingerprint,
     prepare_manual_resolution,
 )
 
@@ -29,10 +30,12 @@ def _case(tmp_path):
     record = ConflictRecord(
         "sync-exact-123", "Project", "same.txt", (), (), native_digest="native-conflict-1"
     )
-    digest = hashlib.sha256(
-        f"native-conflict-1\0{hashlib.sha256(b'ALPHA').hexdigest()}\0"
-        f"{hashlib.sha256(b'BETA!').hexdigest()}".encode()
-    ).hexdigest()
+    digest = manual_resolution_fingerprint(
+        record,
+        alpha_root=str(alpha_root),
+        beta_root=str(beta_root),
+        native_digest="native-conflict-1",
+    )
     plan = prepare_manual_resolution(
         ActionPlanner(now=lambda: 1.0),
         record,
@@ -58,6 +61,19 @@ def _record(plan):
     )
 
 
+def test_manual_resolution_fingerprint_requires_the_same_native_digest(tmp_path):
+    alpha_root, beta_root, _backup_parent, plan = _case(tmp_path)
+    record = _record(plan)
+
+    with pytest.raises(ConflictResolutionError, match="current native conflict digest"):
+        manual_resolution_fingerprint(
+            record,
+            alpha_root=str(alpha_root),
+            beta_root=str(beta_root),
+            native_digest="changed-native-conflict",
+        )
+
+
 def _prepare_again(plan, *, planner=None, **overrides):
     values = {
         "alpha_root": plan.alpha_root,
@@ -76,7 +92,7 @@ def _prepare_again(plan, *, planner=None, **overrides):
     )
 
 
-def test_manual_resolver_is_feature_gated_off_by_default(tmp_path):
+def test_manual_resolver_can_be_explicitly_disabled(tmp_path):
     alpha, beta, _backups, plan = _case(tmp_path)
 
     with pytest.raises(ConflictResolutionError, match="disabled"):
@@ -87,6 +103,7 @@ def test_manual_resolver_is_feature_gated_off_by_default(tmp_path):
             audit_path=tmp_path / "audit.jsonl",
             current_native_digest=lambda *_: "native-conflict-1",
             flush_and_verify=lambda *_: True,
+            feature_enabled=False,
         )
 
     assert (alpha / "same.txt").read_bytes() == b"ALPHA"
@@ -104,7 +121,6 @@ def test_one_file_resolution_backups_both_sides_and_verifies_convergence(tmp_pat
         audit_path=audit,
         current_native_digest=lambda *_: "native-conflict-1",
         flush_and_verify=lambda session: session == "sync-exact-123",
-        feature_enabled=True,
     )
 
     assert receipt.verified

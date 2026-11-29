@@ -479,7 +479,7 @@ _COMMON_FIELDS = (
     ),
     _field(
         "hash.algorithm",
-        ("hash", "algorithm"),
+        ("hash",),
         "Hash algorithm",
         "Algorithm used to identify content.",
         "Choices vary by Mutagen version and endpoint.",

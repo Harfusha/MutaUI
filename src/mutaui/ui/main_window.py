@@ -37,16 +37,19 @@ from PySide6.QtWidgets import (
     QWizard,
 )
 
-from mutaui.services.async_recorder import AsyncRecorder
-from mutaui.adapters.log_stream import FileTail, TrackedLogLines
-from mutaui.services.monitoring import ForwardTrafficMeter, HistoryStore
-from mutaui.adapters.mutagen_client import MutagenClient, ProcessSampler, Snapshot, example_snapshot
 from mutaui import __version__
+from mutaui.adapters.log_stream import FileTail, TrackedLogLines
+from mutaui.adapters.mutagen_client import MutagenClient, ProcessSampler, Snapshot, example_snapshot
+from mutaui.adapters.settings import load_settings
 from mutaui.services.action_planner import ActionPlanner
 from mutaui.services.alert_engine import AlertEngine
+from mutaui.services.async_recorder import AsyncRecorder
 from mutaui.services.health_tracker import HealthTracker
+from mutaui.services.monitoring import ForwardTrafficMeter, HistoryStore
+from mutaui.services.performance import PollBackoff, RefreshGate
 from mutaui.services.session_notification_gate import SessionNotificationGate
 from mutaui.services.session_provenance import SessionProvenanceStore
+from mutaui.services.sync_profiles import AdaptivePolling
 from mutaui.services.update_checker import UpdateCheckResult
 from mutaui.ui.controllers import (
     CommandExecutionMixin,
@@ -80,9 +83,6 @@ from mutaui.ui.preferences import (
 from mutaui.ui.preferences_controller import PreferencesController
 from mutaui.ui.styles import CSS
 from mutaui.ui.widgets.basic import button, label
-from mutaui.services.performance import PollBackoff, RefreshGate
-from mutaui.adapters.settings import load_settings
-from mutaui.services.sync_profiles import AdaptivePolling
 
 
 class MainWindow(

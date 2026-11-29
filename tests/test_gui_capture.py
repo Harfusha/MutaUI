@@ -1,6 +1,8 @@
 import pytest
 
 from scripts import gui_capture
+
+
 @pytest.mark.parametrize(
     ("scale", "width", "height", "font_fallback"),
     [

@@ -10,8 +10,8 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QTableWidget, QTableWidgetItem
 
 from mutaui.services.forward_configuration import ForwardConfigField, ForwardConfigRow
-from mutaui.ui.localization import set_localized_tooltip
 from mutaui.services.sync_configuration import SyncConfigField, SyncConfigRow
+from mutaui.ui.localization import set_localized_tooltip
 
 
 def fill_session_configuration_table(

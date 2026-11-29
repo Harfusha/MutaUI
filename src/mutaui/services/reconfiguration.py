@@ -8,8 +8,11 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from mutaui.services.forward_configuration import FORWARD_CONFIG_FIELDS
 from mutaui.domain.models import SessionSnapshot
+from mutaui.services.forward_configuration import (
+    FORWARD_CONFIG_FIELDS,
+    extract_forward_configuration,
+)
 from mutaui.services.sync_configuration import SYNC_CONFIG_FIELDS
 
 
@@ -103,9 +106,7 @@ _RUNTIME_ENDPOINT_FIELDS = frozenset(
         "lastError",
     }
 )
-_SESSION_ENDPOINT_FIELDS = frozenset(
-    {"alpha", "beta", "configurationSource", "configurationDestination"}
-)
+_SESSION_ENDPOINT_FIELDS = frozenset({"alpha", "beta", "source", "destination"})
 
 
 def native_config_fingerprint(value: object) -> str:
@@ -332,7 +333,7 @@ def validate_native_command_snapshot(
         else:
             unknown.extend(_unknown_flat_sync_configuration(snapshot.native_config))
     else:
-        for key in ("configurationSource", "configurationDestination"):
+        for key in ("source", "destination"):
             config = snapshot.native_config.get(key)
             if config is None:
                 continue
@@ -372,7 +373,7 @@ def build_reconfiguration_preview(
     native_configuration = (
         extract_sync_configuration(snapshot.native_config)
         if snapshot.identity.kind == "sync"
-        else snapshot.native_config.get("configuration", {})
+        else extract_forward_configuration(snapshot.native_config)
     )
     if not isinstance(native_configuration, Mapping):
         native_configuration = {}

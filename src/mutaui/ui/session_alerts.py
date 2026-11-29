@@ -19,6 +19,7 @@ def check_alerts(
     quiet_hours: Callable[..., bool],
 ) -> None:
     from mutaui.services import insights
+
     if window.previous_daemon is not None and window.previous_daemon != snapshot.daemon:
         window.add_log(
             "Daemon is responding again" if snapshot.daemon else "WARNING: Daemon is not responding"
@@ -47,12 +48,14 @@ def check_alerts(
             title = sess.get("name") or str(identifier)[:14]
             if state == "error":
                 message = f"WARNING: Session {title} needs attention"
-            elif previous == "error":
-                message = f"Session {title} recovered ({state})"
             elif state == "paused":
                 message = f"Session {title} was paused"
             elif previous == "paused":
                 message = f"Session {title} resumed"
+            elif previous == "error" and state in ("active", "busy"):
+                message = f"Session {title} recovered ({state})"
+            elif previous == "error":
+                message = f"Session {title} status changed; verify it is healthy"
             else:
                 message = f"Session {title}: {previous} → {state}"
             window.add_log(message)

@@ -3,6 +3,7 @@ import json
 
 import pytest
 
+from mutaui.adapters.settings import migrate_settings_file, rollback_settings_migration
 from mutaui.services.connection_profiles import ConnectionProfileStore
 from mutaui.services.ignore_presets import IgnorePresetStore, preset_to_record
 from mutaui.services.portable_bundle import (
@@ -13,7 +14,6 @@ from mutaui.services.portable_bundle import (
     preview_profile_import,
     selected_preferences,
 )
-from mutaui.adapters.settings import migrate_settings_file, rollback_settings_migration
 
 
 def test_bundle_is_versioned_checksummed_and_redacts_machine_paths(tmp_path):
@@ -249,6 +249,7 @@ def test_invalid_or_future_settings_are_not_migrated(tmp_path):
 
 def test_failed_settings_migration_restores_exact_original(tmp_path, monkeypatch):
     from mutaui.adapters import settings as settings_module
+
     path = tmp_path / "settings.json"
     original = b'{"theme":"dark","unknown":{"preserve":true}}\n'
     path.write_bytes(original)

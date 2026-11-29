@@ -11,11 +11,11 @@ from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QFrame, QWidget
 
 from mutaui.adapters.mutagen_client import human_bytes
+from mutaui.adapters.settings import load_settings, settings_path
+from mutaui.adapters.settings import write_settings as save_settings_file
 from mutaui.ui.localization import set_localized_text
 from mutaui.ui.preferences import active_language, translate_text
 from mutaui.ui.theme_constants import BLUE, BORDER, MUTED, TEXT
-from mutaui.adapters.settings import load_settings, settings_path
-from mutaui.adapters.settings import write_settings as save_settings_file
 
 
 def get_settings_path() -> Path:

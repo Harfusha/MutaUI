@@ -13,6 +13,11 @@ from PySide6.QtWidgets import (
     QMessageBox,
 )
 
+from mutaui import __version__
+from mutaui.adapters.cli_executor import MutagenCliExecutor
+from mutaui.adapters.mutagen_client import MutagenClient
+from mutaui.adapters.settings import load_settings
+from mutaui.adapters.settings import write_settings as save_settings_file
 from mutaui.services.connection_profiles import (
     ConnectionProfileStore,
     load_profile_store,
@@ -24,9 +29,13 @@ from mutaui.services.ignore_presets import (
     load_ignore_presets,
     preset_to_record,
 )
-from mutaui.adapters.mutagen_client import MutagenClient
-from mutaui import __version__
-from mutaui.adapters.cli_executor import MutagenCliExecutor
+from mutaui.services.portable_bundle import (
+    PortableBundleError,
+    apply_profile_import,
+    build_bundle,
+    load_bundle,
+    selected_preferences,
+)
 from mutaui.ui.connection_profiles_dialog import ConnectionProfilesDialog
 from mutaui.ui.formatters import get_settings_path as settings_path
 from mutaui.ui.formatters import write_settings
@@ -35,15 +44,6 @@ from mutaui.ui.portable_import_preview import PortableImportPreviewDialog
 from mutaui.ui.preferences import active_language, translate_text
 from mutaui.ui.project_viewer import NativeProjectManagerDialog
 from mutaui.ui.ssh_profile_manager import SSHProfileManagerDialog
-from mutaui.services.portable_bundle import (
-    PortableBundleError,
-    apply_profile_import,
-    build_bundle,
-    load_bundle,
-    selected_preferences,
-)
-from mutaui.adapters.settings import load_settings
-from mutaui.adapters.settings import write_settings as save_settings_file
 
 
 class SettingsBundleMixin:
@@ -248,8 +248,13 @@ class SettingsBundleMixin:
         for p in (profile_path, ignore_path, settings_file_path):
             try:
                 backups[p] = p.read_bytes() if p.exists() else None
-            except OSError:
-                backups[p] = None
+            except OSError as exc:
+                QMessageBox.warning(
+                    self,
+                    translate_text("Portable Import", active_language()),
+                    f"Could not back up {p.name}; no files were changed: {exc}",
+                )
+                return
 
         completed_steps: list[str] = []
         try:
@@ -275,6 +280,7 @@ class SettingsBundleMixin:
             completed_steps.append("connection profiles")
             if selected:
                 save_settings_file(settings_file_path, merged_settings)
+                self.conf.update(merged_settings)
                 completed_steps.append("preferences")
             QMessageBox.information(
                 self,

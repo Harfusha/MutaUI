@@ -2,7 +2,7 @@
 
 | Capability | Windows | macOS | Linux | Evidence policy |
 |---|---|---|---|---|
-| GUI runtime | CI packaged self-test passed; clean-user install/upgrade not verified | macOS ARM CI packaged self-test passed; signed Gatekeeper install not verified | Ubuntu 26.04 x86-64 CI package self-tests passed; desktop/file-manager session not verified | CI evidence is not a clean-user support guarantee |
+| GUI runtime | CI packaged self-test passed; clean-user install/upgrade not verified | No package in current workflow; native GUI acceptance unverified | Ubuntu 26.04 x86-64 CI package self-tests passed; desktop/file-manager session not verified | CI evidence is not a clean-user support guarantee |
 | Mutagen CLI | Discover installed binary and query `version`/`--help` | Same | Same | Runtime capability detection; do not infer from OS |
 | Daemon registration | Windows HKCU Run (`mutagen daemon register`) | macOS launchd agent (`~/Library/LaunchAgents/io.mutagen.daemon.plist`) | Unsupported by upstream Mutagen CLI | Never fake Linux `daemon register` |
 | Forward transports | Capability-gate TCP/npipe | Capability-gate TCP/Unix | Capability-gate TCP/Unix | Exact installed CLI help is authoritative |

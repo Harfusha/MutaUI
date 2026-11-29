@@ -12,15 +12,7 @@ Download the Windows x64 installer or portable ZIP from the project’s GitHub R
 
 ## macOS
 
-Tagged community releases provide disk images (DMG) for Apple Silicon (`arm64`) and Intel (`x86_64`). Community builds are ad-hoc signed and unnotarized because the project operates without an Apple Developer ID certificate. Gatekeeper will flag the downloaded app as coming from an unidentified developer.
-
-To open on macOS Sonoma or Sequoia:
-
-1. Drag `MutagenControl.app` from the mounted DMG into `/Applications`.
-2. In Finder, open `/Applications`, right-click (or Control-click) `MutagenControl.app`, and select **Open**.
-3. Confirm by clicking **Open** in the dialog (or navigate to **System Settings > Privacy & Security** and click **Open Anyway**).
-4. Verify the downloaded DMG checksum against `SHA256SUMS.txt`.
-5. Install Mutagen CLI separately using Homebrew (`brew install mutagen-io/mutagen/mutagen`) or official tarball; run `mutagen version` in Terminal before opening MutaUI.
+The current release workflow does not publish a macOS package. Run MutaUI from source for macOS; native GUI acceptance is not verified. Install Mutagen CLI separately using Homebrew (`brew install mutagen-io/mutagen/mutagen`) or the official tarball, then run `mutagen version` in Terminal.
 
 ## Linux
 

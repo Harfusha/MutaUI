@@ -23,7 +23,9 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
 from PySide6.QtCore import Qt
+from PySide6.QtCore import QTimer as _app_QTimer
 from PySide6.QtWidgets import QApplication, QMessageBox
+from PySide6.QtWidgets import QTableWidgetItem as _app_QTableWidgetItem
 
 import app as app_module
 from mutaui.adapters.mutagen_client import (
@@ -49,8 +51,8 @@ def qapp():
 
 @pytest.fixture
 def window(tmp_path, monkeypatch, qapp):
-    monkeypatch.setattr(app_module, "settings_path", lambda: tmp_path / "settings.json")
-    monkeypatch.setattr(app_module.QTimer, "singleShot", lambda *_args: None)
+    monkeypatch.setenv("MUTAGEN_CONTROL_CONFIG_DIR", str(tmp_path))
+    monkeypatch.setattr(_app_QTimer, "singleShot", lambda *_args: None)
     instance = app_module.MainWindow(demo=True)
     yield instance
     instance.timer.stop()
@@ -404,7 +406,7 @@ def test_m17_open_group_session_navigates_via_model(window, monkeypatch):
 def test_m17_open_group_session_handles_missing_session(window, monkeypatch):
     """If session disappeared from snapshot, informs user safely without crashing."""
     window.server_sync_table.setRowCount(1)
-    item = app_module.QTableWidgetItem("vanished_session")
+    item = _app_QTableWidgetItem("vanished_session")
     item.setData(Qt.ItemDataRole.UserRole, "vanished_id")
     window.server_sync_table.setItem(0, 0, item)
 

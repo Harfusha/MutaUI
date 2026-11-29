@@ -83,6 +83,27 @@ def test_status_and_counters():
     assert classify({"paused": False, "status": 3}, "forward")[0] == "active"
 
 
+@pytest.mark.parametrize(
+    ("kind", "status", "expected"),
+    [
+        ("sync", "watching", ("active", "watching")),
+        ("sync", "scanning", ("busy", "scanning")),
+        ("sync", "waiting-for-rescan", ("error", "waiting-for-rescan")),
+        ("sync", "halted-error", ("error", "halted-error")),
+        ("sync", "disconnected", ("idle", "disconnected")),
+        ("sync", "connecting", ("busy", "connecting")),
+        ("sync", "new-status", ("error", "Unknown status: new-status")),
+        ("forward", "forwarding", ("active", "forwarding")),
+        ("forward", "connecting-destination", ("busy", "connecting-destination")),
+        ("forward", "disconnected", ("idle", "disconnected")),
+        ("forward", "connecting", ("busy", "connecting")),
+        ("forward", "scanning", ("error", "Unknown status: scanning")),
+    ],
+)
+def test_string_session_statuses_are_classified_by_kind(kind, status, expected):
+    assert classify({"status": status}, kind) == expected
+
+
 def test_endpoints():
     assert (
         endpoint_text({"protocol": 11, "host": "php", "path": "/var/www"})
@@ -159,6 +180,7 @@ def test_exec_without_shell_and_readonly_env(monkeypatch, tmp_path):
         return Completed()
 
     from mutaui.adapters import mutagen_client
+
     monkeypatch.setattr(mutagen_client.subprocess, "run", fake_run)
     client = MutagenClient(str(exe))
     assert client.list_sessions("sync") == []
@@ -183,6 +205,7 @@ def test_execute_uses_exact_target_no_shell(monkeypatch, tmp_path):
         stderr = ""
 
     from mutaui.adapters import mutagen_client
+
     monkeypatch.setattr(
         mutagen_client.subprocess,
         "run",
@@ -221,6 +244,7 @@ def test_execute_refuses_stale_session_snapshot_before_mutation(monkeypatch, tmp
         stderr = ""
 
     from mutaui.adapters import mutagen_client
+
     monkeypatch.setattr(
         mutagen_client.subprocess,
         "run",
@@ -271,6 +295,7 @@ def test_execute_requires_explicit_consent_before_native_preflight():
 
 def test_daemon_start_uses_planned_exact_command_and_native_postcheck(monkeypatch):
     from mutaui.adapters import mutagen_client
+
     state = {"running": False}
 
     class PlannedDaemonClient(MutagenClient):
@@ -298,6 +323,7 @@ def test_daemon_start_uses_planned_exact_command_and_native_postcheck(monkeypatc
 
 def test_daemon_stop_requires_typed_r3_confirmation_and_verifies_stopped(monkeypatch):
     from mutaui.adapters import mutagen_client
+
     state = {"running": True}
 
     class PlannedDaemonClient(MutagenClient):
@@ -328,6 +354,7 @@ def test_daemon_stop_requires_typed_r3_confirmation_and_verifies_stopped(monkeyp
 
 def test_daemon_action_rejects_changed_preflight_without_running_command(monkeypatch):
     from mutaui.adapters import mutagen_client
+
     class ChangingDaemonClient(MutagenClient):
         def __init__(self):
             super().__init__("mutagen")
@@ -372,6 +399,7 @@ def test_postcheck_failure_closes_plan_as_stale(monkeypatch, tmp_path):
         stderr = ""
 
     from mutaui.adapters import mutagen_client
+
     monkeypatch.setattr(
         mutagen_client.subprocess,
         "run",

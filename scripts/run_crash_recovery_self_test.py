@@ -15,8 +15,8 @@ for import_root in (REPOSITORY_ROOT, REPOSITORY_ROOT / "src"):
     if str(import_root) not in sys.path:
         sys.path.insert(0, str(import_root))
 
-from mutaui.services.monitoring import METRIC_COLUMNS, HistoryStore, Sample  # noqa: E402
 from mutaui.adapters.settings import DEFAULT_SETTINGS, write_settings  # noqa: E402
+from mutaui.services.monitoring import METRIC_COLUMNS, HistoryStore, Sample  # noqa: E402
 
 CRASH_EXIT_CODE = 23
 

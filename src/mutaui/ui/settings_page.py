@@ -20,11 +20,11 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from mutaui.services.sync_profiles import PROFILES
 from mutaui.ui.localization import set_localized_placeholder
 from mutaui.ui.preferences import translate
 from mutaui.ui.settings_registry import setting_tooltip
 from mutaui.ui.widgets.basic import add_localized_row, button, card, label, localized_checkbox
-from mutaui.services.sync_profiles import PROFILES
 
 
 def build_settings_page(window: Any) -> QScrollArea:

@@ -14,10 +14,6 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from mutaui.ui.localization import set_localized_placeholder, set_localized_title
-from mutaui.ui.preferences import active_language, translate_text
-from mutaui.ui.widgets.basic import button, label
-from mutaui.ui.worker import Worker
 from mutaui.services.ssh_profiles import (
     SSHCommandResult,
     SSHHostProfile,
@@ -25,6 +21,10 @@ from mutaui.services.ssh_profiles import (
     resolve_ssh_options,
     test_ssh_connection,
 )
+from mutaui.ui.localization import set_localized_placeholder, set_localized_title
+from mutaui.ui.preferences import active_language, translate_text
+from mutaui.ui.widgets.basic import button, label
+from mutaui.ui.worker import Worker
 
 
 class SSHProfileManagerDialog(QDialog):

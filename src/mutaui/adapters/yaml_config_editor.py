@@ -159,9 +159,6 @@ def _backup_name(path: Path, suffix: str | None) -> Path:
 
 from ._win32_atomic_replace import replace_file_win32
 
-# Backward-compatibility alias
-_replace_windows = replace_file_win32
-
 
 def _flush_directory(directory: Path) -> None:
     if os.name == "nt":

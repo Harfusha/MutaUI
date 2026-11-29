@@ -1,3 +1,4 @@
+import time as _app_time
 from types import SimpleNamespace
 
 import app
@@ -6,7 +7,7 @@ import app
 def test_tray_idle_seconds_measure_only_hidden_eco_intervals(monkeypatch) -> None:
     now = [0.0]
     visible = [True]
-    monkeypatch.setattr(app.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(_app_time, "monotonic", lambda: now[0])
     window = SimpleNamespace(
         _eco_hidden=False,
         _tray_idle_mode=False,
@@ -37,7 +38,7 @@ def test_tray_idle_seconds_measure_only_hidden_eco_intervals(monkeypatch) -> Non
 
 
 def test_tray_idle_seconds_ignore_hidden_window_when_eco_mode_is_off(monkeypatch) -> None:
-    monkeypatch.setattr(app.time, "monotonic", lambda: 12.0)
+    monkeypatch.setattr(_app_time, "monotonic", lambda: 12.0)
     window = SimpleNamespace(
         _eco_hidden=False,
         _tray_idle_mode=False,

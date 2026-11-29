@@ -14,8 +14,10 @@ from mutaui.adapters.mutagen_client import (
     MutagenCommandTimeout,
     MutagenError,
     MutagenLaunchError,
+    _endpoint_matches,
 )
 from mutaui.services.action_planner import ActionPlan
+from mutaui.services.forward_configuration import extract_forward_configuration
 from mutaui.services.reconfiguration import (
     NativeCommandSnapshotValidation,
     _canonical_json,
@@ -32,6 +34,8 @@ class ReplacementBackend(Protocol):
     def terminate_exact(self, session_identifier: str) -> None: ...
 
     def create(self, arguments: Sequence[str]) -> str: ...
+
+    def resume_exact(self, session_identifier: str) -> None: ...
 
     def verify(
         self, session_identifier: str, expected_configuration: Mapping[str, object]
@@ -56,14 +60,15 @@ class ReplacementCreateError(RuntimeError):
 class MutagenReplacementBackend:
     """Production adapter for exact-ID replacement through the native CLI."""
 
-    def __init__(self, client: MutagenClient) -> None:
+    def __init__(self, client: MutagenClient, kind: str = "sync") -> None:
         self._client = client
+        self._kind = kind
 
     def _session(self, session_identifier: str) -> dict[str, object] | None:
         return next(
             (
                 item
-                for item in self._client.list_sessions("sync")
+                for item in self._client.list_sessions(self._kind)
                 if item.get("identifier") == session_identifier
             ),
             None,
@@ -82,12 +87,12 @@ class MutagenReplacementBackend:
         session = self._session(session_identifier)
         if session is None:
             raise ValueError("Exact sync session no longer exists.")
-        self._client.command(["sync", "terminate", session_identifier], timeout=40)
+        self._client.command([self._kind, "terminate", session_identifier], timeout=40)
 
     def create(self, arguments: Sequence[str]) -> str:
-        _validate_create_arguments(arguments, label="Create command")
+        _validate_create_arguments(arguments, label="Create command", kind=self._kind)
         existing_ids = {
-            str(item.get("identifier") or "") for item in self._client.list_sessions("sync")
+            str(item.get("identifier") or "") for item in self._client.list_sessions(self._kind)
         }
         try:
             self._client.command(list(arguments), timeout=120)
@@ -97,7 +102,7 @@ class MutagenReplacementBackend:
             try:
                 created = [
                     item
-                    for item in self._client.list_sessions("sync")
+                    for item in self._client.list_sessions(self._kind)
                     if str(item.get("identifier") or "") not in existing_ids
                 ]
             except Exception as inspect_exc:
@@ -130,7 +135,7 @@ class MutagenReplacementBackend:
             raise ReplacementCreateError(str(exc)) from exc
         created = [
             item
-            for item in self._client.list_sessions("sync")
+            for item in self._client.list_sessions(self._kind)
             if str(item.get("identifier") or "") not in existing_ids
         ]
         requested_name = next(
@@ -148,13 +153,35 @@ class MutagenReplacementBackend:
         identifier = created[0].get("identifier")
         if not isinstance(identifier, str) or not identifier:
             raise RuntimeError("Mutagen did not return a new exact session identifier.")
+        positional = [argument for argument in arguments[2:] if not argument.startswith("-")]
+        first = created[0].get("alpha" if self._kind == "sync" else "source")
+        second = created[0].get("beta" if self._kind == "sync" else "destination")
+        if (
+            positional
+            and first is not None
+            and not _endpoint_matches(first, positional[0])
+            or len(positional) > 1
+            and second is not None
+            and not _endpoint_matches(second, positional[1])
+        ):
+            raise ReplacementCreateError(
+                "Created session endpoints do not match the reviewed command.",
+                created_identifier=identifier,
+            )
         return identifier
+
+    def resume_exact(self, session_identifier: str) -> None:
+        self._client.execute_many(self._kind, "resume", [session_identifier], operator_consent=True)
 
     def verify(self, session_identifier: str, expected_configuration: Mapping[str, object]) -> bool:
         session = self._session(session_identifier)
         if session is None:
             return False
-        actual = extract_sync_configuration(session)
+        actual = (
+            extract_sync_configuration(session)
+            if self._kind == "sync"
+            else extract_forward_configuration(session)
+        )
         expected: object = expected_configuration.get("configuration", expected_configuration)
         if not isinstance(actual, Mapping) or not isinstance(expected, Mapping):
             return False
@@ -175,6 +202,8 @@ class ReplacementRequest:
     new_configuration: Mapping[str, object]
     snapshot_validation: NativeCommandSnapshotValidation
     project_owned: bool = False
+    previous_paused: bool = False
+    kind: str = "sync"
 
 
 @dataclass(frozen=True, slots=True)
@@ -203,9 +232,9 @@ def _argv_fingerprint(arguments: Sequence[str]) -> str:
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
-def _validate_create_arguments(arguments: Sequence[str], *, label: str) -> None:
-    if len(arguments) < 4 or arguments[0:2] != ("sync", "create"):
-        raise ValueError(f"{label} must be an exact sync create argument list.")
+def _validate_create_arguments(arguments: Sequence[str], *, label: str, kind: str = "sync") -> None:
+    if kind not in {"sync", "forward"} or len(arguments) < 4 or arguments[0:2] != (kind, "create"):
+        raise ValueError(f"{label} must be an exact {kind} create argument list.")
     if any(not isinstance(value, str) or not value or "\x00" in value for value in arguments):
         raise ValueError(f"{label} contains invalid command arguments.")
     if any(value.casefold() in {"--all", "--all=true"} for value in arguments):
@@ -230,8 +259,8 @@ def replace_non_project_session(
     new_argv = request.new_create_arguments
     if not consent or plan.state != "consented":
         raise ValueError("An explicitly consented ActionPlan is required.")
-    if plan.action != "sync_reconfigure" or plan.risk != "R2":
-        raise ValueError("Replacement requires a consented R2 sync_reconfigure plan.")
+    if plan.action != f"{request.kind}_reconfigure" or plan.risk != "R2":
+        raise ValueError(f"Replacement requires a consented R2 {request.kind}_reconfigure plan.")
     if plan.target_ids != (session_id,):
         raise ValueError("ActionPlan must lock exactly the previous session identifier.")
     if plan.argv != tuple(new_argv):
@@ -246,8 +275,8 @@ def replace_non_project_session(
         raise ValueError("Snapshot fingerprint changed; refresh the preview.")
     if plan.preflight_fingerprint != request.source_sha256:
         raise ValueError("ActionPlan fingerprint does not match the replacement snapshot.")
-    _validate_create_arguments(old_argv, label="Restore command")
-    _validate_create_arguments(new_argv, label="Replacement command")
+    _validate_create_arguments(old_argv, label="Restore command", kind=request.kind)
+    _validate_create_arguments(new_argv, label="Replacement command", kind=request.kind)
     if old_argv != request.snapshot_validation.command_arguments:
         raise ValueError("Restore command differs from the validated command snapshot.")
     if backend.current_fingerprint(session_id) != request.source_sha256:
@@ -266,21 +295,30 @@ def replace_non_project_session(
         )
     )
     backend.terminate_exact(session_id)
-    audit(
-        ReplacementAuditEvent(
-            plan.plan_id,
-            session_id,
-            "terminate",
-            "completed",
-            _argv_fingerprint(("sync", "terminate", session_id)),
-            "Previous session terminated by exact identifier.",
-        )
-    )
 
     new_identifier: str | None = None
     create_attempted = False
     cleanup_uncertain = False
+    audit_error = ""
+
+    def record(event: ReplacementAuditEvent) -> None:
+        nonlocal audit_error
+        try:
+            audit(event)
+        except Exception as exc:
+            audit_error = f"Audit write failed after termination: {type(exc).__name__}."
+
     try:
+        record(
+            ReplacementAuditEvent(
+                plan.plan_id,
+                session_id,
+                "terminate",
+                "completed",
+                _argv_fingerprint((request.kind, "terminate", session_id)),
+                "Previous session terminated by exact identifier.",
+            )
+        )
         create_attempted = True
         new_identifier = backend.create(new_argv)
         if not new_identifier or backend.session_exists(session_id):
@@ -288,7 +326,9 @@ def replace_non_project_session(
         verified = backend.verify(new_identifier, request.new_configuration)
         if not verified:
             raise RuntimeError("Replacement session failed native configuration post-check.")
-        audit(
+        if not request.previous_paused:
+            backend.resume_exact(new_identifier)
+        record(
             ReplacementAuditEvent(
                 plan.plan_id,
                 session_id,
@@ -298,7 +338,7 @@ def replace_non_project_session(
                 f"Created and verified exact new session ID {new_identifier}.",
             )
         )
-        return ReplacementReceipt(session_id, new_identifier, True, False, None, "", False)
+        return ReplacementReceipt(session_id, new_identifier, True, False, None, audit_error, False)
     except Exception as exc:
         error = f"Replacement failed: {type(exc).__name__}: {exc}"
         if isinstance(exc, ReplacementCreateError):
@@ -306,7 +346,7 @@ def replace_non_project_session(
             cleanup_uncertain = exc.outcome_uncertain
         else:
             cleanup_uncertain = create_attempted and new_identifier is None
-        audit(
+        record(
             ReplacementAuditEvent(
                 plan.plan_id,
                 session_id,
@@ -321,25 +361,25 @@ def replace_non_project_session(
         try:
             if backend.session_exists(new_identifier):
                 backend.terminate_exact(new_identifier)
-                audit(
+                record(
                     ReplacementAuditEvent(
                         plan.plan_id,
                         session_id,
                         "cleanup_replacement",
                         "completed",
-                        _argv_fingerprint(("sync", "terminate", new_identifier)),
+                        _argv_fingerprint((request.kind, "terminate", new_identifier)),
                         "Unverified replacement session was terminated by its exact native ID.",
                     )
                 )
         except Exception as cleanup_exc:
             cleanup_uncertain = True
-            audit(
+            record(
                 ReplacementAuditEvent(
                     plan.plan_id,
                     session_id,
                     "cleanup_replacement",
                     "failed",
-                    _argv_fingerprint(("sync", "terminate", new_identifier)),
+                    _argv_fingerprint((request.kind, "terminate", new_identifier)),
                     f"Unverified replacement cleanup failed: {type(cleanup_exc).__name__}.",
                 )
             )
@@ -352,7 +392,9 @@ def replace_non_project_session(
         restored = bool(restored_identifier) and backend.verify(
             restored_identifier, request.old_configuration
         )
-        audit(
+        if restored and not request.previous_paused:
+            backend.resume_exact(restored_identifier)
+        record(
             ReplacementAuditEvent(
                 plan.plan_id,
                 session_id,
@@ -368,11 +410,11 @@ def replace_non_project_session(
             False,
             True,
             restored_identifier if restored else None,
-            error,
+            error + (f" {audit_error}" if audit_error else ""),
             not restored or cleanup_uncertain,
         )
     except Exception as restore_exc:
-        audit(
+        record(
             ReplacementAuditEvent(
                 plan.plan_id,
                 session_id,
@@ -391,11 +433,12 @@ def replace_non_project_mutagen_session(
     *,
     consent: bool,
     audit: Callable[[ReplacementAuditEvent], None],
+    kind: str = "sync",
 ) -> ReplacementReceipt:
     """Run the reviewed coordinator with the real Mutagen CLI adapter."""
     return replace_non_project_session(
         request,
-        MutagenReplacementBackend(client),
+        MutagenReplacementBackend(client, kind),
         consent=consent,
         audit=audit,
     )

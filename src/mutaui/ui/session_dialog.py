@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import os
 import sys
-from collections.abc import Callable
 from pathlib import Path
 from typing import Literal
 
@@ -25,6 +24,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from mutaui.adapters.settings import settings_path as _default_settings_path
 from mutaui.services.connection_profiles import ConnectionProfile
 from mutaui.services.ignore_presets import (
     IgnorePresetError,
@@ -34,6 +34,11 @@ from mutaui.services.ignore_presets import (
     parse_ignore_file,
 )
 from mutaui.services.session_configuration import build_session_arguments
+from mutaui.services.sync_configuration import (
+    load_effective_forward_configuration,
+    load_effective_sync_configuration,
+)
+from mutaui.services.sync_profiles import PROFILES
 from mutaui.ui.ignore_rules import IgnoreConversionDialog
 from mutaui.ui.localization import (
     set_localized_accessible_name,
@@ -50,23 +55,10 @@ from mutaui.ui.widgets.basic import (
     label,
     localized_checkbox,
 )
-from mutaui.adapters.settings import settings_path as _default_settings_path
-from mutaui.services.sync_configuration import (
-    load_effective_forward_configuration,
-    load_effective_sync_configuration,
-)
-from mutaui.services.sync_profiles import PROFILES
-
-_settings_path_provider: Callable[[], Path] = _default_settings_path
 
 
 def _text(text: str) -> str:
     return translate_text(text, active_language())
-
-
-def configure_settings_path_provider(provider: Callable[[], Path]) -> None:
-    global _settings_path_provider
-    _settings_path_provider = provider
 
 
 class SessionDialog(QDialog):
@@ -79,11 +71,13 @@ class SessionDialog(QDialog):
         executable: str = "mutagen",
         saved_profiles: tuple[ConnectionProfile, ...] = (),
         initial_path: str | None = None,
+        settings_file: Path | None = None,
     ) -> None:
         super().__init__(parent)
         self.kind = kind
         self.ui_mode = ui_mode if ui_mode in {"basic", "advanced"} else "basic"
         self.executable = executable or "mutagen"
+        self.settings_file = settings_file or _default_settings_path()
         self.default_profile = default_profile
         self.default_sync_mode = "two-way-safe"
         set_localized_title(self, "New Sync" if kind == "sync" else "New Forward")
@@ -286,9 +280,7 @@ class SessionDialog(QDialog):
                 "Temporary files and logs": ("*.tmp", "*.swp", "*.log", ".DS_Store", "Thumbs.db"),
                 "IDE and logs": (".idea/", ".vscode/", "*.log", ".DS_Store"),
             }
-            saved_ignores = load_ignore_presets(
-                _settings_path_provider().with_name("ignore-presets.json")
-            )
+            saved_ignores = load_ignore_presets(self.settings_file.with_name("ignore-presets.json"))
             if saved_ignores.valid:
                 for preset in saved_ignores.presets:
                     title = preset.name
@@ -704,7 +696,10 @@ class SessionDialog(QDialog):
                 "permissionMode": self.socket_permission_destination.text().strip(),
             },
         }
-        from mutaui.services.forward_configuration import is_unix_forward_endpoint, local_unix_socket_entry_type
+        from mutaui.services.forward_configuration import (
+            is_unix_forward_endpoint,
+            local_unix_socket_entry_type,
+        )
 
         for side, (endpoint, field_side) in endpoints.items():
             values = fields[field_side]

@@ -13,12 +13,11 @@ from PySide6.QtWidgets import QApplication, QFrame, QScrollArea
 
 from app import MainWindow, SessionDialog
 from mutaui.services.sync_profiles import PROFILES
+from mutaui.ui.formatters import read_settings
 
 
 def test_demo_ui_can_render_all_pages_and_charts(tmp_path, monkeypatch):
-    import app
 
-    monkeypatch.setattr(app, "settings_path", lambda: tmp_path / "settings.json")
     qapp = QApplication.instance() or QApplication([])
     window = MainWindow(demo=True)
     try:
@@ -113,7 +112,7 @@ def test_demo_ui_can_render_all_pages_and_charts(tmp_path, monkeypatch):
         window.cpu_alert_on.setChecked(True)
         window.cpu_alert_limit.setValue(50)
         window.save_alert_rules()
-        assert app.read_settings()["cpu_alert_limit"] == 50
+        assert read_settings()["cpu_alert_limit"] == 50
     finally:
         window.timer.stop()
         window.metric_timer.stop()

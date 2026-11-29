@@ -17,7 +17,10 @@ from types import SimpleNamespace
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+import time as _app_time
+
 import pytest
+from PySide6.QtCore import QTimer as _app_QTimer
 from PySide6.QtWidgets import QApplication
 
 import app as app_module
@@ -30,6 +33,7 @@ from mutaui.adapters.mutagen_client import (
     parse_sessions_checked,
     validate_session_entry,
 )
+from mutaui.adapters.mutagen_client import classify as _app_classify
 from mutaui.services.snapshot_status import (
     compute_daemon_controls,
     compute_overview_scope,
@@ -49,8 +53,8 @@ def qapp():
 
 @pytest.fixture
 def window(tmp_path, monkeypatch, qapp):
-    monkeypatch.setattr(app_module, "settings_path", lambda: tmp_path / "settings.json")
-    monkeypatch.setattr(app_module.QTimer, "singleShot", lambda *_args: None)
+    monkeypatch.setenv("MUTAGEN_CONTROL_CONFIG_DIR", str(tmp_path))
+    monkeypatch.setattr(_app_QTimer, "singleShot", lambda *_args: None)
     instance = app_module.MainWindow(demo=True)
     yield instance
     instance.timer.stop()
@@ -173,7 +177,7 @@ def test_m84_independent_sync_and_forward_combinations(
     captured = []
     window.demo = False
     window.client = SimpleNamespace(binary="mutagen.exe")
-    window._version_cache = ("0.18.1", app_module.time.monotonic(), "mutagen.exe")
+    window._version_cache = ("0.18.1", _app_time.monotonic(), "mutagen.exe")
     monkeypatch.setattr(snapshot_controller_module, "MutagenClient", DualClient)
     monkeypatch.setattr(
         snapshot_controller_module, "read_registration", lambda _b: ("registered", "reg_cmd")
@@ -285,7 +289,7 @@ def test_m04_overview_scope_both_fresh():
         forward_observed_at=now,
     )
     scope = compute_overview_scope(
-        snap, app_module.classify, retry_seconds=5, duration_ms=12.0, refreshed_time="12:00:00"
+        snap, _app_classify, retry_seconds=5, duration_ms=12.0, refreshed_time="12:00:00"
     )
     assert scope.ring_scope == "current"
     assert scope.ring_total == 2
@@ -310,7 +314,7 @@ def test_m04_overview_scope_partial_forward_failure():
         forward_error="forward timeout",
     )
     scope = compute_overview_scope(
-        snap, app_module.classify, retry_seconds=5, duration_ms=12.0, refreshed_time="12:00:00"
+        snap, _app_classify, retry_seconds=5, duration_ms=12.0, refreshed_time="12:00:00"
     )
     assert scope.ring_scope == "partial"
     assert scope.ring_total == 1  # Ring includes ONLY fresh sync sessions!
@@ -334,7 +338,7 @@ def test_m04_overview_scope_completely_offline():
         error="daemon connection refused",
     )
     scope = compute_overview_scope(
-        snap, app_module.classify, retry_seconds=10, duration_ms=12.0, refreshed_time="12:00:00"
+        snap, _app_classify, retry_seconds=10, duration_ms=12.0, refreshed_time="12:00:00"
     )
     assert scope.ring_scope == "stale"
     assert scope.ring_total == 0  # Stale data is NEVER shown as active healthy sessions!
@@ -606,7 +610,7 @@ def test_snapshot_status_coverage_matrix():
     # Variant A: daemon running with stale sessions
     scope_a = compute_overview_scope(
         stale_running,
-        app_module.classify,
+        _app_classify,
         retry_seconds=5,
         duration_ms=10.0,
         refreshed_time="12:00:00",
@@ -622,7 +626,7 @@ def test_snapshot_status_coverage_matrix():
     )
     scope_b = compute_overview_scope(
         clean_offline,
-        app_module.classify,
+        _app_classify,
         retry_seconds=7,
         duration_ms=10.0,
         refreshed_time="12:00:00",
@@ -639,7 +643,7 @@ def test_snapshot_status_coverage_matrix():
     )
     scope_c = compute_overview_scope(
         stale_with_err,
-        app_module.classify,
+        _app_classify,
         retry_seconds=5,
         duration_ms=10.0,
         refreshed_time="12:00:00",
@@ -655,7 +659,7 @@ def test_snapshot_status_coverage_matrix():
     )
     scope_d = compute_overview_scope(
         stale_offline,
-        app_module.classify,
+        _app_classify,
         retry_seconds=6,
         duration_ms=10.0,
         refreshed_time="12:00:00",

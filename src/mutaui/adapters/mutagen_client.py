@@ -79,6 +79,8 @@ def _endpoint_matches(session_endpoint: Any, requested_endpoint: str) -> bool:
             return True
         if url and (url == req_clean or req_clean in url):
             return True
+        if endpoint_text(session_endpoint) == req_clean:
+            return True
         for v in session_endpoint.values():
             if isinstance(v, str):
                 v_clean = v.strip()
@@ -113,6 +115,7 @@ def session_preflight_fingerprint(sessions: list[dict[str, Any]]) -> str:
         "lastErrorInfo",
         "lastSuccessfulScan",
         "lastSuccessfulTransfer",
+        "successfulCycles",
         "alphaFiles",
         "betaFiles",
     }
@@ -321,6 +324,36 @@ def classify(session: dict[str, Any], kind: str) -> tuple[str, str]:
     ):
         return "error", "Needs attention"
     raw = session.get("status", 0)
+    if isinstance(raw, str):
+        text_status = raw.casefold()
+        if kind == "sync":
+            if text_status in {"watching"}:
+                return "active", raw
+            if text_status in {
+                "scanning",
+                "staging",
+                "transitioning",
+                "saving",
+                "reconciling",
+                "connecting-alpha",
+                "connecting-beta",
+                "waiting-for-rescan",
+            }:
+                return ("error", raw) if text_status == "waiting-for-rescan" else ("busy", raw)
+            if text_status.startswith("halted-"):
+                return "error", raw
+            if text_status == "disconnected":
+                return "idle", raw
+        else:
+            if text_status == "forwarding":
+                return "active", raw
+            if text_status == "connecting-destination":
+                return "busy", raw
+            if text_status == "disconnected":
+                return "idle", raw
+        if text_status == "connecting":
+            return "busy", raw
+        return "error", f"Unknown status: {raw}"
     try:
         status = int(raw)
     except (ValueError, TypeError):
@@ -498,13 +531,13 @@ class Snapshot:
 def read_registration(binary: str) -> tuple[str, str]:
     r"""Official Windows daemon registration lives in HKCU\...\Run\Mutagen.
 
-    macOS daemon registration lives in ~/Library/LaunchAgents/io.mutagen.daemon.plist.
+    macOS daemon registration lives in ~/Library/LaunchAgents/io.mutagen.mutagen.plist.
     Linux is unsupported by upstream Mutagen daemon register.
     No registry modifications are done here.
     """
     if sys.platform != "win32":
         if sys.platform == "darwin":
-            plist_path = Path.home() / "Library" / "LaunchAgents" / "io.mutagen.daemon.plist"
+            plist_path = Path.home() / "Library" / "LaunchAgents" / "io.mutagen.mutagen.plist"
             if plist_path.is_file():
                 try:
                     content = plist_path.read_text(encoding="utf-8", errors="replace")

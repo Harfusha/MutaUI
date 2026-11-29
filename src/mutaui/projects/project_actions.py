@@ -9,8 +9,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 
-from mutaui.adapters.mutagen_client import parse_sessions
 from mutaui.adapters.cli_executor import CommandExecutor, CommandResult
+from mutaui.adapters.mutagen_client import parse_sessions
 from mutaui.services.action_planner import ActionPlan, ActionPlanner, ActionRequest
 
 from .native_project import NativeProjectSnapshot, load_native_project

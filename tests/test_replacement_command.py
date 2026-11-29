@@ -7,7 +7,7 @@ from mutaui.services.sync_configuration import SYNC_CONFIG_FIELDS
 HELP = (
     "--mode string (two-way-safe|two-way-resolved|one-way-safe|one-way-replica) "
     "--watch-mode string (portable|force-poll|no-watch) "
-    "--ignore --ignore-vcs --no-ignore-vcs"
+    "--ignore --ignore-vcs --no-ignore-vcs --no-global-configuration --paused"
 )
 
 
@@ -27,6 +27,8 @@ def test_renderer_preserves_exact_endpoints_and_overlays_only_reviewed_flags():
         "--mode=one-way-safe",
         "--ignore=build",
         "--ignore=*.tmp",
+        "--no-global-configuration",
+        "--paused",
     )
 
 
@@ -45,7 +47,15 @@ def test_renderer_replaces_boolean_ignore_flags_without_widening_target():
 
     rendered = render_sync_replacement_arguments(original, {"ignore.vcs": False}, HELP)
 
-    assert rendered == ("sync", "create", "/alpha", "/beta", "--no-ignore-vcs")
+    assert rendered == (
+        "sync",
+        "create",
+        "/alpha",
+        "/beta",
+        "--no-ignore-vcs",
+        "--no-global-configuration",
+        "--paused",
+    )
 
 
 def test_renderer_requires_both_supported_boolean_variants():
@@ -61,10 +71,11 @@ def test_renderer_supports_endpoint_specific_flag_when_help_exposes_it():
     rendered = render_sync_replacement_arguments(
         ("sync", "create", "/alpha", "/beta"),
         {"alpha.watch.mode": "force-poll"},
-        "--watch-mode-alpha string (portable|force-poll|no-watch)",
+        "--watch-mode-alpha string (portable|force-poll|no-watch) "
+        "--no-global-configuration --paused",
     )
 
-    assert rendered[-1] == "--watch-mode-alpha=force-poll"
+    assert "--watch-mode-alpha=force-poll" in rendered
 
 
 def test_renderer_matches_exact_option_before_endpoint_variant_in_help():
@@ -72,10 +83,11 @@ def test_renderer_matches_exact_option_before_endpoint_variant_in_help():
         ("sync", "create", "/alpha", "/beta"),
         {"watch.mode": "portable"},
         "--watch-mode-alpha string (force-poll|no-watch) "
-        "--watch-mode string (portable|force-poll|no-watch)",
+        "--watch-mode string (portable|force-poll|no-watch) "
+        "--no-global-configuration --paused",
     )
 
-    assert rendered[-1] == "--watch-mode=portable"
+    assert "--watch-mode=portable" in rendered
 
 
 def test_renderer_rejects_schema_choice_not_supported_by_installed_cli_help():

@@ -16,8 +16,9 @@ from PySide6.QtCore import QEvent, Qt
 from PySide6.QtGui import QKeyEvent
 from PySide6.QtWidgets import QApplication
 
-from mutaui.services.connection_profiles import ConnectionProfileStore
 from mutaui.adapters.mutagen_client import MutagenClient, MutagenError, read_registration
+from mutaui.adapters.settings import settings_path
+from mutaui.services.connection_profiles import ConnectionProfileStore
 from mutaui.services.instance_lifecycle import SingleInstanceBroker
 from mutaui.ui.connection_profiles_dialog import ConnectionProfilesDialog
 from mutaui.ui.controllers.onboarding_controller import OnboardingMixin
@@ -27,7 +28,6 @@ from mutaui.ui.preferences import (
     theme_stylesheet,
 )
 from mutaui.ui.quick_navigator import QuickNavigator
-from mutaui.adapters.settings import settings_path
 
 
 @pytest.fixture(scope="session")
@@ -222,18 +222,18 @@ def test_m80_release_button_opens_exact_tag_url(qapp: QApplication) -> None:
 
 def test_m82_macos_launchd_registration_detection(tmp_path: Path) -> None:
     """M82: macOS daemon registration detects launchd plist instead of unconditionally failing."""
-    fake_plist = tmp_path / "io.mutagen.daemon.plist"
+    fake_plist = tmp_path / "io.mutagen.mutagen.plist"
     fake_plist.write_text("<string>/usr/local/bin/mutagen daemon start</string>", encoding="utf-8")
 
     with patch("sys.platform", "darwin"), patch("pathlib.Path.home", return_value=tmp_path.parent):
         launch_dir = tmp_path.parent / "Library" / "LaunchAgents"
         launch_dir.mkdir(parents=True, exist_ok=True)
-        target = launch_dir / "io.mutagen.daemon.plist"
+        target = launch_dir / "io.mutagen.mutagen.plist"
         target.write_text("<string>/usr/local/bin/mutagen daemon start</string>", encoding="utf-8")
 
         status, cmd = read_registration("/usr/local/bin/mutagen")
         assert status == "registered"
-        assert "io.mutagen.daemon.plist" in cmd
+        assert "io.mutagen.mutagen.plist" in cmd
 
 
 def test_m83_platform_cli_naming_and_messages() -> None:

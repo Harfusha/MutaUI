@@ -58,13 +58,22 @@ class LoggingMixin:
         if reply != QMessageBox.StandardButton.Yes:
             return
         if self.recorder is not None:
-            self.recorder.clear_events()
-            if not self.recorder.wait_idle(timeout=4.0) and self.recorder.last_error:
+            failures_before = self.recorder.failed_events
+            if not self.recorder.clear_events() or not self.recorder.wait_idle(timeout=4.0):
                 QMessageBox.critical(
                     self,
                     translate_text("Delete Failed", active_language()),
                     translate_text("Database locked or error: {err}", active_language()).format(
-                        err=self.recorder.last_error
+                        err=self.recorder.last_error or "Timed out while waiting for the database."
+                    ),
+                )
+                return
+            if self.recorder.failed_events > failures_before:
+                QMessageBox.critical(
+                    self,
+                    translate_text("Delete Failed", active_language()),
+                    translate_text("Database locked or error: {err}", active_language()).format(
+                        err=self.recorder.last_error or "History deletion failed."
                     ),
                 )
                 return

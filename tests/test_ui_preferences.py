@@ -3,6 +3,7 @@ from pathlib import Path
 
 from PySide6.QtGui import QKeySequence
 
+from mutaui.adapters.settings import DEFAULT_SETTINGS, validate_settings
 from mutaui.ui.page_shell import PAGE_ROUTES
 from mutaui.ui.preferences import (
     _DIALOG_CATALOG,
@@ -19,7 +20,6 @@ from mutaui.ui.preferences import (
     translate_route,
     translate_text,
 )
-from mutaui.adapters.settings import DEFAULT_SETTINGS, validate_settings
 
 
 def test_shortcut_labels_use_qt_native_key_sequence_text():

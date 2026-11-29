@@ -53,6 +53,10 @@ class FakeBackend:
         self.sessions.add(identifier)
         return identifier
 
+    def resume_exact(self, session_identifier):
+        assert session_identifier in self.sessions
+        self.commands.append(("resume", session_identifier))
+
     def verify(self, session_identifier, expected_configuration):
         if session_identifier == "sync-new-456" and self.fail_new_verify:
             return False
@@ -156,7 +160,7 @@ def test_failed_replacement_attempts_best_effort_restore_and_reports_uncertainty
     assert not receipt.recovery_uncertain
     assert ("terminate", "sync-new-456") in backend.commands
     assert "sync-new-456" not in backend.sessions
-    assert backend.commands[-1] == ("create", request.old_create_arguments)
+    assert backend.commands[-1] == ("resume", "sync-restored-789")
 
 
 def test_unknown_create_outcome_does_not_issue_a_second_restore_create():

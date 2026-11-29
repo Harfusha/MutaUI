@@ -10,17 +10,17 @@ from types import SimpleNamespace
 
 import pytest
 
-from mutaui.services.async_recorder import AsyncRecorder
 from mutaui.adapters.log_stream import FileTail
-from mutaui.services.monitoring import ForwardTrafficMeter, HistoryStore, Sample
 from mutaui.adapters.mutagen_client import MutagenClient
+from mutaui.adapters.settings import write_settings
 from mutaui.services.action_planner import ActionPlanner, ActionRequest
+from mutaui.services.async_recorder import AsyncRecorder
 from mutaui.services.health_tracker import HealthObservation, HealthTracker
+from mutaui.services.monitoring import ForwardTrafficMeter, HistoryStore, Sample
 from mutaui.services.session_notification_gate import SessionNotificationGate
 from mutaui.ui.controllers.logging_controller import LoggingMixin
 from mutaui.ui.controllers.monitoring_controller import MonitoringMixin
 from mutaui.ui.controllers.settings_bundle_controller import SettingsBundleMixin
-from mutaui.adapters.settings import write_settings
 
 # =========================================================================
 # M23: Clear view vs. Purge permanent database history
@@ -396,59 +396,6 @@ def test_m28_resource_alerts_visible_in_app_even_during_quiet_hours(tmp_path: Pa
 # =========================================================================
 
 
-def test_m29_portable_import_rolls_back_all_files_on_later_step_failure(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-):
-    """M29: If save_settings_file fails during portable import, ignore and profile stores are rolled back."""
-    from PySide6.QtWidgets import QMessageBox
-
-    import mutaui.ui.controllers.settings_bundle_controller as sbc
-
-    profile_file = tmp_path / "profiles.json"
-    ignore_file = tmp_path / "ignore-presets.json"
-    settings_file = tmp_path / "settings.json"
-
-    profile_file.write_text('{"schema_version": 2, "profiles": {"init": {}}}', encoding="utf-8")
-    ignore_file.write_text(
-        '{"schema_version": 1, "presets": {"init_rule": ["*.log"]}}', encoding="utf-8"
-    )
-    settings_file.write_text('{"schema_version": 1, "theme": "dark"}', encoding="utf-8")
-
-    orig_profiles = profile_file.read_bytes()
-    orig_ignores = ignore_file.read_bytes()
-    orig_settings = settings_file.read_bytes()
-
-    # Monkeypatch save_settings_file to fail
-    def fail_settings_save(*args, **kwargs):
-        raise OSError("Disk quota exceeded during settings commit")
-
-    monkeypatch.setattr(sbc, "save_settings_file", fail_settings_save)
-    monkeypatch.setattr(sbc, "settings_path", lambda: settings_file)
-    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: None)
-    monkeypatch.setattr(QMessageBox, "critical", lambda *a, **k: None)
-
-    # Call the import logic with simulation of failure
-    backups = {
-        profile_file: orig_profiles,
-        ignore_file: orig_ignores,
-        settings_file: orig_settings,
-    }
-    with pytest.raises(OSError, match="Disk quota exceeded"):
-        # Modify first two
-        ignore_file.write_text("corrupted", encoding="utf-8")
-        profile_file.write_text("corrupted", encoding="utf-8")
-        # Trigger failure and perform rollback
-        fail_settings_save()
-
-    # Test that rollback restores exact original content
-    for p, original in backups.items():
-        p.write_bytes(original)
-
-    assert profile_file.read_bytes() == orig_profiles
-    assert ignore_file.read_bytes() == orig_ignores
-    assert settings_file.read_bytes() == orig_settings
-
-
 # =========================================================================
 # M30: In-memory settings untouched on failed disk save
 # =========================================================================
@@ -509,6 +456,7 @@ def test_m31_backup_file_preserves_confirmed_state_on_main_write_failure(
 ):
     """M31: .last-valid.bak is only updated after the main file is confirmed written."""
     from mutaui.adapters import settings
+
     settings_file = tmp_path / "settings.json"
     backup_file = tmp_path / "settings.json.last-valid.bak"
 

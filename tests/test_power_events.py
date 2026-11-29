@@ -17,15 +17,15 @@ from mutaui.services.power_events import (
 
 
 def test_decodes_windows_suspend_and_resume_events():
-    assert decode_windows_power_broadcast(0x0004) == "sleep"
-    assert decode_windows_power_broadcast(0x0006) == "wake"
-    assert decode_windows_power_broadcast(0x0012) == "wake"
-    assert decode_windows_power_broadcast(0x0007) == "wake"
+    assert decode_windows_power_broadcast(0x0218, 0x0004) == "sleep"
+    assert decode_windows_power_broadcast(0x0218, 0x0006) == "wake"
+    assert decode_windows_power_broadcast(0x0218, 0x0012) == "wake"
+    assert decode_windows_power_broadcast(0x0218, 0x0007) == "wake"
 
 
 def test_ignores_unrelated_windows_power_events():
-    assert decode_windows_power_broadcast(0x0000) is None
-    assert decode_windows_power_broadcast(0x8000) is None
+    assert decode_windows_power_broadcast(0x0000, 0x0004) is None
+    assert decode_windows_power_broadcast(0x0218, 0x8000) is None
 
 
 def test_native_filter_installs_and_forwards_only_known_power_events(monkeypatch):
@@ -33,7 +33,7 @@ def test_native_filter_installs_and_forwards_only_known_power_events(monkeypatch
     monkeypatch.setattr(power_events, "sys", SimpleNamespace(platform="win32"))
 
     class FakeMessage(ctypes.Structure):
-        _fields_ = [("message", ctypes.c_uint32)]
+        _fields_ = [("message", ctypes.c_uint32), ("wParam", ctypes.c_uint64)]
 
     monkeypatch.setattr(power_events, "wintypes", SimpleNamespace(MSG=FakeMessage))
     installed = []
@@ -48,7 +48,8 @@ def test_native_filter_installs_and_forwards_only_known_power_events(monkeypatch
     assert installed == [event_filter]
 
     message = FakeMessage()
-    message.message = 0x0004
+    message.message = 0x0218
+    message.wParam = 0x0004
     assert event_filter.nativeEventFilter(b"windows_generic_MSG", ctypes.addressof(message)) == (
         False,
         0,

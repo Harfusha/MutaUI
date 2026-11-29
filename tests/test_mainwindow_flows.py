@@ -9,9 +9,23 @@ from types import SimpleNamespace
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+import os as _app_os
+import sqlite3 as _app_sqlite3
+import sys as _app_sys
+import time as _app_time
+from datetime import UTC as _app_UTC
+from datetime import datetime as _app_datetime
+from pathlib import Path as _app_Path
+
 import pytest
 from PySide6.QtCore import QEvent, QPoint, Qt
+from PySide6.QtCore import Qt as _app_Qt
+from PySide6.QtCore import QThreadPool as _app_QThreadPool
+from PySide6.QtCore import QTime as _app_QTime
+from PySide6.QtCore import QTimer as _app_QTimer
 from PySide6.QtGui import QAccessible, QCloseEvent, QFontDatabase, QTextCursor, QTextDocument
+from PySide6.QtGui import QAction as _app_QAction
+from PySide6.QtGui import QKeySequence as _app_QKeySequence
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
     QApplication,
@@ -26,6 +40,21 @@ from PySide6.QtWidgets import (
     QTableWidget,
     QTableWidgetItem,
 )
+from PySide6.QtWidgets import QApplication as _app_QApplication
+from PySide6.QtWidgets import QCheckBox as _app_QCheckBox
+from PySide6.QtWidgets import QComboBox as _app_QComboBox
+from PySide6.QtWidgets import QDialog as _app_QDialog
+from PySide6.QtWidgets import QFileDialog as _app_QFileDialog
+from PySide6.QtWidgets import QInputDialog as _app_QInputDialog
+from PySide6.QtWidgets import QLabel as _app_QLabel
+from PySide6.QtWidgets import QLineEdit as _app_QLineEdit
+from PySide6.QtWidgets import QMessageBox as _app_QMessageBox
+from PySide6.QtWidgets import QPlainTextEdit as _app_QPlainTextEdit
+from PySide6.QtWidgets import QPushButton as _app_QPushButton
+from PySide6.QtWidgets import QSystemTrayIcon as _app_QSystemTrayIcon
+from PySide6.QtWidgets import QTableView as _app_QTableView
+from PySide6.QtWidgets import QToolTip as _app_QToolTip
+from PySide6.QtWidgets import QWidget as _app_QWidget
 
 import app as app_module
 import mutaui.services.instance_lifecycle as instance_lifecycle
@@ -36,13 +65,56 @@ import mutaui.ui.controllers.onboarding_controller as onboarding_controller_modu
 import mutaui.ui.controllers.pages_controller as pages_controller_module
 import mutaui.ui.controllers.servers_endpoints_controller as servers_endpoints_controller_module
 import mutaui.ui.controllers.session_actions_controller as session_actions_controller_module
+import mutaui.ui.controllers.session_table_controller as session_table_controller_module
 import mutaui.ui.controllers.settings_bundle_controller as settings_bundle_controller_module
 import mutaui.ui.controllers.snapshot_controller as snapshot_controller_module
 import mutaui.ui.formatters as formatters_module
+import mutaui.ui.preferences as preferences_module
 import mutaui.ui.session_dialog as session_dialog_module
 import mutaui.ui.ssh_profile_manager as ssh_dialog_module
 import mutaui.ui.tray_status as tray_status_module
+from mutaui import __version__ as _app_APP_VERSION
+from mutaui.adapters.mutagen_client import MutagenError as _app_MutagenError
+from mutaui.adapters.mutagen_client import Snapshot as _app_Snapshot
+from mutaui.adapters.mutagen_client import example_snapshot as _app_example_snapshot
+from mutaui.adapters.mutagen_client import (
+    session_preflight_fingerprint as _app_session_preflight_fingerprint,
+)
+from mutaui.adapters.settings import load_settings as _app_load_settings
+from mutaui.services.connection_profiles import ConnectionProfile as _app_ConnectionProfile
+from mutaui.services.connection_profiles import (
+    ConnectionProfileStore as _app_ConnectionProfileStore,
+)
+from mutaui.services.forward_configuration import (
+    FORWARD_CONFIG_FIELDS as _app_FORWARD_CONFIG_FIELDS,
+)
+from mutaui.services.forward_configuration import (
+    forward_configuration_rows as _app_forward_configuration_rows,
+)
+from mutaui.services.sync_configuration import SYNC_CONFIG_FIELDS as _app_SYNC_CONFIG_FIELDS
+from mutaui.services.sync_configuration import (
+    session_configuration_rows as _app_session_configuration_rows,
+)
+from mutaui.ui.connection_profiles_dialog import (
+    ConnectionProfilesDialog as _app_ConnectionProfilesDialog,
+)
+from mutaui.ui.formatters import get_settings_path as _app_settings_path
+from mutaui.ui.formatters import read_settings as _app_read_settings
+from mutaui.ui.formatters import settings_warning_message as _app_settings_warning_message
+from mutaui.ui.localization import _LOCALIZED_ITEM_ROLE as _app_LOCALIZED_ITEM_ROLE
+from mutaui.ui.page_shell import PAGE_ROUTES as _app_PAGE_ROUTES
+from mutaui.ui.preferences import ADVANCED_ROUTE_IDS
+from mutaui.ui.preferences import active_language as _app_active_language
+from mutaui.ui.preferences import set_active_language as _app_set_active_language
+from mutaui.ui.preferences import translate as _app_translate
+from mutaui.ui.preferences import translate_text as _app_translate_text
 from mutaui.ui.session_configuration_table import fill_session_configuration_table
+from mutaui.ui.settings_page import build_settings_page as _app_build_settings_page
+from mutaui.ui.settings_registry import setting_tooltip as _app_setting_tooltip
+from mutaui.ui.ssh_profile_manager import SSHProfileManagerDialog as _app_SSHProfileManagerDialog
+from mutaui.ui.widgets.graph import Graph as _app_Graph
+from mutaui.ui.widgets.health_ring import HealthRing as _app_HealthRing
+from mutaui.ui.worker import Worker as _app_Worker
 
 
 @pytest.fixture
@@ -52,7 +124,6 @@ def qapp():
 
 @pytest.fixture
 def window(tmp_path, monkeypatch, qapp):
-    monkeypatch.setattr(app_module, "settings_path", lambda: tmp_path / "settings.json")
     monkeypatch.setattr(formatters_module, "settings_path", lambda: tmp_path / "settings.json")
     monkeypatch.setattr(
         settings_bundle_controller_module, "settings_path", lambda: tmp_path / "settings.json"
@@ -63,12 +134,7 @@ def window(tmp_path, monkeypatch, qapp):
     monkeypatch.setattr(
         session_actions_controller_module, "settings_path", lambda: tmp_path / "settings.json"
     )
-    monkeypatch.setattr(
-        session_dialog_module,
-        "_settings_path_provider",
-        lambda: app_module.settings_path(),
-    )
-    monkeypatch.setattr(app_module.QTimer, "singleShot", lambda *_args: None)
+    monkeypatch.setattr(_app_QTimer, "singleShot", lambda *_args: None)
     instance = app_module.MainWindow(demo=True)
     yield instance
     instance.timer.stop()
@@ -89,7 +155,7 @@ def test_quick_navigator_filters_words_and_selects_page(window):
 
     navigator.filter("ENDPOINT daemon")
     assert navigator.list.count() == 1
-    assert navigator.list.item(0).data(app_module.Qt.ItemDataRole.UserRole) == 9
+    assert navigator.list.item(0).data(_app_Qt.ItemDataRole.UserRole) == 9
 
     navigator.choose()
     assert navigator.target == 9
@@ -103,7 +169,7 @@ def test_quick_navigator_filters_words_and_selects_page(window):
 
 def test_live_language_switch_retranslates_navigation_and_page_header(window):
     settings_index = next(
-        index for index, route in enumerate(app_module.PAGE_ROUTES) if route.route_id == "settings"
+        index for index, route in enumerate(_app_PAGE_ROUTES) if route.route_id == "settings"
     )
     window.set_ui_mode("advanced")
     window.set_page(settings_index)
@@ -447,7 +513,7 @@ def test_open_navigator_builds_searchable_session_commands_and_flush_gate(window
             Navigator.captured = commands
 
         def exec(self):
-            return app_module.QDialog.DialogCode.Rejected
+            return _app_QDialog.DialogCode.Rejected
 
     monkeypatch.setattr(pages_controller_module, "QuickNavigator", Navigator)
 
@@ -519,8 +585,8 @@ def test_open_navigator_routes_dialog_result(
             self.target = target
 
         def exec(self):
-            result = app_module.QDialog.DialogCode.Accepted
-            return result if accepted else app_module.QDialog.DialogCode.Rejected
+            result = _app_QDialog.DialogCode.Accepted
+            return result if accepted else _app_QDialog.DialogCode.Rejected
 
     monkeypatch.setattr(pages_controller_module, "QuickNavigator", Navigator)
     monkeypatch.setattr(window, "set_page", lambda index: events.append(("page", index)))
@@ -536,9 +602,7 @@ def test_open_navigator_routes_dialog_result(
     monkeypatch.setattr(
         window, "handle_launch_request", lambda message: events.append(("launch", message["path"]))
     )
-    monkeypatch.setattr(
-        app_module.QFileDialog, "getOpenFileName", lambda *_args: (project_path, "")
-    )
+    monkeypatch.setattr(_app_QFileDialog, "getOpenFileName", lambda *_args: (project_path, ""))
 
     window.open_navigator()
 
@@ -572,11 +636,11 @@ def test_handle_launch_request_validates_and_opens_native_project(qapp, monkeypa
     warnings = []
     opened = []
     monkeypatch.setattr(
-        app_module.QMessageBox,
+        _app_QMessageBox,
         "warning",
         lambda _parent, _title, message: warnings.append(message),
     )
-    monkeypatch.setattr(app_module, "settings_path", lambda: tmp_path / "settings.json")
+    monkeypatch.setenv("MUTAGEN_CONTROL_CONFIG_DIR", str(tmp_path))
 
     class Dialog:
         def __init__(self, path, **kwargs):
@@ -611,10 +675,10 @@ def test_handle_launch_request_validates_and_opens_native_project(qapp, monkeypa
 @pytest.mark.parametrize(
     ("observed_at", "stale", "expected_stale"),
     [
-        (app_module.datetime(2026, 11, 13, tzinfo=app_module.UTC), False, None),
+        (_app_datetime(2026, 11, 13, tzinfo=_app_UTC), False, None),
         (None, False, "Native snapshot is stale or has no observation timestamp"),
         (
-            app_module.datetime(2026, 11, 13, tzinfo=app_module.UTC),
+            _app_datetime(2026, 11, 13, tzinfo=_app_UTC),
             True,
             "Native snapshot is stale or has no observation timestamp",
         ),
@@ -670,14 +734,14 @@ def test_fill_processes_reuses_table_cells_and_updates_changed_values(window, mo
     table = window.process_table
     assert table.rowCount() == 1
     assert table.item(0, 0).text() == "120"
-    assert table.item(0, 0).data(app_module.Qt.ItemDataRole.UserRole) == 120
+    assert table.item(0, 0).data(_app_Qt.ItemDataRole.UserRole) == 120
     assert table.item(0, 1).text() == "mutagen.exe"
 
     window.fill_processes([process.copy()])
     changed = {**process, "name": "mutagen-agent.exe", "pid": 121}
     window.fill_processes([changed])
     assert table.item(0, 0).text() == "121"
-    assert table.item(0, 0).data(app_module.Qt.ItemDataRole.UserRole) == 121
+    assert table.item(0, 0).data(_app_Qt.ItemDataRole.UserRole) == 121
     assert table.item(0, 1).text() == "mutagen-agent.exe"
 
     window.fill_processes([])
@@ -817,7 +881,7 @@ def test_refresh_monitor_charts_runs_database_work_in_workers(monkeypatch):
 def test_worker_result_callback_runs_in_gui_thread(qapp):
     gui_thread_id = threading.get_ident()
     delivered = []
-    pool = app_module.QThreadPool()
+    pool = _app_QThreadPool()
     fake_window = SimpleNamespace(
         workers=set(),
         _shutdown_pending=False,
@@ -874,7 +938,7 @@ def test_refresh_monitor_charts_defers_stats_when_cache_is_fresh():
         _chart_query_pending=False,
         _chart_query_reschedule=False,
         _stats_cache_range=3.0,
-        _stats_cache_at=app_module.time.monotonic(),
+        _stats_cache_at=_app_time.monotonic(),
         _stats_pending=False,
         apply_monitor_chart_data=lambda *_args: events.append("monitor"),
         apply_statistics=lambda *_args: events.append("stats"),
@@ -886,7 +950,7 @@ def test_refresh_monitor_charts_defers_stats_when_cache_is_fresh():
 
 
 def test_refresh_resources_uses_demo_values_and_localizes_worker_errors(monkeypatch):
-    monkeypatch.setattr(app_module, "active_language", lambda: "en")
+    monkeypatch.setattr(preferences_module, "active_language", lambda: "en")
     events = []
     demo_window = SimpleNamespace(
         demo=True,
@@ -927,7 +991,7 @@ def test_refresh_resources_uses_demo_values_and_localizes_worker_errors(monkeypa
 
 
 def test_onboarding_local_test_error_uses_translated_prefix(monkeypatch):
-    monkeypatch.setattr(app_module, "active_language", lambda: "en")
+    monkeypatch.setattr(preferences_module, "active_language", lambda: "en")
 
     class Label:
         text = ""
@@ -974,7 +1038,7 @@ def test_onboarding_local_test_error_uses_translated_prefix(monkeypatch):
 def test_apply_resource_metrics_updates_history_status_and_snapshot(
     recorder, expected_status, expected_tooltip, monkeypatch
 ):
-    monkeypatch.setattr(app_module, "active_language", lambda: "en")
+    monkeypatch.setattr(preferences_module, "active_language", lambda: "en")
     events = []
 
     class Label:
@@ -1106,7 +1170,7 @@ def test_ssh_profile_manager_resolves_alias_safely(window, monkeypatch, tmp_path
     profile = SimpleNamespace(alias="deploy", unsupported=("Match exec",))
     parsed = SimpleNamespace(valid=True, profiles=(profile,), warnings=("Wildcard ignored",))
     monkeypatch.setattr(ssh_dialog_module, "parse_ssh_config", lambda _path: parsed)
-    manager = app_module.SSHProfileManagerDialog(window, tmp_path / "config")
+    manager = _app_SSHProfileManagerDialog(window, tmp_path / "config")
     monkeypatch.setattr(
         ssh_dialog_module,
         "resolve_ssh_options",
@@ -1156,7 +1220,7 @@ def test_ssh_profile_manager_reload_gates_aliases(
         lambda _path: SimpleNamespace(valid=valid, profiles=profiles, warnings=("read notice",)),
     )
 
-    manager = app_module.SSHProfileManagerDialog(window, tmp_path / "config")
+    manager = _app_SSHProfileManagerDialog(window, tmp_path / "config")
 
     assert manager.alias_input.isEnabled() is enabled
     assert manager.alias_input.count() == len(profiles)
@@ -1174,7 +1238,7 @@ def test_ssh_profile_manager_reports_failed_resolution_and_connection(
         "parse_ssh_config",
         lambda _path: SimpleNamespace(valid=True, profiles=(profile,), warnings=()),
     )
-    manager = app_module.SSHProfileManagerDialog(window, tmp_path / "config")
+    manager = _app_SSHProfileManagerDialog(window, tmp_path / "config")
     monkeypatch.setattr(
         ssh_dialog_module,
         "resolve_ssh_options",
@@ -1187,9 +1251,9 @@ def test_ssh_profile_manager_reports_failed_resolution_and_connection(
 
     prompts = []
     monkeypatch.setattr(
-        app_module.QMessageBox,
+        _app_QMessageBox,
         "question",
-        lambda *_args: app_module.QMessageBox.StandardButton.Cancel,
+        lambda *_args: _app_QMessageBox.StandardButton.Cancel,
     )
     monkeypatch.setattr(
         ssh_dialog_module, "test_ssh_connection", lambda _alias: prompts.append("called")
@@ -1199,9 +1263,9 @@ def test_ssh_profile_manager_reports_failed_resolution_and_connection(
 
     messages = []
     monkeypatch.setattr(
-        app_module.QMessageBox,
+        _app_QMessageBox,
         "question",
-        lambda *_args: app_module.QMessageBox.StandardButton.Yes,
+        lambda *_args: _app_QMessageBox.StandardButton.Yes,
     )
     monkeypatch.setattr(
         ssh_dialog_module,
@@ -1211,7 +1275,7 @@ def test_ssh_profile_manager_reports_failed_resolution_and_connection(
         ),
     )
     monkeypatch.setattr(
-        app_module.QMessageBox,
+        _app_QMessageBox,
         "warning",
         lambda _parent, _title, message: messages.append(message),
     )
@@ -1231,15 +1295,15 @@ def test_ssh_profile_manager_reports_successful_connection(window, monkeypatch, 
         "parse_ssh_config",
         lambda _path: SimpleNamespace(valid=True, profiles=(profile,), warnings=()),
     )
-    manager = app_module.SSHProfileManagerDialog(window, tmp_path / "config")
+    manager = _app_SSHProfileManagerDialog(window, tmp_path / "config")
     messages = []
     monkeypatch.setattr(
-        app_module.QMessageBox,
+        _app_QMessageBox,
         "question",
-        lambda *_args: app_module.QMessageBox.StandardButton.Yes,
+        lambda *_args: _app_QMessageBox.StandardButton.Yes,
     )
     monkeypatch.setattr(
-        app_module.QMessageBox,
+        _app_QMessageBox,
         "information",
         lambda _parent, _title, message: messages.append(message),
     )
@@ -1262,7 +1326,7 @@ def test_ssh_profile_manager_reports_successful_connection(window, monkeypatch, 
 def test_sync_replacement_requires_fresh_live_snapshot(qapp, monkeypatch, demo, pending, stale):
     warnings = []
     monkeypatch.setattr(
-        app_module.QMessageBox,
+        _app_QMessageBox,
         "warning",
         lambda _parent, _title, message: warnings.append(message),
     )
@@ -1282,7 +1346,7 @@ def test_sync_replacement_requires_fresh_live_snapshot(qapp, monkeypatch, demo, 
     [
         (None, [], "Session status is stale. Refresh and review again."),
         (
-            app_module.datetime(2000, 1, 1, tzinfo=app_module.UTC),
+            _app_datetime(2000, 1, 1, tzinfo=_app_UTC),
             [],
             "Session status is stale. Refresh and review again.",
         ),
@@ -1303,10 +1367,10 @@ def test_sync_replacement_rejects_stale_missing_or_project_owned_target(
     qapp, monkeypatch, observed_at, sessions, expected
 ):
     if observed_at == "fresh":
-        observed_at = app_module.datetime.now(app_module.UTC)
+        observed_at = _app_datetime.now(_app_UTC)
     warnings = []
     monkeypatch.setattr(
-        app_module.QMessageBox,
+        _app_QMessageBox,
         "warning",
         lambda _parent, _title, message: warnings.append(message),
     )
@@ -1323,7 +1387,7 @@ def test_sync_replacement_rejects_stale_missing_or_project_owned_target(
 
 def test_sync_replacement_requires_verified_provenance_and_saved_proposal(qapp, monkeypatch):
     errors = []
-    observed_at = app_module.datetime.now(app_module.UTC)
+    observed_at = _app_datetime.now(_app_UTC)
     session = {"identifier": "sync-1", "labels": {}}
     fake_window = SimpleNamespace(
         demo=False,
@@ -1374,7 +1438,7 @@ def test_sync_replacement_rejects_noop_and_replica_proposals(
     window.pending_action = False
     window.snapshot = SimpleNamespace(
         sessions_stale=False,
-        sync_observed_at=datetime.now(app_module.UTC),
+        sync_observed_at=datetime.now(_app_UTC),
         sync=[{"identifier": identifier, "labels": {}}],
     )
     window.conf = {"session_prefs": {identifier: {"configuration_proposal": proposal}}}
@@ -1423,7 +1487,7 @@ def test_sync_replacement_rejects_noop_and_replica_proposals(
 
 
 def test_sync_replacement_cancels_prepared_plan_without_consent(qapp, monkeypatch):
-    observed_at = app_module.datetime.now(app_module.UTC)
+    observed_at = _app_datetime.now(_app_UTC)
     session = {"identifier": "sync-1", "labels": {}}
     plan = SimpleNamespace(plan_id="plan-1", target_ids=("sync-1",))
     cancellations = []
@@ -1478,9 +1542,9 @@ def test_sync_replacement_cancels_prepared_plan_without_consent(qapp, monkeypatc
         ),
     )
     monkeypatch.setattr(
-        app_module.QMessageBox,
+        _app_QMessageBox,
         "question",
-        lambda *_args: app_module.QMessageBox.StandardButton.No,
+        lambda *_args: _app_QMessageBox.StandardButton.No,
     )
 
     app_module.MainWindow.review_sync_replacement(fake_window, "sync-1")
@@ -1523,7 +1587,7 @@ def test_endpoint_session_selector_and_details_follow_language(window):
 def test_selected_session_uses_native_id_when_display_name_collides(window):
     first = {"identifier": "sync-first", "name": "sync-target"}
     second = {"identifier": "sync-target", "name": "Duplicate"}
-    window.apply_snapshot(app_module.Snapshot(binary=window.client.binary, sync=[first, second]))
+    window.apply_snapshot(_app_Snapshot(binary=window.client.binary, sync=[first, second]))
 
     row = window.sync_table.model().row_for_identifier("sync-first")
     window.sync_table.selectRow(row)
@@ -1542,13 +1606,11 @@ def test_fill_table_preserves_exact_selection_and_clears_removed_session(window)
     table.selectRow(selected_row)
     table.setCurrentIndex(table.model().index(selected_row, 0))
     assert (
-        table.currentIndex().siblingAtColumn(0).data(app_module.Qt.ItemDataRole.UserRole)
-        == "sync-second"
+        table.currentIndex().siblingAtColumn(0).data(_app_Qt.ItemDataRole.UserRole) == "sync-second"
     )
     window.fill_table(table, [first, second], "sync")
     assert (
-        table.currentIndex().siblingAtColumn(0).data(app_module.Qt.ItemDataRole.UserRole)
-        == "sync-second"
+        table.currentIndex().siblingAtColumn(0).data(_app_Qt.ItemDataRole.UserRole) == "sync-second"
     )
 
     window.fill_table(table, [first], "sync")
@@ -1577,7 +1639,7 @@ def test_advanced_forward_overwrite_discloses_remote_path_is_uninspected(qapp, m
         warnings.append(args)
         return QMessageBox.StandardButton.No
 
-    monkeypatch.setattr(app_module.QMessageBox, "warning", capture_warning)
+    monkeypatch.setattr(_app_QMessageBox, "warning", capture_warning)
     dialog.validate()
 
     assert len(warnings) == 1
@@ -1611,19 +1673,17 @@ def test_settings_page_is_lazy_without_changing_its_route(window):
 def test_settings_page_builder_is_exported_from_its_ui_module():
     from mutaui.ui.settings_page import build_settings_page
 
-    assert app_module.build_settings_page is build_settings_page
+    assert _app_build_settings_page is build_settings_page
 
 
 def test_settings_exposes_ssh_and_portable_data_tools(window):
     window.set_page(5)
-    titles = {button.text() for button in window.findChildren(app_module.QPushButton)}
+    titles = {button.text() for button in window.findChildren(_app_QPushButton)}
 
     assert "Inspect SSH Profiles…" in titles
     assert "Export Portable Bundle…" in titles
     assert "Import Portable Bundle…" in titles
-    assert "Import and Export" in {
-        widget.text() for widget in window.findChildren(app_module.QLabel)
-    }
+    assert "Import and Export" in {widget.text() for widget in window.findChildren(_app_QLabel)}
 
 
 def test_health_settings_persist_and_update_tracker_without_running_recovery(window):
@@ -1632,8 +1692,8 @@ def test_health_settings_persist_and_update_tracker_without_running_recovery(win
     window.health_failure_count.setValue(4)
     window.health_failure_elapsed.setValue(180)
     window.quiet_hours_enabled.setChecked(True)
-    window.quiet_hours_start.setTime(app_module.QTime(21, 30))
-    window.quiet_hours_end.setTime(app_module.QTime(6, 45))
+    window.quiet_hours_start.setTime(_app_QTime(21, 30))
+    window.quiet_hours_end.setTime(_app_QTime(6, 45))
 
     window.save_alert_rules()
 
@@ -1649,25 +1709,25 @@ def test_health_settings_persist_and_update_tracker_without_running_recovery(win
 
 
 def test_portable_bundle_actions_export_import_and_rollback_settings(window, tmp_path, monkeypatch):
+    from mutaui.adapters.settings import load_settings, write_settings
     from mutaui.services.connection_profiles import ConnectionProfileStore, load_profile_store
     from mutaui.services.portable_bundle import build_bundle, load_bundle
-    from mutaui.adapters.settings import load_settings, write_settings
 
-    profile_path = app_module.settings_path().with_name("connection-profiles.json")
+    profile_path = _app_settings_path().with_name("connection-profiles.json")
     outgoing = ConnectionProfileStore(profile_path)
     outgoing.create("Outgoing", "./source", "deploy@host:/dest", kind="sync")
     exported_path = tmp_path / "portable.json"
     monkeypatch.setattr(
-        app_module.QFileDialog,
+        _app_QFileDialog,
         "getSaveFileName",
         lambda *_args: (str(exported_path), "JSON (*.json)"),
     )
     monkeypatch.setattr(
-        app_module.QMessageBox,
+        _app_QMessageBox,
         "question",
-        lambda *_args, **_kwargs: app_module.QMessageBox.StandardButton.No,
+        lambda *_args, **_kwargs: _app_QMessageBox.StandardButton.No,
     )
-    monkeypatch.setattr(app_module.QMessageBox, "information", lambda *_args: None)
+    monkeypatch.setattr(_app_QMessageBox, "information", lambda *_args: None)
 
     window.export_portable_bundle()
 
@@ -1683,14 +1743,14 @@ def test_portable_bundle_actions_export_import_and_rollback_settings(window, tmp
         encoding="utf-8",
     )
     monkeypatch.setattr(
-        app_module.QFileDialog,
+        _app_QFileDialog,
         "getOpenFileName",
         lambda *_args: (str(incoming_path), "JSON (*.json)"),
     )
     monkeypatch.setattr(
         app_module.PortableImportPreviewDialog,
         "exec",
-        lambda _dialog: app_module.QDialog.DialogCode.Accepted,
+        lambda _dialog: _app_QDialog.DialogCode.Accepted,
     )
     monkeypatch.setattr(
         app_module.PortableImportPreviewDialog,
@@ -1703,11 +1763,11 @@ def test_portable_bundle_actions_export_import_and_rollback_settings(window, tmp
         lambda _dialog: {"theme"},
     )
     monkeypatch.setattr(
-        app_module.QMessageBox,
+        _app_QMessageBox,
         "question",
-        lambda *_args, **_kwargs: app_module.QMessageBox.StandardButton.Yes,
+        lambda *_args, **_kwargs: _app_QMessageBox.StandardButton.Yes,
     )
-    current_settings_path = app_module.settings_path()
+    current_settings_path = _app_settings_path()
     write_settings(
         current_settings_path,
         {
@@ -1724,13 +1784,74 @@ def test_portable_bundle_actions_export_import_and_rollback_settings(window, tmp
     assert current["session_prefs"]["local-id"]["note"] == "local note"
 
 
+def test_portable_import_rolls_back_partial_profile_write(window, tmp_path, monkeypatch):
+    from mutaui.adapters.settings import write_settings
+    from mutaui.services.connection_profiles import ConnectionProfileStore
+    from mutaui.services.portable_bundle import apply_profile_import, build_bundle
+
+    settings_file = _app_settings_path()
+    profiles_file = settings_file.with_name("connection-profiles.json")
+    store = ConnectionProfileStore(profiles_file)
+    store.create("Existing", "./existing", "./destination", kind="sync")
+    profiles_before = profiles_file.read_bytes()
+    write_settings(settings_file, {"theme": "light"})
+    settings_before = settings_file.read_bytes()
+    incoming = ConnectionProfileStore(tmp_path / "incoming.json").create(
+        "Incoming", "./incoming", "./remote", kind="sync"
+    )
+    source = tmp_path / "bundle.json"
+    source.write_text(
+        build_bundle([incoming], {"theme": "dark"}, app_version="8.2").text,
+        encoding="utf-8",
+    )
+
+    class Preview:
+        def __init__(self, *_args):
+            pass
+
+        def exec(self):
+            return _app_QDialog.DialogCode.Accepted
+
+        def selected_preferences(self):
+            return {"theme"}
+
+        def profile_choices(self):
+            return {incoming.id: "create"}
+
+        def ignore_choices(self):
+            return {}
+
+    real_apply = apply_profile_import
+
+    def write_then_fail(*args):
+        real_apply(*args)
+        raise ValueError("injected failure after profile write")
+
+    warnings = []
+    monkeypatch.setattr(_app_QFileDialog, "getOpenFileName", lambda *_args: (str(source), "JSON"))
+    monkeypatch.setattr(settings_bundle_controller_module, "PortableImportPreviewDialog", Preview)
+    monkeypatch.setattr(settings_bundle_controller_module, "apply_profile_import", write_then_fail)
+    monkeypatch.setattr(QMessageBox, "question", lambda *_args: QMessageBox.StandardButton.Yes)
+    monkeypatch.setattr(QMessageBox, "warning", lambda *args: warnings.append(args[2]))
+
+    window.import_portable_bundle()
+
+    assert incoming.id not in {
+        profile.id for profile in ConnectionProfileStore(profiles_file).profiles
+    }
+    assert profiles_file.read_bytes() == profiles_before
+    assert settings_file.read_bytes() == settings_before
+    assert len(warnings) == 1
+    assert "All local changes were rolled back" in warnings[0]
+
+
 def test_settings_tooltips_use_registry_metadata(window):
     window.set_page(5)
-    assert window.interval_input.toolTip() == app_module.setting_tooltip("interval", "en")
-    assert window.theme_input.toolTip() == app_module.setting_tooltip("theme", "en")
+    assert window.interval_input.toolTip() == _app_setting_tooltip("interval", "en")
+    assert window.theme_input.toolTip() == _app_setting_tooltip("theme", "en")
 
     window.set_page(8)
-    assert window.cpu_alert_limit.toolTip() == app_module.setting_tooltip("cpu_alert_limit", "en")
+    assert window.cpu_alert_limit.toolTip() == _app_setting_tooltip("cpu_alert_limit", "en")
 
 
 def test_settings_page_loads_global_mutagen_yaml_without_saving(tmp_path, window):
@@ -1750,7 +1871,7 @@ def test_settings_page_loads_global_mutagen_yaml_without_saving(tmp_path, window
 def test_global_yaml_editor_defaults_to_mutagens_native_user_config(window):
     window.set_page(5)
 
-    assert window.global_config_path_input.text() == str(app_module.Path.home() / ".mutagen.yml")
+    assert window.global_config_path_input.text() == str(_app_Path.home() / ".mutagen.yml")
 
 
 def test_invalid_global_yaml_opens_read_only_recovery_view_and_copy(tmp_path, monkeypatch, window):
@@ -1759,7 +1880,7 @@ def test_invalid_global_yaml_opens_read_only_recovery_view_and_copy(tmp_path, mo
     config.write_text(source, encoding="utf-8")
     window.set_page(5)
     window.global_config_path_input.setText(str(config))
-    monkeypatch.setattr(app_module.QMessageBox, "warning", lambda *_args: None)
+    monkeypatch.setattr(_app_QMessageBox, "warning", lambda *_args: None)
     captured = {}
 
     def inspect_dialog(dialog):
@@ -1767,7 +1888,7 @@ def test_invalid_global_yaml_opens_read_only_recovery_view_and_copy(tmp_path, mo
         captured["copy"] = dialog.findChild(QPushButton, "copyGlobalYamlRecovery")
         return 0
 
-    monkeypatch.setattr(app_module.QDialog, "exec", inspect_dialog)
+    monkeypatch.setattr(_app_QDialog, "exec", inspect_dialog)
     window.load_global_config()
 
     assert window._global_config_snapshot.valid is False
@@ -1776,7 +1897,7 @@ def test_invalid_global_yaml_opens_read_only_recovery_view_and_copy(tmp_path, mo
     assert captured["source"].toPlainText() == source
     assert captured["source"].isReadOnly()
     captured["copy"].click()
-    assert app_module.QApplication.clipboard().text().replace("\r\n", "\n") == source
+    assert _app_QApplication.clipboard().text().replace("\r\n", "\n") == source
     assert config.read_text(encoding="utf-8") == source
 
 
@@ -1812,10 +1933,8 @@ def test_global_yaml_external_change_offers_reload_merge_or_cancel(
         )
         return 0
 
-    monkeypatch.setattr(app_module.QMessageBox, "exec", execute_dialog)
-    monkeypatch.setattr(
-        app_module.QMessageBox, "clickedButton", lambda _dialog: selected_buttons[-1]
-    )
+    monkeypatch.setattr(_app_QMessageBox, "exec", execute_dialog)
+    monkeypatch.setattr(_app_QMessageBox, "clickedButton", lambda _dialog: selected_buttons[-1])
 
     window.preview_global_config()
 
@@ -1839,7 +1958,7 @@ def test_advanced_session_settings_show_full_raw_native_json(window, monkeypatch
     }
     monkeypatch.setattr(window, "selected_session", lambda _kind: session)
     dialogs = []
-    monkeypatch.setattr(app_module.QDialog, "exec", lambda dialog: dialogs.append(dialog) or 0)
+    monkeypatch.setattr(_app_QDialog, "exec", lambda dialog: dialogs.append(dialog) or 0)
 
     # In both advanced and basic mode, raw JSON button is cleanly removed from the UI
     window.set_ui_mode("advanced")
@@ -1858,7 +1977,7 @@ def test_advanced_session_settings_show_full_raw_native_json(window, monkeypatch
     assert raw_view.isReadOnly()
     assert json.loads(raw_view.toPlainText()) == session
     raw_dialog.findChild(QPushButton, "copyRawNativeSessionJson").click()
-    assert json.loads(app_module.QApplication.clipboard().text()) == session
+    assert json.loads(_app_QApplication.clipboard().text()) == session
 
 
 def test_session_settings_save_uses_controller_for_typed_proposal(window, monkeypatch):
@@ -1889,7 +2008,7 @@ def test_session_settings_save_uses_controller_for_typed_proposal(window, monkey
         controls.button(QDialogButtonBox.StandardButton.Save).click()
         return int(dialog.result())
 
-    monkeypatch.setattr(app_module.QDialog, "exec", save)
+    monkeypatch.setattr(_app_QDialog, "exec", save)
 
     window.open_session_preferences("sync")
 
@@ -1901,14 +2020,14 @@ def test_session_settings_save_uses_controller_for_typed_proposal(window, monkey
 @pytest.mark.parametrize("kind", ["sync", "forward"])
 def test_session_configuration_table_keeps_native_values_read_only(kind, qapp):
     if kind == "sync":
-        fields = app_module.SYNC_CONFIG_FIELDS
-        rows = app_module.session_configuration_rows({}, {})
+        fields = _app_SYNC_CONFIG_FIELDS
+        rows = _app_session_configuration_rows({}, {})
         proposal_tooltip = (
             "Local proposal only. Installed Mutagen support must be verified before replacement."
         )
     else:
-        fields = app_module.FORWARD_CONFIG_FIELDS
-        rows = app_module.forward_configuration_rows({}, {})
+        fields = _app_FORWARD_CONFIG_FIELDS
+        rows = _app_forward_configuration_rows({}, {})
         proposal_tooltip = "Local proposal only. CLI, endpoint and platform support must be verified before replacement."
     table = QTableWidget(len(rows), 6)
 
@@ -1923,16 +2042,15 @@ def test_session_configuration_table_keeps_native_values_read_only(kind, qapp):
     assert table.rowCount() == len(rows)
     assert table.item(0, 0).text() == fields[0].label
     assert all(
-        not table.item(0, column).flags() & app_module.Qt.ItemFlag.ItemIsEditable
-        for column in range(5)
+        not table.item(0, column).flags() & _app_Qt.ItemFlag.ItemIsEditable for column in range(5)
     )
-    assert table.item(0, 5).flags() & app_module.Qt.ItemFlag.ItemIsEditable
+    assert table.item(0, 5).flags() & _app_Qt.ItemFlag.ItemIsEditable
     assert table.item(0, 5).toolTip() == proposal_tooltip
 
 
 def test_basic_advanced_switch_preserves_in_progress_settings_drafts(window):
     settings_page = next(
-        index for index, route in enumerate(app_module.PAGE_ROUTES) if route.route_id == "settings"
+        index for index, route in enumerate(_app_PAGE_ROUTES) if route.route_id == "settings"
     )
     draft = "# unsaved draft\nsync:\n  defaults:\n    watch:\n      mode: force-poll\n"
 
@@ -2014,8 +2132,8 @@ def test_sync_mode_help_explains_direction_and_data_loss_for_every_mode(window):
 
 
 def test_sync_mode_help_is_czech_when_czech_is_selected(window):
-    previous_language = app_module.active_language()
-    app_module.set_active_language("cs")
+    previous_language = _app_active_language()
+    _app_set_active_language("cs")
     dialog = app_module.SessionDialog("sync", window, ui_mode="advanced", executable="mutagen.exe")
     expected_phrases = {
         "two-way-safe": ("obousměrná synchronizace", "ručnímu vyřešení"),
@@ -2030,7 +2148,7 @@ def test_sync_mode_help_is_czech_when_czech_is_selected(window):
             assert all(phrase in description for phrase in phrases), mode
     finally:
         dialog.close()
-        app_module.set_active_language(previous_language)
+        _app_set_active_language(previous_language)
 
 
 def test_basic_advanced_switch_preserves_in_progress_sync_wizard_draft(window):
@@ -2086,9 +2204,7 @@ def test_basic_advanced_switch_preserves_in_progress_forward_wizard_draft(window
 
 def test_basic_advanced_switch_preserves_advanced_history_page_draft(window):
     logs_page = next(
-        index
-        for index, route in enumerate(app_module.PAGE_ROUTES)
-        if route.route_id == "action-history"
+        index for index, route in enumerate(_app_PAGE_ROUTES) if route.route_id == "action-history"
     )
     window.set_ui_mode("advanced")
     window.set_page(logs_page)
@@ -2108,7 +2224,7 @@ def test_basic_advanced_switch_preserves_advanced_history_page_draft(window):
 
 def test_basic_advanced_switch_preserves_alert_and_recovery_drafts(window):
     alerts_page = next(
-        index for index, route in enumerate(app_module.PAGE_ROUTES) if route.route_id == "alerts"
+        index for index, route in enumerate(_app_PAGE_ROUTES) if route.route_id == "alerts"
     )
     window.set_ui_mode("advanced")
     window.set_page(alerts_page)
@@ -2152,9 +2268,7 @@ def test_basic_advanced_switch_preserves_alert_and_recovery_drafts(window):
 
 def test_basic_advanced_switch_preserves_monitoring_period_draft(window):
     monitoring_page = next(
-        index
-        for index, route in enumerate(app_module.PAGE_ROUTES)
-        if route.route_id == "monitoring"
+        index for index, route in enumerate(_app_PAGE_ROUTES) if route.route_id == "monitoring"
     )
     window.set_ui_mode("advanced")
     window.set_page(monitoring_page)
@@ -2175,7 +2289,7 @@ def test_basic_advanced_switch_preserves_monitoring_period_draft(window):
 
 def test_basic_advanced_switch_preserves_endpoint_search_draft(window):
     endpoints_page = next(
-        index for index, route in enumerate(app_module.PAGE_ROUTES) if route.route_id == "endpoints"
+        index for index, route in enumerate(_app_PAGE_ROUTES) if route.route_id == "endpoints"
     )
     window.set_ui_mode("advanced")
     window.set_page(endpoints_page)
@@ -2194,7 +2308,7 @@ def test_basic_advanced_switch_preserves_endpoint_search_draft(window):
 
 def test_basic_advanced_switch_preserves_server_scope_selection(window):
     servers_page = next(
-        index for index, route in enumerate(app_module.PAGE_ROUTES) if route.route_id == "servers"
+        index for index, route in enumerate(_app_PAGE_ROUTES) if route.route_id == "servers"
     )
     window.set_ui_mode("advanced")
     window.set_page(servers_page)
@@ -2205,7 +2319,7 @@ def test_basic_advanced_switch_preserves_server_scope_selection(window):
         "paused": False,
         "status": 6,
     }
-    window.apply_snapshot(app_module.Snapshot(binary=window.client.binary, sync=[session]))
+    window.apply_snapshot(_app_Snapshot(binary=window.client.binary, sync=[session]))
     server_index = window.server_selector.findData("ssh:prod.example.com:22")
     assert server_index >= 0
     window.server_selector.setCurrentIndex(server_index)
@@ -2238,7 +2352,7 @@ def test_safe_support_report_exports_metadata_and_event_counts_without_event_tex
 ):
     output = tmp_path / "safe-report.json"
     sensitive = "private-host.example"
-    window.snapshot = app_module.Snapshot(
+    window.snapshot = _app_Snapshot(
         binary=r"C:\\private\\mutagen.exe",
         daemon=True,
         version="Mutagen version 0.18.1",
@@ -2246,7 +2360,7 @@ def test_safe_support_report_exports_metadata_and_event_counts_without_event_tex
     )
     window._safe_problem_codes = ("ssh_host_trust",)
     monkeypatch.setattr(
-        app_module.QFileDialog,
+        _app_QFileDialog,
         "getSaveFileName",
         lambda *_args: (str(output), "JSON (*.json)"),
     )
@@ -2263,7 +2377,7 @@ def test_safe_support_report_exports_metadata_and_event_counts_without_event_tex
 
     payload = output.read_text(encoding="utf-8")
     data = json.loads(payload)
-    assert data["application_version"] == app_module.APP_VERSION
+    assert data["application_version"] == _app_APP_VERSION
     assert data["problem_codes"] == ["ssh_host_trust"]
     assert data["event_counts"] == {"recent_events": 1, "capped": False}
     assert data["ci_build_id"] == "123456"
@@ -2309,7 +2423,7 @@ def test_forward_session_settings_save_socket_proposal_only(monkeypatch, window)
     session = {
         "identifier": "exact-forward-id",
         "name": "Local Socket",
-        "configurationDestination": {"socket": {"overwriteMode": "leave"}},
+        "destination": {"socket": {"overwriteMode": "leave"}},
     }
     monkeypatch.setattr(window, "selected_session", lambda _kind: session)
     monkeypatch.setattr(window, "refresh_detail", lambda _kind: None)
@@ -2329,35 +2443,34 @@ def test_forward_session_settings_save_socket_proposal_only(monkeypatch, window)
     monkeypatch.setattr(QDialog, "exec", propose_overwrite)
     window.open_session_preferences("forward")
 
-    stored = app_module.load_settings(app_module.settings_path()).values
+    stored = _app_load_settings(_app_settings_path()).values
     assert stored["session_prefs"]["exact-forward-id"]["forward_configuration_proposal"] == {
         "destination.socket.overwriteMode": "overwrite"
     }
-    assert session["configurationDestination"]["socket"]["overwriteMode"] == "leave"
+    assert session["destination"]["socket"]["overwriteMode"] == "leave"
 
 
 def test_ui_mode_switch_is_ephemeral_and_filters_advanced_navigation(window):
-    settings_file = app_module.settings_path()
+    settings_file = _app_settings_path()
     assert not settings_file.exists()
     window.set_ui_mode("advanced")
     assert window.mode_selector.currentData() == "advanced"
     assert all(
-        not button.isHidden()
-        for route, button in zip(app_module.PAGE_ROUTES, window.nav, strict=True)
+        not button.isHidden() for route, button in zip(_app_PAGE_ROUTES, window.nav, strict=True)
     )
 
     window.mode_selector.setCurrentIndex(window.mode_selector.findData("basic"))
     assert window.ui_mode == "basic"
-    for route, button in zip(app_module.PAGE_ROUTES, window.nav, strict=True):
-        assert button.isHidden() is (route.route_id in app_module.ADVANCED_ROUTE_IDS)
+    for route, button in zip(_app_PAGE_ROUTES, window.nav, strict=True):
+        assert button.isHidden() is (route.route_id in ADVANCED_ROUTE_IDS)
     assert not settings_file.exists()
 
 
 def test_language_switch_updates_navigation_page_header_and_returns_to_english(
     window, tmp_path, monkeypatch
 ):
-    profile_dialog = app_module.ConnectionProfilesDialog(
-        window, app_module.ConnectionProfileStore(tmp_path / "connection-profiles.json")
+    profile_dialog = _app_ConnectionProfilesDialog(
+        window, _app_ConnectionProfileStore(tmp_path / "connection-profiles.json")
     )
     window.apply_snapshot(window.snapshot)
     window.update_server_groups()
@@ -2366,15 +2479,14 @@ def test_language_switch_updates_navigation_page_header_and_returns_to_english(
     window.update_server_details()
 
     tables = [
-        *window.findChildren(app_module.QTableView),
+        *window.findChildren(_app_QTableView),
         *window.findChildren(QTableWidget),
     ]
     assert tables
     missing_accessibility = [
         (type(table).__name__, table.objectName(), table.accessibleName())
         for table in tables
-        if table.focusPolicy() != app_module.Qt.FocusPolicy.StrongFocus
-        or not table.accessibleName()
+        if table.focusPolicy() != _app_Qt.FocusPolicy.StrongFocus or not table.accessibleName()
     ]
     assert not missing_accessibility, missing_accessibility
     sync_table = next(
@@ -2384,18 +2496,18 @@ def test_language_switch_updates_navigation_page_header_and_returns_to_english(
     )
     assert sync_table.accessibleName() == "Tabulka synchronizačních relací"
     forwarding_model = window.forward_table.model()
-    assert forwarding_model.headerData(0, app_module.Qt.Orientation.Horizontal) == "NÁZEV"
+    assert forwarding_model.headerData(0, _app_Qt.Orientation.Horizontal) == "NÁZEV"
     assert forwarding_model.data(forwarding_model.index(0, 1)) == "Přesměrování aktivní"
     assert "přesměrování" in window.forward_summary.text()
     favorite_button = next(
         button
-        for button in window.findChildren(app_module.QPushButton)
+        for button in window.findChildren(_app_QPushButton)
         if button.property("mutauiSourceText") == "☆ Add to Favorites"
     )
     assert favorite_button.text() == "☆ Přidat k oblíbeným"
 
     window.set_page(0)
-    assert window.windowTitle() == f"Mutagen Control {app_module.APP_VERSION} · Správce serverů"
+    assert window.windowTitle() == f"Mutagen Control {_app_APP_VERSION} · Správce serverů"
     assert window.footer.text() == "DEMO • Všechny akce jsou vypnuté"
     assert window.daemon_title.text() == "●  Spuštěno"
     assert window.daemon_desc.text() == "Služba Mutagen odpovídá."
@@ -2405,8 +2517,8 @@ def test_language_switch_updates_navigation_page_header_and_returns_to_english(
     assert window.page_name.text() == "Přehled"
     assert window.page_caption.text() == "Aktuální stav synchronizace a využití prostředků systému"
     assert window.nav[5].text().endswith("Nastavení")
-    expected_nav_shortcut = app_module.QKeySequence("Ctrl+6").toString(
-        app_module.QKeySequence.SequenceFormat.NativeText
+    expected_nav_shortcut = _app_QKeySequence("Ctrl+6").toString(
+        _app_QKeySequence.SequenceFormat.NativeText
     )
     assert window.nav[5].toolTip() == f"{expected_nav_shortcut} · Nastavení aplikace"
     assert window.mode_selector.itemText(0) == "Základní"
@@ -2425,7 +2537,7 @@ def test_language_switch_updates_navigation_page_header_and_returns_to_english(
     window.set_page(5)
     settings_labels = {
         widget.property("mutauiSourceText"): widget.text()
-        for widget in window.findChildren(app_module.QLabel)
+        for widget in window.findChildren(_app_QLabel)
         if isinstance(widget.property("mutauiSourceText"), str)
     }
     assert settings_labels["Display and Language"] == "Zobrazení a jazyk"
@@ -2434,20 +2546,20 @@ def test_language_switch_updates_navigation_page_header_and_returns_to_english(
     assert window.binary_edit.placeholderText().endswith("(nebo prázdné = PATH)")
     checkbox_texts = {
         widget.property("mutauiSourceText"): widget.text()
-        for widget in window.findChildren(app_module.QCheckBox)
+        for widget in window.findChildren(_app_QCheckBox)
         if isinstance(widget.property("mutauiSourceText"), str)
     }
     assert checkbox_texts["Minimize on close"] == "Při zavření minimalizovat"
     assert checkbox_texts["Enable power-saving mode"] == "Zapnout úsporný režim"
     assert all(
         widget.wordWrap()
-        for widget in window.findChildren(app_module.QLabel)
+        for widget in window.findChildren(_app_QLabel)
         if isinstance(widget.property("mutauiSourceText"), str)
         and len(widget.property("mutauiSourceText")) >= 72
     )
     actions = {
         widget.property("mutauiSourceText"): widget.text()
-        for widget in window.findChildren(app_module.QAction)
+        for widget in window.findChildren(_app_QAction)
         if isinstance(widget.property("mutauiSourceText"), str)
     }
     assert actions["Open Mutagen Control"] == "Otevřít Mutagen Control"
@@ -2455,10 +2567,10 @@ def test_language_switch_updates_navigation_page_header_and_returns_to_english(
 
     window.apply_ui_language("en")
     assert sync_table.accessibleName() == "Sync sessions table"
-    assert forwarding_model.headerData(0, app_module.Qt.Orientation.Horizontal) == "NAME"
+    assert forwarding_model.headerData(0, _app_Qt.Orientation.Horizontal) == "NAME"
     assert forwarding_model.data(forwarding_model.index(0, 1)) == "Forwarding active"
     assert favorite_button.text() == "☆ Add to Favorites"
-    assert window.windowTitle() == f"Mutagen Control {app_module.APP_VERSION} · Server Manager"
+    assert window.windowTitle() == f"Mutagen Control {_app_APP_VERSION} · Server Manager"
     assert window.footer.text() == "DEMO • All actions are disabled"
     assert window.page_name.text() == "Settings"
     assert window.server_overview.horizontalHeaderItem(1).text() == "SYNC"
@@ -2470,7 +2582,7 @@ def test_language_switch_updates_navigation_page_header_and_returns_to_english(
     assert (
         next(
             widget.text()
-            for widget in window.findChildren(app_module.QCheckBox)
+            for widget in window.findChildren(_app_QCheckBox)
             if widget.property("mutauiSourceText") == "Minimize on close"
         )
         == "Minimize on close"
@@ -2478,7 +2590,7 @@ def test_language_switch_updates_navigation_page_header_and_returns_to_english(
     assert (
         next(
             widget.text()
-            for widget in window.findChildren(app_module.QCheckBox)
+            for widget in window.findChildren(_app_QCheckBox)
             if widget.property("mutauiSourceText") == "Enable power-saving mode"
         )
         == "Enable power-saving mode"
@@ -2501,7 +2613,7 @@ def test_settings_page_does_not_require_horizontal_scrolling(window, qapp):
 
 
 def test_onboarding_wizard_is_explicit_and_finish_persists_only_local_completion(window):
-    settings_file = app_module.settings_path()
+    settings_file = _app_settings_path()
     assert not settings_file.exists()
 
     window.open_onboarding()
@@ -2510,7 +2622,7 @@ def test_onboarding_wizard_is_explicit_and_finish_persists_only_local_completion
     assert not settings_file.exists()
 
     wizard.accept()
-    assert app_module.read_settings()["onboarding_completed"] is True
+    assert _app_read_settings()["onboarding_completed"] is True
     wizard.close()
 
 
@@ -2522,7 +2634,7 @@ def test_onboarding_release_check_requires_explicit_opt_in(window):
     window.onboarding_update_check.setChecked(True)
     wizard.accept()
 
-    settings = app_module.read_settings()
+    settings = _app_read_settings()
     assert settings["onboarding_completed"] is True
     assert settings["check_updates_on_startup"] is True
     wizard.close()
@@ -2574,7 +2686,7 @@ def test_manual_release_check_requires_opt_in_and_uses_public_metadata(window, m
     assert window.update_check_button.isEnabled() is True
     window.check_for_release_update()
 
-    assert requests == [(app_module.APP_VERSION, True)]
+    assert requests == [(_app_APP_VERSION, True)]
     assert window.update_status_label.text() == "A newer release is available: v8.3.0."
 
 
@@ -2646,7 +2758,7 @@ def test_release_check_preference_save_persists_onboarding_choice(window, monkey
     window.save_release_check_preference()
 
     assert errors == []
-    assert app_module.read_settings()["check_updates_on_startup"] is True
+    assert _app_read_settings()["check_updates_on_startup"] is True
 
     def fail_write(_settings):
         raise OSError("settings are read-only")
@@ -2739,7 +2851,7 @@ def test_message_dialog_static_copy_uses_active_language(window, monkeypatch):
 
 
 def test_session_dialog_arguments_drop_blank_ignores(window):
-    dialog = app_module.SessionDialog("sync", window)
+    dialog = app_module.SessionDialog("sync", window, settings_file=_app_settings_path())
     dialog.name.setText(" nightly ")
     dialog.pause.setChecked(True)
     dialog.ignore_vcs.setChecked(True)
@@ -2785,9 +2897,9 @@ def test_forward_socket_options_require_matching_unix_endpoint(window):
 
     error = dialog.forward_socket_error()
 
-    assert error == app_module.translate_text(
+    assert error == _app_translate_text(
         "Socket settings for {side} require a Unix socket endpoint.",
-        app_module.active_language(),
+        _app_active_language(),
     ).format(side="Source")
     dialog.close()
 
@@ -2811,24 +2923,24 @@ def test_forward_overwrite_blocks_local_directory_before_action_plan(window, tmp
 
     error = dialog.forward_socket_error()
 
-    assert error == app_module.translate_text(
+    assert error == _app_translate_text(
         "A directory already exists at the local socket path; overwrite is blocked.",
-        app_module.active_language(),
+        _app_active_language(),
     )
     assert directory.is_dir()
     dialog.close()
 
 
 def test_sync_dialog_inherits_global_vcs_and_can_override_it(window):
-    dialog = app_module.SessionDialog("sync", window)
+    dialog = app_module.SessionDialog("sync", window, settings_file=_app_settings_path())
 
-    assert dialog.ignore_vcs.checkState() == app_module.Qt.CheckState.PartiallyChecked
+    assert dialog.ignore_vcs.checkState() == _app_Qt.CheckState.PartiallyChecked
     assert "--ignore-vcs" not in dialog.arguments()
     assert "--no-ignore-vcs" not in dialog.arguments()
 
-    dialog.ignore_vcs.setCheckState(app_module.Qt.CheckState.Unchecked)
+    dialog.ignore_vcs.setCheckState(_app_Qt.CheckState.Unchecked)
     assert "--no-ignore-vcs" in dialog.arguments()
-    dialog.ignore_vcs.setCheckState(app_module.Qt.CheckState.Checked)
+    dialog.ignore_vcs.setCheckState(_app_Qt.CheckState.Checked)
     assert "--ignore-vcs" in dialog.arguments()
     assert "--no-ignore-vcs" not in dialog.arguments()
     dialog.close()
@@ -2841,7 +2953,7 @@ def test_effective_sync_preview_shows_global_values_and_appended_cli_ignores(
         "sync:\n  defaults:\n    mode: one-way-safe\n    ignore:\n      paths:\n        - '*.log'\n      vcs: true\n",
         encoding="utf-8",
     )
-    monkeypatch.setattr(app_module.Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(_app_Path, "home", lambda: tmp_path)
     seen = []
     monkeypatch.setattr(
         QMessageBox,
@@ -2872,7 +2984,7 @@ def test_effective_forward_preview_shows_global_socket_defaults(window, tmp_path
         "forward:\n  defaults:\n    socket:\n      overwriteMode: overwrite\n      owner: operator\n",
         encoding="utf-8",
     )
-    monkeypatch.setattr(app_module.Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(_app_Path, "home", lambda: tmp_path)
     seen = []
     monkeypatch.setattr(QMessageBox, "information", lambda *args: seen.append(args[2]))
     dialog = app_module.SessionDialog("forward", window)
@@ -2914,13 +3026,13 @@ def test_quick_ignore_explains_when_no_local_sync_root_is_available(window, monk
         "alpha": None,
         "beta": {"protocol": 1, "host": "remote.example", "path": "/srv/data"},
     }
-    window.apply_snapshot(app_module.Snapshot(binary=window.client.binary, sync=[session]))
+    window.apply_snapshot(_app_Snapshot(binary=window.client.binary, sync=[session]))
     row = window.sync_table.model().row_for_identifier(session["identifier"])
     window.sync_table.selectRow(row)
     window.sync_table.setCurrentIndex(window.sync_table.model().index(row, 0))
     dialogs = []
     messages = []
-    monkeypatch.setattr(app_module.QDialog, "exec", lambda dialog: dialogs.append(dialog) or 0)
+    monkeypatch.setattr(_app_QDialog, "exec", lambda dialog: dialogs.append(dialog) or 0)
     monkeypatch.setattr(
         QMessageBox, "information", lambda *args: messages.append((args[1], args[2]))
     )
@@ -2953,14 +3065,14 @@ def test_quick_ignore_drafts_root_relative_rule_without_writing_config(
         "beta": {"protocol": 1, "host": "remote.example", "path": "/srv/data"},
         "ignore": {"paths": existing_rules},
     }
-    window.apply_snapshot(app_module.Snapshot(binary=window.client.binary, sync=[session]))
+    window.apply_snapshot(_app_Snapshot(binary=window.client.binary, sync=[session]))
     row = window.sync_table.model().row_for_identifier(session["identifier"])
     window.sync_table.selectRow(row)
     window.sync_table.setCurrentIndex(window.sync_table.model().index(row, 0))
     dialogs = []
-    monkeypatch.setattr(app_module.QDialog, "exec", lambda dialog: dialogs.append(dialog) or 0)
+    monkeypatch.setattr(_app_QDialog, "exec", lambda dialog: dialogs.append(dialog) or 0)
     monkeypatch.setattr(
-        app_module.QFileDialog,
+        _app_QFileDialog,
         "getOpenFileName",
         lambda *_args: (str(target), "All files (*)"),
     )
@@ -2987,20 +3099,20 @@ def test_quick_ignore_drafts_root_relative_rule_without_writing_config(
         and "ignore" in config_table.item(row_index, 0).text().casefold()
     )
     assert json.loads(config_table.item(ignore_row, 5).text()) == ["nested/data file.txt"]
-    assert not (app_module.settings_path().with_name("mutagen.yml")).exists()
+    assert not (_app_settings_path().with_name("mutagen.yml")).exists()
 
 
 def test_creation_wizard_loads_custom_ignore_presets_and_discloses_store_warning(tmp_path, window):
     from mutaui.services.ignore_presets import IgnorePresetStore
 
-    preset_path = app_module.settings_path().with_name("ignore-presets.json")
+    preset_path = _app_settings_path().with_name("ignore-presets.json")
     IgnorePresetStore(preset_path).create("Node.js", ("custom-build/",))
-    dialog = app_module.SessionDialog("sync", window)
+    dialog = app_module.SessionDialog("sync", window, settings_file=_app_settings_path())
     assert dialog.ignore_presets["Node.js (custom)"] == ("custom-build/",)
     dialog.close()
 
     preset_path.write_text("{ invalid", encoding="utf-8")
-    warning_dialog = app_module.SessionDialog("sync", window)
+    warning_dialog = app_module.SessionDialog("sync", window, settings_file=_app_settings_path())
     assert warning_dialog.ignore_store_warning
     warning_dialog.close()
 
@@ -3010,7 +3122,7 @@ def test_apply_snapshot_updates_optional_diagnostics_and_missing_version(window,
     window.diagnostics_view = object()
     window.pages.setCurrentIndex(7)
     monkeypatch.setattr(window, "update_diagnostics", lambda snapshot: observed.append(snapshot))
-    snapshot = app_module.Snapshot(binary=window.client.binary)
+    snapshot = _app_Snapshot(binary=window.client.binary)
 
     window.apply_snapshot(snapshot)
 
@@ -3020,7 +3132,7 @@ def test_apply_snapshot_updates_optional_diagnostics_and_missing_version(window,
 
 def test_existing_profile_marks_onboarding_complete(tmp_path, monkeypatch, qapp):
     import mutaui.ui.main_window as main_window_module
-    from settings import DEFAULT_SETTINGS
+    from mutaui.adapters.settings import DEFAULT_SETTINGS
 
     monkeypatch.setattr(main_window_module, "settings_path", lambda: tmp_path / "settings.json")
     monkeypatch.setattr(main_window_module.QTimer, "singleShot", lambda *_args: None)
@@ -3099,7 +3211,7 @@ def test_public_forwarding_listener_requires_explicit_confirmation(
 
 
 def test_connection_profile_manager_filters_and_session_wizard_applies_profile(tmp_path, window):
-    store = app_module.ConnectionProfileStore(tmp_path / "connection-profiles.json")
+    store = _app_ConnectionProfileStore(tmp_path / "connection-profiles.json")
     work = store.create(
         "Python service",
         "C:/source",
@@ -3115,11 +3227,11 @@ def test_connection_profile_manager_filters_and_session_wizard_applies_profile(t
     )
     store.create("Forward profile", "tcp:localhost:8000", "tcp:localhost:80", kind="forward")
 
-    manager = app_module.ConnectionProfilesDialog(window, store)
+    manager = _app_ConnectionProfilesDialog(window, store)
     assert manager.table.rowCount() == 2
     manager.search_input.setText("python")
     assert manager.table.rowCount() == 1
-    assert manager.table.item(0, 0).data(app_module.Qt.ItemDataRole.UserRole).id == work.id
+    assert manager.table.item(0, 0).data(_app_Qt.ItemDataRole.UserRole).id == work.id
     manager.close()
 
     wizard = app_module.SessionDialog("sync", window, saved_profiles=(work,))
@@ -3149,7 +3261,7 @@ def test_sync_connection_profile_maps_supported_watch_defaults(
     defaults = {"watch.mode": watch}
     if interval is not None:
         defaults["watch.pollingInterval"] = interval
-    profile = app_module.ConnectionProfile(
+    profile = _app_ConnectionProfile(
         id="profile-id",
         name="Profile",
         kind="sync",
@@ -3166,7 +3278,7 @@ def test_sync_connection_profile_maps_supported_watch_defaults(
 
 
 def test_sync_connection_profile_ignores_malformed_optional_defaults(window):
-    profile = app_module.ConnectionProfile(
+    profile = _app_ConnectionProfile(
         id="malformed-profile-id",
         name="Profile",
         kind="sync",
@@ -3200,7 +3312,7 @@ def test_sync_connection_profile_ignores_malformed_optional_defaults(window):
 def test_sync_connection_profile_applies_valid_defaults_and_skips_missing_profile_choice(
     window, monkeypatch
 ):
-    profile = app_module.ConnectionProfile(
+    profile = _app_ConnectionProfile(
         id="valid-profile-id",
         name="Profile",
         kind="sync",
@@ -3227,7 +3339,7 @@ def test_sync_connection_profile_applies_valid_defaults_and_skips_missing_profil
 
 def test_session_wizard_browse_alpha_applies_selected_directory(window, monkeypatch, tmp_path):
     selected = str(tmp_path / "new-source")
-    monkeypatch.setattr(app_module.QFileDialog, "getExistingDirectory", lambda *_args: selected)
+    monkeypatch.setattr(_app_QFileDialog, "getExistingDirectory", lambda *_args: selected)
     wizard = app_module.SessionDialog("sync", window)
 
     wizard.browse_alpha()
@@ -3238,7 +3350,7 @@ def test_session_wizard_browse_alpha_applies_selected_directory(window, monkeypa
 
 
 def test_forward_connection_profile_does_not_apply_sync_defaults(tmp_path, window):
-    profile = app_module.ConnectionProfile(
+    profile = _app_ConnectionProfile(
         id="forward-profile-id",
         name="Forward",
         kind="forward",
@@ -3262,7 +3374,7 @@ def test_session_wizard_ignores_missing_or_malformed_selected_profile(window):
 
     wizard.connection_profile = None
     wizard.apply_connection_profile()
-    wizard.connection_profile = app_module.QComboBox()
+    wizard.connection_profile = _app_QComboBox()
     wizard.connection_profile.addItem("Malformed", {"name": "not a profile"})
     wizard.connection_profile.setCurrentIndex(0)
     wizard.apply_connection_profile()
@@ -3272,25 +3384,25 @@ def test_session_wizard_ignores_missing_or_malformed_selected_profile(window):
 
 
 def test_connection_profile_manager_creates_and_selects_profile(window, monkeypatch, tmp_path):
-    store = app_module.ConnectionProfileStore(tmp_path / "profiles.json")
-    manager = app_module.ConnectionProfilesDialog(window, store)
+    store = _app_ConnectionProfileStore(tmp_path / "profiles.json")
+    manager = _app_ConnectionProfilesDialog(window, store)
 
     def accept(dialog):
-        name, endpoint_a, endpoint_b, tags = dialog.findChildren(app_module.QLineEdit)
+        name, endpoint_a, endpoint_b, tags = dialog.findChildren(_app_QLineEdit)
         name.setText("Created profile")
         endpoint_a.setText("./alpha")
         endpoint_b.setText("./beta")
         tags.setText("work, python")
-        dialog.findChild(app_module.QPlainTextEdit).setPlainText('{"mode":"two-way-safe"}')
-        dialog.findChild(app_module.QComboBox).setCurrentIndex(0)
-        return app_module.QDialog.DialogCode.Accepted
+        dialog.findChild(_app_QPlainTextEdit).setPlainText('{"mode":"two-way-safe"}')
+        dialog.findChild(_app_QComboBox).setCurrentIndex(0)
+        return _app_QDialog.DialogCode.Accepted
 
-    monkeypatch.setattr(app_module.QDialog, "exec", accept)
+    monkeypatch.setattr(_app_QDialog, "exec", accept)
 
     manager.new_profile()
 
     assert manager.table.rowCount() == 1
-    created = manager.table.item(0, 0).data(app_module.Qt.ItemDataRole.UserRole)
+    created = manager.table.item(0, 0).data(_app_Qt.ItemDataRole.UserRole)
     assert created.name == "Created profile"
     assert created.tags == ("work", "python")
     assert manager.table.selectionModel().hasSelection()
@@ -3301,19 +3413,19 @@ def test_connection_profile_manager_creates_and_selects_profile(window, monkeypa
 def test_connection_profile_manager_rejects_invalid_defaults(
     window, monkeypatch, tmp_path, raw_defaults
 ):
-    store = app_module.ConnectionProfileStore(tmp_path / "profiles.json")
-    manager = app_module.ConnectionProfilesDialog(window, store)
+    store = _app_ConnectionProfileStore(tmp_path / "profiles.json")
+    manager = _app_ConnectionProfilesDialog(window, store)
     warnings = []
 
     def accept_invalid(dialog):
-        name, endpoint_a, endpoint_b, _tags = dialog.findChildren(app_module.QLineEdit)
+        name, endpoint_a, endpoint_b, _tags = dialog.findChildren(_app_QLineEdit)
         name.setText("Invalid profile")
         endpoint_a.setText("./alpha")
         endpoint_b.setText("./beta")
-        dialog.findChild(app_module.QPlainTextEdit).setPlainText(raw_defaults)
-        return app_module.QDialog.DialogCode.Accepted
+        dialog.findChild(_app_QPlainTextEdit).setPlainText(raw_defaults)
+        return _app_QDialog.DialogCode.Accepted
 
-    monkeypatch.setattr(app_module.QDialog, "exec", accept_invalid)
+    monkeypatch.setattr(_app_QDialog, "exec", accept_invalid)
     monkeypatch.setattr(QMessageBox, "warning", lambda *args: warnings.append(args[2]))
 
     manager.new_profile()
@@ -3401,6 +3513,57 @@ def test_open_group_session_ignores_empty_group_row():
     app_module.MainWindow.open_group_session(fake, "sync", 0)
 
     assert events == []
+
+
+@pytest.mark.parametrize("match_by", ["identifier", "user_role", "missing"])
+def test_open_group_session_finds_or_reports_plain_table_row(monkeypatch, match_by):
+    identifier = "exact-forward-id"
+    events = []
+
+    class GroupItem:
+        def data(self, _role):
+            return identifier
+
+    class SessionItem:
+        def __init__(self):
+            self.identifier = identifier if match_by == "identifier" else "another-session"
+
+        def data(self, _role):
+            return identifier if match_by == "user_role" else "another-session"
+
+    class Listing:
+        def item(self, _row, _column):
+            return GroupItem()
+
+    class Table:
+        def model(self):
+            return None
+
+        def rowCount(self):
+            return 2
+
+        def item(self, row, _column):
+            return None if row == 0 else SessionItem()
+
+        def selectRow(self, row):
+            events.append(("select", row))
+
+    fake = SimpleNamespace(
+        server_sync_table=Listing(),
+        server_forward_table=Listing(),
+        forward_table=Table(),
+        set_page=lambda page: events.append(("page", page)),
+        forward_search=SimpleNamespace(clear=lambda: None),
+        forward_state_filter=SimpleNamespace(setCurrentIndex=lambda _index: None),
+        forward_favorites_only=SimpleNamespace(setChecked=lambda _checked: None),
+    )
+    messages = []
+    monkeypatch.setattr(_app_QMessageBox, "information", lambda *_args: messages.append(_args[-1]))
+
+    app_module.MainWindow.open_group_session(fake, "forward", 0)
+
+    assert (("select", 1) in events) is (match_by != "missing")
+    assert len(messages) == (1 if match_by == "missing" else 0)
 
 
 def test_session_dialog_sync_endpoint_validation_matrix(window):
@@ -3492,9 +3655,9 @@ def test_sync_startup_toggle_ignores_unavailable_targets(
     )
     questions = []
     monkeypatch.setattr(
-        app_module.QMessageBox,
+        _app_QMessageBox,
         "question",
-        lambda *args: questions.append(args) or app_module.QMessageBox.StandardButton.No,
+        lambda *args: questions.append(args) or _app_QMessageBox.StandardButton.No,
     )
 
     app_module.MainWindow.toggle_sync_startup(controller)
@@ -3536,11 +3699,11 @@ def test_sync_startup_toggle_confirms_native_lifecycle_semantics(
         run_command=lambda *args, **kwargs: calls.append((args, kwargs)),
     )
     response = {
-        "Yes": app_module.QMessageBox.StandardButton.Yes,
-        "No": app_module.QMessageBox.StandardButton.No,
-        None: app_module.QMessageBox.StandardButton.No,
+        "Yes": _app_QMessageBox.StandardButton.Yes,
+        "No": _app_QMessageBox.StandardButton.No,
+        None: _app_QMessageBox.StandardButton.No,
     }[answer]
-    monkeypatch.setattr(app_module.QMessageBox, "question", lambda *_args: response)
+    monkeypatch.setattr(_app_QMessageBox, "question", lambda *_args: response)
 
     app_module.MainWindow.toggle_sync_startup(controller)
 
@@ -3556,12 +3719,12 @@ def test_ignore_import_is_cancel_safe_and_merges_previewed_rules(window, tmp_pat
     path.write_bytes(b"ignored/\n")
     wizard = app_module.SessionDialog("sync", window, executable="mutagen")
     wizard.ignore.setPlainText("cache/\nexisting/")
-    monkeypatch.setattr(app_module.QFileDialog, "getOpenFileName", lambda *_args: ("", ""))
+    monkeypatch.setattr(_app_QFileDialog, "getOpenFileName", lambda *_args: ("", ""))
     wizard.import_ignore_file()
     assert wizard.ignore.toPlainText() == "cache/\nexisting/"
 
     monkeypatch.setattr(
-        app_module.QFileDialog,
+        _app_QFileDialog,
         "getOpenFileName",
         lambda *_args: (str(path), ""),
     )
@@ -3577,7 +3740,7 @@ def test_ignore_import_is_cancel_safe_and_merges_previewed_rules(window, tmp_pat
             self.preview = preview
 
         def exec(self):
-            return app_module.QDialog.DialogCode.Accepted
+            return _app_QDialog.DialogCode.Accepted
 
         def selected_patterns(self):
             return ["existing/", "new/", "!new/keep"]
@@ -3598,12 +3761,12 @@ def test_ignore_import_reports_oversized_source_and_cancelled_conversion(
     wizard = app_module.SessionDialog("sync", window, executable="mutagen")
     warnings = []
     monkeypatch.setattr(
-        app_module.QFileDialog,
+        _app_QFileDialog,
         "getOpenFileName",
         lambda *_args: (str(path), ""),
     )
     monkeypatch.setattr(
-        app_module.QMessageBox,
+        _app_QMessageBox,
         "warning",
         lambda *_args: warnings.append(_args[2]),
     )
@@ -3622,7 +3785,7 @@ def test_ignore_import_reports_oversized_source_and_cancelled_conversion(
             pass
 
         def exec(self):
-            return app_module.QDialog.DialogCode.Rejected
+            return _app_QDialog.DialogCode.Rejected
 
     monkeypatch.setattr(session_dialog_module, "IgnoreConversionDialog", RejectedPreview)
     wizard.ignore.setPlainText("existing/")
@@ -3633,7 +3796,7 @@ def test_ignore_import_reports_oversized_source_and_cancelled_conversion(
 
 def test_explain_ignore_dialog_cancel_does_not_read_configuration(window, monkeypatch):
     wizard = app_module.SessionDialog("sync", window, executable="mutagen")
-    monkeypatch.setattr(app_module.QInputDialog, "getText", lambda *_args: ("", False))
+    monkeypatch.setattr(_app_QInputDialog, "getText", lambda *_args: ("", False))
     monkeypatch.setattr(
         session_dialog_module,
         "load_effective_sync_configuration",
@@ -3665,7 +3828,7 @@ def test_explain_ignore_respects_known_global_and_session_provenance(
     wizard = app_module.SessionDialog("sync", window, executable="mutagen")
     wizard.ignore.setPlainText("local/")
     monkeypatch.setattr(
-        app_module.QInputDialog,
+        _app_QInputDialog,
         "getText",
         lambda *_args: ("build/cache", True),
     )
@@ -3709,7 +3872,7 @@ def test_explain_ignore_respects_known_global_and_session_provenance(
     )
     messages = []
     monkeypatch.setattr(
-        app_module.QMessageBox,
+        _app_QMessageBox,
         "information",
         lambda *args: messages.append(args[2]),
     )
@@ -3730,7 +3893,7 @@ def test_explain_ignore_respects_known_global_and_session_provenance(
 
 def test_explain_ignore_shows_warning_when_effective_configuration_is_invalid(window, monkeypatch):
     wizard = app_module.SessionDialog("sync", window, executable="mutagen")
-    monkeypatch.setattr(app_module.QInputDialog, "getText", lambda *_args: ("build", True))
+    monkeypatch.setattr(_app_QInputDialog, "getText", lambda *_args: ("build", True))
     invalid = SimpleNamespace(valid=False, error="invalid yaml")
     valid = SimpleNamespace(valid=True, error="", as_mapping=lambda: {}, origin_for=lambda _key: "")
     previews = iter([invalid, valid])
@@ -3741,7 +3904,7 @@ def test_explain_ignore_shows_warning_when_effective_configuration_is_invalid(wi
     )
     warnings = []
     monkeypatch.setattr(
-        app_module.QMessageBox,
+        _app_QMessageBox,
         "warning",
         lambda *args: warnings.append(args[2]),
     )
@@ -3770,7 +3933,7 @@ def test_effective_session_preview_explains_empty_configuration(window, monkeypa
     monkeypatch.setattr(session_dialog_module, loader, load)
     messages = []
     monkeypatch.setattr(
-        app_module.QMessageBox,
+        _app_QMessageBox,
         "information",
         lambda *args: messages.append(args[2]),
     )
@@ -3799,12 +3962,12 @@ def test_effective_session_preview_warns_when_native_configuration_is_invalid(wi
     )
     warnings = []
     monkeypatch.setattr(
-        app_module.QMessageBox,
+        _app_QMessageBox,
         "warning",
         lambda *args: warnings.append(args[2]),
     )
     monkeypatch.setattr(
-        app_module.QMessageBox,
+        _app_QMessageBox,
         "information",
         lambda *_args: pytest.fail("invalid preview must not show values"),
     )
@@ -3842,7 +4005,9 @@ def test_invalid_binary_does_not_save_settings(window, monkeypatch):
     warnings = []
     writes = []
     monkeypatch.setattr(QMessageBox, "warning", lambda *args: warnings.append(args[1]))
-    monkeypatch.setattr(app_module, "write_settings", lambda value: writes.append(value))
+    monkeypatch.setattr(
+        settings_bundle_controller_module, "write_settings", lambda value: writes.append(value)
+    )
     window.binary_edit.setText("missing-mutagen.exe")
 
     window.save_settings()
@@ -3856,7 +4021,7 @@ def test_failed_daemon_refresh_retains_last_successful_sessions(window):
     previous.daemon = True
     window.demo = False
 
-    window.apply_snapshot(app_module.Snapshot(binary=previous.binary, error="daemon stopped"))
+    window.apply_snapshot(_app_Snapshot(binary=previous.binary, error="daemon stopped"))
 
     assert window.snapshot.sync == previous.sync
     assert window.snapshot.forward == previous.forward
@@ -3883,7 +4048,7 @@ def test_refresh_ignores_result_from_obsolete_generation(window, monkeypatch):
     before = window.snapshot
     window._refresh_generation += 1
 
-    callbacks["result"](app_module.Snapshot(binary=window.client.binary, daemon=True))
+    callbacks["result"](_app_Snapshot(binary=window.client.binary, daemon=True))
 
     assert window.snapshot is before
 
@@ -3892,7 +4057,7 @@ def test_apply_snapshot_ignores_explicit_stale_generation(window):
     before = window.snapshot
     window._refresh_generation = 4
 
-    window.apply_snapshot(app_module.Snapshot(binary="new"), generation=3)
+    window.apply_snapshot(_app_Snapshot(binary="new"), generation=3)
 
     assert window.snapshot is before
 
@@ -3909,14 +4074,14 @@ def test_apply_snapshot_marks_offline_and_partial_sessions_without_dropping_know
     previous.sync_observed_at = datetime.now().astimezone()
     previous.forward_observed_at = datetime.now().astimezone()
 
-    offline = app_module.Snapshot(binary=previous.binary)
+    offline = _app_Snapshot(binary=previous.binary)
     window.apply_snapshot(offline)
     assert window.snapshot.sync == previous.sync
     assert window.snapshot.forward == previous.forward
     assert window.snapshot.sessions_stale
     assert "showing last successful sessions" in window.updated.text().lower()
 
-    partial = app_module.Snapshot(
+    partial = _app_Snapshot(
         binary=previous.binary,
         daemon=True,
         sessions_stale=True,
@@ -3934,9 +4099,9 @@ def test_apply_snapshot_marks_offline_and_partial_sessions_without_dropping_know
 
 def test_apply_snapshot_refreshes_version_cache_on_expiry(window, monkeypatch):
     window.demo = False
-    monkeypatch.setattr(app_module.time, "monotonic", lambda: 1000.0)
+    monkeypatch.setattr(_app_time, "monotonic", lambda: 1000.0)
     window._version_cache = ("0.17.0", 100.0, window.snapshot.binary)
-    snapshot = app_module.Snapshot(
+    snapshot = _app_Snapshot(
         binary=window.snapshot.binary,
         daemon=False,
         version="0.18.1",
@@ -3955,7 +4120,7 @@ def test_apply_snapshot_fresh_daemon_updates_status_and_traffic(window, monkeypa
     monkeypatch.setattr(window, "check_alerts", lambda snapshot: alerts.append(snapshot))
     monkeypatch.setattr(window.traffic_meter, "update", lambda rows: (12.0, 8.0))
     monkeypatch.setattr(window.poll_backoff, "observe", lambda alive: samples.append(alive))
-    snapshot = app_module.Snapshot(
+    snapshot = _app_Snapshot(
         binary=window.snapshot.binary,
         daemon=True,
         sessions_stale=False,
@@ -3981,7 +4146,7 @@ def test_apply_snapshot_clears_previous_partial_status_notice(window, monkeypatc
     logged = []
     monkeypatch.setattr(window, "add_log", logged.append)
 
-    partial = app_module.Snapshot(
+    partial = _app_Snapshot(
         binary=window.snapshot.binary,
         daemon=True,
         sync_status="incomplete",
@@ -3991,7 +4156,7 @@ def test_apply_snapshot_clears_previous_partial_status_notice(window, monkeypatc
     assert window._last_snapshot_notice == "temporary list failure"
     assert logged == ["temporary list failure"]
 
-    window.apply_snapshot(app_module.Snapshot(binary=window.snapshot.binary, daemon=True))
+    window.apply_snapshot(_app_Snapshot(binary=window.snapshot.binary, daemon=True))
 
     assert window._last_snapshot_notice == ""
     assert logged == ["temporary list failure"]
@@ -4000,7 +4165,7 @@ def test_apply_snapshot_clears_previous_partial_status_notice(window, monkeypatc
 def test_apply_snapshot_offline_without_previous_sessions_shows_retry(window, monkeypatch):
     window.demo = False
     monkeypatch.setattr(window.poll_backoff, "remaining", lambda: 4.0)
-    snapshot = app_module.Snapshot(binary="", daemon=False, sessions_stale=False)
+    snapshot = _app_Snapshot(binary="", daemon=False, sessions_stale=False)
 
     window.apply_snapshot(snapshot)
 
@@ -4083,7 +4248,7 @@ def test_terminate_requires_typed_second_confirmation(window, monkeypatch):
     window.demo = False
     window.snapshot.sync = [{"identifier": "sync-1", "paused": False}]
     monkeypatch.setattr(QMessageBox, "question", lambda *args: QMessageBox.StandardButton.Yes)
-    monkeypatch.setattr(app_module.QInputDialog, "getText", lambda *args: ("terminate", True))
+    monkeypatch.setattr(_app_QInputDialog, "getText", lambda *args: ("terminate", True))
     submissions = []
     monkeypatch.setattr(window, "submit", lambda *args, **kwargs: submissions.append(args))
 
@@ -4125,7 +4290,7 @@ def test_bulk_pause_submits_only_explicit_unique_ids(window, monkeypatch):
     assert calls[0][:3] == ("sync", "pause", ["sync-1"])
     assert calls[0][3]["operator_consent"] is True
     assert calls[0][3]["expected_preflight_fingerprint"] == (
-        app_module.session_preflight_fingerprint([window.snapshot.sync[0]])
+        _app_session_preflight_fingerprint([window.snapshot.sync[0]])
     )
     assert calls[-1] == ("refresh", {"force": True})
     assert window.pending_action is False
@@ -4234,7 +4399,7 @@ def test_daemon_stop_requires_successful_preview_and_typed_confirmation(
             else QMessageBox.StandardButton.No
         ),
     )
-    monkeypatch.setattr(app_module.QInputDialog, "getText", lambda *_args: ("STOP", False))
+    monkeypatch.setattr(_app_QInputDialog, "getText", lambda *_args: ("STOP", False))
     monkeypatch.setattr(window, "submit", lambda *args, **kwargs: submissions.append(args))
 
     window.run_command("daemon", "stop")
@@ -4292,7 +4457,7 @@ def test_daemon_actions_use_preview_and_required_confirmation(
         lambda *_args: previews.append(_args[2]) or QMessageBox.StandardButton.Yes,
     )
     monkeypatch.setattr(
-        app_module.QInputDialog,
+        _app_QInputDialog,
         "getText",
         lambda *_args: (
             ("STOP", True)
@@ -4308,7 +4473,7 @@ def test_daemon_actions_use_preview_and_required_confirmation(
             on_done()
 
     monkeypatch.setattr(window, "submit", submit)
-    monkeypatch.setattr(app_module.QTimer, "singleShot", lambda *_args: None)
+    monkeypatch.setattr(_app_QTimer, "singleShot", lambda *_args: None)
     window.run_command("daemon", action)
 
     assert f"mutagen daemon {action}" in previews[0]
@@ -4386,7 +4551,7 @@ def test_create_obeys_daemon_registration_confirmation(window, monkeypatch, regi
             on_done()
 
     monkeypatch.setattr(window, "submit", submit)
-    monkeypatch.setattr(app_module.QTimer, "singleShot", lambda *_args: None)
+    monkeypatch.setattr(_app_QTimer, "singleShot", lambda *_args: None)
 
     window.run_command("sync", "create", options=["/alpha", "/beta"], register_before=True)
 
@@ -4460,7 +4625,7 @@ def test_create_session_warns_and_ignores_invalid_saved_profiles(window, monkeyp
             captured.append(kwargs["saved_profiles"])
 
         def exec(self):
-            return app_module.QDialog.DialogCode.Rejected
+            return _app_QDialog.DialogCode.Rejected
 
     monkeypatch.setattr(command_controller_module, "SessionDialog", Wizard)
 
@@ -4490,9 +4655,7 @@ def test_create_session_runs_only_an_accepted_validated_wizard(window, monkeypat
 
         def exec(self):
             return (
-                app_module.QDialog.DialogCode.Accepted
-                if accepted
-                else app_module.QDialog.DialogCode.Rejected
+                _app_QDialog.DialogCode.Accepted if accepted else _app_QDialog.DialogCode.Rejected
             )
 
         def arguments(self):
@@ -4505,6 +4668,7 @@ def test_create_session_runs_only_an_accepted_validated_wizard(window, monkeypat
 
     assert captured["kind"] == "sync"
     assert captured["saved_profiles"] == ()
+    assert captured["settings_file"] == command_controller_module.settings_path()
     assert len(calls) == int(accepted)
     if accepted:
         assert calls == [
@@ -4543,14 +4707,14 @@ def test_single_mutation_passes_confirmed_snapshot_to_planned_client(window, mon
             on_done()
 
     monkeypatch.setattr(window, "submit", run_worker)
-    monkeypatch.setattr(app_module.QTimer, "singleShot", lambda *_args: None)
+    monkeypatch.setattr(_app_QTimer, "singleShot", lambda *_args: None)
 
     window.run_command("sync", "pause", target="sync-exact-8")
 
     assert calls[0][0] == ("sync", "pause", "sync-exact-8", None)
     assert calls[0][1]["operator_consent"] is True
     assert calls[0][1]["expected_preflight_fingerprint"] == (
-        app_module.session_preflight_fingerprint([native_row])
+        _app_session_preflight_fingerprint([native_row])
     )
     assert window.pending_action is False
 
@@ -4608,7 +4772,7 @@ def test_create_action_uses_action_plan_and_explicit_preview(window, monkeypatch
             on_done()
 
     monkeypatch.setattr(window, "submit", run_worker)
-    monkeypatch.setattr(app_module.QTimer, "singleShot", lambda *_args: None)
+    monkeypatch.setattr(_app_QTimer, "singleShot", lambda *_args: None)
 
     window.run_command("sync", "create", options=options)
 
@@ -4645,7 +4809,7 @@ def test_replica_create_requires_backup_choice_and_typed_plan_phrase(window, mon
         lambda *args: prompts.append(args[2]) or QMessageBox.StandardButton.Yes,
     )
     monkeypatch.setattr(
-        app_module.QInputDialog,
+        _app_QInputDialog,
         "getText",
         lambda *args: typed_prompts.append(args[2]) or (expected, True),
     )
@@ -4675,7 +4839,7 @@ def test_replica_create_requires_backup_choice_and_typed_plan_phrase(window, mon
             on_done() if on_done else None,
         ),
     )
-    monkeypatch.setattr(app_module.QTimer, "singleShot", lambda *_args: None)
+    monkeypatch.setattr(_app_QTimer, "singleShot", lambda *_args: None)
 
     window.run_command("sync", "create", options=options, backup_choice=backup_choice)
 
@@ -4735,7 +4899,7 @@ def test_replica_create_cancellation_never_executes(
     monkeypatch.setattr(QMessageBox, "question", lambda *_args: confirmation)
     typed_prompts = []
     monkeypatch.setattr(
-        app_module.QInputDialog,
+        _app_QInputDialog,
         "getText",
         lambda *_args: typed_prompts.append(True) or ("", False),
     )
@@ -4870,18 +5034,18 @@ def test_refresh_builds_snapshot_for_cli_failures_and_version_cache(
 
         def list_sessions(self, kind):
             if stage == "sync_error" and kind == "sync":
-                raise app_module.MutagenError("sync unavailable")
+                raise _app_MutagenError("sync unavailable")
             if stage == "forward_error" and kind == "forward":
-                raise app_module.MutagenError("forward unavailable")
+                raise _app_MutagenError("forward unavailable")
             return [{"identifier": kind}]
 
         def get_version(self):
             if stage == "version_error":
-                raise app_module.MutagenError("version unavailable")
+                raise _app_MutagenError("version unavailable")
             return "3.2.1\nextra"
 
     binary = "" if stage == "missing_binary" else "mutagen.exe"
-    cache_time = app_module.time.monotonic()
+    cache_time = _app_time.monotonic()
     if stage == "version_error":
         cache_time -= 601
     cached_version = "cached 3.2.1" if stage in {"cached_version", "version_error"} else ""
@@ -4916,14 +5080,12 @@ def test_refresh_builds_snapshot_for_cli_failures_and_version_cache(
 
 
 def test_settings_recovery_warning_does_not_claim_safe_defaults(window, monkeypatch):
-    monkeypatch.setattr(app_module, "active_language", lambda: "en")
+    monkeypatch.setattr(preferences_module, "active_language", lambda: "en")
 
-    recovered = app_module.settings_warning_message(
+    recovered = _app_settings_warning_message(
         ("Settings restored from the last valid settings backup.",)
     )
-    invalid = app_module.settings_warning_message(
-        ("Settings file is unreadable; safe defaults loaded.",)
-    )
+    invalid = _app_settings_warning_message(("Settings file is unreadable; safe defaults loaded.",))
 
     assert recovered == "Settings were restored from the last valid backup. Review Settings."
     assert "Safe defaults are active" in invalid
@@ -4932,7 +5094,7 @@ def test_settings_recovery_warning_does_not_claim_safe_defaults(window, monkeypa
 def test_settings_recovery_warning_is_czech_when_czech_is_active(window, monkeypatch):
     monkeypatch.setattr(formatters_module, "active_language", lambda: "cs")
 
-    warning = app_module.settings_warning_message(
+    warning = _app_settings_warning_message(
         ("Settings restored from the last valid settings backup.",)
     )
 
@@ -4942,11 +5104,10 @@ def test_settings_recovery_warning_is_czech_when_czech_is_active(window, monkeyp
 def test_mainwindow_reports_recovered_settings_on_startup(tmp_path, monkeypatch, qapp):
     from mutaui.adapters.settings import DEFAULT_SETTINGS, write_settings
 
-    monkeypatch.setattr(app_module.QTimer, "singleShot", lambda *_args: None)
+    monkeypatch.setattr(_app_QTimer, "singleShot", lambda *_args: None)
     path = tmp_path / "settings.json"
     write_settings(path, {**DEFAULT_SETTINGS, "theme": "dark"})
     path.write_bytes(b"{")
-    monkeypatch.setattr(app_module, "settings_path", lambda: path)
     monkeypatch.setattr(formatters_module, "settings_path", lambda: path)
 
     recovered_window = app_module.MainWindow(demo=True)
@@ -4961,7 +5122,7 @@ def test_mainwindow_reports_recovered_settings_on_startup(tmp_path, monkeypatch,
         recovered_window._allow_exit = True
         recovered_window.close()
         recovered_window.history.close()
-        app_module.QThreadPool.globalInstance().waitForDone(5000)
+        _app_QThreadPool.globalInstance().waitForDone(5000)
         qapp.processEvents()
         recovered_window.deleteLater()
         qapp.processEvents()
@@ -4975,7 +5136,7 @@ def test_slow_refresh_coalesces_periodic_and_forced_requests(window, monkeypatch
     window.pending_action = False
     window.pending_poll = False
     window._refresh_again = False
-    window._version_cache = ("3.2.1", app_module.time.monotonic(), "mutagen.exe")
+    window._version_cache = ("3.2.1", _app_time.monotonic(), "mutagen.exe")
     window.poll_backoff.can_retry = lambda force=False: True
     monkeypatch.setattr(
         window,
@@ -5043,7 +5204,7 @@ def test_blocked_cli_refresh_never_overlaps_and_forces_one_retry(window, monkeyp
 
     window.demo = False
     window.client = SimpleNamespace(binary="mutagen.exe")
-    window._version_cache = ("3.2.1", app_module.time.monotonic(), "mutagen.exe")
+    window._version_cache = ("3.2.1", _app_time.monotonic(), "mutagen.exe")
     window.poll_backoff.can_retry = lambda force=False: True
     monkeypatch.setattr(snapshot_controller_module, "MutagenClient", SlowClient)
     monkeypatch.setattr(
@@ -5060,10 +5221,10 @@ def test_blocked_cli_refresh_never_overlaps_and_forces_one_retry(window, monkeyp
     assert peak_calls == 1
 
     release.set()
-    deadline = app_module.time.monotonic() + 5
-    while window.pending_poll and app_module.time.monotonic() < deadline:
+    deadline = _app_time.monotonic() + 5
+    while window.pending_poll and _app_time.monotonic() < deadline:
         QApplication.processEvents()
-        app_module.time.sleep(0.005)
+        _app_time.sleep(0.005)
     QApplication.processEvents()
 
     assert window.pending_poll is False
@@ -5074,7 +5235,7 @@ def test_blocked_cli_refresh_never_overlaps_and_forces_one_retry(window, monkeyp
 def test_close_event_keeps_window_open_during_command(qapp, monkeypatch):
     messages = []
     monkeypatch.setattr(
-        app_module.QMessageBox,
+        _app_QMessageBox,
         "information",
         lambda _parent, _title, message: messages.append(message),
     )
@@ -5092,7 +5253,7 @@ def test_close_event_keeps_window_open_during_command(qapp, monkeypatch):
 
 def test_close_event_hides_to_tray_when_enabled(qapp, monkeypatch):
     hidden = []
-    monkeypatch.setattr(app_module.QSystemTrayIcon, "isSystemTrayAvailable", lambda: True)
+    monkeypatch.setattr(_app_QSystemTrayIcon, "isSystemTrayAvailable", lambda: True)
     event = SimpleNamespace(ignored=False, ignore=lambda: setattr(event, "ignored", True))
     fake_window = SimpleNamespace(
         pending_action=False,
@@ -5152,12 +5313,12 @@ def test_close_event_waits_for_workers_then_closes_history(qapp, monkeypatch):
     recorder_calls = []
     fake_window.recorder = SimpleNamespace(close=lambda timeout: recorder_calls.append(timeout))
     fake_window.history = SimpleNamespace(
-        close=lambda: (_ for _ in ()).throw(app_module.sqlite3.Error("closed"))
+        close=lambda: (_ for _ in ()).throw(_app_sqlite3.Error("closed"))
     )
     fake_window._shutdown_pending = True
     app_quit = []
     monkeypatch.setattr(
-        app_module.QApplication,
+        _app_QApplication,
         "instance",
         lambda: SimpleNamespace(quit=lambda: app_quit.append(True)),
     )
@@ -5187,7 +5348,9 @@ def test_new_current_session_routes_only_sync_and_forward_pages(page, expected_k
 @pytest.mark.parametrize("session", [None, {}])
 def test_toggle_favorite_ignores_missing_selection_or_identifier(monkeypatch, session):
     writes = []
-    monkeypatch.setattr(app_module, "write_settings", lambda conf: writes.append(conf))
+    monkeypatch.setattr(
+        settings_bundle_controller_module, "write_settings", lambda conf: writes.append(conf)
+    )
     fake_window = SimpleNamespace(selected_session=lambda _kind: session)
 
     app_module.MainWindow.toggle_favorite(fake_window, "sync")
@@ -5259,7 +5422,7 @@ def test_copy_session_id_copies_only_a_selected_session(monkeypatch):
     copied = []
     logs = []
     monkeypatch.setattr(
-        app_module.QApplication,
+        _app_QApplication,
         "clipboard",
         lambda: SimpleNamespace(setText=copied.append),
     )
@@ -5286,14 +5449,14 @@ def test_export_session_json_handles_cancel_success_and_write_failure(monkeypatc
         add_log=logs.append,
         report_error=errors.append,
     )
-    monkeypatch.setattr(app_module.QFileDialog, "getSaveFileName", lambda *_args: ("", ""))
+    monkeypatch.setattr(_app_QFileDialog, "getSaveFileName", lambda *_args: ("", ""))
 
     app_module.MainWindow.export_session_json(fake_window, "sync")
     assert logs == []
 
     destination = tmp_path / "session.json"
     monkeypatch.setattr(
-        app_module.QFileDialog,
+        _app_QFileDialog,
         "getSaveFileName",
         lambda *_args: (str(destination), "JSON (*.json)"),
     )
@@ -5305,7 +5468,7 @@ def test_export_session_json_handles_cancel_success_and_write_failure(monkeypatc
     assert logs == ["Session JSON export complete"]
 
     monkeypatch.setattr(
-        app_module.Path,
+        _app_Path,
         "write_text",
         lambda *_args, **_kwargs: (_ for _ in ()).throw(OSError("read-only")),
     )
@@ -5462,7 +5625,7 @@ def test_open_session_requires_one_exact_latest_snapshot_match(monkeypatch):
     messages = []
     events = []
     monkeypatch.setattr(
-        app_module.QMessageBox,
+        _app_QMessageBox,
         "information",
         lambda _parent, _title, message: messages.append(message),
     )
@@ -5491,8 +5654,8 @@ def test_open_session_requires_one_exact_latest_snapshot_match(monkeypatch):
             forward=({"identifier": "forward-1"},),
             daemon=True,
             sessions_stale=False,
-            sync_observed_at=datetime.now(app_module.UTC),
-            forward_observed_at=datetime.now(app_module.UTC),
+            sync_observed_at=datetime.now(_app_UTC),
+            forward_observed_at=datetime.now(_app_UTC),
         ),
         set_page=lambda page: events.append(("page", page)),
         sync_table=sync_table,
@@ -5538,7 +5701,7 @@ def test_session_launch_route_waits_for_first_authoritative_snapshot(monkeypatch
     selected = []
     events = []
     monkeypatch.setattr(
-        app_module.QMessageBox,
+        _app_QMessageBox,
         "information",
         lambda _parent, _title, message: messages.append(message),
     )
@@ -5548,7 +5711,7 @@ def test_session_launch_route_waits_for_first_authoritative_snapshot(monkeypatch
         lambda _sessions, _path: ["exact-startup-id"],
     )
     monkeypatch.setattr(
-        app_module,
+        session_table_controller_module,
         "from_session_dict",
         lambda kind, raw, **_kwargs: (kind, raw["identifier"]),
     )
@@ -5605,8 +5768,8 @@ def test_session_launch_route_waits_for_first_authoritative_snapshot(monkeypatch
         forward=(),
         daemon=True,
         sessions_stale=False,
-        sync_observed_at=datetime.now(app_module.UTC),
-        forward_observed_at=datetime.now(app_module.UTC),
+        sync_observed_at=datetime.now(_app_UTC),
+        forward_observed_at=datetime.now(_app_UTC),
         error="",
     )
     app_module.MainWindow._complete_pending_launch_requests(fake_window)
@@ -5622,7 +5785,7 @@ def test_session_launch_route_waits_for_first_authoritative_snapshot(monkeypatch
 def test_pending_session_route_reports_refresh_failure_and_clears(monkeypatch):
     messages = []
     monkeypatch.setattr(
-        app_module.QMessageBox,
+        _app_QMessageBox,
         "information",
         lambda _parent, _title, message: messages.append(message),
     )
@@ -5665,7 +5828,7 @@ def test_open_folder_rejects_missing_or_ambiguous_sync_root(monkeypatch, matches
 
     messages = []
     monkeypatch.setattr(
-        app_module.QMessageBox,
+        _app_QMessageBox,
         "information",
         lambda _parent, _title, message: messages.append(message),
     )
@@ -5675,7 +5838,7 @@ def test_open_folder_rejects_missing_or_ambiguous_sync_root(monkeypatch, matches
         lambda snapshots, path: list(matches),
     )
     monkeypatch.setattr(
-        app_module,
+        session_table_controller_module,
         "from_session_dict",
         lambda kind, raw, **_kwargs: (kind, raw["identifier"]),
     )
@@ -5690,8 +5853,8 @@ def test_open_folder_rejects_missing_or_ambiguous_sync_root(monkeypatch, matches
         refresh=lambda **_kwargs: None,
         snapshot=SimpleNamespace(
             sync=({"identifier": "sync-1"}, None, {"identifier": 5}),
-            sync_observed_at=datetime.now(app_module.UTC),
-            forward_observed_at=datetime.now(app_module.UTC),
+            sync_observed_at=datetime.now(_app_UTC),
+            forward_observed_at=datetime.now(_app_UTC),
             daemon=True,
             sessions_stale=False,
         ),
@@ -5706,7 +5869,7 @@ def test_open_folder_rejects_missing_or_ambiguous_sync_root(monkeypatch, matches
 
 
 def test_update_diagnostics_handles_fresh_partial_and_stale_native_rows(window):
-    snapshot = app_module.example_snapshot()
+    snapshot = _app_example_snapshot()
     observed_at = datetime.now().astimezone()
     snapshot.binary = "mutagen"
     snapshot.daemon = True
@@ -5720,7 +5883,7 @@ def test_update_diagnostics_handles_fresh_partial_and_stale_native_rows(window):
     assert "Mutagen: mutagen" in window.diag_summary.text()
     assert "latest list command=0.25s" in window.diagnostics_view.toPlainText()
 
-    stale = app_module.Snapshot(binary="mutagen", daemon=False, error="daemon offline")
+    stale = _app_Snapshot(binary="mutagen", daemon=False, error="daemon offline")
     stale.sync = [{"identifier": "stale-session", "name": "Stale"}]
     window.update_diagnostics(stale)
     assert "CLI error: daemon offline" in window.diag_summary.text()
@@ -5733,7 +5896,7 @@ def test_update_diagnostics_auto_safe_recovery_gate(window):
     from mutaui.services.health_tracker import HealthPolicy
 
     window.health_tracker.policy = HealthPolicy(mode="auto_safe", failure_elapsed_seconds=0)
-    snapshot = app_module.example_snapshot()
+    snapshot = _app_example_snapshot()
     snapshot.binary = "mutagen"
     snapshot.daemon = True
     snapshot.sync = [
@@ -5762,7 +5925,7 @@ def test_update_diagnostics_marks_authoritative_empty_snapshot_as_healthy(window
     observed_at = datetime.now().astimezone()
     report = SimpleNamespace(authoritative=True, session_count=0, issue_count=0, issues=())
     monkeypatch.setattr(diagnostics_controller_module, "diagnose_sessions", lambda _context: report)
-    snapshot = app_module.Snapshot(
+    snapshot = _app_Snapshot(
         binary="mutagen",
         daemon=True,
         sync_observed_at=observed_at,
@@ -5802,7 +5965,7 @@ def test_update_diagnostics_compares_successive_authoritative_issue_counts(windo
     observed_at = datetime.now().astimezone()
 
     window.update_diagnostics(
-        app_module.Snapshot(
+        _app_Snapshot(
             binary="mutagen",
             daemon=True,
             sync_observed_at=observed_at,
@@ -5811,7 +5974,7 @@ def test_update_diagnostics_compares_successive_authoritative_issue_counts(windo
     )
     next_observed_at = observed_at + timedelta(seconds=1)
     window.update_diagnostics(
-        app_module.Snapshot(
+        _app_Snapshot(
             binary="mutagen",
             daemon=True,
             sync_observed_at=next_observed_at,
@@ -5827,7 +5990,7 @@ def test_update_diagnostics_keeps_empty_stale_snapshot_unknown(window, monkeypat
     report = SimpleNamespace(authoritative=False, session_count=0, issue_count=0, issues=())
     monkeypatch.setattr(diagnostics_controller_module, "diagnose_sessions", lambda _context: report)
 
-    window.update_diagnostics(app_module.Snapshot(binary="mutagen", daemon=False))
+    window.update_diagnostics(_app_Snapshot(binary="mutagen", daemon=False))
 
     assert "Trend: unavailable" in window.diagnostics_view.toPlainText()
     assert "snapshot unknown or stale" in window.diag_problem_count.text()
@@ -5835,7 +5998,7 @@ def test_update_diagnostics_keeps_empty_stale_snapshot_unknown(window, monkeypat
 
 def test_safe_diagnostics_export_redacts_machine_identifiers(tmp_path, window, monkeypatch):
     destination = tmp_path / "safe-report.json"
-    window.snapshot = app_module.Snapshot(
+    window.snapshot = _app_Snapshot(
         binary="C:/Users/private/mutagen.exe",
         daemon=True,
         sync=[
@@ -5848,7 +6011,7 @@ def test_safe_diagnostics_export_redacts_machine_identifiers(tmp_path, window, m
         ],
     )
     monkeypatch.setattr(
-        app_module.QFileDialog,
+        _app_QFileDialog,
         "getSaveFileName",
         lambda *_args: (str(destination), "JSON (*.json)"),
     )
@@ -5902,6 +6065,8 @@ def test_support_bundle_dialog_previews_export_and_defaults_sensitive_logs_off(q
     assert "monitored log lines" not in dialog.preview.toPlainText()
     dialog.include_monitored_log_lines.setChecked(True)
     assert "includes monitored log lines" in dialog.preview.toPlainText()
+    dialog.mode.setCurrentIndex(dialog.mode.findData("self_check"))
+    assert "Checks local paths" in dialog.preview.toPlainText()
 
 
 def test_support_bundle_dialog_localizes_czech_copy(qapp, monkeypatch):
@@ -5928,9 +6093,9 @@ def test_support_bundle_routes_full_snapshot_using_previewed_payload(window, mon
             captured["preview"] = kwargs["snapshot_preview"]
 
         def exec(self):
-            return app_module.QDialog.DialogCode.Accepted
+            return _app_QDialog.DialogCode.Accepted
 
-    window.snapshot = app_module.Snapshot(binary="C:/private/mutagen.exe", sync=[])
+    window.snapshot = _app_Snapshot(binary="C:/private/mutagen.exe", sync=[])
     monkeypatch.setattr(window.history, "events", lambda **_kwargs: [])
     monkeypatch.setattr(diagnostics_controller_module, "SupportBundleDialog", AcceptedFullSnapshot)
     monkeypatch.setattr(
@@ -5955,7 +6120,7 @@ def test_support_bundle_routes_local_self_check(window, monkeypatch):
             pass
 
         def exec(self):
-            return app_module.QDialog.DialogCode.Accepted
+            return _app_QDialog.DialogCode.Accepted
 
     monkeypatch.setattr(window.history, "events", lambda **_kwargs: [])
     monkeypatch.setattr(diagnostics_controller_module, "SupportBundleDialog", AcceptedSelfCheck)
@@ -5971,7 +6136,7 @@ def test_session_log_snapshot_detects_events_beyond_export_cap(window, tmp_path,
     observed = {}
 
     monkeypatch.setattr(
-        app_module.QFileDialog,
+        _app_QFileDialog,
         "getSaveFileName",
         lambda *_args, **_kwargs: (str(output), ""),
     )
@@ -6012,13 +6177,11 @@ def test_advanced_sync_settings_exposes_optional_performance_assistant(
     monkeypatch.setattr(window, "selected_session", lambda _kind: session)
     monkeypatch.setattr(window, "refresh_detail", lambda _kind: None)
     monkeypatch.setattr(window, "add_log", lambda *_args, **_kwargs: None)
-    monkeypatch.setattr(app_module, "write_settings", lambda _settings: None)
+    monkeypatch.setattr(settings_bundle_controller_module, "write_settings", lambda _settings: None)
     monkeypatch.setattr(
-        app_module.QDialog,
+        _app_QDialog,
         "exec",
-        lambda dialog: (
-            captured.setdefault("dialog", dialog) and app_module.QDialog.DialogCode.Accepted
-        ),
+        lambda dialog: captured.setdefault("dialog", dialog) and _app_QDialog.DialogCode.Accepted,
     )
 
     def run_assistant(*args, **kwargs):
@@ -6043,9 +6206,9 @@ def test_advanced_sync_settings_exposes_optional_performance_assistant(
 
 def test_full_snapshot_cancel_does_not_write_sensitive_data(tmp_path, window, monkeypatch):
     destination = tmp_path / "full-snapshot.json"
-    window.snapshot = app_module.Snapshot(binary="C:/private/mutagen.exe", sync=[])
+    window.snapshot = _app_Snapshot(binary="C:/private/mutagen.exe", sync=[])
     monkeypatch.setattr(
-        app_module.QFileDialog,
+        _app_QFileDialog,
         "getSaveFileName",
         lambda *_args: (str(destination), "JSON (*.json)"),
     )
@@ -6055,7 +6218,7 @@ def test_full_snapshot_cancel_does_not_write_sensitive_data(tmp_path, window, mo
         prompts.append(args)
         return QMessageBox.StandardButton.No
 
-    monkeypatch.setattr(app_module.QMessageBox, "question", decline)
+    monkeypatch.setattr(_app_QMessageBox, "question", decline)
 
     window.export_snapshot()
 
@@ -6069,14 +6232,12 @@ def test_session_log_snapshot_omits_raw_text_by_default(tmp_path, window, monkey
     window.history.events = lambda **_kwargs: [(10.5, "warning", "private host /srv/private")]
     window.tail_lines.extend(["ssh private.example: token-secret"])
     monkeypatch.setattr(
-        app_module.QFileDialog,
+        _app_QFileDialog,
         "getSaveFileName",
         lambda *_args: (str(destination), "JSON (*.json)"),
     )
     confirmations = []
-    monkeypatch.setattr(
-        app_module.QMessageBox, "question", lambda *args: confirmations.append(args)
-    )
+    monkeypatch.setattr(_app_QMessageBox, "question", lambda *args: confirmations.append(args))
 
     window.export_session_log_snapshot()
 
@@ -6094,7 +6255,7 @@ def test_session_log_snapshot_requires_consent_for_selected_raw_text(tmp_path, w
     destination = tmp_path / "session-logs.json"
     window.history.events = lambda **_kwargs: [(10.5, "warning", "private host /srv/private")]
     monkeypatch.setattr(
-        app_module.QFileDialog,
+        _app_QFileDialog,
         "getSaveFileName",
         lambda *_args: (str(destination), "JSON (*.json)"),
     )
@@ -6104,7 +6265,7 @@ def test_session_log_snapshot_requires_consent_for_selected_raw_text(tmp_path, w
         prompts.append(args)
         return QMessageBox.StandardButton.No
 
-    monkeypatch.setattr(app_module.QMessageBox, "question", decline)
+    monkeypatch.setattr(_app_QMessageBox, "question", decline)
 
     window.export_session_log_snapshot(include_event_messages=True)
 
@@ -6127,8 +6288,9 @@ def test_check_alerts_requires_session_and_tray_preferences(
     monkeypatch, notifications, alerts, visible, quiet, expected
 ):
     from mutaui.services import insights
+
     ticks = iter((100.0, 110.0))
-    monkeypatch.setattr(app_module.time, "monotonic", lambda: next(ticks))
+    monkeypatch.setattr(_app_time, "monotonic", lambda: next(ticks))
     monkeypatch.setattr(
         snapshot_controller_module, "quiet_hours_active", lambda *_args, **_kwargs: quiet
     )
@@ -6152,7 +6314,7 @@ def test_check_alerts_requires_session_and_tray_preferences(
         tray=Tray(),
         add_log=logs.append,
     )
-    snapshot = app_module.Snapshot(
+    snapshot = _app_Snapshot(
         daemon=True,
         sync=[{"identifier": "exact-id", "name": "Exact session"}],
     )
@@ -6188,7 +6350,7 @@ def test_grouped_session_notification_localizes_interpolated_count(monkeypatch):
         session_notification_gate=SessionNotificationGate(),
         add_log=lambda _message: None,
     )
-    snapshot = app_module.Snapshot(
+    snapshot = _app_Snapshot(
         daemon=True,
         sync=[
             {"identifier": "session-a", "name": "Alpha"},
@@ -6205,7 +6367,7 @@ def test_grouped_session_notification_localizes_interpolated_count(monkeypatch):
         )
     session_alerts.check_alerts(
         window,
-        app_module.Snapshot(daemon=True, sync=[]),
+        _app_Snapshot(daemon=True, sync=[]),
         classify_session=lambda _session, _kind: ("error", "error"),
         quiet_hours=lambda *_args, **_kwargs: False,
     )
@@ -6219,14 +6381,15 @@ def test_grouped_session_notification_localizes_interpolated_count(monkeypatch):
     [
         ("watching", "paused", "was paused"),
         ("paused", "watching", "resumed"),
-        ("error", "watching", "recovered (watching)"),
+        ("error", "watching", "status changed; verify it is healthy"),
         ("watching", "active", "watching → active"),
     ],
 )
 def test_check_alerts_logs_non_error_state_transitions(monkeypatch, previous, state, expected):
     from mutaui.services import insights
+
     messages = []
-    monkeypatch.setattr(app_module, "classify", lambda *_args: (state, "state"))
+    monkeypatch.setattr(snapshot_controller_module, "classify", lambda *_args: (state, "state"))
     monkeypatch.setattr(
         insights,
         "state_transitions",
@@ -6242,7 +6405,7 @@ def test_check_alerts_logs_non_error_state_transitions(monkeypatch, previous, st
 
     app_module.MainWindow.check_alerts(
         fake,
-        app_module.Snapshot(daemon=True, sync=[{"identifier": "state-id", "name": "State"}]),
+        _app_Snapshot(daemon=True, sync=[{"identifier": "state-id", "name": "State"}]),
     )
 
     assert any(expected in message for message in messages)
@@ -6259,7 +6422,7 @@ def test_check_alerts_logs_daemon_outage_without_changing_session_states():
         add_log=messages.append,
     )
 
-    app_module.MainWindow.check_alerts(fake, app_module.Snapshot(daemon=False))
+    app_module.MainWindow.check_alerts(fake, _app_Snapshot(daemon=False))
 
     assert messages == ["WARNING: Daemon is not responding"]
     assert fake.previous_states is previous_states
@@ -6284,7 +6447,7 @@ def test_clicked_grouped_notification_asks_for_exact_session(monkeypatch):
         handle_launch_request=requests.append,
     )
     monkeypatch.setattr(
-        app_module.QInputDialog,
+        _app_QInputDialog,
         "getItem",
         lambda *_args, **_kwargs: ("forward: forward-id", True),
     )
@@ -6327,7 +6490,7 @@ def test_session_preferences_invalid_proposal_is_rejected_then_valid_draft_saves
     monkeypatch.setattr(window, "selected_session", lambda _kind: session)
     warnings = []
     monkeypatch.setattr(
-        app_module.QMessageBox,
+        _app_QMessageBox,
         "warning",
         lambda _parent, _title, message: warnings.append(message),
     )
@@ -6342,7 +6505,7 @@ def test_session_preferences_invalid_proposal_is_rejected_then_valid_draft_saves
         dialog.findChild(QDialogButtonBox).accepted.emit()
         return dialog.result()
 
-    monkeypatch.setattr(app_module.QDialog, "exec", invalid_draft)
+    monkeypatch.setattr(_app_QDialog, "exec", invalid_draft)
     window.open_session_preferences("sync")
     assert warnings and "not-an-integer" in warnings[0]
     assert window.conf["session_prefs"]["prefs-exact-id"]["configuration_proposal"] == "malformed"
@@ -6356,7 +6519,7 @@ def test_session_preferences_invalid_proposal_is_rejected_then_valid_draft_saves
         dialog.findChild(QDialogButtonBox).accepted.emit()
         return dialog.result()
 
-    monkeypatch.setattr(app_module.QDialog, "exec", valid_draft)
+    monkeypatch.setattr(_app_QDialog, "exec", valid_draft)
     window.open_session_preferences("sync")
 
     saved = window.conf["session_prefs"]["prefs-exact-id"]["configuration_proposal"]
@@ -6385,7 +6548,7 @@ def test_session_quick_ignore_requires_local_root_and_adds_path_aware_draft(
     logs = []
     monkeypatch.setattr(window, "add_log", logs.append)
     monkeypatch.setattr(
-        app_module.QMessageBox,
+        _app_QMessageBox,
         "information",
         lambda _parent, _title, message: messages.append(message),
     )
@@ -6397,16 +6560,16 @@ def test_session_quick_ignore_requires_local_root_and_adds_path_aware_draft(
             if item.text() == "Quick Ignore a Local File…"
         )
         button.click()
-        return app_module.QDialog.DialogCode.Rejected
+        return _app_QDialog.DialogCode.Rejected
 
-    monkeypatch.setattr(app_module.QDialog, "exec", click_quick_ignore)
-    monkeypatch.setattr(app_module.QFileDialog, "getOpenFileName", lambda *_args: ("", ""))
+    monkeypatch.setattr(_app_QDialog, "exec", click_quick_ignore)
+    monkeypatch.setattr(_app_QFileDialog, "getOpenFileName", lambda *_args: ("", ""))
     window.open_session_preferences("sync")
     assert messages == []
     assert logs == []
 
     monkeypatch.setattr(
-        app_module.QFileDialog,
+        _app_QFileDialog,
         "getOpenFileName",
         lambda *_args: (str(selected), ""),
     )
@@ -6416,7 +6579,7 @@ def test_session_quick_ignore_requires_local_root_and_adds_path_aware_draft(
     session["beta"] = {"protocol": 0, "path": str(root)}
     choices = []
     monkeypatch.setattr(
-        app_module.QInputDialog,
+        _app_QInputDialog,
         "getItem",
         lambda *_args: choices.append(True) or ("", False),
     )
@@ -6436,12 +6599,12 @@ def test_session_quick_ignore_requires_local_root_and_adds_path_aware_draft(
     session["alpha"] = {"protocol": "local", "path": str(root)}
     session["beta"] = {"protocol": "local", "path": str(second_root)}
     monkeypatch.setattr(
-        app_module.QInputDialog,
+        _app_QInputDialog,
         "getItem",
         lambda _dialog, _title, _label, choices, *_args: (choices[1], True),
     )
     monkeypatch.setattr(
-        app_module.QFileDialog,
+        _app_QFileDialog,
         "getOpenFileName",
         lambda *_args: (str(second_file), ""),
     )
@@ -6518,15 +6681,15 @@ def test_refresh_detail_renders_sync_transfer_issues_and_forwarding_totals(windo
 
 
 def test_main_version_prints_without_initializing_qt(monkeypatch, capsys):
-    monkeypatch.setattr(app_module.sys, "argv", ["mutaui", "--version"])
+    monkeypatch.setattr(_app_sys, "argv", ["mutaui", "--version"])
     monkeypatch.setattr(
         app_module,
-        "QApplication",
+        "_QApplication",
         lambda *_args: pytest.fail("version must exit before Qt initialization"),
     )
 
     assert app_module.main() == 0
-    assert capsys.readouterr().out.strip() == app_module.APP_VERSION
+    assert capsys.readouterr().out.strip() == _app_APP_VERSION
 
 
 @pytest.mark.parametrize(
@@ -6617,17 +6780,15 @@ def test_main_self_test_writes_result_and_returns_explicit_status(
         monkeypatch.setenv("MUTAUI_SELF_TEST_EXPECT_RECOVERED_THEME", "dark")
         monkeypatch.setenv("MUTAUI_SELF_TEST_HISTORY_PATH", str(hist_path))
     monkeypatch.setenv("MUTAUI_SELF_TEST_LOG", str(log_path))
-    monkeypatch.setattr(app_module.sys, "argv", ["mutaui", "--self-test"])
-    monkeypatch.setattr(app_module, "QApplication", FakeApplication)
+    monkeypatch.setattr(_app_sys, "argv", ["mutaui", "--self-test"])
+    monkeypatch.setattr(app_module, "_QApplication", FakeApplication)
     monkeypatch.setattr(app_module, "MainWindow", FakeWindow)
     monkeypatch.setitem(
-        app_module.sys.modules,
+        _app_sys.modules,
         "shiboken6",
         SimpleNamespace(isValid=lambda _widget: True),
     )
-    monkeypatch.setattr(
-        app_module.os, "_exit", lambda code: (_ for _ in ()).throw(SelfTestExit(code))
-    )
+    monkeypatch.setattr(_app_os, "_exit", lambda code: (_ for _ in ()).throw(SelfTestExit(code)))
 
     with pytest.raises(SelfTestExit) as exit_result:
         app_module.main()
@@ -6682,18 +6843,18 @@ def test_main_forwards_launch_request_or_opens_primary_window(monkeypatch, prima
         def handle_launch_request(self, message):
             events.append(("launch", message))
 
-    monkeypatch.setattr(app_module.sys, "argv", ["mutaui", "--open-session", "exact-id"])
-    monkeypatch.setattr(app_module, "QApplication", FakeApplication)
+    monkeypatch.setattr(_app_sys, "argv", ["mutaui", "--open-session", "exact-id"])
+    monkeypatch.setattr(app_module, "_QApplication", FakeApplication)
     monkeypatch.setattr(instance_lifecycle, "SingleInstanceBroker", FakeBroker)
     monkeypatch.setattr(app_module, "MainWindow", FakeWindow)
-    monkeypatch.setattr(app_module.sys, "platform", "linux")
-    monkeypatch.setattr(app_module, "settings_path", lambda: settings_file)
-    monkeypatch.setattr(app_module, "migrate_legacy_profile", lambda: events.append("profile"))
+    monkeypatch.setattr(_app_sys, "platform", "linux")
+    monkeypatch.setattr(app_module, "_settings_path", lambda: settings_file)
+    monkeypatch.setattr(app_module, "_migrate_legacy_profile", lambda: events.append("profile"))
     monkeypatch.setattr(
-        app_module, "migrate_settings_file", lambda _path: events.append("settings")
+        app_module, "_migrate_settings_file", lambda _path: events.append("settings")
     )
     monkeypatch.setattr(
-        app_module, "migrate_history_database", lambda _path: events.append("history")
+        app_module, "_migrate_history_database", lambda _path: events.append("history")
     )
 
     assert app_module.main() == (7 if primary else 0)
@@ -6764,13 +6925,13 @@ def test_main_focus_command_does_not_forward_launch_request_and_hooks_power_moni
         def handle_launch_request(self, message):
             events.append(("launch", message))
 
-    monkeypatch.setattr(app_module.sys, "argv", ["mutaui"])
-    monkeypatch.setattr(app_module, "QApplication", FakeApplication)
+    monkeypatch.setattr(_app_sys, "argv", ["mutaui"])
+    monkeypatch.setattr(app_module, "_QApplication", FakeApplication)
     monkeypatch.setattr(instance_lifecycle, "SingleInstanceBroker", FakeBroker)
     monkeypatch.setattr(app_module, "MainWindow", FakeWindow)
-    monkeypatch.setattr(app_module, "settings_path", lambda: Path("missing-settings.json"))
-    monkeypatch.setattr(app_module, "migrate_legacy_profile", lambda: ())
-    monkeypatch.setattr(app_module, "migrate_history_database", lambda _path: None)
+    monkeypatch.setattr(app_module, "_settings_path", lambda: Path("missing-settings.json"))
+    monkeypatch.setattr(app_module, "_migrate_legacy_profile", lambda: ())
+    monkeypatch.setattr(app_module, "_migrate_history_database", lambda _path: None)
     monitor = {
         "none": None,
         "without_stop": SimpleNamespace(),
@@ -6807,8 +6968,8 @@ def test_main_reports_single_instance_failure(monkeypatch, capsys):
         def start_or_forward(self, _message):
             raise instance_lifecycle.InstanceLifecycleError("another instance unavailable")
 
-    monkeypatch.setattr(app_module.sys, "argv", ["mutaui"])
-    monkeypatch.setattr(app_module, "QApplication", FakeApplication)
+    monkeypatch.setattr(_app_sys, "argv", ["mutaui"])
+    monkeypatch.setattr(app_module, "_QApplication", FakeApplication)
     monkeypatch.setattr(instance_lifecycle, "SingleInstanceBroker", FailedBroker)
 
     assert app_module.main() == 2
@@ -6820,7 +6981,7 @@ def test_portable_import_rejects_invalid_bundle_without_writing(tmp_path, window
     invalid_bundle.write_text("not a bundle", encoding="utf-8")
     warnings = []
     monkeypatch.setattr(
-        app_module.QFileDialog,
+        _app_QFileDialog,
         "getOpenFileName",
         lambda *_args: (str(invalid_bundle), "JSON (*.json)"),
     )
@@ -6838,7 +6999,7 @@ def test_portable_import_warns_on_oversized_bundle_without_crashing(tmp_path, wi
         stream.truncate(5 * 1024 * 1024 + 1)
     warnings = []
     monkeypatch.setattr(
-        app_module.QFileDialog,
+        _app_QFileDialog,
         "getOpenFileName",
         lambda *_args: (str(oversized), "JSON (*.json)"),
     )
@@ -6858,11 +7019,11 @@ def test_portable_import_stops_when_existing_local_store_is_invalid(
 
     bundle_path = tmp_path / "valid.json"
     bundle_path.write_text(build_bundle([], {}, app_version="8.2").text, encoding="utf-8")
-    store_path = app_module.settings_path().with_name(invalid_file)
+    store_path = _app_settings_path().with_name(invalid_file)
     store_path.write_text("{ invalid", encoding="utf-8")
     warnings = []
     monkeypatch.setattr(
-        app_module.QFileDialog,
+        _app_QFileDialog,
         "getOpenFileName",
         lambda *_args: (str(bundle_path), "JSON (*.json)"),
     )
@@ -6884,10 +7045,10 @@ def test_portable_import_cancelled_preview_makes_no_changes(tmp_path, window, mo
 
     class Preview:
         def exec(self):
-            return app_module.QDialog.DialogCode.Rejected
+            return _app_QDialog.DialogCode.Rejected
 
     monkeypatch.setattr(
-        app_module.QFileDialog,
+        _app_QFileDialog,
         "getOpenFileName",
         lambda *_args: (str(bundle_path), "JSON (*.json)"),
     )
@@ -6910,7 +7071,7 @@ def test_portable_import_reports_empty_selection_without_writing(tmp_path, windo
 
     class Preview:
         def exec(self):
-            return app_module.QDialog.DialogCode.Accepted
+            return _app_QDialog.DialogCode.Accepted
 
         def selected_preferences(self):
             return set()
@@ -6922,7 +7083,7 @@ def test_portable_import_reports_empty_selection_without_writing(tmp_path, windo
             return {}
 
     monkeypatch.setattr(
-        app_module.QFileDialog,
+        _app_QFileDialog,
         "getOpenFileName",
         lambda *_args: (str(bundle_path), "JSON (*.json)"),
     )
@@ -6936,21 +7097,24 @@ def test_portable_import_reports_empty_selection_without_writing(tmp_path, windo
     assert messages == ["Nothing selected; no files changed."]
 
 
-def test_portable_import_stops_if_profiles_change_after_preview(tmp_path, window, monkeypatch):
-    from mutaui.services.connection_profiles import ConnectionProfileStore
+def test_portable_import_aborts_when_existing_settings_backup_fails(tmp_path, window, monkeypatch):
+    from pathlib import Path
+
+    from mutaui.adapters.settings import DEFAULT_SETTINGS, write_settings
     from mutaui.services.portable_bundle import build_bundle
 
     bundle_path = tmp_path / "valid.json"
     bundle_path.write_text(
-        build_bundle([], {"theme": "dark"}, app_version="8.2").text,
-        encoding="utf-8",
+        build_bundle([], {"theme": "light"}, app_version="8.2").text, encoding="utf-8"
     )
-    profile_path = app_module.settings_path().with_name("connection-profiles.json")
+    settings_file = _app_settings_path()
+    write_settings(settings_file, {**DEFAULT_SETTINGS, "theme": "dark"})
+    original = settings_file.read_bytes()
     warnings = []
 
     class Preview:
         def exec(self):
-            return app_module.QDialog.DialogCode.Accepted
+            return _app_QDialog.DialogCode.Accepted
 
         def selected_preferences(self):
             return {"theme"}
@@ -6962,7 +7126,60 @@ def test_portable_import_stops_if_profiles_change_after_preview(tmp_path, window
             return {}
 
     monkeypatch.setattr(
-        app_module.QFileDialog,
+        _app_QFileDialog,
+        "getOpenFileName",
+        lambda *_args: (str(bundle_path), "JSON (*.json)"),
+    )
+    monkeypatch.setattr(
+        settings_bundle_controller_module, "PortableImportPreviewDialog", lambda *_args: Preview()
+    )
+    monkeypatch.setattr(
+        QMessageBox,
+        "question",
+        lambda *_args, **_kwargs: QMessageBox.StandardButton.Yes,
+    )
+    monkeypatch.setattr(QMessageBox, "warning", lambda *args: warnings.append(args[2]))
+    read_bytes = Path.read_bytes
+
+    def fail_settings_backup(path):
+        if path == settings_file:
+            raise OSError("injected backup read failure")
+        return read_bytes(path)
+
+    monkeypatch.setattr(Path, "read_bytes", fail_settings_backup)
+    window.import_portable_bundle()
+
+    assert read_bytes(settings_file) == original
+    assert warnings and "no files were changed" in warnings[0]
+
+
+def test_portable_import_stops_if_profiles_change_after_preview(tmp_path, window, monkeypatch):
+    from mutaui.services.connection_profiles import ConnectionProfileStore
+    from mutaui.services.portable_bundle import build_bundle
+
+    bundle_path = tmp_path / "valid.json"
+    bundle_path.write_text(
+        build_bundle([], {"theme": "dark"}, app_version="8.2").text,
+        encoding="utf-8",
+    )
+    profile_path = _app_settings_path().with_name("connection-profiles.json")
+    warnings = []
+
+    class Preview:
+        def exec(self):
+            return _app_QDialog.DialogCode.Accepted
+
+        def selected_preferences(self):
+            return {"theme"}
+
+        def ignore_choices(self):
+            return {}
+
+        def profile_choices(self):
+            return {}
+
+    monkeypatch.setattr(
+        _app_QFileDialog,
         "getOpenFileName",
         lambda *_args: (str(bundle_path), "JSON (*.json)"),
     )
@@ -6995,7 +7212,7 @@ def test_portable_export_does_not_replace_existing_file_without_confirmation(
     messages = []
     answers = iter([QMessageBox.StandardButton.No, QMessageBox.StandardButton.Cancel])
     monkeypatch.setattr(
-        app_module.QFileDialog,
+        _app_QFileDialog,
         "getSaveFileName",
         lambda *_args: (str(destination), "JSON (*.json)"),
     )
@@ -7033,7 +7250,7 @@ def test_portable_import_preview_returns_choices_bound_to_profile_id(tmp_path, w
 
 def test_portable_export_stops_when_save_dialog_is_cancelled(window, monkeypatch):
     questions = []
-    monkeypatch.setattr(app_module.QFileDialog, "getSaveFileName", lambda *_args: ("", ""))
+    monkeypatch.setattr(_app_QFileDialog, "getSaveFileName", lambda *_args: ("", ""))
     monkeypatch.setattr(QMessageBox, "question", lambda *_args: questions.append(True))
 
     window.export_portable_bundle()
@@ -7042,11 +7259,11 @@ def test_portable_export_stops_when_save_dialog_is_cancelled(window, monkeypatch
 
 
 def test_portable_export_rejects_invalid_profile_store_before_file_dialog(window, monkeypatch):
-    profile_path = app_module.settings_path().with_name("connection-profiles.json")
+    profile_path = _app_settings_path().with_name("connection-profiles.json")
     profile_path.write_text("{ invalid", encoding="utf-8")
     warnings = []
     monkeypatch.setattr(
-        app_module.QFileDialog,
+        _app_QFileDialog,
         "getSaveFileName",
         lambda *_args: pytest.fail("invalid profile store must stop before file selection"),
     )
@@ -7062,7 +7279,7 @@ def test_portable_export_privacy_cancel_keeps_destination_absent(tmp_path, windo
     destination = tmp_path / "export.json"
     answers = iter([QMessageBox.StandardButton.Cancel])
     monkeypatch.setattr(
-        app_module.QFileDialog,
+        _app_QFileDialog,
         "getSaveFileName",
         lambda *_args: (str(destination), "JSON (*.json)"),
     )
@@ -7078,7 +7295,7 @@ def test_portable_export_reports_bundle_validation_failure(tmp_path, window, mon
     destination = tmp_path / "export.json"
     warnings = []
     monkeypatch.setattr(
-        app_module.QFileDialog,
+        _app_QFileDialog,
         "getSaveFileName",
         lambda *_args: (str(destination), "JSON (*.json)"),
     )
@@ -7099,12 +7316,12 @@ def test_portable_export_reports_bundle_validation_failure(tmp_path, window, mon
 def test_portable_export_reports_invalid_ignore_store_without_writing(
     tmp_path, window, monkeypatch
 ):
-    ignore_path = app_module.settings_path().with_name("ignore-presets.json")
+    ignore_path = _app_settings_path().with_name("ignore-presets.json")
     ignore_path.write_text("{ invalid", encoding="utf-8")
     destination = tmp_path / "export.json"
     warnings = []
     monkeypatch.setattr(
-        app_module.QFileDialog,
+        _app_QFileDialog,
         "getSaveFileName",
         lambda *_args: (str(destination), "JSON (*.json)"),
     )
@@ -7125,13 +7342,13 @@ def test_portable_export_cleans_temporary_file_when_atomic_replace_fails(
     destination = tmp_path / "export.json"
     warnings = []
     monkeypatch.setattr(
-        app_module.QFileDialog,
+        _app_QFileDialog,
         "getSaveFileName",
         lambda *_args: (str(destination), "JSON (*.json)"),
     )
     monkeypatch.setattr(QMessageBox, "question", lambda *_args: QMessageBox.StandardButton.No)
     monkeypatch.setattr(
-        app_module.os, "replace", lambda *_args: (_ for _ in ()).throw(OSError("disk full"))
+        _app_os, "replace", lambda *_args: (_ for _ in ()).throw(OSError("disk full"))
     )
     monkeypatch.setattr(QMessageBox, "warning", lambda *args: warnings.append(args[2]))
 
@@ -7148,7 +7365,7 @@ def test_portable_export_includes_paths_and_replaces_only_after_two_confirmation
     from mutaui.services.connection_profiles import ConnectionProfileStore
     from mutaui.services.portable_bundle import load_bundle
 
-    profile_path = app_module.settings_path().with_name("connection-profiles.json")
+    profile_path = _app_settings_path().with_name("connection-profiles.json")
     ConnectionProfileStore(profile_path).create(
         "Local source", "C:/workspace/source", "host:/destination", kind="sync"
     )
@@ -7157,7 +7374,7 @@ def test_portable_export_includes_paths_and_replaces_only_after_two_confirmation
     answers = iter([QMessageBox.StandardButton.Yes, QMessageBox.StandardButton.Yes])
     messages = []
     monkeypatch.setattr(
-        app_module.QFileDialog,
+        _app_QFileDialog,
         "getSaveFileName",
         lambda *_args: (str(destination), "JSON (*.json)"),
     )
@@ -7178,7 +7395,7 @@ def test_diagnostics_escape_untrusted_finding_text_and_render_help_link(window, 
         severity="warning",
         certainty="possible",
         session_identifier="session<1>",
-        observed_at=datetime(2026, 11, 13, tzinfo=app_module.UTC),
+        observed_at=datetime(2026, 11, 13, tzinfo=_app_UTC),
         explanation="<img src=x onerror=alert(1)>",
         technical_detail="<script>alert(1)</script>",
         suggested_actions=("Review <mode>",),
@@ -7238,7 +7455,7 @@ def test_diagnostics_render_fresh_session_health_transitions(window, monkeypatch
         state="healthy",
         error_streak=0,
         reconnect_count=2,
-        last_success_at=app_module.time.monotonic() - 60,
+        last_success_at=_app_time.monotonic() - 60,
         last_command_duration_seconds=1.75,
         incident_id="incident-1",
         transitions=(transition,),
@@ -7300,13 +7517,11 @@ def test_portable_import_cancel_and_preview_rejection_leave_files_untouched(
     source = tmp_path / "bundle.json"
     source.write_text("unchanged", encoding="utf-8")
     warnings = []
-    monkeypatch.setattr(app_module.QFileDialog, "getOpenFileName", lambda *_args: ("", "JSON"))
+    monkeypatch.setattr(_app_QFileDialog, "getOpenFileName", lambda *_args: ("", "JSON"))
     window.import_portable_bundle()
     assert warnings == []
 
-    monkeypatch.setattr(
-        app_module.QFileDialog, "getOpenFileName", lambda *_args: (str(source), "JSON")
-    )
+    monkeypatch.setattr(_app_QFileDialog, "getOpenFileName", lambda *_args: (str(source), "JSON"))
     monkeypatch.setattr(
         settings_bundle_controller_module,
         "load_bundle",
@@ -7324,7 +7539,7 @@ def test_portable_import_cancel_and_preview_rejection_leave_files_untouched(
 
     assert warnings == []
     assert source.read_text(encoding="utf-8") == "unchanged"
-    assert not app_module.settings_path().with_name("connection-profiles.json").exists()
+    assert not _app_settings_path().with_name("connection-profiles.json").exists()
 
 
 def test_portable_import_with_no_selections_does_not_write_any_files(tmp_path, window, monkeypatch):
@@ -7337,7 +7552,7 @@ def test_portable_import_with_no_selections_does_not_write_any_files(tmp_path, w
             pass
 
         def exec(self):
-            return app_module.QDialog.DialogCode.Accepted
+            return _app_QDialog.DialogCode.Accepted
 
         def selected_preferences(self):
             return set()
@@ -7348,9 +7563,7 @@ def test_portable_import_with_no_selections_does_not_write_any_files(tmp_path, w
         def ignore_choices(self):
             return {}
 
-    monkeypatch.setattr(
-        app_module.QFileDialog, "getOpenFileName", lambda *_args: (str(source), "JSON")
-    )
+    monkeypatch.setattr(_app_QFileDialog, "getOpenFileName", lambda *_args: (str(source), "JSON"))
     monkeypatch.setattr(
         settings_bundle_controller_module,
         "load_bundle",
@@ -7367,8 +7580,8 @@ def test_portable_import_with_no_selections_does_not_write_any_files(tmp_path, w
 
     assert messages == ["Nothing selected; no files changed."]
     assert source.read_text(encoding="utf-8") == "bundle"
-    assert not app_module.settings_path().with_name("connection-profiles.json").exists()
-    assert not app_module.settings_path().with_name("ignore-presets.json").exists()
+    assert not _app_settings_path().with_name("connection-profiles.json").exists()
+    assert not _app_settings_path().with_name("ignore-presets.json").exists()
 
 
 def test_portable_import_confirmation_cancel_keeps_preferences_unchanged(
@@ -7383,7 +7596,7 @@ def test_portable_import_confirmation_cancel_keeps_preferences_unchanged(
             pass
 
         def exec(self):
-            return app_module.QDialog.DialogCode.Accepted
+            return _app_QDialog.DialogCode.Accepted
 
         def selected_preferences(self):
             return {"theme"}
@@ -7394,9 +7607,7 @@ def test_portable_import_confirmation_cancel_keeps_preferences_unchanged(
         def ignore_choices(self):
             return {}
 
-    monkeypatch.setattr(
-        app_module.QFileDialog, "getOpenFileName", lambda *_args: (str(source), "JSON")
-    )
+    monkeypatch.setattr(_app_QFileDialog, "getOpenFileName", lambda *_args: (str(source), "JSON"))
     monkeypatch.setattr(
         settings_bundle_controller_module,
         "load_bundle",
@@ -7421,15 +7632,15 @@ def test_portable_import_confirmation_cancel_keeps_preferences_unchanged(
         lambda *_args: question_answers.append(True) or QMessageBox.StandardButton.Cancel,
     )
 
-    settings_file = app_module.settings_path()
+    settings_file = _app_settings_path()
     before = settings_file.read_bytes() if settings_file.exists() else None
     window.import_portable_bundle()
 
     after = settings_file.read_bytes() if settings_file.exists() else None
     assert question_answers == [True]
     assert after == before
-    assert not app_module.settings_path().with_name("connection-profiles.json").exists()
-    assert not app_module.settings_path().with_name("ignore-presets.json").exists()
+    assert not _app_settings_path().with_name("connection-profiles.json").exists()
+    assert not _app_settings_path().with_name("ignore-presets.json").exists()
 
 
 @pytest.mark.parametrize(
@@ -7448,7 +7659,7 @@ def test_sync_replacement_blocks_without_verified_change_inputs(
     window.pending_action = False
     window.snapshot = SimpleNamespace(
         sessions_stale=False,
-        sync_observed_at=datetime.now(app_module.UTC),
+        sync_observed_at=datetime.now(_app_UTC),
         sync=[{"identifier": session_id, "labels": {}}],
     )
     window.conf = {"session_prefs": {session_id: {"configuration_proposal": proposal}}}
@@ -7459,7 +7670,7 @@ def test_sync_replacement_blocks_without_verified_change_inputs(
     )
     monkeypatch.setattr(window.session_provenance, "get", lambda _identifier: provenance)
     monkeypatch.setattr(
-        app_module,
+        session_actions_controller_module,
         "extract_sync_configuration",
         lambda _session: native_configuration,
     )
@@ -7518,7 +7729,7 @@ def test_daemon_stop_never_runs_without_both_confirmations(
         lambda _parent, _title, text, *_args: preview_texts.append(text) or preview_answer,
     )
     monkeypatch.setattr(
-        app_module.QInputDialog,
+        _app_QInputDialog,
         "getText",
         lambda *_args: ("STOP", accepted),
     )
@@ -7677,7 +7888,7 @@ def test_bulk_destructive_action_requires_exact_second_confirmation(
         ),
     )
     monkeypatch.setattr(
-        app_module.QInputDialog,
+        _app_QInputDialog,
         "getText",
         lambda _parent, _title, text: second_prompts.append(text) or (typed_value, accepted),
     )
@@ -7694,9 +7905,9 @@ def test_bulk_destructive_action_requires_exact_second_confirmation(
 
 def test_graph_hover_handles_empty_outside_duplicate_and_both_series_modes(qapp, monkeypatch):
     tooltips = []
-    monkeypatch.setattr(app_module.QToolTip, "hideText", lambda: None)
+    monkeypatch.setattr(_app_QToolTip, "hideText", lambda: None)
     monkeypatch.setattr(
-        app_module.QToolTip,
+        _app_QToolTip,
         "showText",
         lambda _position, text, *_args: tooltips.append(text),
     )
@@ -7716,7 +7927,7 @@ def test_graph_hover_handles_empty_outside_duplicate_and_both_series_modes(qapp,
         position = MousePosition(x, y)
         return SimpleNamespace(position=lambda: position, globalPosition=lambda: position)
 
-    graph = app_module.Graph("#ffffff", unit="number", secondary="#00ff00")
+    graph = _app_Graph("#ffffff", unit="number", secondary="#00ff00")
     graph.resize(400, 200)
     updates = []
     monkeypatch.setattr(graph, "update", lambda: updates.append(True))
@@ -7740,7 +7951,7 @@ def test_graph_hover_handles_empty_outside_duplicate_and_both_series_modes(qapp,
     assert len(tooltips) == tooltip_count
     assert len(updates) == update_count
 
-    single = app_module.Graph("#ffffff", unit="number")
+    single = _app_Graph("#ffffff", unit="number")
     single.resize(400, 200)
     single.set_data([(2000, 7, None)])
     single_area = single._plot_rect()
@@ -7754,7 +7965,7 @@ def test_apply_ui_language_updates_dynamic_widget_text_and_accessibility(window,
     group.setProperty("mutauiSourceTitle", "Source group")
     group.setProperty("mutauiCzechTitle", "Skupina")
     group.setProperty("mutauiTitleKind", "page")
-    dialog = app_module.QWidget(window)
+    dialog = _app_QWidget(window)
     dialog.setProperty("mutauiSourceTitle", "Source dialog")
     dialog.setProperty("mutauiCzechTitle", "Dialog")
     button = QPushButton("Source button", window)
@@ -7765,17 +7976,17 @@ def test_apply_ui_language_updates_dynamic_widget_text_and_accessibility(window,
     field = QLineEdit(window)
     field.setProperty("mutauiSourcePlaceholder", "Source placeholder")
     field.setProperty("mutauiCzechPlaceholder", "Zástupný text")
-    combo = app_module.QComboBox(window)
+    combo = _app_QComboBox(window)
     combo.addItem("Original item")
-    combo.setItemData(0, "Endpoints", app_module._LOCALIZED_ITEM_ROLE)
+    combo.setItemData(0, "Endpoints", _app_LOCALIZED_ITEM_ROLE)
     table = QTableWidget(0, 1, window)
     header = QTableWidgetItem("Original header")
-    header.setData(app_module._LOCALIZED_ITEM_ROLE, "Status")
+    header.setData(_app_LOCALIZED_ITEM_ROLE, "Status")
     table.setHorizontalHeaderItem(0, header)
     missing_header = QTableWidget(0, 1, window)
-    window.theme_input = app_module.QComboBox(window)
+    window.theme_input = _app_QComboBox(window)
     window.theme_input.addItems(["System", "Light", "Dark"])
-    window.language_input = app_module.QComboBox(window)
+    window.language_input = _app_QComboBox(window)
     window.language_input.addItems(["English", "Czech"])
     window.last_metrics = {"gui_cpu": 12.5, "gui_memory": 1024}
     if hasattr(window, "_last_monitor_stats"):
@@ -7790,12 +8001,12 @@ def test_apply_ui_language_updates_dynamic_widget_text_and_accessibility(window,
     assert button.text() == "Tlačítko"
     assert button.accessibleName() == "Akce"
     assert field.placeholderText() == "Zástupný text"
-    assert combo.itemText(0) == app_module.translate_text("Endpoints", "cs")
-    assert header.text() == app_module.translate_text("Status", "cs")
+    assert combo.itemText(0) == _app_translate_text("Endpoints", "cs")
+    assert header.text() == _app_translate_text("Status", "cs")
     assert missing_header.columnCount() == 1
-    assert window.mode_selector.itemText(0) == app_module.translate("mode.basic", "cs")
-    assert window.theme_input.itemText(2) == app_module.translate("appearance.dark", "cs")
-    assert window.language_input.itemText(0) == app_module.translate("appearance.english", "cs")
+    assert window.mode_selector.itemText(0) == _app_translate("mode.basic", "cs")
+    assert window.theme_input.itemText(2) == _app_translate("appearance.dark", "cs")
+    assert window.language_input.itemText(0) == _app_translate("appearance.english", "cs")
     assert endpoint_updates == [window.snapshot]
 
     window.apply_ui_language("en")
@@ -7862,7 +8073,7 @@ def test_render_tail_returns_for_uninitialized_window():
 
 
 def test_graph_paint_splits_series_at_missing_values_and_large_time_gaps(qapp):
-    graph = app_module.Graph("#ffffff", unit="number", secondary="#00ff00")
+    graph = _app_Graph("#ffffff", unit="number", secondary="#00ff00")
     graph.resize(420, 220)
     graph.set_data(
         [
@@ -7883,14 +8094,14 @@ def test_graph_paint_splits_series_at_missing_values_and_large_time_gaps(qapp):
 
 
 def test_graph_paint_handles_empty_single_point_hover_and_tiny_plot_area(qapp):
-    empty = app_module.Graph("#ffffff", unit="number")
+    empty = _app_Graph("#ffffff", unit="number")
     empty.resize(420, 220)
     empty.show()
     qapp.processEvents()
     assert len(empty.points) == 0
     empty.close()
 
-    single = app_module.Graph("#ffffff", unit="number")
+    single = _app_Graph("#ffffff", unit="number")
     single.resize(420, 220)
     single.set_data([(1_000, 7, None)])
     single.hover_index = 0
@@ -7900,7 +8111,7 @@ def test_graph_paint_handles_empty_single_point_hover_and_tiny_plot_area(qapp):
     assert len(single._geometry_cache[2]) == 1
     single.close()
 
-    tiny = app_module.Graph("#ffffff", unit="number")
+    tiny = _app_Graph("#ffffff", unit="number")
     tiny.setMinimumSize(0, 0)
     tiny.resize(1, 1)
     tiny.show()
@@ -7910,7 +8121,7 @@ def test_graph_paint_handles_empty_single_point_hover_and_tiny_plot_area(qapp):
 
 
 def test_graph_paint_handles_secondary_series_without_primary_points(qapp):
-    graph = app_module.Graph("#ffffff", unit="number", secondary="#00ff00")
+    graph = _app_Graph("#ffffff", unit="number", secondary="#00ff00")
     graph.resize(420, 220)
     graph.set_data([(1_000, None, 2), (1_010, None, 3)])
     graph.show()
@@ -7923,7 +8134,7 @@ def test_graph_paint_handles_secondary_series_without_primary_points(qapp):
 
 
 def test_graph_add_amounts_and_health_ring_cover_empty_and_scaled_states(qapp):
-    graph = app_module.Graph("#ffffff", unit="bytes_s", secondary="#00ff00")
+    graph = _app_Graph("#ffffff", unit="bytes_s", secondary="#00ff00")
     graph.add(12_000, ts=100)
     graph.add(0, second=None, ts=101)
     assert len(graph.points) == 2
@@ -7935,7 +8146,7 @@ def test_graph_add_amounts_and_health_ring_cover_empty_and_scaled_states(qapp):
     assert graph.amount(3.5) == "3.5"
     assert graph.amount(12.5) == "12"
 
-    ring = app_module.HealthRing()
+    ring = _app_HealthRing()
     ring.resize(120, 120)
     ring.show()
     qapp.processEvents()
@@ -7947,13 +8158,13 @@ def test_graph_add_amounts_and_health_ring_cover_empty_and_scaled_states(qapp):
 
 
 def test_worker_emits_result_error_and_finished(qapp):
-    success = app_module.Worker(lambda: "ready")
+    success = _app_Worker(lambda: "ready")
     success_events = []
     success.signals.result.connect(lambda value: success_events.append(("result", value)))
     success.signals.finished.connect(lambda: success_events.append(("finished", None)))
     success.run()
 
-    failure = app_module.Worker(lambda: (_ for _ in ()).throw(RuntimeError("offline")))
+    failure = _app_Worker(lambda: (_ for _ in ()).throw(RuntimeError("offline")))
     failure_events = []
     failure.signals.error.connect(lambda value: failure_events.append(("error", value)))
     failure.signals.finished.connect(lambda: failure_events.append(("finished", None)))
@@ -8019,7 +8230,7 @@ def test_export_monitor_png_handles_cancel_failure_and_success(window, monkeypat
     events = []
     destinations = iter([("", ""), ("failed.png", ""), ("saved.png", "")])
     monkeypatch.setattr(
-        app_module.QFileDialog,
+        _app_QFileDialog,
         "getSaveFileName",
         lambda *_args: next(destinations),
     )
@@ -8190,7 +8401,7 @@ def test_sync_replacement_migrates_verified_provenance_preferences_and_favorite(
     window.pending_action = False
     window.snapshot = SimpleNamespace(
         sessions_stale=False,
-        sync_observed_at=datetime.now(app_module.UTC),
+        sync_observed_at=datetime.now(_app_UTC),
         sync=[{"identifier": identifier, "labels": {}}],
     )
     window.conf = {
@@ -8250,15 +8461,16 @@ def test_sync_replacement_migrates_verified_provenance_preferences_and_favorite(
         ),
     )
     monkeypatch.setattr(
-        app_module.QMessageBox,
+        _app_QMessageBox,
         "question",
-        lambda *_args: app_module.QMessageBox.StandardButton.Yes,
+        lambda *_args: _app_QMessageBox.StandardButton.Yes,
     )
     receipt = SimpleNamespace(
         verified=verified,
         new_session_identifier="sync-new" if verified else None,
         restored_session_identifier="sync-restored",
         recovery_uncertain=not verified,
+        error="",
     )
     monkeypatch.setattr(
         session_actions_controller_module,
@@ -8273,9 +8485,9 @@ def test_sync_replacement_migrates_verified_provenance_preferences_and_favorite(
         lambda data: saved_settings.append(data.copy()),
     )
     monkeypatch.setattr(window, "add_log", logs.append)
-    monkeypatch.setattr(window, "report_error", lambda message: pytest.fail(message))
     errors = []
-    monkeypatch.setattr(app_module.QMessageBox, "critical", lambda *_args: errors.append(_args[-1]))
+    monkeypatch.setattr(window, "report_error", errors.append)
+    monkeypatch.setattr(_app_QMessageBox, "critical", lambda *_args: errors.append(_args[-1]))
     refreshes = []
     monkeypatch.setattr(window, "refresh", lambda **kwargs: refreshes.append(kwargs))
     monkeypatch.setattr(
@@ -8303,3 +8515,350 @@ def test_sync_replacement_migrates_verified_provenance_preferences_and_favorite(
     assert refreshes == [{"force": True}]
     assert errors == []
     assert window.pending_action is False
+
+
+@pytest.mark.parametrize(
+    ("mode", "expected"),
+    [
+        ("demo", "Refresh current native sessions first."),
+        ("pending", "Refresh current native sessions first."),
+        ("stale_snapshot", "Refresh current native sessions first."),
+        ("missing_observation", "Session status is stale. Refresh and review again."),
+        ("old_observation", "Session status is stale. Refresh and review again."),
+        ("missing_session", "The exact session is no longer loaded."),
+        (
+            "bad_labels",
+            "Project-owned sessions must be changed through their native project workflow.",
+        ),
+        (
+            "project",
+            "Project-owned sessions must be changed through their native project workflow.",
+        ),
+    ],
+)
+def test_forward_replacement_rejects_stale_or_unsupported_scope(qapp, monkeypatch, mode, expected):
+    identifier = "forward-exact-1"
+    session = {"identifier": identifier, "labels": {}}
+    observed = datetime.now(_app_UTC)
+    fake_window = SimpleNamespace(
+        demo=mode == "demo",
+        pending_action=mode == "pending",
+        snapshot=SimpleNamespace(
+            sessions_stale=mode == "stale_snapshot",
+            forward_observed_at=None if mode == "missing_observation" else observed,
+            forward=[] if mode == "missing_session" else [session],
+        ),
+    )
+    if mode == "old_observation":
+        fake_window.snapshot.forward_observed_at = datetime(2000, 1, 1, tzinfo=_app_UTC)
+    if mode == "bad_labels":
+        session["labels"] = ["malformed"]
+    if mode == "project":
+        session["labels"] = {"io.mutagen.project": "project-1"}
+    warnings = []
+    monkeypatch.setattr(
+        _app_QMessageBox, "warning", lambda _parent, _title, message: warnings.append(message)
+    )
+
+    app_module.MainWindow.review_forward_replacement(fake_window, identifier)
+
+    assert warnings == [expected]
+
+
+@pytest.mark.parametrize(
+    ("verified", "previous_prefs", "favorite", "malformed_migration_prefs", "error"),
+    [
+        (True, {"note": "retain"}, True, False, "replacement warning"),
+        (True, "malformed", False, True, ""),
+        (False, {"note": "retain"}, True, False, ""),
+    ],
+)
+def test_forward_replacement_applies_proposal_and_migrates_verified_metadata(
+    tmp_path, monkeypatch, verified, previous_prefs, favorite, malformed_migration_prefs, error
+):
+    identifier = "forward-exact-1"
+    new_identifier = "forward-new-1"
+    native_configuration = {"source": {"socket": {"overwriteMode": "leave"}}}
+    session = {
+        "identifier": identifier,
+        "labels": {},
+        "paused": True,
+        "source": {"socket": {"overwriteMode": "leave"}},
+    }
+    proposal = {"source.socket.overwriteMode": "overwrite"}
+    new_arguments = (
+        "forward",
+        "create",
+        "--socket-overwrite-mode-source=overwrite",
+        "source",
+        "destination",
+    )
+    plan = SimpleNamespace(plan_id="forward-plan", target_ids=(identifier,))
+    finish_calls = []
+    plan_requests = []
+    provenance = []
+    saved_settings = []
+    logs = []
+    refreshes = []
+    receipt = SimpleNamespace(
+        verified=verified,
+        new_session_identifier=new_identifier if verified else None,
+        restored_session_identifier="forward-restored",
+        recovery_uncertain=not verified,
+        error=error,
+    )
+
+    class FakeMutagenClient:
+        def __init__(self, binary, *, action_planner=None):
+            self.binary = binary
+            self.action_planner = action_planner
+
+    planner = SimpleNamespace(
+        prepare=lambda request: plan_requests.append(request) or plan,
+        finish=lambda *args, **kwargs: finish_calls.append((args, kwargs)),
+    )
+
+    def submit(work, on_result, _on_error, on_done):
+        result = work()
+        if malformed_migration_prefs:
+            fake_window.conf["session_prefs"][identifier] = "malformed"
+        on_result(result)
+        on_done()
+
+    fake_window = SimpleNamespace(
+        demo=False,
+        pending_action=False,
+        snapshot=SimpleNamespace(
+            sessions_stale=False,
+            forward_observed_at=datetime.now(_app_UTC),
+            forward=[session],
+        ),
+        session_provenance=SimpleNamespace(
+            get=lambda _identifier: SimpleNamespace(
+                create_arguments=("forward", "create", "source", "destination")
+            ),
+            record=lambda new_id, args: provenance.append((new_id, args)),
+        ),
+        conf={
+            "session_prefs": {
+                identifier: {"forward_configuration_proposal": proposal, "note": previous_prefs}
+            }
+        },
+        favorites={"sync": set(), "forward": {identifier} if favorite else set()},
+        client=SimpleNamespace(
+            binary="mutagen",
+            action_planner=planner,
+            command=lambda *_args, **_kwargs: "forward creation options",
+            consent_action_plan=lambda action_plan, *, consent: action_plan,
+        ),
+        add_log=logs.append,
+        report_error=lambda message: pytest.fail(message),
+        refresh=lambda **kwargs: refreshes.append(kwargs),
+        submit=submit,
+    )
+    monkeypatch.setattr(session_actions_controller_module, "MutagenClient", FakeMutagenClient)
+    monkeypatch.setattr(
+        session_actions_controller_module,
+        "extract_forward_configuration",
+        lambda _session: native_configuration,
+    )
+    monkeypatch.setattr(
+        session_actions_controller_module,
+        "render_forward_replacement_arguments",
+        lambda *_args: new_arguments,
+    )
+    monkeypatch.setattr(
+        session_actions_controller_module, "from_session_dict", lambda *_args, **_kwargs: object()
+    )
+    monkeypatch.setattr(
+        session_actions_controller_module,
+        "validate_native_command_snapshot",
+        lambda *_args, **_kwargs: SimpleNamespace(snapshot_inputs_complete=True),
+    )
+    monkeypatch.setattr(
+        session_actions_controller_module,
+        "build_reconfiguration_preview",
+        lambda *_args, **_kwargs: SimpleNamespace(
+            source_sha256="forward-source-hash",
+            changes=(
+                SimpleNamespace(
+                    path="source.socket.overwriteMode", current="leave", proposed="overwrite"
+                ),
+            ),
+        ),
+    )
+    monkeypatch.setattr(
+        session_actions_controller_module,
+        "replace_non_project_mutagen_session",
+        lambda request, _client, *, consent, audit, kind: (
+            audit(
+                SimpleNamespace(
+                    plan_id=plan.plan_id,
+                    session_identifier=identifier,
+                    phase="replacement",
+                    outcome="verified" if verified else "restored",
+                    argv_fingerprint="argv-hash",
+                    note="test receipt",
+                    timestamp="2026-11-29T00:00:00Z",
+                )
+            ),
+            receipt,
+        )[1],
+    )
+    monkeypatch.setattr(
+        session_actions_controller_module,
+        "settings_path",
+        lambda: tmp_path / "settings.json",
+    )
+    monkeypatch.setattr(
+        session_actions_controller_module,
+        "write_settings",
+        lambda data: saved_settings.append(data),
+    )
+    monkeypatch.setattr(
+        _app_QMessageBox,
+        "question",
+        lambda *_args: _app_QMessageBox.StandardButton.Yes,
+    )
+
+    app_module.MainWindow.review_forward_replacement(fake_window, identifier)
+
+    assert plan_requests[0].action == "forward_reconfigure"
+    assert plan_requests[0].argv == new_arguments
+    assert finish_calls[-1][1]["verified_target_ids"] == ((identifier,) if verified else ())
+    assert refreshes == [{"force": True}]
+    assert fake_window.pending_action is False
+    if verified:
+        assert provenance == [(new_identifier, new_arguments)]
+        expected_preferences = {"note": previous_prefs} if not malformed_migration_prefs else None
+        assert fake_window.conf["session_prefs"].get(new_identifier) == expected_preferences
+        assert bool(fake_window.favorites["forward"]) is favorite
+        assert saved_settings == [fake_window.conf]
+        assert (
+            any(error in message for message in logs)
+            if error
+            else not any("replacement warning" in message for message in logs)
+        )
+    else:
+        assert provenance == []
+        assert fake_window.conf["session_prefs"][identifier]["forward_configuration_proposal"]
+        assert fake_window.favorites["forward"] == ({identifier} if favorite else set())
+        assert saved_settings == []
+        assert any("forward-restored" in message for message in logs)
+
+
+@pytest.mark.parametrize(
+    "mode",
+    [
+        "missing_provenance",
+        "missing_proposal",
+        "missing_native_configuration",
+        "incomplete_inputs",
+        "no_changes",
+        "cancel_review",
+        "recreate_nested_configuration",
+    ],
+)
+def test_forward_replacement_rejects_unreproducible_or_cancelled_plans(tmp_path, monkeypatch, mode):
+    identifier = "forward-exact-1"
+    session = {
+        "identifier": identifier,
+        "labels": {},
+        "source": {"socket": {"overwriteMode": "leave"}},
+    }
+    native_configuration = (
+        {"source": "invalid"}
+        if mode == "recreate_nested_configuration"
+        else {"source": {"socket": {"overwriteMode": "leave"}}}
+    )
+    proposals = {} if mode == "missing_proposal" else {"source.socket.overwriteMode": "overwrite"}
+    cancelled = []
+    errors = []
+    planner = SimpleNamespace(
+        prepare=lambda _request: SimpleNamespace(plan_id="forward-plan"),
+        cancel=cancelled.append,
+    )
+    fake_window = SimpleNamespace(
+        demo=False,
+        pending_action=False,
+        snapshot=SimpleNamespace(
+            sessions_stale=False,
+            forward_observed_at=datetime.now(_app_UTC),
+            forward=[session],
+        ),
+        session_provenance=SimpleNamespace(
+            get=lambda _identifier: (
+                None
+                if mode == "missing_provenance"
+                else SimpleNamespace(
+                    create_arguments=("forward", "create", "source", "destination")
+                )
+            )
+        ),
+        conf={"session_prefs": {identifier: {"forward_configuration_proposal": proposals}}},
+        client=SimpleNamespace(
+            binary="mutagen",
+            action_planner=planner,
+            command=lambda *_args, **_kwargs: "forward create help",
+            consent_action_plan=lambda plan, *, consent: plan,
+        ),
+        report_error=errors.append,
+        submit=lambda _work, _on_result, _on_error, on_done: on_done(),
+    )
+    monkeypatch.setattr(session_actions_controller_module, "MutagenClient", lambda *_a, **_k: None)
+    monkeypatch.setattr(
+        session_actions_controller_module, "settings_path", lambda: tmp_path / "settings.json"
+    )
+    monkeypatch.setattr(
+        session_actions_controller_module,
+        "extract_forward_configuration",
+        lambda _session: {} if mode == "missing_native_configuration" else native_configuration,
+    )
+    monkeypatch.setattr(
+        session_actions_controller_module, "render_forward_replacement_arguments", lambda *_a: ()
+    )
+    monkeypatch.setattr(
+        session_actions_controller_module, "from_session_dict", lambda *_a, **_k: object()
+    )
+    monkeypatch.setattr(
+        session_actions_controller_module,
+        "validate_native_command_snapshot",
+        lambda *_a, **_k: SimpleNamespace(snapshot_inputs_complete=mode != "incomplete_inputs"),
+    )
+    monkeypatch.setattr(
+        session_actions_controller_module,
+        "build_reconfiguration_preview",
+        lambda *_a, **_k: SimpleNamespace(
+            source_sha256="source-hash",
+            changes=(
+                ()
+                if mode == "no_changes"
+                else (
+                    SimpleNamespace(
+                        path="source.socket.overwriteMode", current="leave", proposed="overwrite"
+                    ),
+                )
+            ),
+        ),
+    )
+    monkeypatch.setattr(
+        _app_QMessageBox,
+        "question",
+        lambda *_a, **_k: (
+            _app_QMessageBox.StandardButton.No
+            if mode == "cancel_review"
+            else _app_QMessageBox.StandardButton.Yes
+        ),
+    )
+
+    app_module.MainWindow.review_forward_replacement(fake_window, identifier)
+
+    if mode == "cancel_review":
+        assert cancelled == ["forward-plan"]
+        assert errors == []
+    elif mode == "recreate_nested_configuration":
+        assert errors == []
+        assert fake_window.pending_action is False
+    else:
+        assert len(errors) == 1
+        assert cancelled == []

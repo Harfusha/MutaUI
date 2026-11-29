@@ -28,16 +28,6 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from mutaui.services.forward_configuration import (
-    FORWARD_CONFIG_FIELDS,
-    ForwardConfigField,
-    ForwardConfigRow,
-    forward_configuration_rows,
-)
-from mutaui.services.ignore_presets import (
-    IgnorePresetError,
-    path_aware_ignore_rule,
-)
 from mutaui.adapters.mutagen_client import (
     BULK_OPERATION_LIMIT,
     MutagenClient,
@@ -50,6 +40,18 @@ from mutaui.adapters.mutagen_client import (
 )
 from mutaui.adapters.mutagen_snapshot import from_session_dict
 from mutaui.services.action_planner import ACTION_SPECS, ActionRequest
+from mutaui.services.forward_configuration import (
+    FORWARD_CONFIG_FIELDS,
+    ForwardConfigField,
+    ForwardConfigRow,
+    extract_forward_configuration,
+    forward_configuration_rows,
+    render_forward_replacement_arguments,
+)
+from mutaui.services.ignore_presets import (
+    IgnorePresetError,
+    path_aware_ignore_rule,
+)
 from mutaui.services.reconfiguration import (
     build_reconfiguration_preview,
     extract_sync_configuration,
@@ -67,6 +69,12 @@ from mutaui.services.replacement_command import (
 from mutaui.services.session_configuration import build_session_configuration_proposal
 from mutaui.services.session_doctor import FRESHNESS_SECONDS
 from mutaui.services.session_provenance import ProvenanceStoreError
+from mutaui.services.sync_configuration import (
+    SYNC_CONFIG_FIELDS,
+    SyncConfigField,
+    SyncConfigRow,
+    session_configuration_rows,
+)
 from mutaui.ui.formatters import get_settings_path as settings_path
 from mutaui.ui.formatters import (
     readable_record_lines,
@@ -83,12 +91,6 @@ from mutaui.ui.preferences import active_language, translate_text
 from mutaui.ui.session_configuration_table import fill_session_configuration_table
 from mutaui.ui.theme_constants import AMBER, BLUE, RED, TEAL
 from mutaui.ui.widgets.basic import button, label, localized_checkbox
-from mutaui.services.sync_configuration import (
-    SYNC_CONFIG_FIELDS,
-    SyncConfigField,
-    SyncConfigRow,
-    session_configuration_rows,
-)
 
 
 class SessionActionsMixin:
@@ -344,7 +346,6 @@ class SessionActionsMixin:
             )
             explanation.setWordWrap(True)
             box.addWidget(explanation)
-
             if self.ui_mode == "advanced":
                 performance_assistant = QPushButton(
                     "Asistent ladění výkonu…"
@@ -498,6 +499,17 @@ class SessionActionsMixin:
             )
             explanation.setWordWrap(True)
             box.addWidget(explanation)
+            apply_proposal = QPushButton("Review saved forwarding replacement…")
+            apply_proposal.setEnabled(bool(proposals) and not self.demo)
+            apply_proposal.setToolTip(
+                "Uses the last saved proposal. Save edits before reviewing replacement."
+            )
+            apply_proposal.clicked.connect(
+                lambda _checked=False, exact_id=identifier: self.review_forward_replacement(
+                    exact_id
+                )
+            )
+            box.addWidget(apply_proposal)
         controls = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel
         )
@@ -635,11 +647,23 @@ class SessionActionsMixin:
             if not native_configuration:
                 raise ValueError("Native configuration is missing or has an unknown shape.")
             help_text = self.client.command(["sync", "create", "--help"], timeout=12, readonly=True)
+            fields = {field.key: field for field in SYNC_CONFIG_FIELDS}
+            effective_values = {}
+            for key, field in fields.items():
+                effective_target: object = native_configuration
+                for part in field.path:
+                    if not isinstance(effective_target, dict) or part not in effective_target:
+                        break
+                    effective_target = effective_target[part]
+                else:
+                    effective_values[key] = effective_target
+            old_arguments = render_sync_replacement_arguments(
+                provenance.create_arguments, effective_values, help_text
+            )
             new_arguments = render_sync_replacement_arguments(
-                provenance.create_arguments, proposals, help_text
+                provenance.create_arguments, {**effective_values, **proposals}, help_text
             )
             new_configuration = json.loads(json.dumps(native_configuration))
-            fields = {field.key: field for field in SYNC_CONFIG_FIELDS}
             for key, value in proposals.items():
                 field = fields[key]
                 target = new_configuration
@@ -651,13 +675,13 @@ class SessionActionsMixin:
             snapshot = from_session_dict("sync", session, measured_at=datetime.now(UTC))
             validation = validate_native_command_snapshot(
                 snapshot,
-                command_arguments=provenance.create_arguments,
+                command_arguments=old_arguments,
                 command_target_identifier=session_identifier,
             )
             preview = build_reconfiguration_preview(
                 snapshot,
                 new_configuration,
-                command_arguments=provenance.create_arguments,
+                command_arguments=old_arguments,
                 command_target_identifier=session_identifier,
             )
             if not validation.snapshot_inputs_complete or not preview.changes:
@@ -707,12 +731,13 @@ class SessionActionsMixin:
             plan=plan,
             previous_session_identifier=session_identifier,
             source_sha256=preview.source_sha256,
-            old_create_arguments=provenance.create_arguments,
+            old_create_arguments=old_arguments,
             new_create_arguments=tuple(new_arguments),
             old_configuration={"configuration": native_configuration},
             new_configuration={"configuration": new_configuration},
             snapshot_validation=validation,
             project_owned=False,
+            previous_paused=session.get("paused") is True,
         )
         client = MutagenClient(self.client.binary, action_planner=self.client.action_planner)
         audit_path = settings_path().with_name("session-replacement-audit.jsonl")
@@ -759,6 +784,8 @@ class SessionActionsMixin:
 
         def replaced(receipt: ReplacementReceipt) -> None:
             if receipt.verified and receipt.new_session_identifier:
+                if receipt.error:
+                    self.add_log(receipt.error)
                 try:
                     self.session_provenance.record(receipt.new_session_identifier, new_arguments)
                 except ProvenanceStoreError as exc:
@@ -786,6 +813,236 @@ class SessionActionsMixin:
             else:
                 self.add_log(
                     "Replacement did not verify. Restore session: "
+                    + str(receipt.restored_session_identifier or "unverified")
+                    + "; recovery uncertain: "
+                    + str(receipt.recovery_uncertain)
+                )
+            self.refresh(force=True)
+
+        self.submit(
+            execute_replacement,
+            replaced,
+            lambda error: self.report_error(str(error)),
+            lambda: setattr(self, "pending_action", False),
+        )
+
+    def review_forward_replacement(self: Any, session_identifier: str) -> None:
+        if self.demo or self.pending_action or self.snapshot.sessions_stale:
+            QMessageBox.warning(
+                self,
+                translate_text("Replacement unavailable", active_language()),
+                translate_text("Refresh current native sessions first.", active_language()),
+            )
+            return
+        observed_at = self.snapshot.forward_observed_at
+        if (
+            observed_at is None
+            or (datetime.now(UTC) - observed_at).total_seconds() > FRESHNESS_SECONDS
+        ):
+            QMessageBox.warning(
+                self,
+                translate_text("Replacement unavailable", active_language()),
+                translate_text(
+                    "Session status is stale. Refresh and review again.", active_language()
+                ),
+            )
+            return
+        session = next(
+            (
+                item
+                for item in self.snapshot.forward
+                if item.get("identifier") == session_identifier
+            ),
+            None,
+        )
+        if session is None:
+            QMessageBox.warning(
+                self,
+                translate_text("Replacement unavailable", active_language()),
+                translate_text("The exact session is no longer loaded.", active_language()),
+            )
+            return
+        labels = session.get("labels", {})
+        if not isinstance(labels, dict) or "io.mutagen.project" in labels:
+            QMessageBox.warning(
+                self,
+                translate_text("Replacement unavailable", active_language()),
+                translate_text(
+                    "Project-owned sessions must be changed through their native project workflow.",
+                    active_language(),
+                ),
+            )
+            return
+        try:
+            provenance = self.session_provenance.get(session_identifier)
+            if provenance is None:
+                raise ValueError("This session has no verified local creation provenance.")
+            prefs = self.conf.get("session_prefs", {}).get(session_identifier, {})
+            proposals = (
+                prefs.get("forward_configuration_proposal", {}) if isinstance(prefs, dict) else {}
+            )
+            if not isinstance(proposals, dict) or not proposals:
+                raise ValueError("Save at least one forwarding proposal before replacement.")
+            native_configuration = extract_forward_configuration(session)
+            if not native_configuration:
+                raise ValueError("Native forwarding configuration is missing or unknown.")
+            help_text = self.client.command(
+                ["forward", "create", "--help"], timeout=12, readonly=True
+            )
+            fields = {field.key: field for field in FORWARD_CONFIG_FIELDS}
+            effective_values = {}
+            for key, field in fields.items():
+                effective_target: object = session
+                for part in field.path:
+                    if not isinstance(effective_target, dict) or part not in effective_target:
+                        break
+                    effective_target = effective_target[part]
+                else:
+                    effective_values[key] = effective_target
+            old_arguments = render_forward_replacement_arguments(
+                provenance.create_arguments, effective_values, help_text
+            )
+            new_arguments = render_forward_replacement_arguments(
+                provenance.create_arguments, {**effective_values, **proposals}, help_text
+            )
+            new_configuration = json.loads(json.dumps(native_configuration))
+            for key, value in proposals.items():
+                field = fields[key]
+                target = new_configuration
+                for part in field.path[:-1]:
+                    if not isinstance(target.get(part), dict):
+                        target[part] = {}
+                    target = target[part]
+                target[field.path[-1]] = value
+            snapshot = from_session_dict("forward", session, measured_at=datetime.now(UTC))
+            validation = validate_native_command_snapshot(
+                snapshot,
+                command_arguments=old_arguments,
+                command_target_identifier=session_identifier,
+            )
+            preview = build_reconfiguration_preview(
+                snapshot,
+                new_configuration,
+                command_arguments=old_arguments,
+                command_target_identifier=session_identifier,
+            )
+            if not validation.snapshot_inputs_complete or not preview.changes:
+                raise ValueError("The forwarding configuration cannot be safely reproduced.")
+            plan = self.client.action_planner.prepare(
+                ActionRequest(
+                    action="forward_reconfigure",
+                    target_ids=(session_identifier,),
+                    argv=tuple(new_arguments),
+                    preflight_fingerprint=preview.source_sha256,
+                    capabilities=("forward_reconfigure",),
+                )
+            )
+            changes = "\n".join(
+                f"• {change.path}: {change.current!r} → {change.proposed!r}"
+                for change in preview.changes
+            )
+            answer = QMessageBox.question(
+                self,
+                translate_text("Review forwarding replacement", active_language()),
+                f"Replace exact Mutagen forwarding session {session_identifier}?\n\n{changes}\n\n"
+                "The listener will stop briefly. A pre-paused replacement is verified before it resumes; failure triggers a best-effort restore.\n\n"
+                + "Command preview: mutagen "
+                + " ".join(new_arguments),
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                self.client.action_planner.cancel(plan.plan_id)
+                return
+            plan = self.client.consent_action_plan(plan, consent=True)
+        except Exception as exc:
+            self.report_error(str(exc))
+            return
+
+        request = ReplacementRequest(
+            plan=plan,
+            previous_session_identifier=session_identifier,
+            source_sha256=preview.source_sha256,
+            old_create_arguments=old_arguments,
+            new_create_arguments=tuple(new_arguments),
+            old_configuration={"configuration": native_configuration},
+            new_configuration={"configuration": new_configuration},
+            snapshot_validation=validation,
+            previous_paused=session.get("paused") is True,
+            kind="forward",
+        )
+        client = MutagenClient(self.client.binary, action_planner=self.client.action_planner)
+        audit_path = settings_path().with_name("session-replacement-audit.jsonl")
+        self.pending_action = True
+
+        def execute_replacement() -> ReplacementReceipt:
+            def audit(event: ReplacementAuditEvent) -> None:
+                record = {
+                    "plan_id": event.plan_id,
+                    "session_identifier": event.session_identifier,
+                    "phase": event.phase,
+                    "outcome": event.outcome,
+                    "argv_fingerprint": event.argv_fingerprint,
+                    "note": event.note,
+                    "timestamp": datetime.now(UTC).isoformat(timespec="seconds"),
+                }
+                audit_path.parent.mkdir(parents=True, exist_ok=True)
+                with audit_path.open("a", encoding="utf-8") as stream:
+                    stream.write(json.dumps(record, ensure_ascii=False) + "\n")
+                    stream.flush()
+                    os.fsync(stream.fileno())
+
+            try:
+                receipt = replace_non_project_mutagen_session(
+                    request, client, consent=True, audit=audit, kind="forward"
+                )
+            except Exception:
+                self.client.action_planner.finish(
+                    plan.plan_id,
+                    verified_target_ids=(),
+                    outcome="forward replacement failed; inspect exact-ID audit and refresh",
+                )
+                raise
+            self.client.action_planner.finish(
+                plan.plan_id,
+                verified_target_ids=plan.target_ids if receipt.verified else (),
+                outcome=(
+                    f"forward replacement verified as {receipt.new_session_identifier}"
+                    if receipt.verified
+                    else "forward replacement did not verify; inspect restore status and audit"
+                ),
+            )
+            return receipt
+
+        def replaced(receipt: ReplacementReceipt) -> None:
+            if receipt.verified and receipt.new_session_identifier:
+                if receipt.error:
+                    self.add_log(receipt.error)
+                try:
+                    self.session_provenance.record(receipt.new_session_identifier, new_arguments)
+                    session_prefs = self.conf.setdefault("session_prefs", {})
+                    previous_prefs = session_prefs.pop(session_identifier, {})
+                    if isinstance(previous_prefs, dict):
+                        previous_prefs.pop("forward_configuration_proposal", None)
+                        session_prefs[receipt.new_session_identifier] = previous_prefs
+                    if session_identifier in self.favorites["forward"]:
+                        self.favorites["forward"].discard(session_identifier)
+                        self.favorites["forward"].add(receipt.new_session_identifier)
+                        self.conf["favorites"] = {
+                            kind: sorted(ids) for kind, ids in self.favorites.items()
+                        }
+                    write_settings(self.conf)
+                except (OSError, TypeError, ValueError) as exc:
+                    self.add_log(
+                        "Forward replacement verified; local preference migration failed: "
+                        + str(exc)
+                    )
+                self.add_log(
+                    f"Replaced exact forwarding session {session_identifier} with {receipt.new_session_identifier}."
+                )
+            else:
+                self.add_log(
+                    "Forward replacement did not verify. Restore session: "
                     + str(receipt.restored_session_identifier or "unverified")
                     + "; recovery uncertain: "
                     + str(receipt.recovery_uncertain)

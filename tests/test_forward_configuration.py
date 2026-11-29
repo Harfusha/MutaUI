@@ -7,6 +7,7 @@ import pytest
 from mutaui.services.forward_configuration import (
     FORWARD_CONFIG_FIELDS,
     ForwardConfigurationDraft,
+    extract_forward_configuration,
     forward_configuration_rows,
     is_unix_forward_endpoint,
     local_unix_socket_entry_type,
@@ -22,6 +23,10 @@ def test_forward_registry_has_help_and_gates_socket_capabilities():
     assert all("capability" in field.support_status for field in FORWARD_CONFIG_FIELDS)
     reference = render_forward_reference()
     assert all(f"`{field.key}`" in reference for field in FORWARD_CONFIG_FIELDS)
+
+
+def test_forward_configuration_extraction_stops_at_malformed_parent():
+    assert extract_forward_configuration({"source": "invalid", "destination": {}}) == {}
 
 
 @pytest.mark.parametrize(
@@ -71,9 +76,7 @@ def test_local_unix_socket_entry_inspector_identifies_directory(tmp_path):
 def test_rows_keep_native_values_read_only_and_proposal_separate():
     session = {
         "identifier": "forward-id",
-        "configurationDestination": {
-            "socket": {"overwriteMode": "leave", "permissionMode": "0600"}
-        },
+        "destination": {"socket": {"overwriteMode": "leave", "permissionMode": "0600"}},
     }
 
     rows = {row.key: row for row in forward_configuration_rows(session)}
@@ -103,7 +106,7 @@ def test_rows_read_mutagens_flat_shared_socket_values_for_both_endpoints():
 def test_forward_proposal_validation_does_not_mutate_native_session():
     session = {
         "identifier": "forward-id",
-        "configurationDestination": {"socket": {"overwriteMode": "leave"}},
+        "destination": {"socket": {"overwriteMode": "leave"}},
     }
     draft = ForwardConfigurationDraft(session)
 
@@ -114,7 +117,7 @@ def test_forward_proposal_validation_does_not_mutate_native_session():
         "destination.socket.overwriteMode": "overwrite",
         "destination.socket.permissionMode": "0660",
     }
-    assert session["configurationDestination"]["socket"]["overwriteMode"] == "leave"
+    assert session["destination"]["socket"]["overwriteMode"] == "leave"
 
 
 def test_local_unix_socket_inspector_handles_relative_paths_and_entry_types(tmp_path, monkeypatch):

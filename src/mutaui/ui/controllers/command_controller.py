@@ -13,13 +13,13 @@ from PySide6.QtWidgets import (
     QMessageBox,
 )
 
-from mutaui.services.connection_profiles import load_profile_store
 from mutaui.adapters.mutagen_client import MutagenClient, session_preflight_fingerprint
+from mutaui.adapters.settings import settings_path
 from mutaui.services.action_planner import ACTION_SPECS
+from mutaui.services.connection_profiles import load_profile_store
 from mutaui.services.session_provenance import ProvenanceStoreError
 from mutaui.ui.preferences import active_language, translate_text
 from mutaui.ui.session_dialog import SessionDialog
-from mutaui.adapters.settings import settings_path
 
 
 class CommandExecutionMixin:
@@ -58,6 +58,7 @@ class CommandExecutionMixin:
             executable=self.client.binary or "mutagen",
             saved_profiles=profile_load.profiles if profile_load.valid else (),
             initial_path=initial_path,
+            settings_file=settings_path(),
         )
         if dlg.exec() == QDialog.DialogCode.Accepted:
             self.run_command(

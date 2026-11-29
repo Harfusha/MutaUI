@@ -16,11 +16,13 @@ _LOGIND_INTERFACE = "org.freedesktop.login1.Manager"
 _LOGIND_SIGNAL = "PrepareForSleep"
 
 
-def decode_windows_power_broadcast(message_id: int) -> PowerEvent | None:
+def decode_windows_power_broadcast(message_id: int, event_code: int) -> PowerEvent | None:
     """Map documented Windows suspend/resume messages to health events."""
-    if message_id == 0x0004:  # PBT_APMSUSPEND
+    if message_id != 0x0218:  # WM_POWERBROADCAST
+        return None
+    if event_code == 0x0004:  # PBT_APMSUSPEND
         return "sleep"
-    if message_id in (0x0006, 0x0007, 0x0012):  # critical, suspend, automatic resume
+    if event_code in (0x0006, 0x0007, 0x0012):
         return "wake"
     return None
 
@@ -38,7 +40,9 @@ def install_windows_power_event_filter(
         def nativeEventFilter(self, event_type: Any, message: Any) -> tuple[bool, int]:
             del event_type
             message_id = ctypes.cast(int(message), ctypes.POINTER(wintypes.MSG)).contents.message
-            event = decode_windows_power_broadcast(message_id)
+            event = decode_windows_power_broadcast(
+                message_id, ctypes.cast(int(message), ctypes.POINTER(wintypes.MSG)).contents.wParam
+            )
             if event is not None:
                 callback(event)
             return False, 0

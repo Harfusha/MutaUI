@@ -8,7 +8,10 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from PySide6.QtCore import QTimer as _app_QTimer
 from PySide6.QtWidgets import QApplication, QMessageBox
+from PySide6.QtWidgets import QFileDialog as _app_QFileDialog
+from PySide6.QtWidgets import QMessageBox as _app_QMessageBox
 
 import app as app_module
 import mutaui.ui.controllers.settings_bundle_controller as settings_bundle_controller_module
@@ -25,12 +28,12 @@ from mutaui.services.ignore_presets import (
     _supported_syntax,
     validate_ignore_pattern,
 )
+from mutaui.services.portable_bundle import _sanitize_records
 from mutaui.ui.global_config_editor import (
     browse_global_config,
     load_global_config,
     preview_global_config,
 )
-from mutaui.services.portable_bundle import _sanitize_records
 
 
 def _get_app() -> QApplication:
@@ -191,26 +194,26 @@ def test_settings_bundle_controller_branches(
         settings_bundle_controller_module, "settings_path", lambda: tmp_path / "settings.json"
     )
     monkeypatch.setattr(formatters_module, "settings_path", lambda: tmp_path / "settings.json")
-    monkeypatch.setattr(app_module.QTimer, "singleShot", lambda *_args: None)
+    monkeypatch.setattr(_app_QTimer, "singleShot", lambda *_args: None)
     window = app_module.MainWindow(demo=True)
     window.set_page(5)
 
     warned: list[str] = []
     criticals: list[str] = []
     monkeypatch.setattr(
-        app_module.QMessageBox,
+        _app_QMessageBox,
         "warning",
         lambda *a: warned.append(str(a[-1])),
     )
     monkeypatch.setattr(
-        app_module.QMessageBox,
+        _app_QMessageBox,
         "critical",
         lambda *a: criticals.append(str(a[-1])),
     )
 
     # 3.1 browse_binary
     monkeypatch.setattr(
-        app_module.QFileDialog,
+        _app_QFileDialog,
         "getOpenFileName",
         lambda *a, **k: ("C:\\bin\\mutagen.exe", ""),
     )
@@ -265,22 +268,22 @@ def test_settings_bundle_controller_branches(
 # -----------------------------------------------------------------------------
 def test_diagnostics_controller_branches(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     _get_app()
-    monkeypatch.setattr(app_module, "settings_path", lambda: tmp_path / "settings.json")
-    monkeypatch.setattr(app_module.QTimer, "singleShot", lambda *_args: None)
+    monkeypatch.setenv("MUTAGEN_CONTROL_CONFIG_DIR", str(tmp_path))
+    monkeypatch.setattr(_app_QTimer, "singleShot", lambda *_args: None)
     window = app_module.MainWindow(demo=True)
     window.set_page(5)
 
     informed: list[str] = []
     reported_errors: list[str] = []
     monkeypatch.setattr(
-        app_module.QMessageBox,
+        _app_QMessageBox,
         "information",
         lambda *a: informed.append(str(a[-1])),
     )
     monkeypatch.setattr(
-        app_module.QMessageBox,
+        _app_QMessageBox,
         "question",
-        lambda *a, **k: app_module.QMessageBox.StandardButton.Yes,
+        lambda *a, **k: _app_QMessageBox.StandardButton.Yes,
     )
     monkeypatch.setattr(window, "report_error", lambda err: reported_errors.append(str(err)))
 
@@ -305,7 +308,7 @@ def test_diagnostics_controller_branches(monkeypatch: pytest.MonkeyPatch, tmp_pa
     # 4.3 export_snapshot with write OSError
     target_json = tmp_path / "snap.json"
     monkeypatch.setattr(
-        app_module.QFileDialog,
+        _app_QFileDialog,
         "getSaveFileName",
         lambda *a, **k: (str(target_json), "JSON"),
     )
@@ -339,8 +342,8 @@ def test_command_controller_preflight_and_error_branches(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     _get_app()
-    monkeypatch.setattr(app_module, "settings_path", lambda: tmp_path / "settings.json")
-    monkeypatch.setattr(app_module.QTimer, "singleShot", lambda *_args: None)
+    monkeypatch.setenv("MUTAGEN_CONTROL_CONFIG_DIR", str(tmp_path))
+    monkeypatch.setattr(_app_QTimer, "singleShot", lambda *_args: None)
     window = app_module.MainWindow(demo=True)
     window.set_page(5)
     window.demo = False  # Enable real command path testing
