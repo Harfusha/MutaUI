@@ -2,7 +2,7 @@ import pytest
 
 import mutaui.services.replacement_command as replacement_command
 from mutaui.services.replacement_command import render_sync_replacement_arguments
-from sync_configuration import SYNC_CONFIG_FIELDS
+from mutaui.services.sync_configuration import SYNC_CONFIG_FIELDS
 
 HELP = (
     "--mode string (two-way-safe|two-way-resolved|one-way-safe|one-way-replica) "

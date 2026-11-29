@@ -26,8 +26,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from insights import local_self_check, safe_diagnostic_report, session_log_report
-from mutagen_client import Snapshot, human_bytes
+from mutaui.services.insights import local_self_check, safe_diagnostic_report, session_log_report
+from mutaui.adapters.mutagen_client import Snapshot, human_bytes
 from mutaui import __version__ as APP_VERSION
 from mutaui.adapters.mutagen_snapshot import from_session_dict
 from mutaui.services.session_doctor import SessionDoctorContext, diagnose_sessions
@@ -39,7 +39,7 @@ from mutaui.ui.support_bundle_dialog import SupportBundleDialog
 from mutaui.ui.theme_constants import AMBER, RED, TEAL, TEXT
 from mutaui.ui.troubleshooter_dialog import TroubleshooterDialog
 from mutaui.ui.widgets.basic import button, card, label, localized_label
-from settings import settings_path
+from mutaui.adapters.settings import settings_path
 
 
 class DiagnosticsMixin:

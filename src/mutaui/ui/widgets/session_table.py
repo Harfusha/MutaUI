@@ -10,7 +10,7 @@ from PySide6.QtCore import QAbstractTableModel, QModelIndex, Qt
 from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import QWidget
 
-from mutagen_client import classify, conflict_count, endpoint_text, problem_count
+from mutaui.adapters.mutagen_client import classify, conflict_count, endpoint_text, problem_count
 from mutaui.ui.preferences import active_language, translate_text
 
 TEAL = "#61E0B9"

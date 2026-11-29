@@ -263,7 +263,7 @@ class HistoryStore:
 
     def statistics(self, hours: float = 1.0, now: float | None = None) -> dict[str, Any]:
         """Summary of raw measurements over the range (not downsampled chart points)."""
-        from insights import measurement_summary
+        from mutaui.services.insights import measurement_summary
 
         now = time.time() if now is None else now
         hours = max(1 / 60, min(float(hours), self.retention_hours))
@@ -390,7 +390,7 @@ def statistics_from_file(
     Intended for a QThreadPool worker so that 48h of samples never forces a
     percentile sort on the GUI thread. Read-only URI cannot change the DB.
     """
-    from insights import measurement_summary
+    from mutaui.services.insights import measurement_summary
 
     now = time.time() if now is None else now
     hours = max(1 / 60, min(float(hours), retention_hours))

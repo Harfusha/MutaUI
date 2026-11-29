@@ -43,8 +43,8 @@ MutaUI writes append-only JSONL operational audit records for high-impact action
 ## Source references
 
 - Settings and history paths: `app.py` (`settings_path`, `MainWindow.__init__`).
-- Routine local daemon polling: `app.py` (`MainWindow.refresh`) and `mutagen_client.py`.
+- Routine local daemon polling: `app.py` (`MainWindow.refresh`) and `src/mutaui/adapters/mutagen_client.py`.
 - Release metadata request: `src/mutaui/services/update_checker.py`.
-- Safe diagnostics and log export allowlists: `insights.py`.
-- Portable export/import: `portable_bundle.py` and `app.py`.
+- Safe diagnostics and log export allowlists: `src/mutaui/services/insights.py`.
+- Portable export/import: `src/mutaui/services/portable_bundle.py` and `app.py`.
 - Platform capability and acceptance limits: [capability matrix](capability-matrix.md) and [acceptance traceability](acceptance-traceability.md).

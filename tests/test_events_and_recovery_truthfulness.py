@@ -10,17 +10,17 @@ from types import SimpleNamespace
 
 import pytest
 
-from async_recorder import AsyncRecorder
-from log_stream import FileTail
-from monitoring import ForwardTrafficMeter, HistoryStore, Sample
-from mutagen_client import MutagenClient
+from mutaui.services.async_recorder import AsyncRecorder
+from mutaui.adapters.log_stream import FileTail
+from mutaui.services.monitoring import ForwardTrafficMeter, HistoryStore, Sample
+from mutaui.adapters.mutagen_client import MutagenClient
 from mutaui.services.action_planner import ActionPlanner, ActionRequest
 from mutaui.services.health_tracker import HealthObservation, HealthTracker
 from mutaui.services.session_notification_gate import SessionNotificationGate
 from mutaui.ui.controllers.logging_controller import LoggingMixin
 from mutaui.ui.controllers.monitoring_controller import MonitoringMixin
 from mutaui.ui.controllers.settings_bundle_controller import SettingsBundleMixin
-from settings import write_settings
+from mutaui.adapters.settings import write_settings
 
 # =========================================================================
 # M23: Clear view vs. Purge permanent database history
@@ -508,8 +508,7 @@ def test_m31_backup_file_preserves_confirmed_state_on_main_write_failure(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
     """M31: .last-valid.bak is only updated after the main file is confirmed written."""
-    import settings
-
+    from mutaui.adapters import settings
     settings_file = tmp_path / "settings.json"
     backup_file = tmp_path / "settings.json.last-valid.bak"
 

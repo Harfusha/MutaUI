@@ -14,7 +14,7 @@ from collections import deque
 from pathlib import Path
 from typing import Any
 
-from monitoring import METRIC_COLUMNS, REMOTE_COLUMNS, HistoryStore, Sample
+from mutaui.services.monitoring import METRIC_COLUMNS, REMOTE_COLUMNS, HistoryStore, Sample
 
 
 class AsyncRecorder:

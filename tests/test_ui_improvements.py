@@ -271,7 +271,7 @@ def test_command_and_snapshot_mixins(tmp_path: Any, monkeypatch: Any) -> None:
 
 
 def test_search_clear_buttons_and_shortcuts(tmp_path: Any, monkeypatch: Any) -> None:
-    from connection_profiles import ConnectionProfileStore
+    from mutaui.services.connection_profiles import ConnectionProfileStore
     from mutaui.ui.conflict_inspector_dialog import ConflictInspectorDialog
     from mutaui.ui.connection_profiles_dialog import ConnectionProfilesDialog
     from mutaui.ui.quick_navigator import QuickNavigator

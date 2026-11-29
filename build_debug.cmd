@@ -10,7 +10,7 @@ if not exist ".venv\Scripts\python.exe" (
 )
 ".venv\Scripts\python.exe" -m pip install --disable-pip-version-check -r requirements.txt -r requirements-build.txt
 if errorlevel 1 goto :error
-".venv\Scripts\python.exe" verify_source.py
+".venv\Scripts\python.exe" scripts/ci/verify_source.py
 if errorlevel 1 goto :error
 ".venv\Scripts\python.exe" -m pytest -q tests --ignore=tests/test_gui_smoke.py
 if errorlevel 1 goto :error

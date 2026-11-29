@@ -21,7 +21,7 @@ from PySide6.QtWidgets import (
 
 from mutaui.services.performance_advisor import analyze_sync_session
 from mutaui.ui.preferences import active_language
-from sync_configuration import SyncConfigRow
+from mutaui.services.sync_configuration import SyncConfigRow
 
 _DOCS = (
     ("Watching", "https://mutagen.io/documentation/synchronization/watching/"),

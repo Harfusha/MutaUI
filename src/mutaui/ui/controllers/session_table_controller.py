@@ -14,12 +14,12 @@ from PySide6.QtWidgets import (
     QTableWidget,
 )
 
-from mutagen_client import classify
+from mutaui.adapters.mutagen_client import classify
 from mutaui.adapters.cli_executor import MutagenCliExecutor
 from mutaui.adapters.mutagen_snapshot import from_session_dict
 from mutaui.ui.preferences import active_language, translate_text
-from server_groups import session_servers
-from settings import settings_path
+from mutaui.services.server_groups import session_servers
+from mutaui.adapters.settings import settings_path
 
 
 class SessionTableMixin:

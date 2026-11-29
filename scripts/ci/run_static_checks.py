@@ -29,7 +29,7 @@ def main() -> int:
         [sys.executable, "scripts/generate_settings_reference.py", "--check"],
         [sys.executable, "-m", "pymarkdown", "-d", "MD013,MD029", "scan", "README.md", "docs"],
         [sys.executable, "-m", "mkdocs", "build", "--strict"],
-        [sys.executable, "verify_source.py"],
+        [sys.executable, "scripts/ci/verify_source.py"],
     ]
 
     for cmd in commands:

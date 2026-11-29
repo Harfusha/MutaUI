@@ -8,9 +8,9 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from forward_configuration import FORWARD_CONFIG_FIELDS
+from mutaui.services.forward_configuration import FORWARD_CONFIG_FIELDS
 from mutaui.domain.models import SessionSnapshot
-from sync_configuration import SYNC_CONFIG_FIELDS
+from mutaui.services.sync_configuration import SYNC_CONFIG_FIELDS
 
 
 @dataclass(frozen=True, slots=True)

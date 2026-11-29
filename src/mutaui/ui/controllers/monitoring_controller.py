@@ -23,12 +23,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from monitoring import (
+from mutaui.services.monitoring import (
     Sample,
     query_metrics_from_file,
     statistics_from_file,
 )
-from mutagen_client import human_bytes
+from mutaui.adapters.mutagen_client import human_bytes
 from mutaui.services.health_network_monitor import (
     attach_health_network_monitor,
     health_network_changed,

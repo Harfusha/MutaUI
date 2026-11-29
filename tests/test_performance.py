@@ -1,6 +1,6 @@
 """Performance constraints verified without a GUI or a live daemon."""
 
-from performance import RefreshGate, envelope_downsample, nearest_time_index
+from mutaui.services.performance import RefreshGate, envelope_downsample, nearest_time_index
 
 
 def test_downsample_is_bounded_and_retains_short_peaks():
@@ -49,7 +49,7 @@ def test_gate_coalesces_even_under_repeated_calls():
 
 
 def test_background_statistics_uses_independent_readonly_sqlite(tmp_path):
-    from monitoring import HistoryStore, Sample, statistics_from_file
+    from mutaui.services.monitoring import HistoryStore, Sample, statistics_from_file
 
     dbpath = tmp_path / "metrics.sqlite3"
     store = HistoryStore(dbpath)
@@ -64,7 +64,7 @@ def test_background_statistics_uses_independent_readonly_sqlite(tmp_path):
 
 
 def test_poll_backoff_jitterless_and_manual_override():
-    from performance import PollBackoff
+    from mutaui.services.performance import PollBackoff
 
     t = [100.0]
     policy = PollBackoff(base=2, maximum=10, clock=lambda: t[0])
@@ -87,7 +87,7 @@ def test_poll_backoff_jitterless_and_manual_override():
 def test_performance_helpers_reject_invalid_intervals_and_preserve_sparse_peaks():
     import pytest
 
-    from performance import PollBackoff
+    from mutaui.services.performance import PollBackoff
 
     with pytest.raises(ValueError, match="non-negative"):
         RefreshGate(-0.1)

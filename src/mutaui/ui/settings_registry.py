@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from settings import DEFAULT_SETTINGS
+from mutaui.adapters.settings import DEFAULT_SETTINGS
 
 
 @dataclass(frozen=True, slots=True)

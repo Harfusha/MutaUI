@@ -6,7 +6,7 @@ from contextlib import closing
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from monitoring import HistoryStore
+from mutaui.services.monitoring import HistoryStore
 
 
 def test_v4_remote_schema_migrates_without_data_loss(tmp_path):

@@ -1,7 +1,7 @@
 from dataclasses import replace
 from pathlib import Path
 
-from forward_configuration import render_forward_reference
+from mutaui.services.forward_configuration import render_forward_reference
 from mutaui.ui.settings_registry import (
     HELP_BY_KEY,
     SETTINGS_HELP,
@@ -10,8 +10,8 @@ from mutaui.ui.settings_registry import (
     setting_tooltip,
     write_reference,
 )
-from settings import DEFAULT_SETTINGS
-from sync_configuration import render_sync_reference
+from mutaui.adapters.settings import DEFAULT_SETTINGS
+from mutaui.services.sync_configuration import render_sync_reference
 
 
 def test_every_registered_setting_has_complete_bilingual_metadata():

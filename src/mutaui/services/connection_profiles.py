@@ -14,8 +14,8 @@ from types import MappingProxyType
 from typing import Any, Literal
 from uuid import uuid4
 
-from forward_configuration import validate_forward_proposal
-from sync_configuration import validate_sync_proposal
+from mutaui.services.forward_configuration import validate_forward_proposal
+from mutaui.services.sync_configuration import validate_sync_proposal
 
 CURRENT_SCHEMA_VERSION = 1
 ProfileKind = Literal["sync", "forward"]

@@ -17,7 +17,7 @@ echo [2/3] Checking dependencies...
 ".venv\Scripts\python.exe" -m pip install -r requirements.txt
 if errorlevel 1 goto :error
 echo [3/3] Checking the installation and starting Mutagen Control...
-".venv\Scripts\python.exe" verify_source.py
+".venv\Scripts\python.exe" scripts/ci/verify_source.py
 if errorlevel 1 goto :error
 ".venv\Scripts\python.exe" app.py
 if errorlevel 1 goto :error

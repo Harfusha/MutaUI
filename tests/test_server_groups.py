@@ -2,8 +2,8 @@
 
 import pytest
 
-from mutagen_client import example_snapshot
-from server_groups import group_servers, session_servers
+from mutaui.adapters.mutagen_client import example_snapshot
+from mutaui.services.server_groups import group_servers, session_servers
 
 
 def ep(host, protocol=1, port=0):

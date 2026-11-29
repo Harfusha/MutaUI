@@ -98,7 +98,7 @@ The application shows live status changes and can follow an **existing local log
 
 ## Verification
 
-- `python verify_source.py` checks the code and known static issues with Qt layouts.
+- `python scripts/ci/verify_source.py` checks the code and known static issues with Qt layouts.
 - `python -m pytest -q tests --ignore=tests/test_gui_smoke.py` runs the available logic tests.
 - `QT_QPA_PLATFORM=offscreen python -m pytest -q tests/test_gui_smoke.py` on Windows checks **actual page creation**, navigation, graphs, and server groups. This test must pass before a build.
 - Current verification results belong to the GitHub Actions run that produced them. The workflow runs static checks, tests, both Windows builds, and packaged EXE self-tests; this source checkout does not include those generated executables.

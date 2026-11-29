@@ -1,6 +1,6 @@
 """Repeatable *local* microbenchmarks; no Qt, server, network, or daemon needed.
 
-Run: python benchmark.py
+Run: python benchmarks/benchmark.py
 This is NOT a Windows GUI benchmark nor a claim about runtime CPU/RAM.
 """
 
@@ -8,14 +8,20 @@ from __future__ import annotations
 
 import json
 import statistics
+import sys
 import tempfile
 import time
 from collections.abc import Callable
 from pathlib import Path
 
-from endpoint_inspector import summary
-from monitoring import HistoryStore, Sample
-from mutagen_client import example_snapshot
+ROOT = Path(__file__).resolve().parents[1]
+SOURCE = ROOT / "src"
+if str(SOURCE) not in sys.path:
+    sys.path.insert(0, str(SOURCE))
+
+from mutaui.services.endpoint_inspector import summary
+from mutaui.services.monitoring import HistoryStore, Sample
+from mutaui.adapters.mutagen_client import example_snapshot
 
 
 def timed(func: Callable[[], object], repetitions: int = 3) -> float:

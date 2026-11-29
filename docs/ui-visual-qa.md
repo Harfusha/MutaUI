@@ -1,11 +1,11 @@
 # UI screenshot and visual QA
 
-`gui_capture.py` renders the offline demo and does not connect to or modify a Mutagen daemon. One run captures the pages that are visible in the chosen navigation mode.
+`scripts/gui_capture.py` renders the offline demo and does not connect to or modify a Mutagen daemon. One run captures the pages that are visible in the chosen navigation mode.
 
 Capture one page set with explicit presentation settings:
 
 ```powershell
-python gui_capture.py ui-preview/light-cs-advanced-1_25x --theme light --language cs --mode advanced --scale 1.25
+python scripts/gui_capture.py ui-preview/light-cs-advanced-1_25x --theme light --language cs --mode advanced --scale 1.25
 ```
 
 Capture the 16-case pairwise matrix:

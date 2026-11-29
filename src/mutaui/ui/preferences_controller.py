@@ -8,7 +8,7 @@ from PySide6.QtCore import QSignalBlocker, Qt
 from PySide6.QtGui import QAction, QGuiApplication
 from PySide6.QtWidgets import QComboBox, QTableView, QTableWidget, QWidget
 
-from mutagen_client import human_bytes
+from mutaui.adapters.mutagen_client import human_bytes
 from mutaui.ui.localization import _LOCALIZED_ITEM_ROLE
 from mutaui.ui.page_shell import PAGE_ROUTES
 from mutaui.ui.preferences import (

@@ -13,18 +13,18 @@ from PySide6.QtWidgets import (
     QMessageBox,
 )
 
-from connection_profiles import (
+from mutaui.services.connection_profiles import (
     ConnectionProfileStore,
     load_profile_store,
 )
-from ignore_presets import (
+from mutaui.services.ignore_presets import (
     IgnorePresetError,
     IgnorePresetStore,
     apply_preset_import,
     load_ignore_presets,
     preset_to_record,
 )
-from mutagen_client import MutagenClient
+from mutaui.adapters.mutagen_client import MutagenClient
 from mutaui import __version__
 from mutaui.adapters.cli_executor import MutagenCliExecutor
 from mutaui.ui.connection_profiles_dialog import ConnectionProfilesDialog
@@ -35,15 +35,15 @@ from mutaui.ui.portable_import_preview import PortableImportPreviewDialog
 from mutaui.ui.preferences import active_language, translate_text
 from mutaui.ui.project_viewer import NativeProjectManagerDialog
 from mutaui.ui.ssh_profile_manager import SSHProfileManagerDialog
-from portable_bundle import (
+from mutaui.services.portable_bundle import (
     PortableBundleError,
     apply_profile_import,
     build_bundle,
     load_bundle,
     selected_preferences,
 )
-from settings import load_settings
-from settings import write_settings as save_settings_file
+from mutaui.adapters.settings import load_settings
+from mutaui.adapters.settings import write_settings as save_settings_file
 
 
 class SettingsBundleMixin:

@@ -3,7 +3,7 @@ from datetime import UTC, datetime
 
 import pytest
 
-from mutagen_client import (
+from mutaui.adapters.mutagen_client import (
     MutagenCommandError,
     MutagenCommandTimeout,
     MutagenError,

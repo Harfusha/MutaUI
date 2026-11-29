@@ -104,7 +104,7 @@ def test_isolated_daemon_timeout_records_diagnostics(
     daemon = IsolatedMutagenDaemon(fake_bin, tmp_path / "timeout-test", readiness_timeout=0.3)
 
     # Mock client.command to simulate connection failure
-    from mutagen_client import MutagenError
+    from mutaui.adapters.mutagen_client import MutagenError
 
     def failing_command(cmd, **_kwargs):
         if "daemon" in cmd and "start" in cmd:
@@ -174,7 +174,7 @@ def test_failure_artifacts_do_not_expose_paths_or_native_logs(
 
 
 def test_unacknowledged_stop_keeps_diagnostic_data(tmp_path: Path, monkeypatch) -> None:
-    from mutagen_client import MutagenCommandTimeout
+    from mutaui.adapters.mutagen_client import MutagenCommandTimeout
 
     executable = tmp_path / ("mutagen.exe" if os.name == "nt" else "mutagen")
     executable.write_text("dummy", encoding="utf-8")

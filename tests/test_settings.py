@@ -5,8 +5,8 @@ from pathlib import Path
 
 import pytest
 
-import settings as settings_module
-from settings import (
+from mutaui.adapters import settings as settings_module
+from mutaui.adapters.settings import (
     DEFAULT_SETTINGS,
     SettingsValidationError,
     load_settings,

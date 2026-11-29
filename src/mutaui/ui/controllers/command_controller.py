@@ -13,13 +13,13 @@ from PySide6.QtWidgets import (
     QMessageBox,
 )
 
-from connection_profiles import load_profile_store
-from mutagen_client import MutagenClient, session_preflight_fingerprint
+from mutaui.services.connection_profiles import load_profile_store
+from mutaui.adapters.mutagen_client import MutagenClient, session_preflight_fingerprint
 from mutaui.services.action_planner import ACTION_SPECS
 from mutaui.services.session_provenance import ProvenanceStoreError
 from mutaui.ui.preferences import active_language, translate_text
 from mutaui.ui.session_dialog import SessionDialog
-from settings import settings_path
+from mutaui.adapters.settings import settings_path
 
 
 class CommandExecutionMixin:
@@ -157,7 +157,7 @@ class CommandExecutionMixin:
             language = active_language()
             preflight_fp = getattr(create_plan, "preflight_fingerprint", None)
             if preflight_fp is not None:
-                from mutagen_client import create_plan_fingerprint
+                from mutaui.adapters.mutagen_client import create_plan_fingerprint
 
                 current_fingerprint = create_plan_fingerprint(list(create_plan.argv))
                 if preflight_fp != current_fingerprint:
@@ -172,7 +172,7 @@ class CommandExecutionMixin:
                     )
                     return
 
-            from sync_configuration import compute_global_config_fingerprint
+            from mutaui.services.sync_configuration import compute_global_config_fingerprint
 
             cfg_hash, cfg_exists = compute_global_config_fingerprint()
             global_cfg_info = (
@@ -190,7 +190,7 @@ class CommandExecutionMixin:
             ]
 
             if kind == "forward" and len(create_plan.argv) >= 3:
-                from forward_configuration import classify_forward_listener
+                from mutaui.services.forward_configuration import classify_forward_listener
 
                 source_ep = create_plan.argv[-2]
                 dest_ep = create_plan.argv[-1]

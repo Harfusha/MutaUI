@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from mutagen_client import Snapshot
+    from mutaui.adapters.mutagen_client import Snapshot
 
 PROFILES = {
     "default": ("Default Mutagen configuration", ()),

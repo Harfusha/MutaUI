@@ -18,7 +18,7 @@ from mutaui.ui.localization import set_localized_placeholder, set_localized_titl
 from mutaui.ui.preferences import active_language, translate_text
 from mutaui.ui.widgets.basic import button, label
 from mutaui.ui.worker import Worker
-from ssh_profiles import (
+from mutaui.services.ssh_profiles import (
     SSHCommandResult,
     SSHHostProfile,
     parse_ssh_config,

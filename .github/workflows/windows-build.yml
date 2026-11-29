@@ -34,7 +34,7 @@ jobs:
       - name: Run static checks
         run: |
           python -m ruff check .
-          python verify_source.py
+          python scripts/ci/verify_source.py
       - name: Run full test suite with branch coverage
         env:
           QT_QPA_PLATFORM: offscreen

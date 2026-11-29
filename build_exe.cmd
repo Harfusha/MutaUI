@@ -31,9 +31,9 @@ if errorlevel 1 goto :error
 if errorlevel 1 goto :error
 
 echo [3/5] Checking syntax and logic tests...
-".venv\Scripts\python.exe" -m compileall -q app.py performance.py monitoring.py mutagen_client.py insights.py endpoint_inspector.py server_groups.py log_stream.py async_recorder.py sync_profiles.py
+".venv\Scripts\python.exe" -m compileall -q app.py src/mutaui/services/performance.py src/mutaui/services/monitoring.py src/mutaui/adapters/mutagen_client.py src/mutaui/services/insights.py src/mutaui/services/endpoint_inspector.py src/mutaui/services/server_groups.py src/mutaui/adapters/log_stream.py src/mutaui/services/async_recorder.py src/mutaui/services/sync_profiles.py
 if errorlevel 1 goto :error
-".venv\Scripts\python.exe" verify_source.py
+".venv\Scripts\python.exe" scripts/ci/verify_source.py
 if errorlevel 1 goto :error
 ".venv\Scripts\python.exe" -m pytest -q tests --ignore=tests/test_gui_smoke.py
 if errorlevel 1 goto :error

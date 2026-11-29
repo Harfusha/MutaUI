@@ -2,7 +2,7 @@ import json
 from datetime import UTC, datetime
 from types import SimpleNamespace
 
-from insights import (
+from mutaui.services.insights import (
     _measured_number,
     _safe_age_seconds,
     local_self_check,
@@ -11,7 +11,7 @@ from insights import (
     session_log_report,
     state_transitions,
 )
-from monitoring import HistoryStore, Sample
+from mutaui.services.monitoring import HistoryStore, Sample
 from mutaui.services.alert_engine import AlertEngine, _number
 
 

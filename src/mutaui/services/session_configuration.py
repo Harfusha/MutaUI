@@ -2,9 +2,9 @@ import json
 from collections.abc import Mapping
 from typing import Any
 
-from forward_configuration import ForwardConfigField, ForwardConfigurationDraft
-from sync_configuration import SyncConfigField, SyncConfigurationDraft
-from sync_profiles import profile_flags
+from mutaui.services.forward_configuration import ForwardConfigField, ForwardConfigurationDraft
+from mutaui.services.sync_configuration import SyncConfigField, SyncConfigurationDraft
+from mutaui.services.sync_profiles import profile_flags
 
 
 def build_session_configuration_proposal(

@@ -16,8 +16,8 @@ from PySide6.QtCore import QEvent, Qt
 from PySide6.QtGui import QKeyEvent
 from PySide6.QtWidgets import QApplication
 
-from connection_profiles import ConnectionProfileStore
-from mutagen_client import MutagenClient, MutagenError, read_registration
+from mutaui.services.connection_profiles import ConnectionProfileStore
+from mutaui.adapters.mutagen_client import MutagenClient, MutagenError, read_registration
 from mutaui.services.instance_lifecycle import SingleInstanceBroker
 from mutaui.ui.connection_profiles_dialog import ConnectionProfilesDialog
 from mutaui.ui.controllers.onboarding_controller import OnboardingMixin
@@ -27,7 +27,7 @@ from mutaui.ui.preferences import (
     theme_stylesheet,
 )
 from mutaui.ui.quick_navigator import QuickNavigator
-from settings import settings_path
+from mutaui.adapters.settings import settings_path
 
 
 @pytest.fixture(scope="session")

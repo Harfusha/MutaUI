@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (
     QWizardPage,
 )
 
-from mutagen_client import MutagenClient
+from mutaui.adapters.mutagen_client import MutagenClient
 from mutaui import __version__ as APP_VERSION
 from mutaui.services.update_checker import (
     RELEASES_URL,

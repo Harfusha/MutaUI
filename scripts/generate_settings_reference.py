@@ -10,9 +10,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "src"))
 
-from forward_configuration import render_forward_reference  # noqa: E402
+from mutaui.services.forward_configuration import render_forward_reference  # noqa: E402
 from mutaui.ui.settings_registry import render_reference  # noqa: E402
-from sync_configuration import render_sync_reference  # noqa: E402
+from mutaui.services.sync_configuration import render_sync_reference  # noqa: E402
 
 
 def main() -> int:

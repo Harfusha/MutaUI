@@ -5,8 +5,8 @@ import sys
 
 import pytest
 
-import mutagen_client
-from mutagen_client import (
+from mutaui.adapters import mutagen_client
+from mutaui.adapters.mutagen_client import (
     MutagenClient,
     MutagenCommandError,
     MutagenCommandTimeout,
@@ -158,8 +158,7 @@ def test_exec_without_shell_and_readonly_env(monkeypatch, tmp_path):
         captured.append((cmd, kwargs))
         return Completed()
 
-    import mutagen_client
-
+    from mutaui.adapters import mutagen_client
     monkeypatch.setattr(mutagen_client.subprocess, "run", fake_run)
     client = MutagenClient(str(exe))
     assert client.list_sessions("sync") == []
@@ -183,8 +182,7 @@ def test_execute_uses_exact_target_no_shell(monkeypatch, tmp_path):
         stdout = "paused"
         stderr = ""
 
-    import mutagen_client
-
+    from mutaui.adapters import mutagen_client
     monkeypatch.setattr(
         mutagen_client.subprocess,
         "run",
@@ -222,8 +220,7 @@ def test_execute_refuses_stale_session_snapshot_before_mutation(monkeypatch, tmp
         stdout = "paused"
         stderr = ""
 
-    import mutagen_client
-
+    from mutaui.adapters import mutagen_client
     monkeypatch.setattr(
         mutagen_client.subprocess,
         "run",
@@ -273,8 +270,7 @@ def test_execute_requires_explicit_consent_before_native_preflight():
 
 
 def test_daemon_start_uses_planned_exact_command_and_native_postcheck(monkeypatch):
-    import mutagen_client
-
+    from mutaui.adapters import mutagen_client
     state = {"running": False}
 
     class PlannedDaemonClient(MutagenClient):
@@ -301,8 +297,7 @@ def test_daemon_start_uses_planned_exact_command_and_native_postcheck(monkeypatc
 
 
 def test_daemon_stop_requires_typed_r3_confirmation_and_verifies_stopped(monkeypatch):
-    import mutagen_client
-
+    from mutaui.adapters import mutagen_client
     state = {"running": True}
 
     class PlannedDaemonClient(MutagenClient):
@@ -332,8 +327,7 @@ def test_daemon_stop_requires_typed_r3_confirmation_and_verifies_stopped(monkeyp
 
 
 def test_daemon_action_rejects_changed_preflight_without_running_command(monkeypatch):
-    import mutagen_client
-
+    from mutaui.adapters import mutagen_client
     class ChangingDaemonClient(MutagenClient):
         def __init__(self):
             super().__init__("mutagen")
@@ -377,8 +371,7 @@ def test_postcheck_failure_closes_plan_as_stale(monkeypatch, tmp_path):
         stdout = "paused"
         stderr = ""
 
-    import mutagen_client
-
+    from mutaui.adapters import mutagen_client
     monkeypatch.setattr(
         mutagen_client.subprocess,
         "run",

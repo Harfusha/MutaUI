@@ -16,9 +16,9 @@ from pathlib import Path
 
 import pytest
 
-from forward_configuration import forward_configuration_rows
-from ignore_presets import path_aware_ignore_rule
-from mutagen_client import MutagenClient, MutagenError
+from mutaui.services.forward_configuration import forward_configuration_rows
+from mutaui.services.ignore_presets import path_aware_ignore_rule
+from mutaui.adapters.mutagen_client import MutagenClient, MutagenError
 from mutaui.adapters.cli_executor import MutagenCliExecutor
 from mutaui.adapters.mutagen_snapshot import from_session_dict
 from mutaui.projects.native_project import load_native_project
@@ -391,7 +391,7 @@ import time
 from pathlib import Path
 from PySide6.QtWidgets import QApplication
 import app as app_module
-from mutagen_client import MutagenClient
+from mutaui.adapters.mutagen_client import MutagenClient
 
 settings = Path(sys.argv[1])
 binary = sys.argv[2]
@@ -477,7 +477,7 @@ from PySide6.QtWidgets import QApplication
 binary, settings_path, expected_identifier = sys.argv[1:]
 os.environ["MUTAGEN_CONTROL_CONFIG_DIR"] = str(Path(settings_path).parent)
 import app as app_module
-from mutagen_client import MutagenClient
+from mutaui.adapters.mutagen_client import MutagenClient
 
 Path(settings_path).write_text(
     json.dumps({"schema_version": 1, "binary": binary}), encoding="utf-8"

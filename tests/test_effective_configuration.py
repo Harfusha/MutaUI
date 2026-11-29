@@ -1,6 +1,6 @@
 import pytest
 
-from sync_configuration import (
+from mutaui.services.sync_configuration import (
     build_effective_forward_configuration,
     build_effective_sync_configuration,
     load_effective_sync_configuration,

@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from forward_configuration import (
+from mutaui.services.forward_configuration import (
     FORWARD_CONFIG_FIELDS,
     ForwardConfigurationDraft,
     forward_configuration_rows,

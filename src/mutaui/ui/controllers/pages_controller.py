@@ -37,8 +37,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from log_stream import FileTail
-from mutagen_client import classify
+from mutaui.adapters.log_stream import FileTail
+from mutaui.adapters.mutagen_client import classify
 from mutaui.services.alert_engine import AlertEngine
 from mutaui.ui.formatters import write_settings
 from mutaui.ui.localization import (

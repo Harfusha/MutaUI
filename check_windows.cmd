@@ -8,7 +8,7 @@ if not exist ".venv\Scripts\python.exe" (
   exit /b 1
 )
 echo [1/3] Checking source files...
-".venv\Scripts\python.exe" verify_source.py
+".venv\Scripts\python.exe" scripts/ci/verify_source.py
 if errorlevel 1 goto :error
 echo [2/3] Logic and database tests...
 ".venv\Scripts\python.exe" -m pytest -q tests --ignore=tests/test_gui_smoke.py

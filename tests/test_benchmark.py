@@ -1,7 +1,7 @@
 import runpy
 from pathlib import Path
 
-from benchmark import run_benchmark, timed
+from benchmarks.benchmark import run_benchmark, timed
 
 
 def test_timed_returns_median_duration():
@@ -29,7 +29,7 @@ def test_benchmark_reports_all_local_measurements():
 
 
 def test_benchmark_script_emits_json(capsys):
-    runpy.run_path(str(Path(__file__).parents[1] / "benchmark.py"), run_name="__main__")
+    runpy.run_path(str(Path(__file__).parents[1] / "benchmarks/benchmark.py"), run_name="__main__")
 
     output = capsys.readouterr().out
     assert '"endpoint_decoding_10k_ms"' in output

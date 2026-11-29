@@ -1,7 +1,7 @@
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication, QMessageBox
 
-from ignore_presets import parse_ignore_file
+from mutaui.services.ignore_presets import parse_ignore_file
 from mutaui.ui.ignore_rules import IgnoreConversionDialog, IgnorePresetManagerDialog
 
 
@@ -30,7 +30,7 @@ def test_preset_manager_persists_custom_ordered_patterns(tmp_path):
     dialog.patterns.setPlainText("build/\n!build/keep.txt")
     dialog._create()
 
-    from ignore_presets import IgnorePresetStore
+    from mutaui.services.ignore_presets import IgnorePresetStore
 
     saved = IgnorePresetStore(path).presets
     assert len(saved) == 1
@@ -85,7 +85,7 @@ def test_sync_wizard_loads_saved_custom_presets_and_applies_in_order(tmp_path, m
     _app()
     monkeypatch.setenv("MUTAGEN_CONTROL_CONFIG_DIR", str(tmp_path / "MutagenControl"))
     from app import SessionDialog
-    from ignore_presets import IgnorePresetStore
+    from mutaui.services.ignore_presets import IgnorePresetStore
 
     IgnorePresetStore(tmp_path / "MutagenControl" / "ignore-presets.json").create(
         "Review", ("cache/", "!cache/keep.txt")
@@ -100,8 +100,8 @@ def test_sync_wizard_loads_saved_custom_presets_and_applies_in_order(tmp_path, m
 def test_portable_import_preview_offers_explicit_custom_preset_choice(tmp_path):
     _app()
     from app import PortableImportPreviewDialog
-    from ignore_presets import IgnorePresetStore, preset_to_record
-    from portable_bundle import build_bundle, load_bundle
+    from mutaui.services.ignore_presets import IgnorePresetStore, preset_to_record
+    from mutaui.services.portable_bundle import build_bundle, load_bundle
 
     preset = IgnorePresetStore(tmp_path / "source.json").create("Project", ("dist/",))
     bundle = load_bundle(

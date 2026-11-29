@@ -12,7 +12,7 @@ Thanks for helping improve Mutagen Control. Keep changes focused, preserve Mutag
 
 ## Checks
 
-Run `uv run python verify_source.py`, `uv run python -m ruff check .`, and the portable tests with `uv run python -m pytest -q tests --ignore=tests/test_gui_smoke.py`. On Windows PowerShell, run `$env:QT_QPA_PLATFORM="offscreen"; uv run python -m pytest -q tests/test_gui_smoke.py` before packaging. The Windows workflow runs packaged self-tests for both onedir and onefile executables. For isolated real-Mutagen and SSH procedures, follow [runtime and integration testing](docs/TESTING.md); those checks require explicit test fixtures and do not prove all operating systems.
+Run `uv run python scripts/ci/verify_source.py`, `uv run python -m ruff check .`, and the portable tests with `uv run python -m pytest -q tests --ignore=tests/test_gui_smoke.py`. On Windows PowerShell, run `$env:QT_QPA_PLATFORM="offscreen"; uv run python -m pytest -q tests/test_gui_smoke.py` before packaging. The Windows workflow runs packaged self-tests for both onedir and onefile executables. For isolated real-Mutagen and SSH procedures, follow [runtime and integration testing](docs/TESTING.md); those checks require explicit test fixtures and do not prove all operating systems.
 
 Run `uv run python -m mkdocs build --strict` after documentation changes. Keep English and Czech user-facing copy aligned. Update the checked-in settings-reference page through the UI help registry generator, then verify it:
 

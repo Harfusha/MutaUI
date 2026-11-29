@@ -8,20 +8,20 @@ import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication, QMessageBox
 
-from connection_profiles import ConnectionProfile
-from forward_configuration import (
+from mutaui.services.connection_profiles import ConnectionProfile
+from mutaui.services.forward_configuration import (
     classify_forward_listener,
 )
-from ignore_presets import (
+from mutaui.services.ignore_presets import (
     explain_ignore_path,
     format_ignore_layers,
 )
-from mutagen_client import (
+from mutaui.adapters.mutagen_client import (
     MutagenClient,
     MutagenError,
 )
 from mutaui.ui.session_dialog import SessionDialog
-from sync_configuration import (
+from mutaui.services.sync_configuration import (
     build_effective_forward_configuration,
     build_effective_sync_configuration,
     compute_global_config_fingerprint,

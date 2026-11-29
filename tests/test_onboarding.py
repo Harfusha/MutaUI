@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from mutagen_client import MutagenError
+from mutaui.adapters.mutagen_client import MutagenError
 from mutaui.ui.onboarding import (
     detect_binary_architectures,
     host_architecture,

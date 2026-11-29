@@ -28,17 +28,17 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from forward_configuration import (
+from mutaui.services.forward_configuration import (
     FORWARD_CONFIG_FIELDS,
     ForwardConfigField,
     ForwardConfigRow,
     forward_configuration_rows,
 )
-from ignore_presets import (
+from mutaui.services.ignore_presets import (
     IgnorePresetError,
     path_aware_ignore_rule,
 )
-from mutagen_client import (
+from mutaui.adapters.mutagen_client import (
     BULK_OPERATION_LIMIT,
     MutagenClient,
     classify,
@@ -83,7 +83,7 @@ from mutaui.ui.preferences import active_language, translate_text
 from mutaui.ui.session_configuration_table import fill_session_configuration_table
 from mutaui.ui.theme_constants import AMBER, BLUE, RED, TEAL
 from mutaui.ui.widgets.basic import button, label, localized_checkbox
-from sync_configuration import (
+from mutaui.services.sync_configuration import (
     SYNC_CONFIG_FIELDS,
     SyncConfigField,
     SyncConfigRow,

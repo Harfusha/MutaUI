@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from log_stream import FileTail
+from mutaui.adapters.log_stream import FileTail
 
 
 def test_tail_incremental_lines_and_filterable_text(tmp_path: Path):
@@ -38,7 +38,7 @@ def test_tail_bounds_memory_with_large_file(tmp_path: Path):
 
 
 def test_tracked_ring_allows_incremental_rendering_through_wrap_and_clear():
-    from log_stream import TrackedLogLines
+    from mutaui.adapters.log_stream import TrackedLogLines
 
     lines = TrackedLogLines(maxlen=3)
     lines.extend(["a", "b", "c"])
@@ -56,7 +56,7 @@ def test_tracked_ring_allows_incremental_rendering_through_wrap_and_clear():
 
 
 def test_tracked_ring_rejects_nonpositive_capacity():
-    from log_stream import TrackedLogLines
+    from mutaui.adapters.log_stream import TrackedLogLines
 
     with pytest.raises(ValueError, match="maxlen must be positive"):
         TrackedLogLines(maxlen=0)

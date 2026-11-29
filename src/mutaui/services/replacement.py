@@ -8,7 +8,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
-from mutagen_client import (
+from mutaui.adapters.mutagen_client import (
     MutagenClient,
     MutagenCommandError,
     MutagenCommandTimeout,

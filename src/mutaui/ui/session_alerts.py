@@ -18,8 +18,7 @@ def check_alerts(
     classify_session: Callable[[Any, str], tuple[str, Any]],
     quiet_hours: Callable[..., bool],
 ) -> None:
-    import insights
-
+    from mutaui.services import insights
     if window.previous_daemon is not None and window.previous_daemon != snapshot.daemon:
         window.add_log(
             "Daemon is responding again" if snapshot.daemon else "WARNING: Daemon is not responding"

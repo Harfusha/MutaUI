@@ -2,7 +2,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from sync_profiles import PROFILES, AdaptivePolling, native_config_text, profile_flags
+from mutaui.services.sync_profiles import PROFILES, AdaptivePolling, native_config_text, profile_flags
 
 
 def test_profiles_use_supported_cli_create_flags_only():

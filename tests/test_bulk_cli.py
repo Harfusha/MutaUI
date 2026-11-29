@@ -2,8 +2,8 @@
 
 import pytest
 
-import mutagen_client
-from mutagen_client import MutagenClient, MutagenError
+from mutaui.adapters import mutagen_client
+from mutaui.adapters.mutagen_client import MutagenClient, MutagenError
 
 
 def test_sync_now_many_uses_skip_wait_and_exact_ids(tmp_path, monkeypatch):
@@ -57,7 +57,7 @@ def test_bulk_commands_require_explicit_safe_targets():
 
 
 def test_native_windows_startup_interpretation():
-    from mutagen_client import native_sync_startup_state
+    from mutaui.adapters.mutagen_client import native_sync_startup_state
 
     assert native_sync_startup_state({"paused": True}, "registered") == "paused"
     assert native_sync_startup_state({"paused": False}, "registered") == "enabled"

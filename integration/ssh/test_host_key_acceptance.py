@@ -14,13 +14,13 @@ from pathlib import Path
 
 import pytest
 
-import ssh_profiles
+from mutaui.services import ssh_profiles
 from mutaui.services.remote_inspector import (
     ParamikoRemoteInspector,
     RemoteInspectionError,
     RemoteInspectionRequest,
 )
-from ssh_profiles import test_ssh_connection as check_ssh_connection
+from mutaui.services.ssh_profiles import test_ssh_connection as check_ssh_connection
 
 
 @dataclass

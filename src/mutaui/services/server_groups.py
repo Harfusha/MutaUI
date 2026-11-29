@@ -61,7 +61,7 @@ def group_servers(
     sync: Iterable[dict[str, Any]], forward: Iterable[dict[str, Any]]
 ) -> list[ServerGroup]:
     """Each session can be listed under two servers, but never twice under one."""
-    from mutagen_client import classify
+    from mutaui.adapters.mutagen_client import classify
 
     groups: dict[str, ServerGroup] = {}
     for kind, sessions in (("sync", sync), ("forward", forward)):

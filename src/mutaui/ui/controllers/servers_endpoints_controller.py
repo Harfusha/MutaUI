@@ -20,8 +20,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from endpoint_inspector import summary as inspect_session
-from mutagen_client import Snapshot, classify, endpoint_text, human_bytes
+from mutaui.services.endpoint_inspector import summary as inspect_session
+from mutaui.adapters.mutagen_client import Snapshot, classify, endpoint_text, human_bytes
 from mutaui.ui.formatters import _czech_plural, separator
 from mutaui.ui.localization import (
     set_localized_placeholder,
@@ -31,7 +31,7 @@ from mutaui.ui.localization import (
 from mutaui.ui.preferences import active_language, translate_text
 from mutaui.ui.theme_constants import AMBER, TEAL
 from mutaui.ui.widgets.basic import add_localized_item, button, card, label
-from server_groups import group_servers, session_servers
+from mutaui.services.server_groups import group_servers, session_servers
 
 
 class ServersEndpointsMixin:

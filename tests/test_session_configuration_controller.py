@@ -1,8 +1,8 @@
 import pytest
 
-from forward_configuration import FORWARD_CONFIG_FIELDS
+from mutaui.services.forward_configuration import FORWARD_CONFIG_FIELDS
 from mutaui.services.session_configuration import build_session_configuration_proposal
-from sync_configuration import SYNC_CONFIG_FIELDS
+from mutaui.services.sync_configuration import SYNC_CONFIG_FIELDS
 
 
 def test_sync_proposal_controller_parses_and_validates_typed_values():

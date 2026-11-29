@@ -9,7 +9,7 @@ if not exist ".venv\Scripts\python.exe" (
 set "QT_QPA_PLATFORM=offscreen"
 for %%S in (1 1.5 2) do (
     set "QT_SCALE_FACTOR=%%S"
-    ".venv\Scripts\python.exe" gui_capture.py "preview-%%S"
+    ".venv\Scripts\python.exe" scripts/gui_capture.py "preview-%%S"
     if errorlevel 1 goto :error
 )
 echo Screenshots saved to preview-1, preview-1.5, and preview-2

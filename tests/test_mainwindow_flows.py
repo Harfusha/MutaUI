@@ -1649,9 +1649,9 @@ def test_health_settings_persist_and_update_tracker_without_running_recovery(win
 
 
 def test_portable_bundle_actions_export_import_and_rollback_settings(window, tmp_path, monkeypatch):
-    from connection_profiles import ConnectionProfileStore, load_profile_store
-    from portable_bundle import build_bundle, load_bundle
-    from settings import load_settings, write_settings
+    from mutaui.services.connection_profiles import ConnectionProfileStore, load_profile_store
+    from mutaui.services.portable_bundle import build_bundle, load_bundle
+    from mutaui.adapters.settings import load_settings, write_settings
 
     profile_path = app_module.settings_path().with_name("connection-profiles.json")
     outgoing = ConnectionProfileStore(profile_path)
@@ -2991,7 +2991,7 @@ def test_quick_ignore_drafts_root_relative_rule_without_writing_config(
 
 
 def test_creation_wizard_loads_custom_ignore_presets_and_discloses_store_warning(tmp_path, window):
-    from ignore_presets import IgnorePresetStore
+    from mutaui.services.ignore_presets import IgnorePresetStore
 
     preset_path = app_module.settings_path().with_name("ignore-presets.json")
     IgnorePresetStore(preset_path).create("Node.js", ("custom-build/",))
@@ -4940,7 +4940,7 @@ def test_settings_recovery_warning_is_czech_when_czech_is_active(window, monkeyp
 
 
 def test_mainwindow_reports_recovered_settings_on_startup(tmp_path, monkeypatch, qapp):
-    from settings import DEFAULT_SETTINGS, write_settings
+    from mutaui.adapters.settings import DEFAULT_SETTINGS, write_settings
 
     monkeypatch.setattr(app_module.QTimer, "singleShot", lambda *_args: None)
     path = tmp_path / "settings.json"
@@ -6126,8 +6126,7 @@ def test_session_log_snapshot_requires_consent_for_selected_raw_text(tmp_path, w
 def test_check_alerts_requires_session_and_tray_preferences(
     monkeypatch, notifications, alerts, visible, quiet, expected
 ):
-    import insights
-
+    from mutaui.services import insights
     ticks = iter((100.0, 110.0))
     monkeypatch.setattr(app_module.time, "monotonic", lambda: next(ticks))
     monkeypatch.setattr(
@@ -6225,8 +6224,7 @@ def test_grouped_session_notification_localizes_interpolated_count(monkeypatch):
     ],
 )
 def test_check_alerts_logs_non_error_state_transitions(monkeypatch, previous, state, expected):
-    import insights
-
+    from mutaui.services import insights
     messages = []
     monkeypatch.setattr(app_module, "classify", lambda *_args: (state, "state"))
     monkeypatch.setattr(
@@ -6856,7 +6854,7 @@ def test_portable_import_warns_on_oversized_bundle_without_crashing(tmp_path, wi
 def test_portable_import_stops_when_existing_local_store_is_invalid(
     tmp_path, window, monkeypatch, invalid_file
 ):
-    from portable_bundle import build_bundle
+    from mutaui.services.portable_bundle import build_bundle
 
     bundle_path = tmp_path / "valid.json"
     bundle_path.write_text(build_bundle([], {}, app_version="8.2").text, encoding="utf-8")
@@ -6878,7 +6876,7 @@ def test_portable_import_stops_when_existing_local_store_is_invalid(
 
 
 def test_portable_import_cancelled_preview_makes_no_changes(tmp_path, window, monkeypatch):
-    from portable_bundle import build_bundle
+    from mutaui.services.portable_bundle import build_bundle
 
     bundle_path = tmp_path / "valid.json"
     bundle_path.write_text(build_bundle([], {}, app_version="8.2").text, encoding="utf-8")
@@ -6904,7 +6902,7 @@ def test_portable_import_cancelled_preview_makes_no_changes(tmp_path, window, mo
 
 
 def test_portable_import_reports_empty_selection_without_writing(tmp_path, window, monkeypatch):
-    from portable_bundle import build_bundle
+    from mutaui.services.portable_bundle import build_bundle
 
     bundle_path = tmp_path / "valid.json"
     bundle_path.write_text(build_bundle([], {}, app_version="8.2").text, encoding="utf-8")
@@ -6939,8 +6937,8 @@ def test_portable_import_reports_empty_selection_without_writing(tmp_path, windo
 
 
 def test_portable_import_stops_if_profiles_change_after_preview(tmp_path, window, monkeypatch):
-    from connection_profiles import ConnectionProfileStore
-    from portable_bundle import build_bundle
+    from mutaui.services.connection_profiles import ConnectionProfileStore
+    from mutaui.services.portable_bundle import build_bundle
 
     bundle_path = tmp_path / "valid.json"
     bundle_path.write_text(
@@ -7016,8 +7014,8 @@ def test_portable_export_does_not_replace_existing_file_without_confirmation(
 
 
 def test_portable_import_preview_returns_choices_bound_to_profile_id(tmp_path, window):
-    from connection_profiles import ConnectionProfileStore
-    from portable_bundle import build_bundle, load_bundle
+    from mutaui.services.connection_profiles import ConnectionProfileStore
+    from mutaui.services.portable_bundle import build_bundle, load_bundle
 
     profile = ConnectionProfileStore(tmp_path / "profiles.json").create(
         "Incoming profile", "./source", "host:/destination", kind="sync"
@@ -7147,8 +7145,8 @@ def test_portable_export_cleans_temporary_file_when_atomic_replace_fails(
 def test_portable_export_includes_paths_and_replaces_only_after_two_confirmations(
     tmp_path, window, monkeypatch
 ):
-    from connection_profiles import ConnectionProfileStore
-    from portable_bundle import load_bundle
+    from mutaui.services.connection_profiles import ConnectionProfileStore
+    from mutaui.services.portable_bundle import load_bundle
 
     profile_path = app_module.settings_path().with_name("connection-profiles.json")
     ConnectionProfileStore(profile_path).create(

@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping, Sequence
 
-from sync_configuration import SYNC_CONFIG_FIELDS, validate_sync_proposal
+from mutaui.services.sync_configuration import SYNC_CONFIG_FIELDS, validate_sync_proposal
 
 _FIELD_FLAGS = {
     "mode": "--mode",

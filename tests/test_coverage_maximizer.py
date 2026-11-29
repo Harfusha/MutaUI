@@ -13,12 +13,12 @@ from PySide6.QtWidgets import QApplication, QMessageBox
 import app as app_module
 import mutaui.ui.controllers.settings_bundle_controller as settings_bundle_controller_module
 import mutaui.ui.formatters as formatters_module
-from connection_profiles import (
+from mutaui.services.connection_profiles import (
     ConnectionProfile,
     ConnectionProfileStore,
     ProfileStoreError,
 )
-from ignore_presets import (
+from mutaui.services.ignore_presets import (
     IgnorePresetError,
     IgnorePresetStore,
     _parse_preset,
@@ -30,7 +30,7 @@ from mutaui.ui.global_config_editor import (
     load_global_config,
     preview_global_config,
 )
-from portable_bundle import _sanitize_records
+from mutaui.services.portable_bundle import _sanitize_records
 
 
 def _get_app() -> QApplication:
@@ -403,7 +403,7 @@ def test_command_controller_preflight_and_error_branches(
 
 
 # -----------------------------------------------------------------------------
-# 6. ignore_presets.py & connection_profiles.py & portable_bundle.py gaps
+# 6. src/mutaui/services/ignore_presets.py & src/mutaui/services/connection_profiles.py & src/mutaui/services/portable_bundle.py gaps
 # -----------------------------------------------------------------------------
 def test_ignore_presets_edge_cases(tmp_path: Path) -> None:
     # 6.1 Backslash in pattern body

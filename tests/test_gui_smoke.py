@@ -12,7 +12,7 @@ PySide6 = pytest.importorskip("PySide6")
 from PySide6.QtWidgets import QApplication, QFrame, QScrollArea
 
 from app import MainWindow, SessionDialog
-from sync_profiles import PROFILES
+from mutaui.services.sync_profiles import PROFILES
 
 
 def test_demo_ui_can_render_all_pages_and_charts(tmp_path, monkeypatch):

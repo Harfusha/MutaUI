@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from mutaui.services import performance_advisor
-from sync_configuration import validate_sync_proposal
+from mutaui.services.sync_configuration import validate_sync_proposal
 
 
 def test_advisor_recommends_documented_modes_for_high_frequency_full_scan(tmp_path):

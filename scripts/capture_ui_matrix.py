@@ -34,7 +34,7 @@ CAPTURE_CASES = (
 
 def capture_matrix(output: Path) -> None:
     repository = Path(__file__).resolve().parents[1]
-    capture = repository / "gui_capture.py"
+    capture = repository / "scripts/gui_capture.py"
     environment = os.environ.copy()
     environment.setdefault("QT_QPA_PLATFORM", "offscreen")
     output.mkdir(parents=True, exist_ok=True)

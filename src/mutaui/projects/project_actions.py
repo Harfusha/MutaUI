@@ -9,7 +9,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 
-from mutagen_client import parse_sessions
+from mutaui.adapters.mutagen_client import parse_sessions
 from mutaui.adapters.cli_executor import CommandExecutor, CommandResult
 from mutaui.services.action_planner import ActionPlan, ActionPlanner, ActionRequest
 

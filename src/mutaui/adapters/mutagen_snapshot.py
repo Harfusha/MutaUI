@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Literal
 
-from mutagen_client import classify, endpoint_text
+from mutaui.adapters.mutagen_client import classify, endpoint_text
 from mutaui.domain.models import Endpoint, SessionIdentity, SessionSnapshot
 
 

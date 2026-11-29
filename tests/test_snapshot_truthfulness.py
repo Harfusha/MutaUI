@@ -22,7 +22,7 @@ from PySide6.QtWidgets import QApplication
 
 import app as app_module
 import mutaui.ui.controllers.snapshot_controller as snapshot_controller_module
-from mutagen_client import (
+from mutaui.adapters.mutagen_client import (
     MutagenError,
     Snapshot,
     classify_daemon_error,

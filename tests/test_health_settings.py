@@ -1,4 +1,4 @@
-from settings import DEFAULT_SETTINGS, validate_settings
+from mutaui.adapters.settings import DEFAULT_SETTINGS, validate_settings
 
 
 def test_health_policy_defaults_validate_and_are_monitor_only():

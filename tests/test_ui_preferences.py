@@ -19,7 +19,7 @@ from mutaui.ui.preferences import (
     translate_route,
     translate_text,
 )
-from settings import DEFAULT_SETTINGS, validate_settings
+from mutaui.adapters.settings import DEFAULT_SETTINGS, validate_settings
 
 
 def test_shortcut_labels_use_qt_native_key_sequence_text():

@@ -2,8 +2,8 @@ from types import SimpleNamespace
 
 import pytest
 
-import sync_configuration as sync_configuration_module
-from sync_configuration import (
+from mutaui.services import sync_configuration as sync_configuration_module
+from mutaui.services.sync_configuration import (
     SYNC_CONFIG_FIELDS,
     SyncConfigurationDraft,
     build_effective_forward_configuration,

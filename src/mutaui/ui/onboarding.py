@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from uuid import uuid4
 
-from mutagen_client import MutagenClient, MutagenError, parse_sessions
+from mutaui.adapters.mutagen_client import MutagenClient, MutagenError, parse_sessions
 
 
 @dataclass(frozen=True, slots=True)

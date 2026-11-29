@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from ssh_profiles import (
+from mutaui.services.ssh_profiles import (
     parse_ssh_config,
     parse_ssh_options,
     resolve_ssh_options,
@@ -136,7 +136,7 @@ def test_config_reader_stops_at_include_depth_limit(tmp_path):
 
 def test_ssh_option_resolution_rejects_invalid_alias_and_missing_binary(monkeypatch):
     assert not resolve_ssh_options("-oProxyCommand=bad").success
-    monkeypatch.setattr("ssh_profiles._find_ssh", lambda _executable=None: None)
+    monkeypatch.setattr("mutaui.services.ssh_profiles._find_ssh", lambda _executable=None: None)
     assert "not found" in resolve_ssh_options("safe").message
     assert "not found" in test_ssh_connection("safe").message
 
@@ -152,14 +152,14 @@ def test_ssh_option_resolution_reports_execution_failures(monkeypatch, failure, 
     def fail(_argv, *, timeout):
         raise failure
 
-    monkeypatch.setattr("ssh_profiles._run_ssh", fail)
+    monkeypatch.setattr("mutaui.services.ssh_profiles._run_ssh", fail)
     result = resolve_ssh_options("safe", executable="ssh")
     assert not result.success and expected in result.message
 
 
 def test_ssh_option_resolution_reports_return_code_and_success(monkeypatch):
     monkeypatch.setattr(
-        "ssh_profiles._run_ssh",
+        "mutaui.services.ssh_profiles._run_ssh",
         lambda _argv, *, timeout: subprocess.CompletedProcess(
             ["ssh"], 1, "hostname ignored", "bad alias"
         ),
@@ -168,7 +168,7 @@ def test_ssh_option_resolution_reports_return_code_and_success(monkeypatch):
     assert not failed.success and failed.stderr == "bad alias"
 
     monkeypatch.setattr(
-        "ssh_profiles._run_ssh",
+        "mutaui.services.ssh_profiles._run_ssh",
         lambda _argv, *, timeout: subprocess.CompletedProcess(
             ["ssh"], 0, "hostname example.test\nidentityfile key", ""
         ),
@@ -192,8 +192,8 @@ def test_ssh_option_resolution_reports_return_code_and_success(monkeypatch):
 def test_ssh_connection_reports_success_and_host_key_failures(
     monkeypatch, result, success, host_key_error
 ):
-    monkeypatch.setattr("ssh_profiles._find_ssh", lambda _executable=None: "ssh")
-    monkeypatch.setattr("ssh_profiles._run_ssh", lambda _argv, *, timeout: result)
+    monkeypatch.setattr("mutaui.services.ssh_profiles._find_ssh", lambda _executable=None: "ssh")
+    monkeypatch.setattr("mutaui.services.ssh_profiles._run_ssh", lambda _argv, *, timeout: result)
 
     checked = test_ssh_connection("safe")
 
@@ -209,12 +209,12 @@ def test_ssh_connection_reports_success_and_host_key_failures(
     ],
 )
 def test_ssh_connection_reports_execution_failures(monkeypatch, failure, expected):
-    monkeypatch.setattr("ssh_profiles._find_ssh", lambda _executable=None: "ssh")
+    monkeypatch.setattr("mutaui.services.ssh_profiles._find_ssh", lambda _executable=None: "ssh")
 
     def fail(_argv, *, timeout):
         raise failure
 
-    monkeypatch.setattr("ssh_profiles._run_ssh", fail)
+    monkeypatch.setattr("mutaui.services.ssh_profiles._run_ssh", fail)
     result = test_ssh_connection("safe")
     assert not result.success and expected in result.message
 
@@ -239,9 +239,9 @@ def test_ssh_g_uses_shell_false_and_rejects_option_injection(monkeypatch):
         stdout = "hostname host.example\nuser adam\n"
         stderr = ""
 
-    monkeypatch.setattr("ssh_profiles.shutil.which", lambda _name: "C:/OpenSSH/ssh.exe")
+    monkeypatch.setattr("mutaui.services.ssh_profiles.shutil.which", lambda _name: "C:/OpenSSH/ssh.exe")
     monkeypatch.setattr(
-        "ssh_profiles.subprocess.run",
+        "mutaui.services.ssh_profiles.subprocess.run",
         lambda argv, **kwargs: calls.append((argv, kwargs)) or Completed(),
     )
 
@@ -263,9 +263,9 @@ def test_connection_test_keeps_strict_host_key_and_batch_mode(monkeypatch):
         stdout = ""
         stderr = "Host key verification failed."
 
-    monkeypatch.setattr("ssh_profiles.shutil.which", lambda _name: "ssh")
+    monkeypatch.setattr("mutaui.services.ssh_profiles.shutil.which", lambda _name: "ssh")
     monkeypatch.setattr(
-        "ssh_profiles.subprocess.run",
+        "mutaui.services.ssh_profiles.subprocess.run",
         lambda argv, **kwargs: calls.append((argv, kwargs)) or Completed(),
     )
 
@@ -292,8 +292,8 @@ def test_connection_test_identifies_unknown_and_changed_host_keys(monkeypatch, s
         stdout = ""
 
     Completed.stderr = stderr
-    monkeypatch.setattr("ssh_profiles.shutil.which", lambda _name: "ssh")
-    monkeypatch.setattr("ssh_profiles.subprocess.run", lambda *_args, **_kwargs: Completed())
+    monkeypatch.setattr("mutaui.services.ssh_profiles.shutil.which", lambda _name: "ssh")
+    monkeypatch.setattr("mutaui.services.ssh_profiles.subprocess.run", lambda *_args, **_kwargs: Completed())
 
     result = test_ssh_connection("devbox")
 
@@ -309,9 +309,9 @@ def test_connection_test_accepts_only_successful_strict_host_key_check(monkeypat
         stdout = ""
         stderr = ""
 
-    monkeypatch.setattr("ssh_profiles.shutil.which", lambda _name: "ssh")
+    monkeypatch.setattr("mutaui.services.ssh_profiles.shutil.which", lambda _name: "ssh")
     monkeypatch.setattr(
-        "ssh_profiles.subprocess.run",
+        "mutaui.services.ssh_profiles.subprocess.run",
         lambda argv, **kwargs: calls.append((argv, kwargs)) or Completed(),
     )
 

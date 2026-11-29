@@ -9,9 +9,9 @@ from typing import Any, cast
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QTableWidget, QTableWidgetItem
 
-from forward_configuration import ForwardConfigField, ForwardConfigRow
+from mutaui.services.forward_configuration import ForwardConfigField, ForwardConfigRow
 from mutaui.ui.localization import set_localized_tooltip
-from sync_configuration import SyncConfigField, SyncConfigRow
+from mutaui.services.sync_configuration import SyncConfigField, SyncConfigRow
 
 
 def fill_session_configuration_table(

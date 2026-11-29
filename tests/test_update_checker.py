@@ -13,7 +13,7 @@ from mutaui.services.update_checker import (
     _parse_version,
     check_for_update,
 )
-from settings import validate_settings
+from mutaui.adapters.settings import validate_settings
 
 
 class _Response:

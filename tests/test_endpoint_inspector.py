@@ -2,8 +2,8 @@
 
 import pytest
 
-from endpoint_inspector import endpoint_view, session_views, summary
-from mutagen_client import example_snapshot
+from mutaui.services.endpoint_inspector import endpoint_view, session_views, summary
+from mutaui.adapters.mutagen_client import example_snapshot
 
 
 def test_both_endpoints_are_taken_from_local_snapshot():

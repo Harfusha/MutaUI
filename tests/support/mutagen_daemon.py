@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from mutagen_client import MutagenClient, MutagenError
+from mutaui.adapters.mutagen_client import MutagenClient, MutagenError
 
 
 @dataclass

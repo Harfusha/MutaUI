@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from mutagen_client import classify, endpoint_text
+from mutaui.adapters.mutagen_client import classify, endpoint_text
 
 
 @dataclass(frozen=True)

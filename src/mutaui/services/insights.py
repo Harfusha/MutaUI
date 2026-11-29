@@ -14,7 +14,7 @@ import time
 from datetime import datetime
 from typing import Any
 
-from mutagen_client import classify, conflict_count, problem_count
+from mutaui.adapters.mutagen_client import classify, conflict_count, problem_count
 
 
 def local_self_check(

@@ -20,8 +20,8 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import QToolTip, QWidget
 
-from mutagen_client import human_bytes
-from performance import envelope_downsample, nearest_time_index
+from mutaui.adapters.mutagen_client import human_bytes
+from mutaui.services.performance import envelope_downsample, nearest_time_index
 
 MUTED = "#A0AEC0"
 

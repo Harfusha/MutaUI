@@ -25,8 +25,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from connection_profiles import ConnectionProfile
-from ignore_presets import (
+from mutaui.services.connection_profiles import ConnectionProfile
+from mutaui.services.ignore_presets import (
     IgnorePresetError,
     explain_ignore_path,
     format_ignore_layers,
@@ -50,12 +50,12 @@ from mutaui.ui.widgets.basic import (
     label,
     localized_checkbox,
 )
-from settings import settings_path as _default_settings_path
-from sync_configuration import (
+from mutaui.adapters.settings import settings_path as _default_settings_path
+from mutaui.services.sync_configuration import (
     load_effective_forward_configuration,
     load_effective_sync_configuration,
 )
-from sync_profiles import PROFILES
+from mutaui.services.sync_profiles import PROFILES
 
 _settings_path_provider: Callable[[], Path] = _default_settings_path
 
@@ -684,7 +684,7 @@ class SessionDialog(QDialog):
         assert self.socket_group_destination is not None
         assert self.socket_permission_source is not None
         assert self.socket_permission_destination is not None
-        from forward_configuration import validate_forward_proposal
+        from mutaui.services.forward_configuration import validate_forward_proposal
 
         endpoints = {
             "source": (self.a.text().strip(), "source"),
@@ -704,7 +704,7 @@ class SessionDialog(QDialog):
                 "permissionMode": self.socket_permission_destination.text().strip(),
             },
         }
-        from forward_configuration import is_unix_forward_endpoint, local_unix_socket_entry_type
+        from mutaui.services.forward_configuration import is_unix_forward_endpoint, local_unix_socket_entry_type
 
         for side, (endpoint, field_side) in endpoints.items():
             values = fields[field_side]
@@ -751,7 +751,7 @@ class SessionDialog(QDialog):
             control is not None and control.currentData() == "overwrite"
             for control in (self.socket_overwrite_source, self.socket_overwrite_destination)
         ):
-            from forward_configuration import local_unix_socket_entry_type
+            from mutaui.services.forward_configuration import local_unix_socket_entry_type
 
             overwrite_endpoints = ", ".join(
                 f"{endpoint} ({translate_text(local_unix_socket_entry_type(endpoint) or 'remote path not inspected', active_language())})"
@@ -808,7 +808,7 @@ class SessionDialog(QDialog):
                 )
                 return
         if self.kind == "forward":
-            from forward_configuration import classify_forward_listener
+            from mutaui.services.forward_configuration import classify_forward_listener
 
             classification = classify_forward_listener(self.a.text().strip())
             if classification.warning_required:

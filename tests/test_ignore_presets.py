@@ -1,6 +1,6 @@
 import pytest
 
-from ignore_presets import (
+from mutaui.services.ignore_presets import (
     IgnorePresetError,
     IgnorePresetStore,
     apply_converted_rules,

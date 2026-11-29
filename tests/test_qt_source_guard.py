@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from verify_source import find_qt_layout_misuses
+from scripts.ci.verify_source import find_qt_layout_misuses
 
 
 def test_card_layout_passed_to_add_widget_is_rejected():

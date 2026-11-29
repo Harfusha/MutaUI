@@ -44,13 +44,13 @@ extend-select = [
 
 [tool.ruff.lint.per-file-ignores]
 # SQL identifiers here come only from the fixed METRIC_COLUMNS/REMOTE_COLUMNS tuples.
-"async_recorder.py" = ["S608"]
-"monitoring.py" = ["S608"]
+"src/mutaui/services/async_recorder.py" = ["S608"]
+"src/mutaui/services/monitoring.py" = ["S608"]
 # The root CLI module also exposes the names consumed by the GUI test suite.
 "app.py" = ["F401"]
 # MutagenClient uses an allowlisted executable and verb, explicit IDs, list arguments,
 # shell=False, timeouts, and no shell expansion. S603 cannot infer this contract.
-"mutagen_client.py" = ["S603"]
+"src/mutaui/adapters/mutagen_client.py" = ["S603"]
 # This explicit helper launches the caller-selected packaged binary as a single
 # argv element with only the fixed --self-test switch and shell=False.
 "scripts/run_self_test.py" = ["S603"]
@@ -63,24 +63,24 @@ extend-select = [
 branch = true
 source = [
     "app",
-    "async_recorder",
-    "benchmark",
-    "connection_profiles",
-    "endpoint_inspector",
-    "forward_configuration",
-    "gui_capture",
-    "ignore_presets",
-    "insights",
-    "log_stream",
-    "monitoring",
-    "mutagen_client",
-    "performance",
-    "portable_bundle",
-    "server_groups",
-    "settings",
-    "ssh_profiles",
-    "sync_configuration",
-    "sync_profiles",
+    "mutaui.services.async_recorder",
+    "benchmarks.benchmark",
+    "mutaui.services.connection_profiles",
+    "mutaui.services.endpoint_inspector",
+    "mutaui.services.forward_configuration",
+    "scripts.gui_capture",
+    "mutaui.services.ignore_presets",
+    "mutaui.services.insights",
+    "mutaui.adapters.log_stream",
+    "mutaui.services.monitoring",
+    "mutaui.adapters.mutagen_client",
+    "mutaui.services.performance",
+    "mutaui.services.portable_bundle",
+    "mutaui.services.server_groups",
+    "mutaui.adapters.settings",
+    "mutaui.services.ssh_profiles",
+    "mutaui.services.sync_configuration",
+    "mutaui.services.sync_profiles",
     "mutaui",
 ]
 
@@ -109,26 +109,26 @@ python_version = "3.12"
 strict = true
 files = [
     "app.py",
-    "benchmark.py",
-    "gui_capture.py",
+    "benchmarks/benchmark.py",
+    "scripts/gui_capture.py",
     "src/mutaui",
-    "sync_configuration.py",
-    "forward_configuration.py",
-    "performance.py",
-    "async_recorder.py",
-    "mutagen_client.py",
-    "connection_profiles.py",
-    "settings.py",
-    "ignore_presets.py",
-    "portable_bundle.py",
-    "endpoint_inspector.py",
-    "server_groups.py",
-    "sync_profiles.py",
-    "ssh_profiles.py",
-    "log_stream.py",
-    "insights.py",
-    "monitoring.py",
-    "verify_source.py",
+    "src/mutaui/services/sync_configuration.py",
+    "src/mutaui/services/forward_configuration.py",
+    "src/mutaui/services/performance.py",
+    "src/mutaui/services/async_recorder.py",
+    "src/mutaui/adapters/mutagen_client.py",
+    "src/mutaui/services/connection_profiles.py",
+    "src/mutaui/adapters/settings.py",
+    "src/mutaui/services/ignore_presets.py",
+    "src/mutaui/services/portable_bundle.py",
+    "src/mutaui/services/endpoint_inspector.py",
+    "src/mutaui/services/server_groups.py",
+    "src/mutaui/services/sync_profiles.py",
+    "src/mutaui/services/ssh_profiles.py",
+    "src/mutaui/adapters/log_stream.py",
+    "src/mutaui/services/insights.py",
+    "src/mutaui/services/monitoring.py",
+    "scripts/ci/verify_source.py",
 ]
 follow_imports = "skip"
 mypy_path = "src"

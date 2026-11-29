@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from connection_profiles import (
+from mutaui.services.connection_profiles import (
     ConnectionProfile,
     ConnectionProfileStore,
     ProfileStoreError,

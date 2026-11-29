@@ -1,8 +1,6 @@
 import pytest
 
-import gui_capture
-
-
+from scripts import gui_capture
 @pytest.mark.parametrize(
     ("scale", "width", "height", "font_fallback"),
     [
@@ -174,7 +172,7 @@ def test_main_rejects_nonpositive_window_dimensions(monkeypatch, tmp_path, dimen
 def test_gui_capture_entry_point_executes_main(monkeypatch):
     import runpy
 
-    monkeypatch.setattr(gui_capture.sys, "argv", ["gui_capture.py", "--help"])
+    monkeypatch.setattr(gui_capture.sys, "argv", ["scripts/gui_capture.py", "--help"])
     with pytest.raises(SystemExit) as exc:
-        runpy.run_module("gui_capture", run_name="__main__", alter_sys=True)
+        runpy.run_module("scripts.gui_capture", run_name="__main__", alter_sys=True)
     assert exc.value.code == 0

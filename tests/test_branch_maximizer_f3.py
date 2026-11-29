@@ -29,14 +29,14 @@ from PySide6.QtWidgets import (
 )
 
 import app as app_module
-import mutagen_client
-from connection_profiles import ConnectionProfile, ConnectionProfileStore
+from mutaui.adapters import mutagen_client
+from mutaui.services.connection_profiles import ConnectionProfile, ConnectionProfileStore
 from mutaui.services.session_provenance import ProvenanceCapacity, ProvenanceStoreError
 from mutaui.ui.connection_profiles_dialog import ConnectionProfilesDialog
 from mutaui.ui.controllers.command_controller import CommandExecutionMixin
 from mutaui.ui.controllers.diagnostics_controller import DiagnosticsMixin
 from mutaui.ui.ssh_profile_manager import SSHProfileManagerDialog
-from settings import settings_path
+from mutaui.adapters.settings import settings_path
 
 
 def _get_app() -> QApplication:
@@ -44,7 +44,7 @@ def _get_app() -> QApplication:
 
 
 # -----------------------------------------------------------------------------
-# 1. settings.py cross-platform branch coverage
+# 1. src/mutaui/adapters/settings.py cross-platform branch coverage
 # -----------------------------------------------------------------------------
 def test_settings_path_darwin_and_linux_branches(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -115,9 +115,9 @@ def test_settings_path_darwin_and_linux_branches(
 def test_profile_and_ignore_preset_atomic_saves_skip_directory_fsync_on_nt(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import connection_profiles as connection_profiles_module
-    import ignore_presets as ignore_presets_module
-    from ignore_presets import IgnorePresetStore
+    from mutaui.services import connection_profiles as connection_profiles_module
+    from mutaui.services import ignore_presets as ignore_presets_module
+    from mutaui.services.ignore_presets import IgnorePresetStore
 
     class WindowsOSProxy:
         name = "nt"
@@ -409,7 +409,7 @@ def test_diagnostics_controller_export_and_coalescing_branches(
 
     class DummyWindow(DiagnosticsMixin):
         def __init__(self) -> None:
-            from mutagen_client import Snapshot
+            from mutaui.adapters.mutagen_client import Snapshot
 
             self.snapshot = Snapshot()
             self.logs: list[str] = []
@@ -524,11 +524,11 @@ def test_command_controller_preflight_and_provenance_branches(
     monkeypatch.setattr(QMessageBox, "warning", lambda *args: warned.append(str(args[-1])))
     monkeypatch.setattr(QMessageBox, "question", lambda *args: QMessageBox.StandardButton.Yes)
     monkeypatch.setattr(
-        "mutagen_client.create_plan_fingerprint",
+        "mutaui.adapters.mutagen_client.create_plan_fingerprint",
         lambda _argv: "fresh-new-fingerprint-67890",
     )
     monkeypatch.setattr(
-        "mutagen_client.MutagenClient.prepare_create_plan",
+        "mutaui.adapters.mutagen_client.MutagenClient.prepare_create_plan",
         lambda *args, **kwargs: create_plan,
     )
 
@@ -538,20 +538,20 @@ def test_command_controller_preflight_and_provenance_branches(
 
     # 2. Matching fingerprint runs and logs provenance near capacity
     monkeypatch.setattr(
-        "mutagen_client.create_plan_fingerprint",
+        "mutaui.adapters.mutagen_client.create_plan_fingerprint",
         lambda _argv: "matching-fp",
     )
     create_plan.preflight_fingerprint = "matching-fp"
     monkeypatch.setattr(
-        "mutagen_client.MutagenClient.prepare_create_plan",
+        "mutaui.adapters.mutagen_client.MutagenClient.prepare_create_plan",
         lambda *args, **kwargs: create_plan,
     )
     monkeypatch.setattr(
-        "mutagen_client.MutagenClient.consent_action_plan",
+        "mutaui.adapters.mutagen_client.MutagenClient.consent_action_plan",
         lambda *args, **kwargs: create_plan,
     )
     monkeypatch.setattr(
-        "mutagen_client.MutagenClient.execute",
+        "mutaui.adapters.mutagen_client.MutagenClient.execute",
         lambda *args, **kwargs: "Created session s-123",
     )
     orig_init = mutagen_client.MutagenClient.__init__
@@ -572,7 +572,7 @@ def test_command_controller_preflight_and_provenance_branches(
 
 
 def test_ignore_presets_edge_branches(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from ignore_presets import (
+    from mutaui.services.ignore_presets import (
         IGNORE_SCHEMA_VERSION,
         MAX_IGNORE_FILE_BYTES,
         MAX_PRESETS,
@@ -730,7 +730,7 @@ def test_ignore_presets_edge_branches(tmp_path: Path, monkeypatch: pytest.Monkey
 
 
 def test_mutagen_client_edge_branches(monkeypatch: pytest.MonkeyPatch) -> None:
-    from mutagen_client import (
+    from mutaui.adapters.mutagen_client import (
         MutagenError,
         Snapshot,
         _endpoint_matches,
@@ -767,7 +767,7 @@ def test_mutagen_client_edge_branches(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_session_dialog_forward_and_risky_modes(monkeypatch: pytest.MonkeyPatch) -> None:
     _get_app()
-    from connection_profiles import ConnectionProfile
+    from mutaui.services.connection_profiles import ConnectionProfile
     from mutaui.ui.session_dialog import SessionDialog
 
     prof = ConnectionProfile(
@@ -810,7 +810,7 @@ def test_session_dialog_forward_and_risky_modes(monkeypatch: pytest.MonkeyPatch)
         )
     diag.a.setText("unix:/tmp/source.sock")
     diag.b.setText("unix:/tmp/dest.sock")
-    with patch("forward_configuration.local_unix_socket_entry_type", return_value="unavailable"):
+    with patch("mutaui.services.forward_configuration.local_unix_socket_entry_type", return_value="unavailable"):
         err = diag.forward_socket_error()
         assert err is not None
         assert "cannot be safely inspected" in err
@@ -981,7 +981,7 @@ def test_servers_endpoints_controller_branches() -> None:
 
 def test_snapshot_controller_branches() -> None:
     _get_app()
-    from mutagen_client import MutagenClient, MutagenError, MutagenLaunchError, Snapshot
+    from mutaui.adapters.mutagen_client import MutagenClient, MutagenError, MutagenLaunchError, Snapshot
     from mutaui.ui.controllers.snapshot_controller import SnapshotLifecycleMixin
 
     class DummySnapshot(SnapshotLifecycleMixin):
@@ -1249,10 +1249,9 @@ def test_session_actions_controller_branches() -> None:
 
 def test_coverage_gap_closers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _get_app()
-    import connection_profiles
-    import forward_configuration
-    import sync_configuration
-
+    from mutaui.services import connection_profiles
+    from mutaui.services import forward_configuration
+    from mutaui.services import sync_configuration
     # 1. sync_configuration socket arguments
     args = [
         "--socket-overwrite-mode=overwrite",
@@ -1381,10 +1380,10 @@ def test_coverage_gap_closers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
         return orig_open(path, flags, *args)
 
     with (
-        patch("connection_profiles.os.name", "posix"),
-        patch("connection_profiles.os.open", side_effect=mock_fsync_open),
-        patch("connection_profiles.os.fsync"),
-        patch("connection_profiles.os.close"),
+        patch("mutaui.services.connection_profiles.os.name", "posix"),
+        patch("mutaui.services.connection_profiles.os.open", side_effect=mock_fsync_open),
+        patch("mutaui.services.connection_profiles.os.fsync"),
+        patch("mutaui.services.connection_profiles.os.close"),
     ):
         store._save([prof])
 

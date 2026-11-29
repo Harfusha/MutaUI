@@ -26,7 +26,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 import app as app_module
-from mutagen_client import (
+from mutaui.adapters.mutagen_client import (
     BULK_OPERATION_LIMIT,
     ActionPlanner,
     MutagenClient,

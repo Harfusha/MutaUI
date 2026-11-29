@@ -12,7 +12,7 @@ from datetime import UTC, datetime
 from typing import Any, Literal
 from uuid import uuid4
 
-from connection_profiles import (
+from mutaui.services.connection_profiles import (
     ConnectionProfile,
     ConnectionProfileStore,
     ProfileStoreError,
@@ -20,8 +20,8 @@ from connection_profiles import (
     _profile_json,
     load_profile_store,
 )
-from ignore_presets import IgnorePresetError, parse_preset_record, preset_to_record
-from settings import validate_settings
+from mutaui.services.ignore_presets import IgnorePresetError, parse_preset_record, preset_to_record
+from mutaui.adapters.settings import validate_settings
 
 PORTABLE_SCHEMA_VERSION = 1
 MAX_BUNDLE_BYTES = 5 * 1024 * 1024

@@ -9,7 +9,7 @@ from contextlib import suppress
 from datetime import datetime
 from typing import Any, Literal
 
-from mutagen_client import (
+from mutaui.adapters.mutagen_client import (
     MutagenClient,
     MutagenCommandTimeout,
     MutagenError,

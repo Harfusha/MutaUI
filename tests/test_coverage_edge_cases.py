@@ -11,9 +11,9 @@ import pytest
 from PySide6.QtCore import QModelIndex
 from PySide6.QtWidgets import QApplication
 
-import endpoint_inspector
-import mutagen_client
-import performance
+from mutaui.services import endpoint_inspector
+from mutaui.adapters import mutagen_client
+from mutaui.services import performance
 from mutaui.adapters.yaml_config import load_yaml_file
 from mutaui.adapters.yaml_config_editor import (
     InvalidConfigForWrite,

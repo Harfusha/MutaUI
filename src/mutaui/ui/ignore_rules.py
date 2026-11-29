@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ignore_presets import (
+from mutaui.services.ignore_presets import (
     IgnoreConversionPreview,
     IgnorePresetError,
     IgnorePresetStore,

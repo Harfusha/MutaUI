@@ -9,7 +9,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from monitoring import (
+from mutaui.services.monitoring import (
     ForwardTrafficMeter,
     HistoryStore,
     Sample,
@@ -121,7 +121,7 @@ def test_history_migrates_tray_and_cli_metrics_without_backfilling(tmp_path):
 
 
 def test_settings_and_history_recover_after_process_crash(tmp_path):
-    from settings import load_settings
+    from mutaui.adapters.settings import load_settings
 
     repo_root = Path(__file__).resolve().parents[1]
     code = """
@@ -130,8 +130,8 @@ import sys
 from pathlib import Path
 sys.path.insert(0, sys.argv[1])
 sys.path.insert(0, str(Path(sys.argv[1]) / "src"))
-from monitoring import HistoryStore, Sample
-from settings import DEFAULT_SETTINGS, write_settings
+from mutaui.services.monitoring import HistoryStore, Sample
+from mutaui.adapters.settings import DEFAULT_SETTINGS, write_settings
 root = Path(sys.argv[2])
 write_settings(root / "settings.json", {**DEFAULT_SETTINGS, "theme": "dark"})
 (root / "settings.json").write_bytes(b"{")
@@ -205,8 +205,7 @@ def test_retention_and_query_bounding(tmp_path):
 def test_process_sampler_calculates_deltas_and_excludes_other_apps(monkeypatch):
     from types import SimpleNamespace
 
-    import mutagen_client
-
+    from mutaui.adapters import mutagen_client
     class Process:
         pid = 42
         info = {"name": "mutagen.exe", "memory_info": SimpleNamespace(rss=123456)}
@@ -244,7 +243,7 @@ def test_process_sampler_calculates_deltas_and_excludes_other_apps(monkeypatch):
 def test_separate_chart_connection_returns_same_bins(tmp_path):
     import time
 
-    from monitoring import HistoryStore, Sample, query_metrics_from_file
+    from mutaui.services.monitoring import HistoryStore, Sample, query_metrics_from_file
 
     path = tmp_path / "chart.sqlite3"
     store = HistoryStore(path)

@@ -131,20 +131,20 @@ from PySide6.QtWidgets import (
     QWizardPage,  # noqa: F401
 )
 
-from async_recorder import AsyncRecorder
-from connection_profiles import (  # noqa: F401
+from mutaui.services.async_recorder import AsyncRecorder
+from mutaui.services.connection_profiles import (  # noqa: F401
     ConnectionProfile,
     ConnectionProfileStore,
     load_profile_store,
 )
-from endpoint_inspector import summary as inspect_session  # noqa: F401
-from forward_configuration import (  # noqa: F401
+from mutaui.services.endpoint_inspector import summary as inspect_session  # noqa: F401
+from mutaui.services.forward_configuration import (  # noqa: F401
     FORWARD_CONFIG_FIELDS,
     ForwardConfigField,
     ForwardConfigRow,
     forward_configuration_rows,
 )
-from ignore_presets import (  # noqa: F401
+from mutaui.services.ignore_presets import (  # noqa: F401
     IgnorePresetError,
     IgnorePresetStore,
     apply_preset_import,
@@ -152,9 +152,9 @@ from ignore_presets import (  # noqa: F401
     path_aware_ignore_rule,
     preset_to_record,
 )
-from insights import local_self_check, safe_diagnostic_report, session_log_report  # noqa: F401
-from log_stream import FileTail, TrackedLogLines
-from monitoring import (
+from mutaui.services.insights import local_self_check, safe_diagnostic_report, session_log_report  # noqa: F401
+from mutaui.adapters.log_stream import FileTail, TrackedLogLines
+from mutaui.services.monitoring import (
     ForwardTrafficMeter,
     HistoryStore,
     Sample,  # noqa: F401
@@ -162,7 +162,7 @@ from monitoring import (
     query_metrics_from_file,  # noqa: F401
     statistics_from_file,  # noqa: F401
 )
-from mutagen_client import (
+from mutaui.adapters.mutagen_client import (
     BULK_OPERATION_LIMIT,  # noqa: F401
     MutagenClient,
     MutagenCommandTimeout,  # noqa: F401
@@ -305,36 +305,36 @@ from mutaui.ui.worker import (
     cleanup_worker_dispatcher,  # noqa: F401
     submit_background_task,  # noqa: F401
 )
-from performance import (  # noqa: F401
+from mutaui.services.performance import (  # noqa: F401
     PollBackoff,
     RefreshGate,
     envelope_downsample,
     nearest_time_index,
 )
-from portable_bundle import (  # noqa: F401
+from mutaui.services.portable_bundle import (  # noqa: F401
     PortableBundleError,
     apply_profile_import,
     build_bundle,
     load_bundle,
     selected_preferences,
 )
-from server_groups import group_servers, session_servers  # noqa: F401
-from settings import (
+from mutaui.services.server_groups import group_servers, session_servers  # noqa: F401
+from mutaui.adapters.settings import (
     SettingsValidationError,
     load_settings,
     migrate_legacy_profile,
     migrate_settings_file,
     settings_path,
 )  # noqa: F401
-from settings import write_settings as save_settings_file  # noqa: F401
-from sync_configuration import (
+from mutaui.adapters.settings import write_settings as save_settings_file  # noqa: F401
+from mutaui.services.sync_configuration import (
     SYNC_CONFIG_FIELDS,  # noqa: F401
     SyncConfigField,  # noqa: F401
     SyncConfigRow,  # noqa: F401
     session_configuration_rows,  # noqa: F401
 )
-from sync_profiles import PROFILES as PROFILES
-from sync_profiles import AdaptivePolling
+from mutaui.services.sync_profiles import PROFILES as PROFILES
+from mutaui.services.sync_profiles import AdaptivePolling
 
 configure_settings_path_provider(lambda: settings_path())
 

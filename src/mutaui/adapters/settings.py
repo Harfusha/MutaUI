@@ -15,9 +15,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from forward_configuration import validate_forward_proposal
-from sync_configuration import validate_sync_proposal
-from sync_profiles import PROFILES
+from mutaui.services.forward_configuration import validate_forward_proposal
+from mutaui.services.sync_configuration import validate_sync_proposal
+from mutaui.services.sync_profiles import PROFILES
 
 CURRENT_SCHEMA_VERSION = 1
 

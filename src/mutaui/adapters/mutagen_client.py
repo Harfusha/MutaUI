@@ -538,7 +538,7 @@ def read_registration(binary: str) -> tuple[str, str]:
 
 
 def create_plan_fingerprint(arguments: Sequence[str]) -> str:
-    from sync_configuration import compute_global_config_fingerprint
+    from mutaui.services.sync_configuration import compute_global_config_fingerprint
 
     cfg_hash, cfg_exists = compute_global_config_fingerprint()
     data = {

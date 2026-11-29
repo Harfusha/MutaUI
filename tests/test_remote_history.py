@@ -1,6 +1,6 @@
 import time
 
-from monitoring import HistoryStore
+from mutaui.services.monitoring import HistoryStore
 
 
 def test_remote_history_does_not_mix_servers_and_exports_csv(tmp_path):

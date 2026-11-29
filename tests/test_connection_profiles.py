@@ -4,7 +4,7 @@ import pytest
 from PySide6.QtWidgets import QApplication, QDialog, QLineEdit, QMessageBox, QPlainTextEdit
 
 import app as app_module
-from connection_profiles import (
+from mutaui.services.connection_profiles import (
     CURRENT_SCHEMA_VERSION,
     ConnectionProfileStore,
     ProfileStoreError,

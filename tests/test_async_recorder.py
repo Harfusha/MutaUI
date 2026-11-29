@@ -7,9 +7,9 @@ from types import SimpleNamespace
 
 import pytest
 
-import async_recorder
-from async_recorder import AsyncRecorder
-from monitoring import HistoryStore, Sample
+from mutaui.services import async_recorder
+from mutaui.services.async_recorder import AsyncRecorder
+from mutaui.services.monitoring import HistoryStore, Sample
 
 
 @pytest.mark.parametrize(
@@ -31,8 +31,7 @@ def test_rejects_in_memory_database():
 
 
 def test_reports_database_startup_failure(monkeypatch, tmp_path):
-    import async_recorder
-
+    from mutaui.services import async_recorder
     def fail_open(*args, **kwargs):
         raise OSError("database unavailable")
 
