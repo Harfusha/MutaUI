@@ -46,6 +46,7 @@ from mutaui.services.forward_configuration import (
     ForwardConfigRow,
     extract_forward_configuration,
     forward_configuration_rows,
+    forward_replacement_values,
     render_forward_replacement_arguments,
 )
 from mutaui.services.ignore_presets import (
@@ -890,15 +891,7 @@ class SessionActionsMixin:
                 ["forward", "create", "--help"], timeout=12, readonly=True
             )
             fields = {field.key: field for field in FORWARD_CONFIG_FIELDS}
-            effective_values = {}
-            for key, field in fields.items():
-                effective_target: object = session
-                for part in field.path:
-                    if not isinstance(effective_target, dict) or part not in effective_target:
-                        break
-                    effective_target = effective_target[part]
-                else:
-                    effective_values[key] = effective_target
+            effective_values = forward_replacement_values(session)
             old_arguments = render_forward_replacement_arguments(
                 provenance.create_arguments, effective_values, help_text
             )

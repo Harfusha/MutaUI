@@ -114,7 +114,7 @@ def _digest(contents: bytes) -> str:
     return hashlib.sha256(contents).hexdigest()
 
 
-def _load_manifest(path: Path) -> dict[str, object]:
+def _load_manifest(path: Path, *, allow_legacy: bool = False) -> dict[str, object]:
     if path.is_symlink() or not path.is_file():
         raise IntegrationError("Integration ownership manifest is missing or unsafe.")
     try:
@@ -124,9 +124,14 @@ def _load_manifest(path: Path) -> dict[str, object]:
     if not isinstance(manifest, dict):
         raise IntegrationError("Integration ownership manifest has an unsupported format.")
     version = manifest.get("version")
-    if version == _LEGACY_MANIFEST_VERSION:
+    if version in (_LEGACY_MANIFEST_VERSION, _PREVIOUS_MANIFEST_VERSION) and not allow_legacy:
+        raise IntegrationError(
+            "Legacy integration manifest requires explicit migration; run "
+            "--migrate-linux-file-manager-integration first."
+        )
+    if version == _LEGACY_MANIFEST_VERSION and allow_legacy:
         managed_files: tuple[Path, ...] = _LEGACY_MANAGED_FILES
-    elif version in (_PREVIOUS_MANIFEST_VERSION, _MANIFEST_VERSION):
+    elif version == _PREVIOUS_MANIFEST_VERSION and allow_legacy or version == _MANIFEST_VERSION:
         managed_files = _MANAGED_FILES
     else:
         raise IntegrationError("Integration ownership manifest has an unsupported format.")
@@ -283,70 +288,10 @@ def install_linux_file_manager_integration(
                 raise IntegrationError(f"Could not enable the Dolphin service menu: {exc}") from exc
             return "installed" if repaired_mode is not None else "already_installed"
         else:
-            files = manifest["files"]
-            assert isinstance(files, dict)
-            missing = [relative for relative in _MANAGED_FILES if relative.as_posix() not in files]
-            if any(destinations[relative].exists() for relative in missing):
-                raise IntegrationError(
-                    "Integration conflict: refusing to overwrite an existing file."
-                )
-
-            migration_created_dirs: list[Path] = []
-            migration_created_files: list[Path] = []
-            migration_replaced_files: list[tuple[Path, bytes, int]] = []
-            dolphin_mode_before: int | None = None
-            try:
-                for relative, destination in destinations.items():
-                    if relative in missing:
-                        _make_parents(root, destination, migration_created_dirs)
-                        _write_exclusive(destination, contents[relative], 0o755)
-                        migration_created_files.append(destination)
-                    elif destination.read_bytes() != contents[relative]:
-                        old_contents = destination.read_bytes()
-                        old_mode = destination.stat().st_mode & 0o777
-                        mode = 0o755 if relative == _DOLPHIN_RELATIVE else old_mode
-                        _replace_file(destination, contents[relative], mode)
-                        migration_replaced_files.append((destination, old_contents, old_mode))
-
-                if _DOLPHIN_RELATIVE not in missing:
-                    dolphin_mode_before = _ensure_dolphin_executable(
-                        destinations[_DOLPHIN_RELATIVE]
-                    )
-
-                upgraded_files = {
-                    relative.as_posix(): _digest(contents[relative]) for relative in _MANAGED_FILES
-                }
-                upgraded_manifest = (
-                    json.dumps(
-                        {
-                            "version": _MANIFEST_VERSION,
-                            "executable": str(binary),
-                            "files": upgraded_files,
-                        },
-                        indent=2,
-                        sort_keys=True,
-                    ).encode("utf-8")
-                    + b"\n"
-                )
-                _replace_manifest(manifest_path, upgraded_manifest)
-            except (OSError, IntegrationError) as exc:
-                if dolphin_mode_before is not None:
-                    with suppress(OSError):
-                        destinations[_DOLPHIN_RELATIVE].chmod(dolphin_mode_before)
-                for path, old_contents, old_mode in reversed(migration_replaced_files):
-                    with suppress(OSError):
-                        _replace_file(path, old_contents, old_mode)
-                for path in reversed(migration_created_files):
-                    path.unlink(missing_ok=True)
-                for directory in reversed(migration_created_dirs):
-                    with suppress(OSError):
-                        directory.rmdir()
-                if isinstance(exc, IntegrationError):
-                    raise
-                raise IntegrationError(
-                    f"Could not upgrade Linux file-manager integration: {exc}"
-                ) from exc
-            return "installed"
+            raise IntegrationError(
+                "Legacy integration manifest requires explicit migration; run "
+                "--migrate-linux-file-manager-integration first."
+            )
 
     if any(path.exists() for path in (*destinations.values(), manifest_path)):
         raise IntegrationError("Integration conflict: refusing to overwrite an existing file.")
@@ -416,3 +361,76 @@ def remove_linux_file_manager_integration(
         with suppress(OSError):
             directory.rmdir()
     return "removed"
+
+
+def migrate_linux_file_manager_integration(
+    executable: Path | str,
+    *,
+    data_home: Path | str | None = None,
+    platform_name: str | None = None,
+) -> str:
+    """Explicitly upgrade a verified v2/v3 ownership manifest to v4."""
+    _assert_linux(platform_name)
+    binary = Path(executable).expanduser()
+    if not binary.is_absolute() or not binary.is_file() or binary.is_symlink():
+        raise IntegrationError("Migration requires an existing absolute packaged executable.")
+    root = _data_home(data_home)
+    manifest_path = _safe_path(root, _MANIFEST_RELATIVE)
+    manifest = _load_manifest(manifest_path, allow_legacy=True)
+    if manifest["version"] == _MANIFEST_VERSION:
+        return "already_current"
+    if manifest.get("executable") != str(binary):
+        raise IntegrationError("Migration requires the executable recorded in the old manifest.")
+
+    contents = _hook_contents(binary)
+    files = manifest["files"]
+    assert isinstance(files, dict)
+    destinations = {relative: _safe_path(root, relative) for relative in _MANAGED_FILES}
+    missing = [relative for relative in _MANAGED_FILES if relative.as_posix() not in files]
+    if any(destinations[relative].exists() for relative in missing):
+        raise IntegrationError("Integration conflict: refusing to overwrite an existing file.")
+
+    created_dirs: list[Path] = []
+    created_files: list[Path] = []
+    replaced_files: list[tuple[Path, bytes, int]] = []
+    dolphin_mode_before: int | None = None
+    try:
+        for relative, destination in destinations.items():
+            if relative in missing:
+                _make_parents(root, destination, created_dirs)
+                _write_exclusive(destination, contents[relative], 0o755)
+                created_files.append(destination)
+            elif destination.read_bytes() != contents[relative]:
+                old_contents = destination.read_bytes()
+                old_mode = destination.stat().st_mode & 0o777
+                mode = 0o755 if relative == _DOLPHIN_RELATIVE else old_mode
+                _replace_file(destination, contents[relative], mode)
+                replaced_files.append((destination, old_contents, old_mode))
+        dolphin_mode_before = _ensure_dolphin_executable(destinations[_DOLPHIN_RELATIVE])
+        upgraded = {
+            "version": _MANIFEST_VERSION,
+            "executable": str(binary),
+            "files": {
+                relative.as_posix(): _digest(contents[relative]) for relative in _MANAGED_FILES
+            },
+        }
+        _replace_manifest(
+            manifest_path,
+            (json.dumps(upgraded, indent=2, sort_keys=True) + "\n").encode("utf-8"),
+        )
+    except (OSError, IntegrationError) as exc:
+        if dolphin_mode_before is not None:
+            with suppress(OSError):
+                destinations[_DOLPHIN_RELATIVE].chmod(dolphin_mode_before)
+        for path, old_contents, old_mode in reversed(replaced_files):
+            with suppress(OSError):
+                _replace_file(path, old_contents, old_mode)
+        for path in reversed(created_files):
+            path.unlink(missing_ok=True)
+        for directory in reversed(created_dirs):
+            with suppress(OSError):
+                directory.rmdir()
+        if isinstance(exc, IntegrationError):
+            raise
+        raise IntegrationError(f"Could not migrate Linux file-manager integration: {exc}") from exc
+    return "migrated"

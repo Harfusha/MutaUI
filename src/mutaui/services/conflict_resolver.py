@@ -24,7 +24,8 @@ from mutaui.services.action_planner import (
 from mutaui.services.conflict_inspector import ConflictRecord, safe_local_conflict_path
 
 Winner = Literal["alpha", "beta"]
-MANUAL_RESOLUTION_ENABLED = os.name != "nt"
+# Keep writes gated until every platform can preserve a target changed at rename time.
+MANUAL_RESOLUTION_ENABLED = False
 MAX_CONFLICT_BYTES = 16 * 1024 * 1024
 
 
@@ -615,6 +616,7 @@ def _atomic_replace(
             with os.fdopen(temporary_fd, "wb") as stream:
                 stream.write(payload)
                 stream.flush()
+                os.fchmod(stream.fileno(), stat.S_IMODE(mode))  # type: ignore[attr-defined]
                 os.fsync(stream.fileno())
             os.replace(temporary_name, target.name, src_dir_fd=parent_fd, dst_dir_fd=parent_fd)
             return
@@ -761,7 +763,9 @@ def _apply_manual_resolution(
         if hashlib.sha256(target.read_bytes()).hexdigest() != expected_hash:
             raise ConflictResolutionError("File convergence check failed.")
         if not flush_and_verify(plan.session_identifier):
-            raise ConflictResolutionError("Native flush or convergence verification failed.")
+            raise ConflictResolutionError(
+                "Native flush was accepted, but healthy convergence was not verified."
+            )
     except Exception as exc:
         if not replacement_applied:
             return ManualResolutionReceipt(

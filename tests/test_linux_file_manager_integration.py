@@ -46,6 +46,9 @@ def test_linux_file_manager_integration_requires_explicit_cli_action(arguments, 
 
     assert launch.linux_file_manager_action == action
 
+    migration = parse_launch_command(["--migrate-linux-file-manager-integration"])
+    assert migration.linux_file_manager_action == "migrate"
+
 
 def test_install_is_opt_in_idempotent_and_adds_all_user_level_hooks(integration_module, tmp_path):
     executable = tmp_path / "Muta UI.AppImage"
@@ -223,7 +226,7 @@ def _write_version_three_integration(integration_module, executable, data_home):
     return old_contents, contents, manifest_path
 
 
-def test_install_upgrades_legacy_manifest_with_nemo_hook(integration_module, tmp_path):
+def test_legacy_manifest_requires_explicit_migration(integration_module, tmp_path):
     executable = tmp_path / "Muta UI.AppImage"
     executable.write_bytes(b"app")
     data_home = tmp_path / "xdg-data"
@@ -231,11 +234,25 @@ def test_install_upgrades_legacy_manifest_with_nemo_hook(integration_module, tmp
         integration_module, executable, data_home
     )
 
-    assert (
+    with pytest.raises(integration_module.IntegrationError, match="explicit migration"):
         integration_module.install_linux_file_manager_integration(
             executable, data_home=data_home, platform_name="linux"
         )
-        == "installed"
+    with pytest.raises(integration_module.IntegrationError, match="explicit migration"):
+        integration_module.remove_linux_file_manager_integration(
+            data_home=data_home, platform_name="linux"
+        )
+    assert (
+        integration_module.migrate_linux_file_manager_integration(
+            executable, data_home=data_home, platform_name="linux"
+        )
+        == "migrated"
+    )
+    assert (
+        integration_module.migrate_linux_file_manager_integration(
+            executable, data_home=data_home, platform_name="linux"
+        )
+        == "already_current"
     )
 
     updated = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -249,7 +266,9 @@ def test_install_upgrades_legacy_manifest_with_nemo_hook(integration_module, tmp
         assert dolphin.stat().st_mode & 0o100
 
 
-def test_install_upgrades_version_three_hooks_after_hook_change(integration_module, tmp_path):
+def test_explicit_migration_upgrades_version_three_hooks_after_hook_change(
+    integration_module, tmp_path
+):
     executable = tmp_path / "Muta UI.AppImage"
     executable.write_bytes(b"app")
     data_home = tmp_path / "xdg-data"
@@ -257,11 +276,11 @@ def test_install_upgrades_version_three_hooks_after_hook_change(integration_modu
         integration_module, executable, data_home
     )
 
-    result = integration_module.install_linux_file_manager_integration(
+    result = integration_module.migrate_linux_file_manager_integration(
         executable, data_home=data_home, platform_name="linux"
     )
 
-    assert result == "installed"
+    assert result == "migrated"
     for relative, payload in contents.items():
         assert (data_home / relative).read_bytes() == payload
     if os.name == "posix":
@@ -274,6 +293,26 @@ def test_install_upgrades_version_three_hooks_after_hook_change(integration_modu
     }
 
 
+def test_explicit_migration_requires_existing_executable_and_matching_owner(
+    integration_module, tmp_path
+):
+    executable = tmp_path / "Muta UI.AppImage"
+    executable.write_bytes(b"app")
+    data_home = tmp_path / "xdg-data"
+    _write_legacy_integration(integration_module, executable, data_home)
+
+    with pytest.raises(integration_module.IntegrationError, match="existing absolute"):
+        integration_module.migrate_linux_file_manager_integration(
+            tmp_path / "missing.AppImage", data_home=data_home, platform_name="linux"
+        )
+    other = tmp_path / "other.AppImage"
+    other.write_bytes(b"other")
+    with pytest.raises(integration_module.IntegrationError, match="recorded in the old manifest"):
+        integration_module.migrate_linux_file_manager_integration(
+            other, data_home=data_home, platform_name="linux"
+        )
+
+
 def test_version_three_upgrade_rolls_back_changed_hooks_on_manifest_failure(
     integration_module, monkeypatch, tmp_path
 ):
@@ -284,19 +323,40 @@ def test_version_three_upgrade_rolls_back_changed_hooks_on_manifest_failure(
         integration_module, executable, data_home
     )
     original_manifest = manifest_path.read_bytes()
+    dolphin = data_home / integration_module._DOLPHIN_RELATIVE
+    dolphin.chmod(0o644)
 
     def fail_manifest_replace(*args, **kwargs):
         raise OSError("simulated manifest replacement failure")
 
     monkeypatch.setattr(integration_module, "_replace_manifest", fail_manifest_replace)
-    with pytest.raises(integration_module.IntegrationError, match="Could not upgrade"):
-        integration_module.install_linux_file_manager_integration(
+    monkeypatch.setattr(integration_module, "_ensure_dolphin_executable", lambda _path: 0o644)
+    with pytest.raises(integration_module.IntegrationError, match="Could not migrate"):
+        integration_module.migrate_linux_file_manager_integration(
             executable, data_home=data_home, platform_name="linux"
         )
 
     assert manifest_path.read_bytes() == original_manifest
+    if os.name == "posix":
+        assert dolphin.stat().st_mode & 0o777 == 0o644
     for relative, payload in old_contents.items():
         assert (data_home / relative).read_bytes() == payload
+
+
+def test_migration_propagates_ownership_validation_error(integration_module, monkeypatch, tmp_path):
+    executable = tmp_path / "Muta UI.AppImage"
+    executable.write_bytes(b"app")
+    data_home = tmp_path / "xdg-data"
+    _write_version_three_integration(integration_module, executable, data_home)
+
+    def fail_manifest_replace(*_args, **_kwargs):
+        raise integration_module.IntegrationError("manifest validation failed")
+
+    monkeypatch.setattr(integration_module, "_replace_manifest", fail_manifest_replace)
+    with pytest.raises(integration_module.IntegrationError, match="manifest validation failed"):
+        integration_module.migrate_linux_file_manager_integration(
+            executable, data_home=data_home, platform_name="linux"
+        )
 
 
 def test_legacy_upgrade_refuses_unowned_nemo_script(integration_module, tmp_path):
@@ -312,7 +372,7 @@ def test_legacy_upgrade_refuses_unowned_nemo_script(integration_module, tmp_path
     nemo.write_text("user-owned content", encoding="utf-8")
 
     with pytest.raises(integration_module.IntegrationError, match="conflict"):
-        integration_module.install_linux_file_manager_integration(
+        integration_module.migrate_linux_file_manager_integration(
             executable, data_home=data_home, platform_name="linux"
         )
 
@@ -337,8 +397,8 @@ def test_legacy_upgrade_rolls_back_nemo_script_if_manifest_replace_fails(
         raise OSError("simulated manifest replacement failure")
 
     monkeypatch.setattr(integration_module.os, "replace", fail_replace)
-    with pytest.raises(integration_module.IntegrationError, match="Could not upgrade"):
-        integration_module.install_linux_file_manager_integration(
+    with pytest.raises(integration_module.IntegrationError, match="Could not migrate"):
+        integration_module.migrate_linux_file_manager_integration(
             executable, data_home=data_home, platform_name="linux"
         )
 
@@ -367,8 +427,8 @@ def test_legacy_upgrade_rolls_back_if_manifest_temp_file_creation_fails(
         raise OSError("simulated temporary file creation failure")
 
     monkeypatch.setattr(integration_module.tempfile, "NamedTemporaryFile", fail_temp_file)
-    with pytest.raises(integration_module.IntegrationError, match="Could not upgrade"):
-        integration_module.install_linux_file_manager_integration(
+    with pytest.raises(integration_module.IntegrationError, match="Could not migrate"):
+        integration_module.migrate_linux_file_manager_integration(
             executable, data_home=data_home, platform_name="linux"
         )
 

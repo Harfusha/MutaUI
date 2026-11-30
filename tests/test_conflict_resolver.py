@@ -21,12 +21,12 @@ from mutaui.services.conflict_resolver import (
 
 @pytest.fixture(autouse=True)
 def enable_platform_independent_resolver_unit_tests(monkeypatch, request):
-    if request.node.name != "test_manual_resolution_stays_gated_on_windows_without_compare_replace":
+    if request.node.name != "test_manual_resolution_stays_gated_without_compare_replace":
         monkeypatch.setattr(conflict_resolver, "MANUAL_RESOLUTION_ENABLED", True)
 
 
-def test_manual_resolution_stays_gated_on_windows_without_compare_replace():
-    assert conflict_resolver.MANUAL_RESOLUTION_ENABLED is (os.name != "nt")
+def test_manual_resolution_stays_gated_without_compare_replace():
+    assert conflict_resolver.MANUAL_RESOLUTION_ENABLED is False
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows destination sharing semantics")
@@ -608,6 +608,30 @@ def test_atomic_replace_refuses_parent_replaced_after_preflight(tmp_path):
         )
     assert (outside / "file.txt").read_bytes() == b"before"
     assert (parent / "file.txt").read_bytes() == b"before"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX file modes")
+def test_atomic_replace_preserves_exact_mode_under_restrictive_umask(tmp_path):
+    parent = tmp_path / "sync"
+    parent.mkdir()
+    target = parent / "file.txt"
+    target.write_bytes(b"before")
+    target.chmod(0o664)
+    identity = (parent.stat().st_dev, parent.stat().st_ino)
+    old_umask = os.umask(0o077)
+    try:
+        conflict_resolver._atomic_replace(
+            target,
+            b"after",
+            mode=0o664,
+            expected_existing_sha256=hashlib.sha256(b"before").hexdigest(),
+            expected_parent_identity=identity,
+        )
+    finally:
+        os.umask(old_umask)
+
+    assert target.read_bytes() == b"after"
+    assert target.stat().st_mode & 0o777 == 0o664
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows directory-handle race")

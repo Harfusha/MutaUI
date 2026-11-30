@@ -156,7 +156,9 @@ jobs:
           QT_QPA_PLATFORM: offscreen
         run: |
           python scripts/run_crash_recovery_self_test.py --executable "./dist-fast/MutagenControl/MutagenControl.exe"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python scripts/run_crash_recovery_self_test.py --executable "./dist/MutagenControl.exe"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Build Windows installer
         if: runner.os == 'Windows'
         shell: pwsh

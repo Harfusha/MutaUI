@@ -1,7 +1,9 @@
 """Tests for the CLI adapter; no Mutagen installation is required."""
 
 import json
+import os
 import sys
+from datetime import datetime
 
 import pytest
 
@@ -119,6 +121,26 @@ def test_endpoints():
     assert endpoint_text(None) == "—"
 
 
+def test_snapshot_distinguishes_incomplete_and_stale_native_lists():
+    from mutaui.adapters.mutagen_client import Snapshot
+
+    incomplete = Snapshot(binary="mutagen", daemon=True, sync_incomplete_count=1)
+    assert incomplete.sync_status == "incomplete"
+    stale = Snapshot(
+        binary="mutagen", daemon=False, sync_observed_at=datetime.now(), sync=[{"identifier": "s"}]
+    )
+    unavailable = Snapshot(binary="mutagen", daemon=False)
+    assert stale.sync_status == "stale"
+    assert unavailable.sync_status == "unavailable"
+
+
+def test_session_parser_keeps_valid_rows_and_reports_malformed_neighbors():
+    valid = {"identifier": "sync-id", "alpha": {"protocol": "local"}}
+    result = mutagen_client.validate_session_rows([valid, "malformed", {"identifier": "other"}])
+    assert result.sessions == [valid, {"identifier": "other"}]
+    assert result.rejected_count == 1
+
+
 def test_endpoint_match_is_transport_and_session_type_specific():
     from mutaui.adapters.mutagen_client import _endpoint_matches
 
@@ -133,6 +155,62 @@ def test_endpoint_match_is_transport_and_session_type_specific():
     assert human_bytes(2 * 1024**2) == "2.0 MB"
     assert human_bytes(1024**3) == "1.0 GB"
     assert human_bytes(1024**5) == "1024.0 TB"
+
+
+@pytest.mark.parametrize(
+    ("native", "requested", "kind"),
+    [
+        (
+            {"protocol": 11, "host": "container", "endpoint": "tcp:localhost:80"},
+            "docker://container:tcp:localhost:80",
+            "forward",
+        ),
+        (
+            {"protocol": 11, "host": "container", "user": "u", "path": "/beta"},
+            "docker://u@container/beta",
+            "sync",
+        ),
+        (
+            {"protocol": 11, "host": "container", "path": "~/beta"},
+            "docker://container/~/beta",
+            "sync",
+        ),
+        (
+            {"protocol": 0, "path": os.path.abspath("relative")},
+            "relative",
+            "sync",
+        ),
+        (
+            {"protocol": 0, "path": os.path.abspath("absolute")},
+            os.path.abspath("absolute"),
+            "sync",
+        ),
+    ],
+)
+def test_endpoint_match_uses_structured_native_identity(native, requested, kind):
+    from mutaui.adapters.mutagen_client import _endpoint_matches
+
+    assert _endpoint_matches(native, requested, kind)
+
+
+def test_docker_endpoint_display_keeps_user_and_protocol_separator():
+    assert (
+        endpoint_text({"protocol": 11, "host": "container", "user": "u", "path": "/beta"})
+        == "docker://u@container/beta"
+    )
+    assert (
+        endpoint_text(
+            {"protocol": 11, "host": "container", "endpoint": "tcp:localhost:80"}, "forward"
+        )
+        == "docker://container:tcp:localhost:80"
+    )
+    assert endpoint_text({"protocol": 11, "host": "container", "path": "~/beta"}) == (
+        "docker://container/~/beta"
+    )
+    assert (
+        endpoint_text({"protocol": 11, "host": "container", "path": r"C:\\beta"})
+        == r"docker://container/C:\\beta"
+    )
 
 
 def test_macos_registration_absence_is_unregistered(tmp_path, monkeypatch):
@@ -341,6 +419,23 @@ def test_preflight_ignores_nested_live_telemetry_but_tracks_endpoint_configurati
     fingerprint = MutagenClient.session_preflight_fingerprint([original])
     assert MutagenClient.session_preflight_fingerprint([active]) == fingerprint
     assert MutagenClient.session_preflight_fingerprint([changed]) != fingerprint
+
+
+def test_preflight_ignores_sync_and_forward_traffic_counters():
+    original = {
+        "identifier": "sync_abc",
+        "alpha": {"directories": 5, "totalFileSize": 100},
+        "source": {"openConnections": 1, "totalOutboundData": 200, "totalInboundData": 300},
+    }
+    active = {
+        "identifier": "sync_abc",
+        "alpha": {"directories": 9, "totalFileSize": 500},
+        "source": {"openConnections": 4, "totalOutboundData": 600, "totalInboundData": 700},
+    }
+
+    assert MutagenClient.session_preflight_fingerprint([original]) == (
+        MutagenClient.session_preflight_fingerprint([active])
+    )
 
 
 def test_execute_requires_explicit_consent_before_native_preflight():

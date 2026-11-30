@@ -324,6 +324,12 @@ def forward_configuration_rows(
     return tuple(result)
 
 
+def forward_replacement_values(session: Mapping[str, Any]) -> dict[str, Any]:
+    return {
+        row.key: row.current_value for row in forward_configuration_rows(session) if row.present
+    }
+
+
 class ForwardConfigurationDraft:
     """Local draft only; mutation requires a separate replacement workflow."""
 

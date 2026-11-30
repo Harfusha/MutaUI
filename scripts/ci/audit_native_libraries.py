@@ -99,11 +99,12 @@ def classify_library(file_path: Path) -> NativeLibraryRecord:
             matched_purpose = str(meta["purpose"])
             break
 
-    glibc_ver = (
-        scan_glibc_symbols(file_path)
-        if re.search(r"\.so(?:\.\d+)*$", name, re.IGNORECASE)
-        else None
-    )
+    try:
+        with file_path.open("rb") as stream:
+            is_elf = stream.read(4) == b"\x7fELF"
+    except OSError:
+        is_elf = False
+    glibc_ver = scan_glibc_symbols(file_path) if is_elf else None
 
     return NativeLibraryRecord(
         name=name,

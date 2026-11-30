@@ -25,6 +25,7 @@ from mutaui.services.action_planner import (
     ActionPlanningError,
     ActionRequest,
 )
+from mutaui.services.session_fingerprint import without_runtime_session_fields
 
 SYNC_STATUS = {
     0: "Disconnected",
@@ -65,18 +66,78 @@ BULK_OPERATION_LIMIT = 500
 def _endpoint_matches(session_endpoint: Any, requested_endpoint: str, kind: str = "sync") -> bool:
     if not requested_endpoint:
         return True
-    req_clean = requested_endpoint.strip()
-    if isinstance(session_endpoint, str):
+    actual = _endpoint_identity(session_endpoint, kind, native=True)
+    requested = _endpoint_identity(requested_endpoint, kind, native=False)
+    return actual is not None and actual == requested
+
+
+def _endpoint_identity(endpoint: Any, kind: str, *, native: bool) -> tuple[Any, ...] | None:
+    if isinstance(endpoint, Mapping):
+        protocol = endpoint.get("protocol", 0)
+        try:
+            protocol = int(protocol)
+        except (TypeError, ValueError):
+            protocol = {"local": 0, "ssh": 1, "docker": 11}.get(str(protocol).lower(), -1)
+        path = str(endpoint.get("path" if kind == "sync" else "endpoint", ""))
+        host, user = str(endpoint.get("host", "")), str(endpoint.get("user", ""))
+        port = endpoint.get("port", 0)
+        if protocol == 0:
+            return ("local", _normalized_local_path(path)) if kind == "sync" else ("local", path)
+        if protocol == 1:
+            try:
+                port_value = int(port or 22)
+            except (TypeError, ValueError):
+                return None
+            return ("ssh", host.strip("[]").casefold(), user, port_value, path)
+        if protocol == 11:
+            if kind == "sync" and path.startswith("/~"):
+                path = path[1:]
+            return ("docker", host, user, path)
+        return None
+
+    if not isinstance(endpoint, str):
+        return None
+    value = endpoint.strip()
+    if value.startswith("docker://"):
+        user, at, host_path = value.removeprefix("docker://").partition("@")
+        if not at:
+            user, host_path = "", value.removeprefix("docker://")
+        if kind == "forward":
+            host, separator, path = host_path.partition(":")
+            if not separator or not host or not path:
+                return None
+        else:
+            host, separator, path = host_path.partition("/")
+            if not separator or not host:
+                return None
+            path = f"/{path}"
+            if path.startswith("/~"):
+                path = path[1:]
+        return ("docker", host, user, path)
+    if value.startswith(("tcp:", "unix:")):
+        return ("local", value)
+    if kind == "sync" and os.path.isabs(value):
+        return ("local", _normalized_local_path(value))
+    ssh_match = re.fullmatch(
+        r"(?:(?P<user>[^@:/]+)@)?(?P<host>\[[^]]+\]|[^:/]+)"
+        r"(?::(?P<port>\d+))?:(?P<path>.+)",
+        value,
+    )
+    if ssh_match:
         return (
-            os.path.normpath(session_endpoint) == os.path.normpath(req_clean)
-            or session_endpoint.strip() == req_clean
+            "ssh",
+            ssh_match.group("host").strip("[]").casefold(),
+            ssh_match.group("user") or "",
+            int(ssh_match.group("port") or 22),
+            ssh_match.group("path"),
         )
-    if isinstance(session_endpoint, dict):
-        actual = endpoint_text(session_endpoint, kind).strip()
-        return actual == req_clean or (
-            kind == "sync" and os.path.normpath(actual) == os.path.normpath(req_clean)
-        )
-    return False
+    if kind == "sync":
+        return ("local", _normalized_local_path(value))
+    return ("local", value) if native else None
+
+
+def _normalized_local_path(path: str) -> str:
+    return os.path.normcase(os.path.normpath(os.path.abspath(path)))
 
 
 def _create_action_key(area: str, options: list[str]) -> str:
@@ -96,33 +157,7 @@ def _create_action_key(area: str, options: list[str]) -> str:
 
 def session_preflight_fingerprint(sessions: list[dict[str, Any]]) -> str:
     """Fingerprint exact native rows for consent-to-execution freshness checks."""
-    volatile_fields = {
-        "status",
-        "files",
-        "conflicts",
-        "problems",
-        "lastError",
-        "lastErrorInfo",
-        "lastSuccessfulScan",
-        "lastSuccessfulTransfer",
-        "successfulCycles",
-        "alphaFiles",
-        "betaFiles",
-    }
-    volatile_nested_fields = volatile_fields | {"totalConnections", "connected"}
-
-    def stable(value: Any) -> Any:
-        if isinstance(value, dict):
-            return {
-                key: stable(child)
-                for key, child in value.items()
-                if key not in volatile_nested_fields
-            }
-        if isinstance(value, list):
-            return [stable(child) for child in value]
-        return value
-
-    stable_rows = [stable(session) for session in sessions]
+    stable_rows = [without_runtime_session_fields(session) for session in sessions]
     canonical = json.dumps(
         sorted(stable_rows, key=lambda item: str(item.get("identifier", ""))),
         ensure_ascii=False,
@@ -300,7 +335,12 @@ def endpoint_text(endpoint: Any, kind: str = "sync") -> str:
         port_text = f":{port}" if port else ""
         return f"{who}{host}{port_text}:{path}"
     if proto == 11:
-        return f"docker://{host}{path}"
+        authority = f"{user}@{host}" if user else host
+        if kind == "forward":
+            return f"docker://{authority}:{path}"
+        if path.startswith("~") or re.match(r"^[A-Za-z]:[/\\]", path):
+            path = f"/{path}"
+        return f"docker://{authority}{path}"
     return path or "—"
 
 

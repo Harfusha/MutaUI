@@ -8,6 +8,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QFileDialog, QMessageBox
 
 from mutaui.ui.preferences import active_language, translate_text
@@ -45,6 +46,8 @@ class LoggingMixin:
 
     def purge_database_history(self: Any) -> None:
         """Permanently delete stored event history from database after explicit confirmation."""
+        if getattr(self, "_history_purge_pending", False):
+            return
         reply = QMessageBox.question(
             self,
             translate_text("Delete Event History", active_language()),
@@ -58,7 +61,20 @@ class LoggingMixin:
         if reply != QMessageBox.StandardButton.Yes:
             return
         if self.recorder is not None:
-            if not self.recorder.clear_events():
+            result = self.recorder.clear_events()
+            if result is None:
+                self._history_purge_pending = True
+                QMessageBox.information(
+                    self,
+                    translate_text("Delete Pending", active_language()),
+                    translate_text(
+                        "The database has not confirmed deletion yet. The history view will update when it finishes.",
+                        active_language(),
+                    ),
+                )
+                QTimer.singleShot(100, self._finish_pending_history_purge)
+                return
+            if not result:
                 QMessageBox.critical(
                     self,
                     translate_text("Delete Failed", active_language()),
@@ -77,6 +93,28 @@ class LoggingMixin:
                     translate_text("Database error: {err}", active_language()).format(err=str(exc)),
                 )
                 return
+        self.logs.clear()
+        if getattr(self, "log_view", None) is not None:
+            self.log_view.clear()
+        if hasattr(self, "log_count_label"):
+            self.log_count_label.setText("0 entries")
+        self.add_log("Database event history permanently purged")
+
+    def _finish_pending_history_purge(self: Any) -> None:
+        result = self.recorder.take_completed_clear_result()
+        if result is None:
+            QTimer.singleShot(100, self._finish_pending_history_purge)
+            return
+        self._history_purge_pending = False
+        if not result:
+            QMessageBox.critical(
+                self,
+                translate_text("Delete Failed", active_language()),
+                translate_text("Database locked or error: {err}", active_language()).format(
+                    err=self.recorder.last_error or "The database did not confirm deletion."
+                ),
+            )
+            return
         self.logs.clear()
         if getattr(self, "log_view", None) is not None:
             self.log_view.clear()

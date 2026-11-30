@@ -53,6 +53,12 @@ def parse_launch_command(arguments: Sequence[str]) -> LaunchCommand:
         action="store_const",
         const="remove",
     )
+    routes.add_argument(
+        "--migrate-linux-file-manager-integration",
+        dest="linux_file_manager_action",
+        action="store_const",
+        const="migrate",
+    )
     parsed = parser.parse_args(list(arguments))
     if parsed.open_session:
         return LaunchCommand("open_session", parsed.open_session)

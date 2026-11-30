@@ -4,7 +4,7 @@ MutaUI is a desktop frontend for the **Mutagen CLI**. It does not install Mutage
 
 ## Windows
 
-Download the Windows x64 installer or portable ZIP from the project’s GitHub Releases page. Note that community release binaries are distributed unsigned (`Authenticode NotSigned`) because the open-source project does not operate an enterprise code-signing certificate. When launching the installer or executable, Windows Defender SmartScreen will display an "Unknown Publisher" warning: click **More info** and then **Run anyway** to proceed. Always verify the downloaded files against that release’s `SHA256SUMS.txt` and GitHub build attestations.
+Download the Windows x64 installer or portable ZIP from the project’s GitHub Releases page. Note that community release binaries are distributed unsigned (`Authenticode NotSigned`) because the open-source project does not operate an enterprise code-signing certificate. When launching the installer or executable, Windows Defender SmartScreen may display an "Unknown Publisher" warning: click **More info** and then **Run anyway** to proceed. Verify downloaded files against that release’s `SHA256SUMS.txt`.
 
 - The per-user installer defaults to `%LOCALAPPDATA%\Programs\Mutagen Control`; administrator rights are not required. Run a newer installer over the existing installation to upgrade. Settings and history remain in user data after uninstall.
 - For the portable build, extract the ZIP to a new folder and run `MutagenControl.exe`. Keep each release in its own folder; do not merge folders.
@@ -12,7 +12,7 @@ Download the Windows x64 installer or portable ZIP from the project’s GitHub R
 
 ## macOS
 
-The current release workflow does not publish a macOS package. Run MutaUI from source for macOS; native GUI acceptance is not verified. Install Mutagen CLI separately using Homebrew (`brew install mutagen-io/mutagen/mutagen`) or the official tarball, then run `mutagen version` in Terminal.
+The tagged release workflow is configured to build and smoke-check unsigned, unnotarized DMGs for Apple Silicon and Intel. The current hosted candidate has not been verified; check GitHub Releases for available packages. Install Mutagen CLI separately using Homebrew (`brew install mutagen-io/mutagen/mutagen`) or the official tarball, then run `mutagen version` in Terminal.
 
 ## Linux
 
@@ -39,7 +39,7 @@ SSH uses the local OpenSSH client and your normal SSH configuration, keys, and a
 
 ## Downloads, support, and verification
 
-Use only the project’s GitHub Releases page for application downloads. Release artifacts include checksums; CI produces build attestations and signs release packages when the required signing credentials are configured. A local self-test or CI package check does not prove that every supported OS version has had a manual installation walkthrough. Current platform evidence and remaining gaps are in [acceptance traceability](acceptance-traceability.md); feature details and screenshots are in the [application overview](index.md) and [screenshot gallery](screenshots.md).
+Use only the project’s GitHub Releases page for application downloads. The release workflow publishes SHA-256 checksums; it does not sign or attest release packages. A separate manually dispatched Windows build can create an attestation, but that does not attest the published release. A local self-test or CI package check does not prove that every supported OS version has had a manual installation walkthrough. Current platform evidence and remaining gaps are in [acceptance traceability](acceptance-traceability.md); feature details and screenshots are in the [application overview](index.md) and [screenshot gallery](screenshots.md).
 
 Release checks are off by default. In **Settings → Alerts**, enable and save **Check releases on startup** to allow a public GitHub release metadata request at startup; the same page offers a manual check while enabled. MutaUI sends no device, session, path, or endpoint data and never downloads or installs updates. Review signatures and checksums on the release page before downloading an artifact.
 
@@ -85,7 +85,7 @@ SSH používá místního klienta OpenSSH a běžnou konfiguraci, klíče i alia
 
 ### Stažení, podpora a ověření
 
-Aplikaci stahujte pouze ze stránky GitHub Releases projektu. Vydání obsahují kontrolní součty; CI vytváří build attestations a podepisuje balíčky, jsou-li nastaveny potřebné podpisové údaje. Lokální self-test ani kontrola balíčku v CI nedokládá ruční instalaci na každé podporované verzi OS. Aktuální důkazy a mezery jsou v [přehledu akceptace](acceptance-traceability.md); funkce a snímky obrazovky popisuje [přehled aplikace](index.md) a [galerie snímků](screenshots.md).
+Aplikaci stahujte pouze ze stránky GitHub Releases projektu. Vydání obsahují SHA-256 kontrolní součty; release workflow balíčky nepodepisuje ani k nim nevytváří attestations. Samostatný ručně spuštěný Windows build může vytvořit attestation, ta však nepotvrzuje publikované vydání. Lokální self-test ani kontrola balíčku v CI nedokládá ruční instalaci na každé podporované verzi OS. Aktuální důkazy a mezery jsou v [přehledu akceptace](acceptance-traceability.md); funkce a snímky obrazovky popisuje [přehled aplikace](index.md) a [galerie snímků](screenshots.md).
 
 Kontrola vydání je ve výchozím stavu vypnutá. V **Nastavení → Upozornění** zapněte a uložte **Při spuštění kontrolovat vydání**, čímž povolíte načtení veřejných metadat GitHub Releases při spuštění. Na stejné stránce lze kontrolu spustit ručně, pokud je volba zapnutá. MutaUI neposílá údaje o zařízení, relacích, cestách ani koncových bodech a aktualizace nestahuje ani neinstaluje. Před stažením ověřte podpisy a kontrolní součty na stránce vydání.
 

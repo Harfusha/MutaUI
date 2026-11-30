@@ -74,6 +74,12 @@ def test_native_config_fingerprint_ignores_runtime_counters_only():
         "configuration": {"mode": "two-way-safe"},
         "alpha": {"protocol": 0, "path": "/alpha", "connected": True, "files": 1},
         "beta": {"protocol": 0, "path": "/beta"},
+        "source": {
+            "openConnections": 1,
+            "totalConnections": 2,
+            "totalOutboundData": 3,
+            "totalInboundData": 4,
+        },
         "status": "watching",
         "successfulCycles": 1,
     }
@@ -81,7 +87,22 @@ def test_native_config_fingerprint_ignores_runtime_counters_only():
         **session,
         "status": "scanning",
         "successfulCycles": 2,
-        "alpha": {"protocol": 0, "path": "/alpha", "connected": False, "files": 4},
+        "directories": 10,
+        "totalFileSize": 900,
+        "alpha": {
+            "protocol": 0,
+            "path": "/alpha",
+            "connected": False,
+            "files": 4,
+            "directories": 5,
+            "totalFileSize": 500,
+        },
+        "source": {
+            "openConnections": 3,
+            "totalConnections": 9,
+            "totalOutboundData": 400,
+            "totalInboundData": 500,
+        },
     }
 
     assert native_config_fingerprint(session) == native_config_fingerprint(active)

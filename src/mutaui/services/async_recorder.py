@@ -16,6 +16,8 @@ from typing import Any
 
 from mutaui.services.monitoring import METRIC_COLUMNS, REMOTE_COLUMNS, HistoryStore, Sample
 
+CLEAR_EVENTS_WAIT_SECONDS = 5.0
+
 
 class AsyncRecorder:
     """A single-writer, bounded, ordered, best-effort metrics/event recorder.
@@ -54,6 +56,7 @@ class AsyncRecorder:
         self.failed_metrics = 0
         self.failed_events = 0
         self.last_error = ""
+        self._pending_clear_result: dict[str, Any] | None = None
         self._thread = threading.Thread(target=self._run, daemon=True, name="MutagenHistoryWriter")
         self._thread.start()
 
@@ -138,11 +141,21 @@ class AsyncRecorder:
     def add_remote(self, host: str, ts: float, data: dict[str, Any]) -> bool:
         return self._submit("remote", (host, float(ts), dict(data)))
 
-    def clear_events(self) -> bool:
+    def clear_events(self) -> bool | None:
         result: dict[str, Any] = {"done": threading.Event(), "succeeded": False}
         if not self._submit("clear_events", result):
             return False
-        return bool(result["done"].wait(5.0) and result["succeeded"])
+        if result["done"].wait(CLEAR_EVENTS_WAIT_SECONDS):
+            return bool(result["succeeded"])
+        self._pending_clear_result = result
+        return None
+
+    def take_completed_clear_result(self) -> bool | None:
+        result = self._pending_clear_result
+        if result is None or not result["done"].is_set():
+            return None
+        self._pending_clear_result = None
+        return bool(result["succeeded"])
 
     def wait_idle(self, timeout: float = 5.0) -> bool:
         """Testing/shutdown aid, not called during normal GUI rendering."""
@@ -171,6 +184,8 @@ class AsyncRecorder:
                             self.failed_metrics += 1
                         elif k == "event":
                             self.failed_events += 1
+                        elif k == "clear_events" and isinstance(_, dict):
+                            _["done"].set()
                     self.last_error = f"Recorder timed out during shutdown; {lost_count} pending items not flushed."
         return not alive
 

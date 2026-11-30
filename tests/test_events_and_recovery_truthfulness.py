@@ -18,6 +18,7 @@ from mutaui.services.async_recorder import AsyncRecorder
 from mutaui.services.health_tracker import HealthObservation, HealthTracker
 from mutaui.services.monitoring import ForwardTrafficMeter, HistoryStore, Sample
 from mutaui.services.session_notification_gate import SessionNotificationGate
+from mutaui.ui.controllers import logging_controller
 from mutaui.ui.controllers.logging_controller import LoggingMixin
 from mutaui.ui.controllers.monitoring_controller import MonitoringMixin
 from mutaui.ui.controllers.settings_bundle_controller import SettingsBundleMixin
@@ -106,6 +107,117 @@ def test_m23_purge_database_history_deletes_when_confirmed(
     assert len(host.history.events()) == 0
     assert host.log_count_label.text == "0 entries"
     host.history.close()
+
+
+def test_purge_keeps_history_visible_until_pending_delete_finishes(monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+
+    callbacks = []
+    monkeypatch.setattr(
+        logging_controller.QTimer, "singleShot", lambda _ms, cb: callbacks.append(cb)
+    )
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
+    monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: None)
+    poll_results = iter((None, True))
+    recorder = SimpleNamespace(
+        clear_events=lambda: None,
+        take_completed_clear_result=lambda: next(poll_results),
+        last_error="",
+    )
+    view = SimpleNamespace(
+        clear_count=0, clear=lambda: setattr(view, "clear_count", view.clear_count + 1)
+    )
+    host = SimpleNamespace(
+        logs=["persisted row"],
+        log_view=view,
+        log_count_label=SimpleNamespace(
+            text="1 entry", setText=lambda value: setattr(host.log_count_label, "text", value)
+        ),
+        recorder=recorder,
+        add_log=lambda message: host.logs.append(str(message)),
+    )
+    host._finish_pending_history_purge = lambda: LoggingMixin._finish_pending_history_purge(host)
+
+    LoggingMixin.purge_database_history(host)
+    assert host.logs == ["persisted row"]
+    assert view.clear_count == 0
+    assert len(callbacks) == 1
+
+    LoggingMixin.purge_database_history(host)
+    assert len(callbacks) == 1
+    callbacks.pop()()
+    assert host.logs == ["persisted row"]
+    assert view.clear_count == 0
+    assert len(callbacks) == 1
+    callbacks.pop()()
+    assert host.logs == ["Database event history permanently purged"]
+    assert view.clear_count == 1
+    assert host.log_count_label.text == "0 entries"
+
+
+def test_failed_pending_purge_keeps_cached_history(monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+
+    callbacks = []
+    monkeypatch.setattr(
+        logging_controller.QTimer, "singleShot", lambda _ms, cb: callbacks.append(cb)
+    )
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
+    monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: None)
+    errors = []
+    monkeypatch.setattr(QMessageBox, "critical", lambda *a, **k: errors.append(a[1:]))
+    recorder = SimpleNamespace(
+        clear_events=lambda: None,
+        take_completed_clear_result=lambda: False,
+        last_error="database busy",
+    )
+    host = SimpleNamespace(
+        logs=["persisted row"],
+        log_view=SimpleNamespace(clear=lambda: pytest.fail("failed purge cleared the view")),
+        recorder=recorder,
+        add_log=lambda message: host.logs.append(str(message)),
+    )
+    host._finish_pending_history_purge = lambda: LoggingMixin._finish_pending_history_purge(host)
+
+    LoggingMixin.purge_database_history(host)
+    callbacks.pop()()
+    assert host.logs == ["persisted row"]
+    assert errors
+
+
+def test_immediate_purge_failure_keeps_cached_history(monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
+    errors = []
+    monkeypatch.setattr(QMessageBox, "critical", lambda *a, **k: errors.append(a[1:]))
+    host = SimpleNamespace(
+        logs=["persisted row"],
+        log_view=None,
+        recorder=SimpleNamespace(clear_events=lambda: False, last_error="database busy"),
+    )
+    LoggingMixin.purge_database_history(host)
+    assert host.logs == ["persisted row"]
+    assert errors
+
+
+def test_pending_purge_updates_when_optional_log_widgets_are_absent(monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+
+    callbacks = []
+    monkeypatch.setattr(
+        logging_controller.QTimer, "singleShot", lambda _ms, cb: callbacks.append(cb)
+    )
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
+    monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: None)
+    recorder = SimpleNamespace(clear_events=lambda: None, take_completed_clear_result=lambda: True)
+    host = SimpleNamespace(logs=["old"], log_view=None, recorder=recorder)
+    host.add_log = lambda message: host.logs.append(str(message))
+    host._finish_pending_history_purge = lambda: LoggingMixin._finish_pending_history_purge(host)
+
+    LoggingMixin.purge_database_history(host)
+    callbacks.pop()()
+    assert host.logs == ["Database event history permanently purged"]
 
 
 # =========================================================================

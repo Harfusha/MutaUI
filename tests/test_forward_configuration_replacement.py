@@ -3,6 +3,7 @@ import pytest
 from mutaui.services.forward_configuration import (
     extract_forward_configuration,
     forward_configuration_rows,
+    forward_replacement_values,
     render_forward_replacement_arguments,
 )
 
@@ -51,6 +52,24 @@ def test_forward_renderer_preserves_exact_targets_and_applies_only_supported_pro
         "--no-global-configuration",
         "--paused",
     )
+
+
+def test_shared_socket_configuration_is_explicit_in_replacement_and_restore_arguments():
+    session = {
+        "socket": {"permissionMode": "0600"},
+        "source": {"endpoint": "tcp:localhost:8080"},
+        "destination": {"endpoint": "tcp:remote:80"},
+    }
+
+    args = render_forward_replacement_arguments(
+        ("forward", "create", "tcp:localhost:8080", "tcp:remote:80"),
+        forward_replacement_values(session),
+        HELP,
+    )
+
+    assert "--socket-permission-mode-source=0600" in args
+    assert "--socket-permission-mode-destination=0600" in args
+    assert "--no-global-configuration" in args
 
 
 def test_forward_renderer_rejects_undocumented_flags_and_broad_targeting():

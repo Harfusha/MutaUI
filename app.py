@@ -88,6 +88,7 @@ def main() -> int:
             IntegrationError,
             install_linux_file_manager_integration,
             is_transient_extraction_path,
+            migrate_linux_file_manager_integration,
             remove_linux_file_manager_integration,
         )
 
@@ -112,6 +113,24 @@ def main() -> int:
                         )
                     binary = exe
                 result = install_linux_file_manager_integration(binary)
+            elif launch.linux_file_manager_action == "migrate":
+                if _sys.platform != "linux":
+                    raise IntegrationError("Linux only: file-manager integration is unavailable.")
+                if not getattr(_sys, "frozen", False):
+                    raise IntegrationError(
+                        "Run the migration from the installed packaged AppImage."
+                    )
+                appimage_env = _os.environ.get("APPIMAGE", "").strip()
+                binary = (
+                    _Path(appimage_env).resolve()
+                    if appimage_env
+                    else _Path(_sys.executable).resolve()
+                )
+                if is_transient_extraction_path(binary):
+                    raise IntegrationError(
+                        "Migration requires the persistent AppImage path; set APPIMAGE if needed."
+                    )
+                result = migrate_linux_file_manager_integration(binary)
             else:
                 result = remove_linux_file_manager_integration()
         except IntegrationError as exc:

@@ -15,7 +15,7 @@ from scripts.ci.install_actionlint import (
     verify_sha256,
 )
 from scripts.ci.run_tests import run_tests, validate_branch_coverage
-from scripts.ci.validate_junit import parse_and_validate_junit
+from scripts.ci.validate_junit import parse_and_validate_junit, platform_skips
 
 
 def test_validate_junit_success(tmp_path: Path) -> None:
@@ -124,6 +124,22 @@ def test_validate_junit_fails_on_skipped_by_default(tmp_path: Path) -> None:
     # When explicitly allowed:
     summary = parse_and_validate_junit(xml_file, allow_skipped=True)
     assert summary["skipped"] == 1
+
+
+def test_validate_junit_accepts_only_exact_platform_skip_set(tmp_path: Path) -> None:
+    allowed = next(iter(platform_skips("linux")))
+    module, test_name = allowed.split("::")
+    classname = module.removesuffix(".py").replace("/", ".")
+    xml_file = tmp_path / "platform-skips.xml"
+    xml_file.write_text(
+        f'<testsuite tests="1" failures="0" errors="0" skipped="1">'
+        f'<testcase classname="{classname}" name="{test_name}"><skipped/></testcase>'
+        "</testsuite>",
+        encoding="utf-8",
+    )
+    assert parse_and_validate_junit(xml_file, expected_skipped={allowed})["skipped"] == 1
+    with pytest.raises(ValueError, match="platform skips differ"):
+        parse_and_validate_junit(xml_file, expected_skipped=platform_skips("windows"))
 
 
 def test_validate_junit_fails_on_zero_tests(tmp_path: Path) -> None:

@@ -146,15 +146,15 @@ def format_registration_status(
         if platform_name == "darwin":
             return (
                 LocalizedPair(
-                    "Auto-start: managed via launchd (~/Library/LaunchAgents); CLI registration is Windows-only",
-                    "Automatické spuštění: na macOS přes launchd (~/Library/LaunchAgents); registrace v CLI je jen pro Windows",
+                    "MutaUI auto-start: managed via launchd (~/Library/LaunchAgents); upstream Mutagen daemon registration is Windows-only",
+                    "Automatické spuštění MutaUI na macOS: spravuje launchd (~/Library/LaunchAgents); registrace démona Mutagenu v upstream CLI je jen pro Windows",
                 ),
                 "launchd user agent in ~/Library/LaunchAgents",
             )
         return (
             LocalizedPair(
-                "Auto-start: managed via systemd --user or XDG autostart; CLI registration is Windows-only",
-                "Automatické spuštění: na Linuxu přes systemd --user nebo XDG autostart; registrace v CLI je jen pro Windows",
+                "MutaUI auto-start: managed via systemd --user or XDG autostart; upstream Mutagen daemon registration is Windows-only",
+                "Automatické spuštění MutaUI na Linuxu: spravuje systemd --user nebo XDG autostart; registrace démona Mutagenu v upstream CLI je jen pro Windows",
             ),
             "systemd --user or XDG autostart",
         )

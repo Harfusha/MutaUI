@@ -36,18 +36,22 @@ class SessionNotificationGate:
         healthy_keys: set[SessionKey] | Sequence[SessionKey] | None = None,
         terminated_keys: set[SessionKey] | Sequence[SessionKey] | None = None,
         paused_keys: set[SessionKey] | Sequence[SessionKey] | None = None,
+        pending_keys: set[SessionKey] | Sequence[SessionKey] | None = None,
         notifications_allowed: bool = True,
     ) -> tuple[SessionNotification, ...]:
         current_keys = set(errors)
         healthy_set = set(healthy_keys) if healthy_keys is not None else None
         terminated_set = set(terminated_keys) if terminated_keys is not None else set()
         paused_set = set(paused_keys) if paused_keys is not None else set()
+        pending_set = set(pending_keys) if pending_keys is not None else set()
 
         # If healthy_keys is explicitly supplied, only positively observed healthy
         # sessions trigger a recovery notification. Vanished or paused sessions do not (M58).
         if healthy_set is not None:
             recovered = tuple(
-                key for key in self._notified if key in healthy_set and key not in current_keys
+                key
+                for key in self._notified
+                if key in healthy_set and key not in current_keys and key not in pending_set
             )
             # Sessions that vanished, were terminated, or ceased being errors without confirmed health:
             dropped = tuple(
@@ -56,7 +60,11 @@ class SessionNotificationGate:
                 if (
                     key in terminated_set
                     or key in paused_set
-                    or (key not in healthy_set and key not in current_keys)
+                    or (
+                        key not in healthy_set
+                        and key not in current_keys
+                        and key not in pending_set
+                    )
                 )
             )
             for key in dropped:

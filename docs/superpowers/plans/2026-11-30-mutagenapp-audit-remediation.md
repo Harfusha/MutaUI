@@ -1,0 +1,61 @@
+# MutagenApp 2026-11-30 Audit Remediation Plan
+
+> Execution plan for the audit remediation specification. Main agent owns all edits and integration.
+
+**Spec:** `docs/superpowers/specs/2026-11-30-mutagenapp-audit-remediation.md`
+**Candidate start:** `799ff1d46f8a6e2127fe34582de05daf9cc5815c`
+
+## Constraints
+
+- No live sessions, external files, release tags, or hosted release actions.
+- Write regression tests before production changes.
+- Keep manual conflict resolution fail-closed until concurrent writes can be preserved safely.
+- One shared implementation for identity/fingerprint behavior; no parallel ignore lists.
+- Hosted CI remains unverified until it runs against the resulting exact candidate SHA.
+
+## Tasks
+
+### 1. Conflict safety, convergence, and mode
+
+- [x] Add regressions for concurrent target change on the production path, unhealthy post-flush rows, and exact mode under restrictive `umask`.
+- [x] Keep manual writes disabled on platforms without a proven compare-and-recover contract; preserve testability without a public override.
+- [x] Require healthy status, not paused, no last error, and a fresh conflict-free row before reporting verified convergence.
+- [x] Set exact mode on the opened POSIX temporary file descriptor before syncing it.
+
+### 2. Forward replacement and endpoint matching
+
+- [x] Test shared socket settings in replacement and restore commands; reject incomplete translation before termination.
+- [x] Test Docker user/authority/path boundaries and relative local paths against structured native endpoint fields.
+- [x] Use one structured endpoint identity function for create post-checks; keep display formatting out of identity decisions.
+
+### 3. Session freshness, settings import, async history, alerts
+
+- [x] Add telemetry-only fingerprint cases across preview and reconfiguration; consolidate the filtering helper.
+- [x] Test import followed by alert-rule save and favorite mutation; keep controls and memory synchronized.
+- [x] Reproduce SQLite lock timeout; ensure a `False` clear result cannot be followed by a committed delete.
+- [x] Test error → scanning → healthy recovery and explicit disappearance/termination/pause.
+
+### 4. CI, packaging audit, and docs
+
+- [x] Fix Windows-only ctypes typing without suppressing the portable static check.
+- [x] Validate exact allowed platform skips; unexpected skips remain fatal.
+- [x] Update the secret baseline by verified finding identity; test GLIBC scanning on extensionless ELF executables.
+- [x] Check `$LASTEXITCODE` after each PowerShell crash-recovery process in both workflows.
+- [x] Reconcile English/Czech macOS packaging claims, signing/attestation claims, and macOS daemon-registration text.
+- [x] Move manifest v2/v3 parsing to explicit install-time migration; normal install/uninstall require v4 and keep rollback/ownership checks.
+
+### 5. Verification and handoff
+
+- [x] Run focused regression groups, Ruff, formatting, strict mypy, docs/workflow checks, then full locally supported pytest.
+- [x] Review diff for data loss, session termination ordering, and misleading success claims.
+- [x] Record exact local receipts; mark hosted CI, live Mutagen, and physical platform checks unverified when unavailable.
+- [ ] Update the active Hub task and the prior 2026-11-29 plan receipt so completed claims match current evidence.
+
+## Local verification receipt
+
+- Windows runner: `1955 passed, 2 skipped, 1 warning`; branch coverage `4441/4674 = 95.01%`; all local CI gates passed.
+- Static checks: Ruff, format, mypy (116 files), settings reference, Markdown, strict MkDocs, source checks all passed.
+- Security audit: 255 files scanned, 119 skipped, 0 findings.
+- Secret baseline: 17 existing finding identities preserved; no added or removed finding.
+- Manual conflict writes remain disabled on all platforms. No documented compare-and-recover primitive proved safe against a racing writer; this avoids overwriting user data but leaves the UI feature unavailable.
+- Hosted candidate CI, live Mutagen daemon convergence, and macOS/Linux native GUI checks remain unverified on the resulting SHA.

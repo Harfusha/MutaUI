@@ -12,16 +12,14 @@ the losing file. It then asks the caller to flush and verify native convergence.
 If verification fails, it makes a best-effort restore and reports native state
 as uncertain.
 
-`MANUAL_RESOLUTION_ENABLED` remains **false on Windows**. The Windows directory
-and temporary-file handles block path substitution, but Windows refuses the
-atomic replacement while the destination handle is locked against rename. After
-closing that handle, a concurrent writer can change the destination before the
-replace call; the current API cannot conditionally replace only the previously
-hashed file. The gate stays closed until that version can be preserved and
-recovered without exposing it to the active sync session. POSIX writes use the
-verified parent directory descriptor. The public resolver API has no
-caller-controlled override for the safety gate. Native macOS behavior remains
-unverified.
+`MANUAL_RESOLUTION_ENABLED` remains **false on every platform**. Windows cannot
+conditionally replace only the previously hashed destination after releasing
+the handle needed for rename. POSIX directory descriptors pin the parent, but
+do not prevent another writer from changing the target between the final hash
+and rename. The gate stays closed until a concurrent version can be preserved
+and recovered without exposing it to the active sync session. The public
+resolver API has no caller-controlled override for the safety gate. The UI
+reports that native flush acceptance is not proof of healthy convergence.
 The UI route requires a fresh complete native list, one exact local/local
 session and conflict digest, a selected winner, an external backup folder, a
 review prompt, and typed exact-session confirmation. It performs an exact-ID

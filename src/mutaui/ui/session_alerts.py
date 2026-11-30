@@ -63,6 +63,7 @@ def check_alerts(
     eligible_errors = {}
     healthy_keys = set()
     paused_keys = set()
+    pending_keys = set()
     terminated_keys = set()
     current_snapshot_keys = set()
     for kind, group in (("sync", snapshot.sync), ("forward", snapshot.forward)):
@@ -82,6 +83,8 @@ def check_alerts(
                 paused_keys.add(key)
             elif state == "active" and session_notifications:
                 healthy_keys.add(key)
+            elif state == "busy" and session_notifications:
+                pending_keys.add(key)
 
     explicit_terminated: set[tuple[str, str]] = getattr(window, "_terminated_session_keys", set())
     for k in explicit_terminated:
@@ -108,6 +111,7 @@ def check_alerts(
         healthy_keys=healthy_keys,
         terminated_keys=terminated_keys,
         paused_keys=paused_keys,
+        pending_keys=pending_keys,
         notifications_allowed=notifications_allowed,
     ):
         eligible = [

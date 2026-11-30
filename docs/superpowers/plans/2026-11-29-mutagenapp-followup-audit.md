@@ -1,5 +1,15 @@
 # MutagenApp Follow-up Audit Implementation Plan
 
+## 2026-11-30 candidate status
+
+The checklist below is the historical receipt for the 2026-11-29 candidate; it
+does not prove the later audit remediation. Current local remediation and its
+receipts are tracked in
+[`2026-11-30-mutagenapp-audit-remediation.md`](2026-11-30-mutagenapp-audit-remediation.md).
+The manual conflict writer remains fail-closed on every platform because no
+compare-and-recover implementation has been proven safe against concurrent
+writers. Do not treat this historical checklist as current release acceptance.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Fix all actionable findings from the 2026-11-29 audit and verify what this host can prove.

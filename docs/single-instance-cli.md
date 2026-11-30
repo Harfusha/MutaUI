@@ -23,5 +23,9 @@ shortcut. Enable it during installation to pass one selected path to
 `--open-folder`; overlapping sync roots are shown as ambiguous choices. The
 shortcut lives in the current user's Send To folder, needs no elevation, and is
 removed by uninstalling Mutagen Control. To opt out later, uninstall and
-reinstall without selecting the option. macOS Finder/Services and Linux file
-manager packages remain unsupported and are not installed.
+reinstall without selecting the option. macOS Finder/Services integration is
+unsupported. Linux AppImage builds offer opt-in Nautilus, Dolphin, and Nemo
+hooks through `--install-linux-file-manager-integration` and
+`--remove-linux-file-manager-integration`. Existing v2/v3 ownership manifests
+must first be upgraded explicitly with `--migrate-linux-file-manager-integration`;
+ordinary install and removal accept only v4 manifests.

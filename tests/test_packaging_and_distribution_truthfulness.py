@@ -186,6 +186,16 @@ def test_m76_m77_glibc_symbol_scanning(tmp_path: Path) -> None:
     assert max_glibc == "GLIBC_2.38"
 
 
+def test_extensionless_elf_executable_is_checked_for_glibc_requirements(tmp_path: Path) -> None:
+    executable = tmp_path / "MutagenControl"
+    executable.write_bytes(b"\x7fELF ... GLIBC_2.42 ...")
+
+    (record,) = audit_directory(tmp_path)
+
+    assert record.name == "MutagenControl"
+    assert record.max_glibc_symbol == "GLIBC_2.42"
+
+
 def test_m73_gitattributes_line_ending_enforcement() -> None:
     """M73: Repository must enforce LF across shell, yaml, json, desktop, python."""
     gitattributes = Path(".gitattributes")
@@ -291,6 +301,8 @@ def test_documentation_truthfulness_and_notarization_accuracy() -> None:
     # M48: Must explain unsigned Authenticode and SmartScreen
     assert "Authenticode NotSigned" in install_doc
     assert "SmartScreen" in install_doc
+    assert "does not sign or attest release packages" in install_doc
+    assert "current hosted candidate has not been verified" in install_doc
 
     # M76 & M77: Must state GLIBC >= 2.38 requirement
     assert "GLIBC >= 2.38" in install_doc

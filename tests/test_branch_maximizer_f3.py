@@ -215,6 +215,49 @@ def test_app_main_linux_file_manager_branches(
     assert rc == 0
     assert removed == [True]
 
+    # Migrate legacy Linux file-manager manifests only by explicit request.
+    launch.linux_file_manager_action = "migrate"
+    monkeypatch.setattr(sys, "executable", "/opt/MutagenControl.AppImage")
+    monkeypatch.setattr(
+        "mutaui.services.linux_file_manager_integration.is_transient_extraction_path",
+        lambda _p: False,
+    )
+    migrated = []
+    monkeypatch.setattr(
+        "mutaui.services.linux_file_manager_integration.migrate_linux_file_manager_integration",
+        lambda binary: migrated.append(binary) or "migrated",
+    )
+    rc = app_module.main()
+    assert rc == 0
+    assert len(migrated) == 1
+    assert migrated[0].name == "MutagenControl.AppImage"
+
+
+@pytest.mark.parametrize(
+    ("platform", "frozen", "transient"),
+    [("win32", True, False), ("linux", False, False), ("linux", True, True)],
+)
+def test_app_main_rejects_unsafe_linux_migration_context(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture,
+    platform: str,
+    frozen: bool,
+    transient: bool,
+) -> None:
+    launch = SimpleNamespace(linux_file_manager_action="migrate", version=False)
+    monkeypatch.setattr("mutaui.services.command_line.parse_launch_command", lambda _argv: launch)
+    monkeypatch.setattr(sys, "platform", platform)
+    monkeypatch.setattr(sys, "frozen", frozen, raising=False)
+    monkeypatch.setattr(sys, "executable", "C:/temp/app.AppImage")
+    monkeypatch.delenv("APPIMAGE", raising=False)
+    monkeypatch.setattr(
+        "mutaui.services.linux_file_manager_integration.is_transient_extraction_path",
+        lambda _path: transient,
+    )
+
+    assert app_module.main() == 2
+    assert capsys.readouterr().err.startswith("Mutagen Control:")
+
 
 # -----------------------------------------------------------------------------
 # 3. ConnectionProfilesDialog edit, duplicate, and validation branches

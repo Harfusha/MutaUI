@@ -51,3 +51,12 @@ def test_release_workflow_uploads_sha_bound_test_evidence() -> None:
     assert "mutaui-release-test-evidence-${{ matrix.os }}" in release
     assert "test-results/evidence.json" in release
     assert "test-results/acceptance.md" in release
+
+
+def test_each_powershell_crash_recovery_process_stops_on_failure() -> None:
+    guard = "if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }"
+    for path in (".github/workflows/release.yml", ".github/workflows/windows-build.yml"):
+        lines = Path(path).read_text(encoding="utf-8").splitlines()
+        for index, line in enumerate(lines):
+            if "python scripts/run_crash_recovery_self_test.py --executable" in line:
+                assert lines[index + 1].strip() == guard

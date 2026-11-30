@@ -44,7 +44,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path test-results | Out-Null
           python -m pytest -q tests --tb=short --junitxml=test-results/pytest.xml --cov --cov-branch --cov-report=term-missing:skip-covered --cov-report=xml:coverage.xml
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python -c "import xml.etree.ElementTree as ET; root=ET.parse('test-results/pytest.xml'); skipped=sum(int(s.get('skipped',0)) for s in root.iter('testsuite')); print(f'Skipped tests: {skipped}'); assert skipped == 0, 'Windows build may not skip required tests'"
+          python scripts/ci/validate_junit.py test-results/pytest.xml --platform windows
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -c "import xml.etree.ElementTree as ET; root=ET.parse('coverage.xml').getroot(); covered=int(root.get('branches-covered','0')); total=int(root.get('branches-valid','0')); rate=covered/total; print(f'Branch coverage: {covered}/{total} = {rate:.2%}'); assert rate >= 0.95, 'Windows build requires at least 95% branch coverage'"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -82,7 +82,9 @@ jobs:
           ./scripts/run-self-test.ps1 -Executable "./dist-fast/MutagenControl/MutagenControl.exe" -Label "Fast"
           ./scripts/run-self-test.ps1 -Executable "./dist/MutagenControl.exe" -Label "Single"
           python scripts/run_crash_recovery_self_test.py --executable "./dist-fast/MutagenControl/MutagenControl.exe"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python scripts/run_crash_recovery_self_test.py --executable "./dist/MutagenControl.exe"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Sign inner Windows executables
         if: startsWith(github.ref, 'refs/tags/v')
         env:

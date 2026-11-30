@@ -21,10 +21,10 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 try:
     from evidence_manifest import create_evidence_manifest
-    from validate_junit import parse_and_validate_junit
+    from validate_junit import parse_and_validate_junit, platform_skips
 except ImportError:
     from scripts.ci.evidence_manifest import create_evidence_manifest
-    from scripts.ci.validate_junit import parse_and_validate_junit
+    from scripts.ci.validate_junit import parse_and_validate_junit, platform_skips
 
 
 def validate_branch_coverage(coverage_xml_path: str | Path, min_rate: float = 0.95) -> float:
@@ -112,14 +112,22 @@ def run_tests(
         # Even on failure, inspect junit if generated to print exact counts
         if junit_xml.is_file():
             try:
-                parse_and_validate_junit(junit_xml, allow_skipped=allow_skipped_tests)
+                parse_and_validate_junit(
+                    junit_xml,
+                    allow_skipped=allow_skipped_tests,
+                    expected_skipped=None if allow_skipped_tests else platform_skips(sys.platform),
+                )
             except Exception as parse_err:
                 print(f"[run_tests] JUnit verification detail: {parse_err}", file=sys.stderr)
         return result.returncode or 1
 
     # Pytest reported 0 exit code - now enforce strict gate assertions:
     try:
-        parse_and_validate_junit(junit_xml, allow_skipped=allow_skipped_tests)
+        parse_and_validate_junit(
+            junit_xml,
+            allow_skipped=allow_skipped_tests,
+            expected_skipped=None if allow_skipped_tests else platform_skips(sys.platform),
+        )
     except Exception as exc:
         print(f"[run_tests] Gate failure: {exc}", file=sys.stderr)
         return 1

@@ -338,6 +338,32 @@ class SettingsBundleMixin:
             widget = getattr(self, name, None)
             if key in selected and widget is not None:
                 widget.setChecked(bool(values[key]))
+        for key, name in {
+            "cpu_alert_on": "cpu_alert_on",
+            "cpu_alert_limit": "cpu_alert_limit",
+            "ram_alert_on": "ram_alert_on",
+            "ram_alert_limit": "ram_alert_limit",
+            "alert_hold": "alert_hold",
+        }.items():
+            widget = getattr(self, name, None)
+            if key in selected and widget is not None:
+                setter = widget.setChecked if key.endswith("_on") else widget.setValue
+                setter(values[key] if key.endswith("_on") else int(values[key]))
+        if "favorites" in selected:
+            imported = values["favorites"]
+            for kind in ("sync", "forward"):
+                favorite_ids = set(imported.get(kind, ()))
+                self.favorites[kind].clear()
+                self.favorites[kind].update(favorite_ids)
+                if hasattr(self, "_table_signatures"):
+                    self._table_signatures.pop(kind, None)
+                    self._table_signatures.pop("dashboard", None)
+                if hasattr(self, "snapshot"):
+                    table = self.sync_table if kind == "sync" else self.forward_table
+                    rows = self.snapshot.sync if kind == "sync" else self.snapshot.forward
+                    self.fill_table(table, rows, kind)
+                    self.filter_table(kind)
+                    self.refresh_detail(kind)
 
     def save_settings(self: Any) -> None:
         binary = self.binary_edit.text().strip()

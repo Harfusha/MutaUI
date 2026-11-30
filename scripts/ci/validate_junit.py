@@ -20,7 +20,38 @@ class JUnitSummary(TypedDict):
     skipped: int
 
 
-def parse_and_validate_junit(xml_path: str | Path, allow_skipped: bool = False) -> JUnitSummary:
+PLATFORM_SKIPS = {
+    "windows": {
+        "tests/test_conflict_resolver.py::test_atomic_replace_preserves_exact_mode_under_restrictive_umask",
+        "tests/test_mutagen_integration.py::test_real_native_conflict_resolution_flushes_and_verifies_exact_session",
+    },
+    "linux": {
+        "tests/test_conflict_resolver.py::test_windows_cannot_replace_target_while_its_no_delete_share_handle_is_open",
+        "tests/test_conflict_resolver.py::test_windows_atomic_replace_pins_ancestors_during_rename",
+        "tests/test_conflict_resolver.py::test_windows_atomic_replace_rechecks_target_after_temp_is_ready",
+    },
+    "darwin": {
+        "tests/test_conflict_resolver.py::test_windows_cannot_replace_target_while_its_no_delete_share_handle_is_open",
+        "tests/test_conflict_resolver.py::test_windows_atomic_replace_pins_ancestors_during_rename",
+        "tests/test_conflict_resolver.py::test_windows_atomic_replace_rechecks_target_after_temp_is_ready",
+    },
+}
+
+
+def platform_skips(platform: str) -> set[str]:
+    key = {"win32": "windows", "nt": "windows", "macos": "darwin", "mac": "darwin"}.get(
+        platform, platform
+    )
+    if key not in PLATFORM_SKIPS:
+        raise ValueError(f"Unsupported platform skip policy: {platform}")
+    return PLATFORM_SKIPS[key]
+
+
+def parse_and_validate_junit(
+    xml_path: str | Path,
+    allow_skipped: bool = False,
+    expected_skipped: set[str] | None = None,
+) -> JUnitSummary:
     path = Path(xml_path)
     if not path.is_file():
         raise FileNotFoundError(f"JUnit XML report not found at {path}")
@@ -43,6 +74,20 @@ def parse_and_validate_junit(xml_path: str | Path, allow_skipped: bool = False) 
     failures = sum(case.find("failure") is not None for case in cases)
     errors = sum(case.find("error") is not None for case in cases)
     skipped = sum(case.find("skipped") is not None for case in cases)
+    if expected_skipped is not None:
+        observed_skips = set()
+        for case in cases:
+            if case.find("skipped") is None:
+                continue
+            module = case.get("classname", "").replace(".", "/")
+            module = module.removesuffix("/py") + ".py"
+            observed_skips.add(f"{module}::{case.get('name', '')}")
+        if observed_skips != expected_skipped:
+            raise ValueError(
+                "JUnit platform skips differ from policy: "
+                f"unexpected={sorted(observed_skips - expected_skipped)}, "
+                f"missing={sorted(expected_skipped - observed_skips)}"
+            )
 
     # Verify all available suite metadata *against all descendant cases*. This
     # also rejects forged "10 passed" XML containing only one real test case.
@@ -94,7 +139,7 @@ def parse_and_validate_junit(xml_path: str | Path, allow_skipped: bool = False) 
         raise ValueError(f"JUnit validation failed: {failures} test failure(s) recorded in {path}.")
     if errors > 0:
         raise ValueError(f"JUnit validation failed: {errors} test error(s) recorded in {path}.")
-    if skipped > 0 and not allow_skipped:
+    if skipped > 0 and not allow_skipped and expected_skipped is None:
         raise ValueError(
             f"JUnit validation failed: {skipped} skipped test(s) recorded in {path}. "
             "CI quality gates require 0 skipped tests."
@@ -111,10 +156,15 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Allow skipped tests (default: disallow)",
     )
+    parser.add_argument("--platform", choices=("windows", "linux", "darwin"))
     args = parser.parse_args(argv)
 
     try:
-        summary = parse_and_validate_junit(args.xml_path, allow_skipped=args.allow_skipped)
+        summary = parse_and_validate_junit(
+            args.xml_path,
+            allow_skipped=args.allow_skipped,
+            expected_skipped=platform_skips(args.platform) if args.platform else None,
+        )
         print(
             f"JUnit validation passed: {summary['tests']} tests executed, "
             f"0 failures, 0 errors, {summary['skipped']} skipped."

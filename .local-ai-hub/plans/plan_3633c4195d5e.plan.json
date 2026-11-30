@@ -152,20 +152,28 @@
     },
     "task_f3_repo_scope": {
       "acceptance_criteria": [
-        "F3-013–024: každý repo-level nález má fresh source/test evidence na přesném master SHA; žádná doložená vada nezůstává.",
-        "Každé otevřené AC-001–040, E01–22, PR-001–041 a G0–G4 je přiděleno existujícímu úkolu nebo blockeru; hotové položky neotevírat.",
-        "Mutagen current/previous supported CLI version matrix a native capability gates mají doložené výsledky.",
-        "AC-020/E09 real-fleet incident comparison and AC-028/E20 independent Support Bundle privacy review stay open without dated external evidence.",
-        "Historická evidence/current handoff conflicts and exact candidate SHA documented."
+        "P1 race-safe manual conflict resolution; unsafe platforms fail closed; POSIX preserves exact file mode under umask.",
+        "Forward configuration replacement and restoration preserve shared socket options; unsupported configs fail before terminating the old session.",
+        "Manual conflict success requires healthy observed convergence; distinguish local update, flush acceptance, and verified convergence.",
+        "One canonical session identity/fingerprint excludes volatile telemetry across action preview and reconfiguration.",
+        "Endpoint creation compares normalized structured endpoint identities and never leaves an unrecorded created session on formatting differences.",
+        "Settings import synchronizes alert controls and favorites state with persisted settings.",
+        "History-clear timeout result cannot later delete data while UI reports a completed failure; final state remains observable.",
+        "Recovery incidents survive scanning/connecting transitions and expire safely for absent, terminated, or paused sessions.",
+        "CI Linux typing passes, platform-only skips are accounted for without masking failures, and secret baseline matches actual source.",
+        "Native library audit inspects executable glibc requirements, not just file presence.",
+        "PowerShell crash-recovery test propagates first command failure reliably.",
+        "macOS docs agree; legacy settings behavior follows the current migration-only policy.",
+        "Each finding has fresh focused regression evidence; full required suite and static CI checks reported with limitations."
       ],
-      "blocker": "Independent privacy review and anonymized fleet incidents require external evidence. Hosted CI on current dirty changes needs authorized integration/push. Installed-user, cross-platform and physical acceptance require target environments/devices. Signing/legal release gates are deferred by user scope.",
+      "blocker": "Hosted CI on resulting candidate SHA awaits push and completion; manual conflict resolution remains intentionally disabled because current OS paths cannot preserve a concurrent destination edit with a proven contract.",
       "clarifications": [],
       "depends_on": [],
-      "description": "Dovést F3-013–024 repo audit a zkonsolidovat otevřenou traceability z acceptance-traceability a implementation-inventory: E01–22, PR-001–041, AC-001–040 a G0–G4. Fresh source/test/CI evidence or explicit mapping to runtime, owner, physical, privacy or release tasks. Zkontrolovat native Mutagen version/capability matrix. Obtain independent Support Bundle privacy review and compare Session Doctor rules with real-world fleet incidents; document evidence or explicit blocker.",
+      "description": "Reopen the completed repository-audit task for the newly supplied audit against exact master 799ff1d46f8a6e2127fe34582de05daf9cc5815c. Reconcile and fix all 12 source-level findings, documentation/legacy items, and three CI failures; add focused regression tests and bounded validation. Preserve unrelated acceptance gates and do not claim external runtime evidence.",
       "kind": "code",
-      "next_action": "Repository crosswalk and Mutagen 0.18.1 capability evidence recorded in docs/audits/F3_REMAINING_WORK_2026-11-17.md. Independent Support Bundle privacy review and real fleet incidents were explicitly unavailable; tracked as external evidence blockers, not claimed passed. Hosted CI on current uncommitted diff remains separate and awaits push approval.",
+      "next_action": "Local Windows runner, static checks, and security audit pass. Commit and push candidate, then verify hosted CI on exact SHA. Manual conflict writes remain fail-closed pending a proven compare-and-recover contract.",
       "title": "Repo audit and complete acceptance crosswalk",
-      "work_status": "completed"
+      "work_status": "in_progress"
     },
     "task_f3_windows_acceptance": {
       "acceptance_criteria": [

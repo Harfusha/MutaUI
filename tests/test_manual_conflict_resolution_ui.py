@@ -50,6 +50,7 @@ def test_manual_resolution_ui_uses_fresh_exact_session_and_flushes_only_it(tmp_p
             if self.listing_mode == "incomplete":
                 return SimpleNamespace(incomplete=True, sessions=[])
             current = dict(row)
+            current["status"] = "watching"
             current["conflicts"] = (
                 [{"root": "src/main.py"}, {"root": "src/main.py"}]
                 if self.listing_mode == "duplicate_conflict"
@@ -69,6 +70,12 @@ def test_manual_resolution_ui_uses_fresh_exact_session_and_flushes_only_it(tmp_p
                 current["conflicts"] = row["conflicts"]
             if self.listing_mode == "flush_omitted_conflicts":
                 current.pop("conflicts", None)
+            if self.listing_mode == "flush_paused":
+                current["paused"] = True
+            if self.listing_mode == "flush_error":
+                current["lastError"] = "injected failure"
+            if self.listing_mode == "flush_disconnected":
+                current["status"] = "disconnected"
             return SimpleNamespace(incomplete=False, sessions=sessions)
 
         def execute(self, kind, action, target, *, operator_consent):
@@ -107,6 +114,9 @@ def test_manual_resolution_ui_uses_fresh_exact_session_and_flushes_only_it(tmp_p
             "flush_duplicate",
             "flush_unknown_conflicts",
             "flush_conflict_remains",
+            "flush_paused",
+            "flush_error",
+            "flush_disconnected",
         ):
             FakeClient.listing_mode = mode
             assert not kwargs["flush_and_verify"]("sync-exact-123")

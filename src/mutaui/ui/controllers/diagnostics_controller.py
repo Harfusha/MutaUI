@@ -28,7 +28,7 @@ from PySide6.QtWidgets import (
 )
 
 from mutaui import __version__ as APP_VERSION
-from mutaui.adapters.mutagen_client import MutagenClient, Snapshot, human_bytes
+from mutaui.adapters.mutagen_client import MutagenClient, Snapshot, classify, human_bytes
 from mutaui.adapters.mutagen_snapshot import from_session_dict
 from mutaui.adapters.settings import settings_path
 from mutaui.services.conflict_inspector import ConflictRecord, conflicts_for_snapshot
@@ -305,7 +305,10 @@ class DiagnosticsMixin:
                 ]
                 if len(current_rows) != 1:
                     return False
-                conflicts = current_rows[0].get("conflicts", [])
+                current = current_rows[0]
+                if classify(current, "sync")[0] != "active":
+                    return False
+                conflicts = current.get("conflicts", [])
                 return isinstance(conflicts, list) and not any(
                     isinstance(conflict, dict) and conflict.get("root") == record.relative_path
                     for conflict in conflicts

@@ -137,6 +137,59 @@ def test_event_priority_when_queue_is_full(tmp_path):
     store.close()
 
 
+def test_urgent_events_preserve_clear_and_reject_nonurgent_when_only_urgent_remain(tmp_path):
+    recorder = AsyncRecorder(tmp_path / "urgent-clear.db", max_pending=2)
+    clear_result = {"done": threading.Event(), "succeeded": False}
+    with recorder._condition:
+        recorder._queue.extend(
+            [
+                ("clear_events", clear_result),
+                ("event", (1.0, "error", "existing urgent")),
+            ]
+        )
+        assert recorder.add_event("incoming urgent", severity="warning")
+        assert not recorder.add_event("incoming info")
+        assert not recorder.add(Sample(ts=2.0))
+        assert not recorder.clear_events()
+        assert recorder.dropped == 4
+        assert recorder.dropped_events == 2
+        assert recorder.dropped_metrics == 2
+    assert clear_result["done"].is_set()
+    assert recorder.close()
+
+
+def test_close_signals_and_counts_pending_queue_when_worker_is_stuck(tmp_path):
+    recorder = AsyncRecorder(tmp_path / "stuck-close.db")
+    assert recorder.close()
+    pending_clear = {"done": threading.Event(), "succeeded": False}
+    recorder._thread = SimpleNamespace(join=lambda _timeout: None, is_alive=lambda: True)
+    with recorder._condition:
+        recorder._queue.extend(
+            [
+                ("metric", Sample(ts=1.0)),
+                ("event", (1.0, "info", "pending")),
+                ("clear_events", pending_clear),
+                ("clear_events", None),
+                ("unknown", None),
+            ]
+        )
+
+    assert not recorder.close(timeout=0)
+    assert recorder.failed == 5
+    assert recorder.failed_metrics == 1
+    assert recorder.failed_events == 1
+    assert pending_clear["done"].is_set()
+
+
+def test_close_reports_stuck_worker_without_pending_records(tmp_path):
+    recorder = AsyncRecorder(tmp_path / "empty-stuck-close.db")
+    assert recorder.close()
+    recorder._thread = SimpleNamespace(join=lambda _timeout: None, is_alive=lambda: True)
+
+    assert not recorder.close(timeout=0)
+    assert recorder.failed == 0
+
+
 def test_full_event_queue_drops_oldest_when_no_measurement_can_be_evicted(tmp_path):
     path = tmp_path / "events-only.db"
     recorder = AsyncRecorder(path, max_pending=2, batch_size=8)
@@ -177,13 +230,33 @@ def test_clear_events_returns_its_database_commit_result(tmp_path):
         "BEGIN SELECT RAISE(ABORT, 'delete denied'); END"
     )
     store.close()
-
     recorder = AsyncRecorder(path, flush_seconds=0.01)
     assert not recorder.clear_events()
     assert recorder.failed_events == 0
     assert recorder.close()
     store = HistoryStore(path)
     assert [message for _, _, message in store.events()] == ["retained"]
+    store.close()
+
+
+def test_clear_events_reports_pending_then_exposes_committed_result(tmp_path, monkeypatch):
+    path = tmp_path / "clear-pending.db"
+    recorder = AsyncRecorder(path, batch_size=1)
+    recorder.add_event("retained")
+    assert recorder.wait_idle()
+    blocker = sqlite3.connect(path, timeout=1)
+    blocker.execute("BEGIN EXCLUSIVE")
+    monkeypatch.setattr(async_recorder, "CLEAR_EVENTS_WAIT_SECONDS", 0.05)
+
+    assert recorder.clear_events() is None
+    blocker.rollback()
+    blocker.close()
+    assert recorder.wait_idle(timeout=2)
+    assert recorder.take_completed_clear_result() is True
+    assert recorder.take_completed_clear_result() is None
+    assert recorder.close()
+    store = HistoryStore(path)
+    assert store.events() == []
     store.close()
 
 
@@ -224,11 +297,16 @@ def test_database_write_failure_is_counted_and_close_remains_nonblocking(tmp_pat
         return store
 
     monkeypatch.setattr(async_recorder, "HistoryStore", create_store)
-    recorder = AsyncRecorder(tmp_path / "broken.db", batch_size=1)
+    recorder = AsyncRecorder(tmp_path / "broken.db", batch_size=4)
+    assert recorder.add(Sample(ts=time.time()))
+    assert recorder.add_remote("host", time.time(), {})
     assert recorder.add_event("will fail")
+    assert not recorder.clear_events()
 
     assert recorder.wait_idle(timeout=1)
-    assert recorder.failed == 1
+    assert recorder.failed == 4
+    assert recorder.failed_metrics == 2
+    assert recorder.failed_events == 1
     assert recorder.last_error == "disk full"
     assert recorder.close()
     assert stores[0].closed
