@@ -1,3 +1,14 @@
+# Mutagen Control v9.6.0 — Conflict Safety & Diagnostics
+
+## [9.6.0] — 2026-11-30
+
+### Improved
+- Hardened manual conflict resolution against stale or changed Windows replacement targets.
+- Support snapshots now label stale sessions and sync/forwarding status.
+- Expanded Windows installer upgrade/rollback and Linux package acceptance checks.
+
+---
+
 # Mutagen Control v9.5.0 — Settings Migration & Diagnostics
 
 ## [9.5.0] — 2026-11-28
