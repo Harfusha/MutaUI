@@ -127,12 +127,12 @@
         "PR-034/E14: file-manager integration ověřena na podporovaných Linux distribucích mimo Ubuntu; podporované distro matrix aktualizována.",
         "8-hour soak na reálném kandidátu bez nevysvětleného pádu, orphan procesu nebo ztráty dat."
       ],
-      "blocker": "Windows inventory currently shows one active TCL Beyond TV monitor; no physical multi-monitor test was possible. Windows Narrator is installed but not running; NVDA, JAWS, and Orca executables were not found. Fedora 45 WSLg smoke provides supplementary Linux evidence only, not physical Fedora or external-hardware acceptance. Current read-only inventory found no MutaUI/Mutagen app window among 40 apps, and indexed repository search found no *MutaUI*.exe candidate to run. Native macOS/Linux assistive technology, independent users, reference-hardware trials, sleep/wake and long-duration soak remain unavailable.",
+      "blocker": "Windows inventory currently shows one active TCL Beyond TV monitor; Narrator is installed but not running; NVDA, JAWS, and Orca were not found. Fedora 45 WSLg smoke is supplementary only. No packaged MutaUI .exe or existing app window was available. A source-only 9.5.0 --demo process ran with isolated config and Mutagen data dirs and exposed a DEMO DATA accessibility tree; no UI inputs were sent. The screenshot returned by the UI helper showed another active desktop app instead of MutaUI, so visual inspection and keyboard/accessibility behavior are NOT VERIFIED. The exact demo process was stopped. Its disposable temp profile remains because host policy rejected cleanup commands.",
       "clarifications": [],
       "depends_on": [],
       "description": "Externí acceptance z G0/G1/G4 a AC/E/PR matic: assistive technology, usability, reference hardware, power/lifecycle, Linux desktop coverage and soak.",
       "kind": "code",
-      "next_action": "Provide a target candidate executable and physical test environment, then complete NVDA/VoiceOver/Orca in EN/CS, DPI scaling and mixed-monitor drag, sleep/wake/network interruption, independent usability, reference-hardware SSD/performance and 8/24/72-hour soak. Keep Fedora 45 WSLg smoke supplementary.",
+      "next_action": "For meaningful physical acceptance, obtain the packaged candidate and physical target matrix with NVDA/VoiceOver/Orca, scaled and mixed-monitor setups, independent users, reference hardware, sleep/wake and 8/24/72-hour soak. Clean the recorded demo temp directory only through an authorized cleanup path. Keep WSL evidence supplementary.",
       "title": "Physical UX, accessibility and reference-hardware acceptance",
       "work_status": "blocked"
     },
