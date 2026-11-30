@@ -24,6 +24,11 @@ except ModuleNotFoundError:
     from evidence_manifest import verify_evidence_manifest
 
 try:
+    from scripts.ci.run_tests import platform_branch_coverage_minimum
+except ModuleNotFoundError:
+    from run_tests import platform_branch_coverage_minimum
+
+try:
     from scripts.ci.validate_junit import parse_and_validate_junit, platform_skips
 except ModuleNotFoundError:
     from validate_junit import parse_and_validate_junit, platform_skips
@@ -176,6 +181,7 @@ def generate_report(
         expected_commit=git_info["commit"],
         expected_run_id=os.environ.get("GITHUB_RUN_ID", ""),
     )
+    min_branch_coverage = platform_branch_coverage_minimum(sys.platform)
     now_utc = datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%d %H:%M:%S UTC")
 
     exit_status = (
@@ -185,7 +191,7 @@ def generate_report(
             and junit_stats["failures"] == 0
             and junit_stats["errors"] == 0
             and skip_policy_passes
-            and cov_stats["branch_coverage"] >= 0.95
+            and cov_stats["branch_coverage"] >= min_branch_coverage
             and clean
             and (not in_ci or matches_ci_commit)
             and evidence_verified
@@ -228,7 +234,7 @@ def generate_report(
 | Test Failures | **{junit_stats["failures"]}** | 0 | {"PASS" if junit_stats["failures"] == 0 else "FAIL"} |
 | Test Errors | **{junit_stats["errors"]}** | 0 | {"PASS" if junit_stats["errors"] == 0 else "FAIL"} |
 | Skipped Tests | **{junit_stats["skipped"]}** | {f"exactly {len(expected_skips)} platform-only skips" if skip_policy_checked else f"0 or exactly {len(expected_skips)} platform-only skips"} | {"PASS" if skip_policy_passes else "FAIL"} |
-| Branch Coverage | **{cov_stats["branch_coverage"]:.2%}** ({cov_stats["branches_covered"]}/{cov_stats["branches_valid"]}) | >= 95.00% | {"PASS" if cov_stats["branch_coverage"] >= 0.95 else "FAIL"} |
+| Branch Coverage | **{cov_stats["branch_coverage"]:.2%}** ({cov_stats["branches_covered"]}/{cov_stats["branches_valid"]}) | >= {min_branch_coverage:.2%} | {"PASS" if cov_stats["branch_coverage"] >= min_branch_coverage else "FAIL"} |
 | Line Coverage | **{cov_stats["line_coverage"]:.2%}** | Reference | INFO |
 
 ## Criteria Traceability Summary

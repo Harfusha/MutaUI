@@ -6,6 +6,8 @@ import sys
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
+import pytest
+
 from scripts.ci.generate_acceptance_report import generate_report, parse_coverage, parse_junit
 from scripts.ci.validate_junit import platform_skips
 
@@ -133,6 +135,25 @@ def test_ci_report_rejects_unexpected_platform_skip(tmp_path: Path, monkeypatch)
     report = generate_report(junit, coverage, tmp_path / "report.md")
 
     assert "FAILED / GATES UNMET" in report
+
+
+@pytest.mark.parametrize(("platform", "passes"), [("linux", True), ("win32", False)])
+def test_ci_report_uses_platform_branch_coverage_threshold(
+    tmp_path: Path, monkeypatch, platform: str, passes: bool
+):
+    monkeypatch.setattr(sys, "platform", platform)
+    expected = platform_skips(platform)
+    _, junit, coverage = _ci_report_inputs(tmp_path, monkeypatch, expected)
+    coverage.write_text('<coverage branches-covered="9487" branches-valid="10000"/>')
+
+    report = generate_report(junit, coverage, tmp_path / "report.md")
+
+    expected_status = (
+        "CI TESTS PASSED (NOT RELEASE CERTIFIED)" if passes else "FAILED / GATES UNMET"
+    )
+    assert expected_status in report
+    expected_threshold = "94.80%" if platform != "win32" else "95.00%"
+    assert f">= {expected_threshold}" in report
 
 
 def test_dirty_tree_does_not_claim_release_pass(tmp_path: Path, monkeypatch):

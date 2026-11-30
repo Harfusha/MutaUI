@@ -39,7 +39,7 @@
 
 - [x] Fix Windows-only ctypes typing without suppressing the portable static check.
 - [x] Validate exact allowed platform skips; unexpected skips remain fatal.
-- [x] Keep 95% Windows branch coverage; account for Windows-only skipped race paths with an explicit 94.8% POSIX threshold and a threshold regression test.
+- [x] Keep 95% Windows branch coverage; account for Windows-only skipped race paths with an explicit 94.8% POSIX threshold shared by the runner and acceptance report, with regression tests.
 - [x] Update the secret baseline by verified finding identity; test GLIBC scanning on extensionless ELF executables.
 - [x] Check `$LASTEXITCODE` after each PowerShell crash-recovery process in both workflows.
 - [x] Reconcile English/Czech macOS packaging claims, signing/attestation claims, and macOS daemon-registration text.
@@ -59,4 +59,4 @@
 - Security audit: 255 files scanned, 119 skipped, 0 findings.
 - Secret baseline: 17 existing finding identities preserved; no added or removed finding; one reviewed checksum line number refreshed after the test insertion.
 - Manual conflict writes remain disabled on all platforms. No documented compare-and-recover primitive proved safe against a racing writer; this avoids overwriting user data but leaves the UI feature unavailable.
-- Hosted CI #139 on `708f77fe70d3c6dbd7ef17a1d17dc64c47da5da4`: Windows checks passed; Linux ran 1,957 tests with 4 exact platform skips but failed the old universal 95% branch threshold at 94.87% (4,434/4,674), because three Windows-only race tests do not execute there. CI #140 then exposed a stale reviewed-checksum line number after the added threshold test; secret scanning requested that line-only baseline refresh. The threshold and baseline are now corrected; the next exact-SHA hosted run is pending. Live Mutagen daemon convergence and macOS/Linux native GUI checks remain unverified.
+- Hosted CI #139 on `708f77fe70d3c6dbd7ef17a1d17dc64c47da5da4`: Windows checks passed; Linux ran 1,957 tests with 4 exact platform skips but failed the old universal 95% branch threshold at 94.87% (4,434/4,674), because three Windows-only race tests do not execute there. CI #140 exposed a stale reviewed-checksum line number after the added threshold test; secret scanning requested that line-only baseline refresh. CI #141 on `a75428d5f251d63a659a1352a4d99decb202ebbc` passed Windows (1,959 tests, 2 skips, 95.01% branch coverage, packaged checks) and the Linux suite (1,958 tests, 4 exact skips, 94.87%; runner gate and OpenSSH host-key acceptance passed), but its acceptance report still required a universal 95%. The report now uses the shared 94.8% POSIX / 95% Windows threshold with regression tests; next exact-SHA hosted run is pending. Live Mutagen daemon convergence and macOS/Linux native GUI checks remain unverified.
