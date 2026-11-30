@@ -45,12 +45,12 @@
         "File-manager integration passes in Nautilus, Dolphin, and Nemo across the supported distro matrix.",
         "Every additional declared Linux distribution outside Ubuntu has a clean-user smoke; unsupported distributions are explicitly excluded."
       ],
-      "blocker": "GitHub Checks run #157 (46427866785) passed on exact SHA 2c627e836791a5ab3e9fb5321a30f8b4cbb67f12, including Ubuntu AppImage/DEB build and verification plus Linux integration tests. Fedora 45 WSLg package/hooks smoke remains supplementary; current WSL inventory exposes Ubuntu only. Native Fedora/other supported-distro installed-user acceptance and visible desktop menu interaction remain unverified.",
+      "blocker": "GitHub CI #159 passed on exact SHA 5ad095925c852cb657498df8d3d594cd15dd72df, covering Ubuntu package verification. Fedora 45 WSLg smoke remains supplementary, and WSL currently exposes Ubuntu only. Docker Desktop service/backend processes and named engine pipes are present, but Docker CLI version/status requests remained in progress without response on both desktop-linux and default contexts and were interrupted; no container was started and the engine state is unconfirmed. Native non-Ubuntu desktop/user acceptance remains open.",
       "clarifications": [],
       "depends_on": [],
       "description": "Clean-user release acceptance AppImage/DEB v Ubuntu a cílové Fedoře; doplnit podporované distribuce mimo Ubuntu podle PR-034/E14, bez obecného tvrzení 'Linux'.",
       "kind": "code",
-      "next_action": "Obtain a native Fedora or other supported non-Ubuntu distro installed-user run and visible file-manager menu checks; retain the task as in progress until those candidate-bound receipts exist.",
+      "next_action": "When Docker Engine responds, run Fedora container package/install and headless integration checks as supplementary evidence; still require a native supported-distro desktop run and visible file-manager integration.",
       "title": "Linux installed-user and distro acceptance",
       "work_status": "in_progress"
     },
@@ -79,12 +79,12 @@
         "Mutagen compatibility matrix covers the latest and immediately preceding stable releases with SHA-verified CLIs and isolated integration evidence; claims remain limited to tested OS/scenario rows.",
         "Destructive live conflict tests remain disabled; no real user session/files mutated."
       ],
-      "blocker": "GitHub Checks run #157 (46427866785) passed on exact SHA 2c627e836791a5ab3e9fb5321a30f8b4cbb67f12: Windows and Ubuntu logic/integration suites plus Ubuntu real OpenSSH host-key acceptance succeeded. Mutagen 0.18.1 CI and SHA-verified 0.18.0 Windows local-folder integration evidence remain limited to tested scenarios. Live forwarding/socket leave-overwrite, Windows/macOS network fault and reconnect, operator-controlled live SSH/SFTP traversal/containment, and multi-endpoint latency remain unverified.",
+      "blocker": "GitHub Checks run #157 passed Windows and Ubuntu integration suites plus Ubuntu OpenSSH host-key acceptance on exact SHA 2c627e836791a5ab3e9fb5321a30f8b4cbb67f12; Mutagen 0.18.1 CI and SHA-verified 0.18.0 local-folder integration are scenario-limited. Docker Desktop service and both named engine pipes are present, but docker version on desktop-linux and default contexts and docker desktop status did not return within bounded waits; no Docker container tests ran. Live forwarding/socket cases, Windows/macOS fault/reconnect, operator-controlled SSH/SFTP containment and latency remain unverified.",
       "clarifications": [],
       "depends_on": [],
       "description": "Uzavřít G2/G3/AC live matrix s kandidátním SHA: reálný Mutagen, forward/socket, network fault/reconnect, SSH host-key, remote inspection containment, SFTP latency. Nový lokální důkaz: Windows + Mutagen 0.18.1, izolovaný project hook se odmítne bez shell consentu; při explicitním shell consentu proběhne hook, sync i terminate. Zbývající kandidátní CI/cross-platform síťová matice stále otevřená. Pouze izolované test sessions; nikdy netestovat destruktivní zásahy na uživatelských datech.",
       "kind": "code",
-      "next_action": "Run the forwarding/socket, network-fault, reconnect, SSH/SFTP containment and latency matrix against operator-controlled endpoints on each target OS; do not use destructive real-user sessions.",
+      "next_action": "Restore a responsive Docker Engine, then run isolated OpenSSH/Mutagen container scenarios for host-key, reconnect, traversal/symlink containment and network faults. Still obtain operator-controlled endpoint receipts and target-OS forwarding/socket/latency evidence.",
       "title": "Live Mutagen, SSH/SFTP and project-hook acceptance",
       "work_status": "blocked"
     },
