@@ -835,7 +835,7 @@ def test_command_timeout_terminates_real_child_process(tmp_path):
     marker = tmp_path / "child.pid"
     code = (
         "import os,time; "
-        f"open({str(marker)!r}, 'w', encoding='ascii').write(str(os.getpid())); "
+        f"open({str(marker)!r}, 'wb', buffering=0).write(str(os.getpid()).encode('ascii')); "
         "time.sleep(30)"
     )
     client = MutagenClient(sys.executable)
