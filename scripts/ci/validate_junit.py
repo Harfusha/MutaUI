@@ -7,6 +7,8 @@ and enforces structural integrity between suite metadata and testcase elements.
 from __future__ import annotations
 
 import argparse
+import os
+import shutil
 import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -23,19 +25,24 @@ class JUnitSummary(TypedDict):
 PLATFORM_SKIPS = {
     "windows": {
         "tests/test_conflict_resolver.py::test_atomic_replace_preserves_exact_mode_under_restrictive_umask",
-        "tests/test_mutagen_integration.py::test_real_native_conflict_resolution_flushes_and_verifies_exact_session",
     },
     "linux": {
         "tests/test_mutagen_integration.py::test_real_native_conflict_resolution_flushes_and_verifies_exact_session",
-        "tests/test_conflict_resolver.py::test_windows_cannot_replace_target_while_its_no_delete_share_handle_is_open",
+        "tests/test_conflict_resolver.py::test_windows_posix_replace_keeps_existing_target_handles_valid",
         "tests/test_conflict_resolver.py::test_windows_atomic_replace_pins_ancestors_during_rename",
         "tests/test_conflict_resolver.py::test_windows_atomic_replace_rechecks_target_after_temp_is_ready",
+        "tests/test_conflict_resolver.py::test_windows_atomic_replace_blocks_writers_until_rename",
+        "tests/test_conflict_resolver.py::test_windows_atomic_replace_blocks_rename_based_writer_until_rename",
+        "tests/test_conflict_resolver.py::test_windows_atomic_replace_refuses_target_with_existing_writer",
     },
     "darwin": {
         "tests/test_mutagen_integration.py::test_real_native_conflict_resolution_flushes_and_verifies_exact_session",
-        "tests/test_conflict_resolver.py::test_windows_cannot_replace_target_while_its_no_delete_share_handle_is_open",
+        "tests/test_conflict_resolver.py::test_windows_posix_replace_keeps_existing_target_handles_valid",
         "tests/test_conflict_resolver.py::test_windows_atomic_replace_pins_ancestors_during_rename",
         "tests/test_conflict_resolver.py::test_windows_atomic_replace_rechecks_target_after_temp_is_ready",
+        "tests/test_conflict_resolver.py::test_windows_atomic_replace_blocks_writers_until_rename",
+        "tests/test_conflict_resolver.py::test_windows_atomic_replace_blocks_rename_based_writer_until_rename",
+        "tests/test_conflict_resolver.py::test_windows_atomic_replace_refuses_target_with_existing_writer",
     },
 }
 
@@ -46,7 +53,14 @@ def platform_skips(platform: str) -> set[str]:
     )
     if key not in PLATFORM_SKIPS:
         raise ValueError(f"Unsupported platform skip policy: {platform}")
-    return PLATFORM_SKIPS[key]
+    expected = set(PLATFORM_SKIPS[key])
+    if key == "windows" and not (
+        os.environ.get("MUTAGEN_BINARY") or shutil.which("mutagen") or shutil.which("mutagen.exe")
+    ):
+        expected.add(
+            "tests/test_mutagen_integration.py::test_real_native_conflict_resolution_flushes_and_verifies_exact_session"
+        )
+    return expected
 
 
 def parse_and_validate_junit(
