@@ -45,12 +45,12 @@
         "File-manager integration passes in Nautilus, Dolphin, and Nemo across the supported distro matrix.",
         "Every additional declared Linux distribution outside Ubuntu has a clean-user smoke; unsupported distributions are explicitly excluded."
       ],
-      "blocker": "Linux package/file-manager and full Docker test evidence is local and exact to this dirty candidate. Current-candidate hosted CI remains unverified because candidate changes are not published. Physical desktop/accessibility/soak gates remain separate; macOS is static-only by user instruction.",
+      "blocker": "CI #149 on exact SHA 8f61dfddd0523d3e9ae04661c6d242bedba7cd36 passed Ubuntu 24.04 tests, Linux AppImage/DEB build and verification, SBOM and checksums. Fedora clean-user install/uninstall/data retention and Nautilus/Dolphin/Nemo matrix remain unverified on the exact candidate. Physical desktop/accessibility/soak are separate.",
       "clarifications": [],
       "depends_on": [],
       "description": "Clean-user release acceptance AppImage/DEB v Ubuntu a cílové Fedoře; doplnit podporované distribuce mimo Ubuntu podle PR-034/E14, bez obecného tvrzení 'Linux'.",
       "kind": "code",
-      "next_action": "Local receipts: Docker Linux suite 1844 passed, zero reported skips/failures, branch coverage 95.00%; Ubuntu 24.04 AppImage FUSE and extract self-tests plus DEB install/self-test/uninstall/data retention passed; Fedora 40 and Arch AppImage self-test and Nemo hook install/upgrade/removal passed, including paths with spaces. Hosted current-candidate workflow has not run. No signing or notarization.",
+      "next_action": "Run fresh install/run/uninstall and data-retention checks on the declared Fedora target and supported Nautilus, Dolphin and Nemo combinations using the exact candidate; perform clean-user smokes for each additional declared distro. Keep Linux acceptance in progress until those receipts exist.",
       "title": "Linux installed-user and distro acceptance",
       "work_status": "in_progress"
     },
@@ -78,12 +78,12 @@
         "Network fault/latency matrix doložena pro každou cílovou platformu a přesný candidate SHA.",
         "Destructive live conflict tests remain disabled; no real user session/files mutated."
       ],
-      "blocker": "Current candidate's isolated Debian 13/Python 3.12 OpenSSH/SFTP host-key, changed-key, disconnect/reconnect and inspection tests passed 5/5 on loopback with fixture-owned keys. External-host, multi-platform latency/fault, installed-user hook-consent, and packaged runtime acceptance remain open.",
+      "blocker": "CI #149 passed on exact SHA 8f61dfddd0523d3e9ae04661c6d242bedba7cd36; Windows ran the isolated Mutagen integration suite and Ubuntu's real OpenSSH host-key acceptance step passed. Windows OpenSSH host-key step was skipped. Still missing operator-owned external SSH endpoints, macOS and cross-platform fault/latency matrix, installed-user hook consent and packaged-runtime acceptance. Destructive tests remain disabled.",
       "clarifications": [],
       "depends_on": [],
       "description": "Uzavřít G2/G3/AC live matrix s kandidátním SHA: reálný Mutagen, forward/socket, network fault/reconnect, SSH host-key, remote inspection containment, SFTP latency. Nový lokální důkaz: Windows + Mutagen 0.18.1, izolovaný project hook se odmítne bez shell consentu; při explicitním shell consentu proběhne hook, sync i terminate. Zbývající kandidátní CI/cross-platform síťová matice stále otevřená. Pouze izolované test sessions; nikdy netestovat destruktivní zásahy na uživatelských datech.",
       "kind": "code",
-      "next_action": "Current isolated Linux OpenSSH result: 5 passed in 2.42s; test-owned keys/sshd/remote files were confined to container and temporary paths, StrictHostKeyChecking was not disabled, and no user keys or Mutagen sessions were used. Still required: current hosted candidate CI, operator-provided external SSH endpoints for network fault/latency, additional platform matrix, and installed-user hook/runtime acceptance.",
+      "next_action": "Obstarat izolované externí SSH test endpointy a nativní macOS runner; doplnit platformní network fault/latency a instalovaný project-hook consent/runtime evidence pro přesný SHA. Zatím nepouštět destruktivní testy na uživatelských sessions.",
       "title": "Live Mutagen, SSH/SFTP and project-hook acceptance",
       "work_status": "blocked"
     },
@@ -141,12 +141,12 @@
         "Unsigned Windows/Linux assets, Linux CycloneDX SBOM, checksums, and release notes match the exact tag; no signatures, notarization, provenance, or attestations are produced.",
         "Public distribution license notices and LGPL obligations remain present and the repository's recorded owner approval is retained."
       ],
-      "blocker": "GitHub Checks run 46156810570 failed the logic and integration tests on both Windows and Ubuntu for commit 62f380657853fe662cd691586284233a723ec9e1. Public APIs expose only the failed step; report artifacts require authentication. Local Windows strict suite passed; Docker Linux suite reached 1845 passed and 95.00% branch coverage, but its final evidence manifest was not created because the archived workspace lacked .git metadata. The Linux process-crash test failure was isolated to Docker without --init and passed with --init. No v9.4.0 tag or release until a fresh exact-commit Windows/Linux CI run passes.",
+      "blocker": "Exact master SHA 8f61dfddd0523d3e9ae04661c6d242bedba7cd36 has green CI #149, including Windows and Ubuntu checks and Linux package artifacts. No exact release tag/assets/release notes have been created or verified; public-distribution LGPL owner/legal approval is deferred. Signing/notarization remain excluded.",
       "clarifications": [],
       "depends_on": [],
       "description": "Prepare and publish the next minor release with unsigned Windows and Linux assets. Run current candidate CI on Windows/Linux only; macOS is static-only per user. No signing, notarization, or signed provenance.",
       "kind": "code",
-      "next_action": "Resolve access to the exact failed JUnit reports or trigger a fresh host CI run after an evidence-backed change. Keep macOS static-only. Then require green Windows/Linux checks before tagging v9.4.0 and verify unsigned release assets.",
+      "next_action": "Keep release open. For a separately requested release, first verify the version/tag and owner/legal approval, then produce and verify unsigned assets, SBOM, checksums and release notes against that exact tag. Do not publish from this audit task.",
       "title": "Unsigned v9.4.0 minor release",
       "work_status": "in_progress"
     },
@@ -166,14 +166,14 @@
         "macOS docs agree; legacy settings behavior follows the current migration-only policy.",
         "Each finding has fresh focused regression evidence; full required suite and static CI checks reported with limitations."
       ],
-      "blocker": "Windows local-filesystem write races are guarded by a no-write-sharing target handle and FileRenameInfoEx POSIX replacement; focused Windows tests pass. POSIX remains disabled pending a conditional replace/recovery proof. Hosted CI and separate external acceptance gates remain open.",
+      "blocker": null,
       "clarifications": [],
       "depends_on": [],
-      "description": "Reopen the completed repository-audit task for the newly supplied audit against exact master 799ff1d46f8a6e2127fe34582de05daf9cc5815c. Reconcile and fix all 12 source-level findings, documentation/legacy items, and three CI failures; add focused regression tests and bounded validation. Preserve unrelated acceptance gates and do not claim external runtime evidence.",
+      "description": "Dokončit repo audit z původního master 799ff1d a všechna repo-level doplnění; oddělené platformní a release brány zůstávají u vlastních úloh.",
       "kind": "code",
-      "next_action": "Run hosted CI for the candidate and review its exact commit-bound receipts. Keep POSIX, installer, Linux desktop, live cross-platform and physical acceptance gates separate until their own evidence exists.",
+      "next_action": "Repo audit hotov na 8f61dfddd0523d3e9ae04661c6d242bedba7cd36. CI #149 uspělo pro Windows (1 967 passed, 1 unrelated skip), Ubuntu 24.04 (1 962 passed, 7 platform skips) a dependency/workflow/YAML/secret job; oba platformní test reporty jsou SHA-bound. Lokální cílené testy a statické kontroly prošly. POSIX ruční náhrada zůstává bezpečně vypnutá; distro/file-manager matrix, nativní instalátory, cross-platform host/network faults, fyzická UX/accessibility/soak a přesný release zůstávají oddělenými otevřenými branami.",
       "title": "Repo audit and complete acceptance crosswalk",
-      "work_status": "in_progress"
+      "work_status": "completed"
     },
     "task_f3_windows_acceptance": {
       "acceptance_criteria": [
