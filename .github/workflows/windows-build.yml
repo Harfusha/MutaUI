@@ -79,8 +79,8 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
         run: |
-          ./scripts/run-self-test.ps1 -Executable "./dist-fast/MutagenControl/MutagenControl.exe" -Label "Fast"
-          ./scripts/run-self-test.ps1 -Executable "./dist/MutagenControl.exe" -Label "Single"
+          ./scripts/run-self-test.ps1 -Executable "./dist-fast/MutagenControl/MutagenControl.exe" -Label "Fast" -RequireProjectHooks
+          ./scripts/run-self-test.ps1 -Executable "./dist/MutagenControl.exe" -Label "Single" -RequireProjectHooks
           python scripts/run_crash_recovery_self_test.py --executable "./dist-fast/MutagenControl/MutagenControl.exe"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python scripts/run_crash_recovery_self_test.py --executable "./dist/MutagenControl.exe"

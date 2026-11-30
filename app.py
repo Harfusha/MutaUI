@@ -251,7 +251,7 @@ def main() -> int:
         if exit_code == 0:
             suffix = " Settings recovery and file-backed history reopened." if history_path else ""
             result_path.write_text(
-                f"OK: UI pages, server groups, and project hook consent verified.{suffix}\n",
+                f"OK: UI pages and server groups rendered. Project hook consent verified.{suffix}\n",
                 encoding="utf-8",
             )
         # The windowed PyInstaller bootloader can retain worker threads after

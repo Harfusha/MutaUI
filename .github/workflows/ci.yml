@@ -208,7 +208,7 @@ jobs:
           $installedExe = Join-Path $installDir 'MutagenControl.exe'
           $installedVersion = (& $installedExe --version | Out-String).Trim()
           if ($LASTEXITCODE -ne 0 -or $installedVersion -ne $env:MUTAUI_VERSION) { throw "Installed candidate version mismatch: $installedVersion" }
-          ./scripts/run-self-test.ps1 -Executable $installedExe -Label 'Installed-Candidate'
+          ./scripts/run-self-test.ps1 -Executable $installedExe -Label 'Installed-Candidate' -RequireProjectHooks
           foreach ($legalFile in @('LICENSE', 'NOTICE.md', 'licenses\LGPL-3.0.txt', 'licenses\LGPL-2.1.txt')) {
             if (-not (Test-Path -LiteralPath (Join-Path $installDir $legalFile))) { throw "Installed legal file missing: $legalFile" }
           }
@@ -252,16 +252,16 @@ jobs:
           upload-release-assets: false
       - name: Verify packaged demo on Windows
         if: runner.os == 'Windows'
-        run: python scripts/run_self_test.py dist-platform/MutagenControl/MutagenControl.exe
+        run: python scripts/run_self_test.py dist-platform/MutagenControl/MutagenControl.exe --require-project-hooks
       - name: Verify packaged crash recovery on Windows
         if: runner.os == 'Windows'
         run: python scripts/run_crash_recovery_self_test.py --executable dist-platform/MutagenControl/MutagenControl.exe
       - name: Verify packaged demo on macOS
         if: runner.os == 'macOS'
-        run: python scripts/run_self_test.py dist-platform/MutagenControl.app/Contents/MacOS/MutagenControl
+        run: python scripts/run_self_test.py dist-platform/MutagenControl.app/Contents/MacOS/MutagenControl --require-project-hooks
       - name: Verify packaged demo on Linux
         if: runner.os == 'Linux'
-        run: python scripts/run_self_test.py dist-platform/MutagenControl/MutagenControl
+        run: python scripts/run_self_test.py dist-platform/MutagenControl/MutagenControl --require-project-hooks
       - name: Build Linux AppImage and deb packages
         if: runner.os == 'Linux'
         run: bash packaging/linux/build-packages.sh dist-platform/MutagenControl dist
@@ -279,7 +279,7 @@ jobs:
         run: |
           APPIMAGE_EXTRACT_AND_RUN=1 "dist/MutagenControl-${MUTAUI_VERSION}-linux-x86_64.AppImage" --self-test
           sudo apt-get install -y "./dist/MutagenControl-${MUTAUI_VERSION}-linux-amd64.deb"
-          python scripts/run_self_test.py /usr/bin/mutagen-control
+          python scripts/run_self_test.py /usr/bin/mutagen-control --require-project-hooks
       - name: Package macOS disk image
         if: runner.os == 'macOS'
         shell: bash
@@ -303,7 +303,7 @@ jobs:
           arch="$(uname -m)"
           mkdir -p "$RUNNER_TEMP/mutaui-dmg"
           hdiutil attach "dist/MutagenControl-${MUTAUI_VERSION}-macos-${arch}.dmg" -nobrowse -noverify -mountpoint "$RUNNER_TEMP/mutaui-dmg"
-          python scripts/run_self_test.py "$RUNNER_TEMP/mutaui-dmg/MutagenControl.app/Contents/MacOS/MutagenControl"
+          python scripts/run_self_test.py "$RUNNER_TEMP/mutaui-dmg/MutagenControl.app/Contents/MacOS/MutagenControl" --require-project-hooks
           hdiutil detach "$RUNNER_TEMP/mutaui-dmg" -force || hdiutil detach "$RUNNER_TEMP/mutaui-dmg" || true
       - name: Write package checksums
         if: runner.os == 'macOS' || runner.os == 'Linux'
