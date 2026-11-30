@@ -35,7 +35,7 @@
       "depends_on": [],
       "description": "Refresh F3 checkpoint only from current source, GitHub run attempt, exact SHA and owner gate evidence. Mark stale release/acceptance snapshots and old implementation checklists clearly as historical without deleting audit evidence.",
       "kind": "code",
-      "next_action": "Refreshed checkpoint: local master is 2eba1165e81fe686084cd75dbcefa2be764b637f, clean before this Windows CI change, and origin/master matched. CI #150 passed all three jobs on exact 2eba116. The v9.5.0 published release is accepted separately; master remains post-tag. The new installer smoke must receive an exact-SHA hosted CI receipt. External Linux desktop, macOS/network, incident, accessibility, reference-hardware, user-trial, and soak gates remain open.",
+      "next_action": "Checkpoint is current on master SHA fdaa298b0cd8fceb6f01230a141a09efdb494f67, clean and pushed. CI #151 passed all three jobs, including current-candidate Windows installer upgrade/uninstall/rollback and Ubuntu 24.04 package verification. v9.5.0 published release and owner LGPL approval are recorded complete. Remaining gates: independent Support Bundle privacy review, Fedora/file-manager acceptance, operator-owned SSH/macOS network tests, sanitized real incident comparison, physical accessibility/usability/reference hardware, sleep/wake, and soak. No new release/tag was created.",
       "title": "Reconcile current F3 checkpoint and label historical snapshots",
       "work_status": "completed"
     },
@@ -45,7 +45,7 @@
         "File-manager integration passes in Nautilus, Dolphin, and Nemo across the supported distro matrix.",
         "Every additional declared Linux distribution outside Ubuntu has a clean-user smoke; unsupported distributions are explicitly excluded."
       ],
-      "blocker": "Current master 2eba1165e81fe686084cd75dbcefa2be764b637f CI #150 passed Ubuntu 24.04 tests and Linux AppImage/DEB build plus verification. Fedora 40/Arch and file-manager smoke receipts in the repository are historical v9.3.0 evidence, not the current candidate. Exact-candidate Fedora install/run/uninstall, data retention, and supported Nautilus/Dolphin/Nemo combinations remain unverified.",
+      "blocker": "CI #151 passed on exact master SHA fdaa298b0cd8fceb6f01230a141a09efdb494f67: Ubuntu 24.04 suite, Linux AppImage/DEB build and package verification passed. Fedora 40/Arch and file-manager smoke receipts remain historical v9.3.0 evidence, not the current candidate. Exact-candidate Fedora install/run/uninstall, data retention, and supported Nautilus/Dolphin/Nemo combinations remain unverified.",
       "clarifications": [],
       "depends_on": [],
       "description": "Clean-user release acceptance AppImage/DEB v Ubuntu a cílové Fedoře; doplnit podporované distribuce mimo Ubuntu podle PR-034/E14, bez obecného tvrzení 'Linux'.",
@@ -78,7 +78,7 @@
         "Network fault/latency matrix doložena pro každou cílovou platformu a přesný candidate SHA.",
         "Destructive live conflict tests remain disabled; no real user session/files mutated."
       ],
-      "blocker": "CI #150 passed on exact master SHA 2eba1165e81fe686084cd75dbcefa2be764b637f: Windows isolated Mutagen integration and Ubuntu real OpenSSH host-key acceptance passed; Windows OpenSSH host-key case was skipped. Still missing operator-owned external SSH endpoints, macOS/cross-platform fault and latency matrix, installed-user hook-consent/package evidence, and live remote containment checks.",
+      "blocker": "CI #151 passed on exact master SHA fdaa298b0cd8fceb6f01230a141a09efdb494f67: Windows isolated Mutagen integration and Ubuntu real OpenSSH host-key acceptance passed; Windows OpenSSH host-key case was skipped. Still missing operator-owned external SSH endpoints, macOS/cross-platform fault and latency matrix, installed-user hook-consent/package evidence, and live remote containment checks.",
       "clarifications": [],
       "depends_on": [],
       "description": "Uzavřít G2/G3/AC live matrix s kandidátním SHA: reálný Mutagen, forward/socket, network fault/reconnect, SSH host-key, remote inspection containment, SFTP latency. Nový lokální důkaz: Windows + Mutagen 0.18.1, izolovaný project hook se odmítne bez shell consentu; při explicitním shell consentu proběhne hook, sync i terminate. Zbývající kandidátní CI/cross-platform síťová matice stále otevřená. Pouze izolované test sessions; nikdy netestovat destruktivní zásahy na uživatelských datech.",
@@ -184,14 +184,14 @@
         "Uninstall candidate, verify profile marker remains, reinstall prior release as rollback, and self-test it.",
         "No installer is run on the user's host and no signing is performed."
       ],
-      "blocker": "CI implementation and local workflow/test validation are complete, but exact-candidate Windows hosted execution has not run yet.",
+      "blocker": null,
       "clarifications": [],
       "depends_on": [],
       "description": "Validate the current candidate installer in an isolated Windows CI runner against an authenticated previous stable release, including preservation of user data through upgrade, uninstall, and rollback.",
       "kind": "code",
-      "next_action": "Commit and push the CI acceptance change under the user's prior commit/push authorization; require the exact-SHA Windows job to pass and inspect its installer step before closing this task.",
+      "next_action": "Acceptance passed on exact master SHA fdaa298b0cd8fceb6f01230a141a09efdb494f67 in CI #151 (run 46396082067): candidate installer built; authenticated previous installer selected; baseline and candidate self-tests passed; profile marker survived upgrade, uninstall, and rollback; rollback version matched the baseline tag. Installer ran only on the hosted Windows runner.",
       "title": "Windows unsigned install, upgrade, rollback and uninstall",
-      "work_status": "in_progress"
+      "work_status": "completed"
     }
   },
   "title": "MutaUI — Consolidated Completion and Release Acceptance"
