@@ -17,10 +17,8 @@ from mutaui.services.linux_file_manager_integration import (
     is_transient_extraction_path,
 )
 from mutaui.ui.preferences import translate_text
-from scripts.ci.audit_native_libraries import (
-    audit_directory,
-    scan_glibc_symbols,
-)
+from scripts.ci.audit_native_libraries import audit_directory, scan_glibc_symbols
+from scripts.ci.audit_native_libraries import main as audit_native_libraries_main
 from scripts.ci.patch_macos_plist import patch_plist
 
 
@@ -180,10 +178,10 @@ def test_m76_m77_glibc_symbol_scanning(tmp_path: Path) -> None:
     """M76 & M77: ELF GLIBC scanner detects required minimum GLIBC versions."""
     fake_elf = tmp_path / "fake_binary.so"
     # Embed simulated GLIBC symbol references
-    fake_elf.write_bytes(b"\x7fELF ... GLIBC_2.2.5 ... GLIBC_2.38 ... GLIBC_2.17 ...")
+    fake_elf.write_bytes(b"\x7fELF ... GLIBC_2.2.5 ... GLIBC_2.39 ... GLIBC_2.17 ...")
 
     max_glibc = scan_glibc_symbols(fake_elf)
-    assert max_glibc == "GLIBC_2.38"
+    assert max_glibc == "GLIBC_2.39"
 
 
 def test_extensionless_elf_executable_is_checked_for_glibc_requirements(tmp_path: Path) -> None:
@@ -194,6 +192,18 @@ def test_extensionless_elf_executable_is_checked_for_glibc_requirements(tmp_path
 
     assert record.name == "MutagenControl"
     assert record.max_glibc_symbol == "GLIBC_2.42"
+
+
+def test_glibc_audit_uses_the_ubuntu_24_04_compatibility_floor(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    executable = tmp_path / "MutagenControl"
+    executable.write_bytes(b"\x7fELF ... GLIBC_2.39 ...")
+    assert audit_native_libraries_main([str(tmp_path)]) == 0
+
+    executable.write_bytes(b"\x7fELF ... GLIBC_2.40 ...")
+    assert audit_native_libraries_main([str(tmp_path)]) == 1
+    assert "maximum is GLIBC_2.39" in capsys.readouterr().out
 
 
 def test_m73_gitattributes_line_ending_enforcement() -> None:
@@ -212,18 +222,20 @@ def test_m73_gitattributes_line_ending_enforcement() -> None:
 def test_packaging_scripts_and_workflows_consistency() -> None:
     """M59, M60, M61, M62, M63, M75, M76, M77: Verify workflow & packaging constraints."""
     build_packages_sh = Path("packaging/linux/build-packages.sh").read_text(encoding="utf-8")
-    assert "libc6 (>= 2.38)" in build_packages_sh
+    assert "libc6 (>= 2.39)" in build_packages_sh
     assert (
         "MUTAUI_VERSION:?MUTAUI_VERSION must be set from the project version}" in build_packages_sh
     )
 
     ci_yml = Path(".github/workflows/ci.yml").read_text(encoding="utf-8")
+    assert "os: [windows-latest, ubuntu-24.04]" in ci_yml
     # Must not contain hardcoded previous version in SBOM or artifact names
     assert "dist/MutagenControl-9.1.0" not in ci_yml
     assert "dist-platform/MutagenControl" in ci_yml  # Scans unpacked payload for Linux SBOM
     assert "patch_macos_plist.py" in ci_yml
 
     release_yml = Path(".github/workflows/release.yml").read_text(encoding="utf-8")
+    assert "os: [windows-latest, ubuntu-24.04, macos-15, macos-15-intel]" in release_yml
     # Must not contain bare github.ref_name for Linux package version or SBOM
     assert "MUTAUI_VERSION: ${{ github.ref_name }}" not in release_yml
     assert "dist/MutagenControl-${{ github.ref_name }}-linux" not in release_yml
@@ -304,9 +316,9 @@ def test_documentation_truthfulness_and_notarization_accuracy() -> None:
     assert "does not sign or attest release packages" in install_doc
     assert "current hosted candidate has not been verified" in install_doc
 
-    # M76 & M77: Must state GLIBC >= 2.38 requirement
-    assert "GLIBC >= 2.38" in install_doc
-    assert "GLIBC >= 2.38" in compat_doc
+    # M76 & M77: Must state the GLIBC floor produced by Ubuntu 24.04 builds.
+    assert "GLIBC >= 2.39" in install_doc
+    assert "GLIBC >= 2.39" in compat_doc
 
     # M91: Must document non-FUSE per-user TMPDIR AppImage isolation
     assert "APPIMAGE_EXTRACT_AND_RUN=1" in install_doc

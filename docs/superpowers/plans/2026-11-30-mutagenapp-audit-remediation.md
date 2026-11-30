@@ -60,3 +60,10 @@
 - Secret baseline: 17 existing finding identities preserved; no added or removed finding; one reviewed checksum line number refreshed after the test insertion.
 - Manual conflict writes remain disabled on all platforms. No documented compare-and-recover primitive proved safe against a racing writer; this avoids overwriting user data but leaves the UI feature unavailable.
 - Hosted CI #139 on `708f77fe70d3c6dbd7ef17a1d17dc64c47da5da4`: Windows checks passed; Linux ran 1,957 tests with 4 exact platform skips but failed the old universal 95% branch threshold at 94.87% (4,434/4,674), because three Windows-only race tests do not execute there. CI #140 exposed a stale reviewed-checksum line number after the added threshold test; secret scanning requested that line-only baseline refresh. CI #141 on `a75428d5f251d63a659a1352a4d99decb202ebbc` passed Windows (1,959 tests, 2 skips, 95.01% branch coverage, packaged checks) and the Linux suite (1,958 tests, 4 exact skips, 94.87%; runner gate and OpenSSH host-key acceptance passed), but its acceptance report still required a universal 95%. The report now uses the shared 94.8% POSIX / 95% Windows threshold with regression tests; next exact-SHA hosted run is pending. Live Mutagen daemon convergence and macOS/Linux native GUI checks remain unverified.
+
+## Hosted candidate follow-up
+
+- CI #142 (`812bed7e61ecbdba588cf874cfa24d5bdae954d`) passed Windows checks and Linux logic/integration, acceptance report, and package build; Linux native-library audit failed because `ubuntu-latest` had migrated to Ubuntu 26.04 and bundled libraries required GLIBC 2.39–2.43, above the 2.38 audit floor.
+- Pin Linux CI and release package-build matrix to Ubuntu 24.04; align audit, DEB dependency, and docs to GLIBC 2.39; add floor and workflow regression coverage.
+- Local follow-up: 32 focused packaging/acceptance tests passed; static checks passed (Ruff, format, mypy, settings reference, Markdown, strict MkDocs, source checks); `git diff --check` passed.
+- New exact-candidate hosted CI remains pending. Manual conflict writes remain disabled; external, native desktop, and release acceptance remain separate gates.

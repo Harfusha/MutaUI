@@ -10,7 +10,7 @@ import sys
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-MAX_GLIBC_VERSION = (2, 38)
+MAX_GLIBC_VERSION = (2, 39)
 
 
 @dataclass(frozen=True)
@@ -173,8 +173,11 @@ def main(argv: list[str] | None = None) -> int:
         > MAX_GLIBC_VERSION
     ]
     if unsupported:
+        maximum = ".".join(map(str, MAX_GLIBC_VERSION))
         for record in unsupported:
-            print(f"ERROR: {record.name} requires {record.max_glibc_symbol}; maximum is GLIBC_2.38")
+            print(
+                f"ERROR: {record.name} requires {record.max_glibc_symbol}; maximum is GLIBC_{maximum}"
+            )
         return 1
     return 0
 

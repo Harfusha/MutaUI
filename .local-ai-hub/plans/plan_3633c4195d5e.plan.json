@@ -166,12 +166,12 @@
         "macOS docs agree; legacy settings behavior follows the current migration-only policy.",
         "Each finding has fresh focused regression evidence; full required suite and static CI checks reported with limitations."
       ],
-      "blocker": "Hosted CI #141 verified platform runner gates on exact SHA a75428d5f251d63a659a1352a4d99decb202ebbc, but its acceptance report still hard-coded 95% and failed Linux at 94.87%. The shared threshold is now used by the acceptance report too; next exact-SHA run must finish. Manual conflict writes remain disabled because concurrent edits cannot yet be recovered safely.",
+      "blocker": "Hosted CI #142 passed Windows checks and Linux test/report/package build, but Ubuntu 26.04 native-library audit failed: GLIBC 2.39–2.43 exceeded floor 2.38. Linux CI and release build are now pinned to Ubuntu 24.04; audit/DEB/docs aligned to GLIBC 2.39. Local 32 focused tests and all static checks pass; exact candidate CI is still pending. Manual conflict writes remain disabled until safe concurrent-write recovery is proven.",
       "clarifications": [],
       "depends_on": [],
       "description": "Reopen the completed repository-audit task for the newly supplied audit against exact master 799ff1d46f8a6e2127fe34582de05daf9cc5815c. Reconcile and fix all 12 source-level findings, documentation/legacy items, and three CI failures; add focused regression tests and bounded validation. Preserve unrelated acceptance gates and do not claim external runtime evidence.",
       "kind": "code",
-      "next_action": "Run targeted report/runner/baseline tests and static checks, commit/push the shared acceptance-report threshold fix with updated receipt, then verify all jobs on that exact SHA. Close only after green; retain manual-conflict and physical OS acceptance limitations.",
+      "next_action": "Commit and push the pinned Ubuntu 24.04 / GLIBC 2.39 follow-up plus exact hosted #142 evidence. Verify full Windows/Linux checks and package audit on the pushed SHA; update this blocker with exact results. Do not run release workflow or tag. Preserve manual-conflict and physical-platform limits.",
       "title": "Repo audit and complete acceptance crosswalk",
       "work_status": "in_progress"
     },

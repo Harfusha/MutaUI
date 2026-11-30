@@ -2,11 +2,11 @@
 
 | Capability | Windows | macOS | Linux | Evidence policy |
 |---|---|---|---|---|
-| GUI runtime | CI packaged self-test passed; clean-user install/upgrade not verified | No package in current workflow; native GUI acceptance unverified | Ubuntu 26.04 x86-64 CI package self-tests passed; desktop/file-manager session not verified | CI evidence is not a clean-user support guarantee |
+| GUI runtime | CI packaged self-test passed; clean-user install/upgrade not verified | No package in current workflow; native GUI acceptance unverified | Ubuntu 24.04 x86-64 runner pinned to keep GLIBC at the declared 2.39 floor; hosted verification pending | CI evidence is not a clean-user support guarantee |
 | Mutagen CLI | Discover installed binary and query `version`/`--help` | Same | Same | Runtime capability detection; do not infer from OS |
 | Daemon registration / app auto-start | Windows HKCU Run (`mutagen daemon register`) | MutaUI-managed launchd user agent; upstream Mutagen CLI registration unsupported | MutaUI-managed systemd --user or XDG autostart; upstream Mutagen CLI registration unsupported | Keep MutaUI auto-start distinct from Mutagen daemon registration |
 | Forward transports | Capability-gate TCP/npipe | Capability-gate TCP/Unix | Capability-gate TCP/Unix | Exact installed CLI help is authoritative |
-| Packaging | Portable and single-file workflow; packaged self-test passed in CI | Release workflow is configured to build and smoke-check unsigned ARM64 and Intel DMGs; next hosted run remains unverified | AppImage and DEB built; AppImage self-test and installed DEB self-test passed on Ubuntu 26.04 x86-64 | Clean-user install and supported-distro matrix remain required |
+| Packaging | Portable and single-file workflow; packaged self-test passed in CI | Release workflow is configured to build and smoke-check unsigned ARM64 and Intel DMGs; next hosted run remains unverified | AppImage and DEB CI/release build target pinned to Ubuntu 24.04; Ubuntu 26.04 candidate audit found GLIBC 2.43 dependencies | Clean-user install and supported-distro matrix remain required |
 
 ## Linux package and file-manager smoke (2026-11-28)
 

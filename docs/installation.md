@@ -16,7 +16,7 @@ The tagged release workflow is configured to build and smoke-check unsigned, unn
 
 ## Linux
 
-Tagged releases provide x86-64 AppImage and amd64 Debian packages. Prebuilt Linux binaries require **`GLIBC >= 2.38`** (supported on Ubuntu 24.04 LTS+, Debian 13+, Fedora 39+). Older distributions such as Ubuntu 22.04 LTS or Debian 12 have older system C libraries (`GLIBC <= 2.36`) and cannot run prebuilt packages directly; users on those distributions must run from source with their system Python runtime.
+Tagged releases provide x86-64 AppImage and amd64 Debian packages built on Ubuntu 24.04. Prebuilt Linux binaries require **`GLIBC >= 2.39`** (supported on Ubuntu 24.04 LTS+, Debian 13+, Fedora 40+). Older distributions such as Ubuntu 22.04 LTS, Debian 12, or Fedora 39 have older system C libraries and cannot run prebuilt packages directly; users on those distributions must run from source with their system Python runtime.
 
 - For AppImage on systems with FUSE (`libfuse2` installed): mark executable with `chmod +x <file>.AppImage` and launch.
 - For AppImage on systems without FUSE or shared multi-user systems: use isolated per-user extraction: `TMPDIR="${XDG_RUNTIME_DIR:-/tmp/user-$(id -u)}" APPIMAGE_EXTRACT_AND_RUN=1 ./MutagenControl-<version>-linux-x86_64.AppImage`. Do not share `/tmp` extraction caches across different system accounts.
