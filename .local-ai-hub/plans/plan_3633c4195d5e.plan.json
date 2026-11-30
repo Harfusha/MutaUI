@@ -45,12 +45,12 @@
         "File-manager integration passes in Nautilus, Dolphin, and Nemo across the supported distro matrix.",
         "Every additional declared Linux distribution outside Ubuntu has a clean-user smoke; unsupported distributions are explicitly excluded."
       ],
-      "blocker": "GitHub CI #159 passed on exact SHA 5ad095925c852cb657498df8d3d594cd15dd72df, covering Ubuntu package verification. Fedora 45 WSLg smoke remains supplementary; WSL lists only Ubuntu, stopped. Docker Desktop service and named engine pipes exist, but Docker CLI requests do not return. A Docker Desktop restart process was already active; after it exited, docker ps still timed out. Recent Desktop log records an internal /ipc/app/quit request timing out. Three Codex-owned stale docker version clients were stopped, and a fresh docker ps client was stopped after a 10-second timeout. No container tests ran; Engine status is unconfirmed. Native non-Ubuntu desktop/user acceptance remains open.",
+      "blocker": "Supplementary Docker evidence from tracked source archive at 7bad03e4: Ubuntu 24.04 built AppImage and DEB; AppImage self-test passed; DEB install, packaged self-test, run_self_test.py --require-project-hooks, legal files, removal and profile-marker retention passed. Fedora Linux 45 AppImage self-test and project-hook self-test passed; marker retained. This is container evidence only. Native Ubuntu/Fedora user install, desktop launch/menu integration, Nautilus/Dolphin/Nemo, accessibility and target-hardware verification remain open.",
       "clarifications": [],
       "depends_on": [],
       "description": "Clean-user release acceptance AppImage/DEB v Ubuntu a cílové Fedoře; doplnit podporované distribuce mimo Ubuntu podle PR-034/E14, bez obecného tvrzení 'Linux'.",
       "kind": "code",
-      "next_action": "Wait for a responsive Docker Engine before Fedora container package/install and headless integration checks. Still require a native supported-distro desktop run and visible file-manager integration.",
+      "next_action": "Run packaged candidate on native supported Ubuntu and Fedora desktops; verify per-user install/remove, launcher/file-manager integration and visible interaction. Add supported distro rows only with native receipts. Keep container results supplementary.",
       "title": "Linux installed-user and distro acceptance",
       "work_status": "in_progress"
     },
@@ -79,12 +79,12 @@
         "Mutagen compatibility matrix covers the latest and immediately preceding stable releases with SHA-verified CLIs and isolated integration evidence; claims remain limited to tested OS/scenario rows.",
         "Destructive live conflict tests remain disabled; no real user session/files mutated."
       ],
-      "blocker": "GitHub Checks #157 passed Windows/Ubuntu integration and Ubuntu OpenSSH host-key acceptance on SHA 2c627e836791a5ab3e9fb5321a30f8b4cbb67f12; Mutagen 0.18.1 CI and SHA-verified 0.18.0 local-folder evidence remain scenario-limited. Docker CLI requests have repeatedly timed out; the already-active Docker Desktop restart process ended, but a fresh docker ps still timed out. Desktop log records /ipc/app/quit context deadline exceeded. No Docker containers ran. Live forwarding/socket, Windows/macOS fault/reconnect, operator SSH/SFTP containment and latency remain unverified.",
+      "blocker": "Fresh supplementary Docker evidence on candidate 7bad03e4: Ubuntu 24.04 used official CI installer and SHA256SUMS to verify Mutagen 0.18.1 (archive SHA-256 7735286c778cc438418209f24d03a64f3a0151c8065ef0fe079cfaf093af6f8f). integration/ssh passed 5 tests against temporary localhost OpenSSH with disposable keys: wrong/changed host-key rejection, reconnect after server flap, SFTP read/audit. tests/test_mutagen_integration.py passed 13, skipped 1 against isolated Mutagen daemon/data directory, including real local sync and forwarding/socket scenarios. No user daemon or data used. Docker is now functional. Still missing operator-controlled real SSH/SFTP endpoints, cross-platform Windows/macOS live faults/forwards/sockets, target OS receipts, containment and latency matrix; destructive live conflict tests remain disabled.",
       "clarifications": [],
       "depends_on": [],
       "description": "Uzavřít G2/G3/AC live matrix s kandidátním SHA: reálný Mutagen, forward/socket, network fault/reconnect, SSH host-key, remote inspection containment, SFTP latency. Nový lokální důkaz: Windows + Mutagen 0.18.1, izolovaný project hook se odmítne bez shell consentu; při explicitním shell consentu proběhne hook, sync i terminate. Zbývající kandidátní CI/cross-platform síťová matice stále otevřená. Pouze izolované test sessions; nikdy netestovat destruktivní zásahy na uživatelských datech.",
       "kind": "code",
-      "next_action": "After Docker Engine becomes responsive, run isolated OpenSSH/Mutagen container scenarios for host-key, reconnect, traversal/symlink containment and network faults. Still obtain operator-controlled endpoint receipts and target-OS forwarding/socket/latency evidence.",
+      "next_action": "Collect operator-owned SSH/SFTP endpoint receipts for traversal/symlink containment and measured multi-endpoint latency. Obtain Windows/macOS live daemon disconnect/reconnect, TCP forwarding and Unix-socket outcomes on exact candidate. Keep the Linux Docker receipts supplementary; do not claim native OS acceptance.",
       "title": "Live Mutagen, SSH/SFTP and project-hook acceptance",
       "work_status": "blocked"
     },
