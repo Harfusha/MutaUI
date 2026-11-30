@@ -2,7 +2,7 @@
 
 Guarantees fail-fast semantics across Windows (cmd/pwsh), macOS, and Linux:
 1. Executes pytest subprocess and captures exit code.
-2. Validates JUnit XML report (0 failures, 0 errors, 0 skipped).
+2. Validates JUnit XML report (0 failures/errors and exact platform-approved skips).
 3. Validates branch coverage (>= 95%).
 4. Exits with non-zero exit code if any gate fails.
 """

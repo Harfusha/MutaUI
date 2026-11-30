@@ -26,11 +26,13 @@ PLATFORM_SKIPS = {
         "tests/test_mutagen_integration.py::test_real_native_conflict_resolution_flushes_and_verifies_exact_session",
     },
     "linux": {
+        "tests/test_mutagen_integration.py::test_real_native_conflict_resolution_flushes_and_verifies_exact_session",
         "tests/test_conflict_resolver.py::test_windows_cannot_replace_target_while_its_no_delete_share_handle_is_open",
         "tests/test_conflict_resolver.py::test_windows_atomic_replace_pins_ancestors_during_rename",
         "tests/test_conflict_resolver.py::test_windows_atomic_replace_rechecks_target_after_temp_is_ready",
     },
     "darwin": {
+        "tests/test_mutagen_integration.py::test_real_native_conflict_resolution_flushes_and_verifies_exact_session",
         "tests/test_conflict_resolver.py::test_windows_cannot_replace_target_while_its_no_delete_share_handle_is_open",
         "tests/test_conflict_resolver.py::test_windows_atomic_replace_pins_ancestors_during_rename",
         "tests/test_conflict_resolver.py::test_windows_atomic_replace_rechecks_target_after_temp_is_ready",

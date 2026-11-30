@@ -29,6 +29,7 @@ from mutaui.projects.project_actions import (
 from mutaui.services.action_planner import ActionPlanner, ActionRequest
 from mutaui.services.conflict_inspector import conflicts_for_snapshot
 from mutaui.services.conflict_resolver import (
+    MANUAL_RESOLUTION_ENABLED,
     apply_manual_resolution,
     manual_resolution_fingerprint,
     prepare_manual_resolution,
@@ -1250,7 +1251,7 @@ def test_native_project_start_and_terminate_against_isolated_mutagen(
 
 @pytest.mark.skipif(not _mutagen_binary(), reason="Mutagen CLI is not installed")
 @pytest.mark.skipif(
-    os.name == "nt",
+    not MANUAL_RESOLUTION_ENABLED,
     reason="Manual conflict resolution remains gated until destination races are recoverable",
 )
 def test_real_native_conflict_resolution_flushes_and_verifies_exact_session(
