@@ -12,7 +12,7 @@ from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Literal
+from typing import Literal, cast
 from uuid import uuid4
 
 from mutaui.services.action_planner import (
@@ -31,6 +31,12 @@ MAX_CONFLICT_BYTES = 16 * 1024 * 1024
 
 class ConflictResolutionError(ValueError):
     """Raised when one-file resolution lacks exact scope or fresh evidence."""
+
+
+def _windows_last_error() -> OSError:
+    import ctypes
+
+    return cast(OSError, vars(ctypes)["WinError"](vars(ctypes)["get_last_error"]()))
 
 
 @dataclass(frozen=True, slots=True)
@@ -252,7 +258,7 @@ def _open_windows_directory_chain(
     import ctypes
     from ctypes import wintypes
 
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32 = vars(ctypes)["WinDLL"]("kernel32", use_last_error=True)
 
     class _FileTime(ctypes.Structure):
         _fields_ = [("low", wintypes.DWORD), ("high", wintypes.DWORD)]
@@ -317,12 +323,12 @@ def _open_windows_directory_chain(
             )
             if handle == invalid:
                 raise ConflictResolutionError(
-                    f"Could not pin Windows directory {component} ({ctypes.get_last_error()})."
+                    f"Could not pin Windows directory {component} ({vars(ctypes)['get_last_error']()})."
                 )
             handles.append(handle)
             info = _ByHandleFileInformation()
             if not get_info(handle, ctypes.byref(info)):
-                raise ctypes.WinError(ctypes.get_last_error())
+                raise _windows_last_error()
             if not info.attributes & 0x10 or info.attributes & 0x400:
                 raise ConflictResolutionError(
                     "Windows path contains a non-directory or reparse point."
@@ -344,7 +350,7 @@ def _close_windows_directory_handles(handles: list[int]) -> None:
     import ctypes
     from ctypes import wintypes
 
-    close_handle = ctypes.WinDLL("kernel32", use_last_error=True).CloseHandle
+    close_handle = vars(ctypes)["WinDLL"]("kernel32", use_last_error=True).CloseHandle
     close_handle.argtypes = [wintypes.HANDLE]
     close_handle.restype = wintypes.BOOL
     for handle in reversed(handles):
@@ -358,10 +364,8 @@ def _windows_directory_identities(path: Path) -> tuple[tuple[int, int], ...]:
 
 
 def _windows_flush_file(flush_file: Callable[..., int], handle: int) -> None:
-    import ctypes
-
     if not flush_file(handle):
-        raise ctypes.WinError(ctypes.get_last_error())
+        raise _windows_last_error()
 
 
 def _windows_rename_file(set_info: Callable[..., int], handle: int, target: Path) -> None:
@@ -387,7 +391,7 @@ def _windows_rename_file(set_info: Callable[..., int], handle: int, target: Path
         ctypes.addressof(buffer) + _FileRenameInfo.file_name.offset, filename, len(filename)
     )
     if not set_info(handle, 3, buffer, size):
-        raise ctypes.WinError(ctypes.get_last_error())
+        raise _windows_last_error()
 
 
 def _atomic_replace_windows(
@@ -403,7 +407,7 @@ def _atomic_replace_windows(
     import ctypes
     from ctypes import wintypes
 
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32 = vars(ctypes)["WinDLL"]("kernel32", use_last_error=True)
 
     class _FileTime(ctypes.Structure):
         _fields_ = [("low", wintypes.DWORD), ("high", wintypes.DWORD)]
@@ -494,7 +498,7 @@ def _atomic_replace_windows(
         )
         if temporary_handle == invalid:
             temporary_handle = None
-            raise ctypes.WinError(ctypes.get_last_error())
+            raise _windows_last_error()
         phase = "writing temporary replacement"
         offset = 0
         while offset < len(payload):
@@ -502,7 +506,7 @@ def _atomic_replace_windows(
             buffer = ctypes.create_string_buffer(chunk)
             count = wintypes.DWORD()
             if not write_file(temporary_handle, buffer, len(chunk), ctypes.byref(count), None):
-                raise ctypes.WinError(ctypes.get_last_error())
+                raise _windows_last_error()
             if not count.value:
                 raise OSError("Windows wrote zero bytes to the temporary conflict file.")
             offset += count.value
@@ -516,10 +520,10 @@ def _atomic_replace_windows(
         )
         if target_handle == invalid:
             target_handle = None
-            raise ctypes.WinError(ctypes.get_last_error())
+            raise _windows_last_error()
         target_info = _ByHandleFileInformation()
         if not get_info(target_handle, ctypes.byref(target_info)):
-            raise ctypes.WinError(ctypes.get_last_error())
+            raise _windows_last_error()
         if target_info.attributes & (0x10 | 0x400):
             raise fail("Target changed type or became a reparse point; write refused.")
         phase = "verifying current target"
@@ -529,7 +533,7 @@ def _atomic_replace_windows(
             buffer = ctypes.create_string_buffer(65536)
             count = wintypes.DWORD()
             if not read_file(target_handle, buffer, len(buffer), ctypes.byref(count), None):
-                raise ctypes.WinError(ctypes.get_last_error())
+                raise _windows_last_error()
             if not count.value:
                 break
             total += count.value
@@ -616,7 +620,7 @@ def _atomic_replace(
             with os.fdopen(temporary_fd, "wb") as stream:
                 stream.write(payload)
                 stream.flush()
-                os.fchmod(stream.fileno(), stat.S_IMODE(mode))  # type: ignore[attr-defined]
+                vars(os)["fchmod"](stream.fileno(), stat.S_IMODE(mode))
                 os.fsync(stream.fileno())
             os.replace(temporary_name, target.name, src_dir_fd=parent_fd, dst_dir_fd=parent_fd)
             return

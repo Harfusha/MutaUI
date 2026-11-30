@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
+from xml.etree import ElementTree as ET
 
 from scripts.ci.generate_acceptance_report import generate_report, parse_coverage, parse_junit
+from scripts.ci.validate_junit import platform_skips
 
 
 def test_parse_junit_sample(tmp_path: Path):
@@ -63,6 +66,73 @@ def test_generate_report_produces_valid_markdown(tmp_path: Path, monkeypatch):
     assert out_file.is_file()
     assert "Acceptance and Verification Evidence Report" in text
     assert "PASSED" in text
+
+
+def _ci_report_inputs(tmp_path: Path, monkeypatch, skipped: set[str]):
+    from scripts.ci import generate_acceptance_report as report_module
+
+    monkeypatch.setattr(
+        report_module,
+        "get_git_info",
+        lambda: {
+            "commit": "candidate",
+            "short_commit": "candidate",
+            "branch": "master",
+            "dirty": "false",
+        },
+    )
+    monkeypatch.setattr(report_module, "verify_evidence_manifest", lambda *_args, **_kwargs: True)
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    monkeypatch.setenv("GITHUB_SHA", "candidate")
+    monkeypatch.setenv("GITHUB_RUN_ID", "123")
+
+    root = ET.Element(
+        "testsuite",
+        tests=str(len(skipped) + 1),
+        failures="0",
+        errors="0",
+        skipped=str(len(skipped)),
+    )
+    ET.SubElement(root, "testcase", classname="tests.test_placeholder", name="test_pass")
+    for node_id in sorted(skipped):
+        module_name, test_name = node_id.split("::", 1)
+        classname = module_name.removesuffix(".py").replace("/", ".")
+        case = ET.SubElement(root, "testcase", classname=classname, name=test_name)
+        ET.SubElement(case, "skipped")
+    junit = tmp_path / "pytest.xml"
+    ET.ElementTree(root).write(junit, encoding="unicode")
+    coverage = tmp_path / "coverage.xml"
+    coverage.write_text('<coverage branches-covered="96" branches-valid="100" line-rate="0.98"/>')
+    return report_module, junit, coverage
+
+
+def test_ci_report_accepts_only_exact_platform_skips(tmp_path: Path, monkeypatch):
+    expected = platform_skips(sys.platform)
+    _, junit, coverage = _ci_report_inputs(tmp_path, monkeypatch, expected)
+
+    report = generate_report(junit, coverage, tmp_path / "report.md")
+
+    assert "CI TESTS PASSED (NOT RELEASE CERTIFIED)" in report
+    assert f"exactly {len(expected)} platform-only skips" in report
+
+
+def test_local_report_accepts_exact_platform_skips(tmp_path: Path, monkeypatch):
+    expected = platform_skips(sys.platform)
+    _, junit, coverage = _ci_report_inputs(tmp_path, monkeypatch, expected)
+    monkeypatch.delenv("GITHUB_ACTIONS")
+
+    report = generate_report(junit, coverage, tmp_path / "report.md")
+
+    assert "LOCAL TESTS PASSED (NOT RELEASE CERTIFIED)" in report
+
+
+def test_ci_report_rejects_unexpected_platform_skip(tmp_path: Path, monkeypatch):
+    unexpected = platform_skips(sys.platform) | {"tests/test_placeholder.py::test_unexpected"}
+    _, junit, coverage = _ci_report_inputs(tmp_path, monkeypatch, unexpected)
+
+    report = generate_report(junit, coverage, tmp_path / "report.md")
+
+    assert "FAILED / GATES UNMET" in report
 
 
 def test_dirty_tree_does_not_claim_release_pass(tmp_path: Path, monkeypatch):

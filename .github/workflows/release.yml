@@ -152,6 +152,7 @@ jobs:
           --version-file assets/version_info.txt --distpath dist --workpath build app.py
       - name: Verify packaged crash recovery
         if: runner.os == 'Windows'
+        shell: pwsh
         env:
           QT_QPA_PLATFORM: offscreen
         run: |

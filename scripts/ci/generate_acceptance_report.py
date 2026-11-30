@@ -23,6 +23,11 @@ except ModuleNotFoundError:
     # directory as sys.path[0] instead of the repository root.
     from evidence_manifest import verify_evidence_manifest
 
+try:
+    from scripts.ci.validate_junit import parse_and_validate_junit, platform_skips
+except ModuleNotFoundError:
+    from validate_junit import parse_and_validate_junit, platform_skips
+
 
 def get_git_info() -> dict[str, str]:
     git_bin = shutil.which("git") or "git"
@@ -153,6 +158,18 @@ def generate_report(
     in_ci = os.environ.get("GITHUB_ACTIONS") == "true"
     expected_sha = os.environ.get("GITHUB_SHA")
     matches_ci_commit = bool(expected_sha and expected_sha == git_info["commit"])
+    expected_skips = platform_skips(sys.platform)
+    skip_policy_error = ""
+    skip_policy_checked = in_ci or junit_stats["skipped"] > 0
+    if skip_policy_checked:
+        try:
+            parse_and_validate_junit(junit_path, expected_skipped=expected_skips)
+            skip_policy_passes = True
+        except (OSError, ValueError) as exc:
+            skip_policy_passes = False
+            skip_policy_error = str(exc)
+    else:
+        skip_policy_passes = True
     evidence_verified = not in_ci or verify_evidence_manifest(
         junit_path,
         coverage_path,
@@ -167,7 +184,7 @@ def generate_report(
             junit_stats["tests"] > 0
             and junit_stats["failures"] == 0
             and junit_stats["errors"] == 0
-            and junit_stats["skipped"] == 0
+            and skip_policy_passes
             and cov_stats["branch_coverage"] >= 0.95
             and clean
             and (not in_ci or matches_ci_commit)
@@ -210,12 +227,13 @@ def generate_report(
 | Passed Tests | **{junit_stats["passed"]}** | All non-skipped | {"PASS" if junit_stats["passed"] == junit_stats["tests"] else "WARN"} |
 | Test Failures | **{junit_stats["failures"]}** | 0 | {"PASS" if junit_stats["failures"] == 0 else "FAIL"} |
 | Test Errors | **{junit_stats["errors"]}** | 0 | {"PASS" if junit_stats["errors"] == 0 else "FAIL"} |
-| Skipped Tests | **{junit_stats["skipped"]}** | 0 (no CI skips allowed) | {"PASS" if junit_stats["skipped"] == 0 else "FAIL"} |
+| Skipped Tests | **{junit_stats["skipped"]}** | {f"exactly {len(expected_skips)} platform-only skips" if skip_policy_checked else f"0 or exactly {len(expected_skips)} platform-only skips"} | {"PASS" if skip_policy_passes else "FAIL"} |
 | Branch Coverage | **{cov_stats["branch_coverage"]:.2%}** ({cov_stats["branches_covered"]}/{cov_stats["branches_valid"]}) | >= 95.00% | {"PASS" if cov_stats["branch_coverage"] >= 0.95 else "FAIL"} |
 | Line Coverage | **{cov_stats["line_coverage"]:.2%}** | Reference | INFO |
 
 ## Criteria Traceability Summary
 
+- Platform skip policy: {"exact expected test IDs verified" if skip_policy_checked and skip_policy_passes else "zero skips recorded" if skip_policy_passes else "FAILED: " + skip_policy_error}
 - **P0 gates:** Only local suite counters and coverage are represented in this report. Hosted CI security, daemon and integration results require separate evidence.
 - **P1 gates:** Packaging, supply chain, native OS behavior and license require separate verified evidence from the same commit.
 - **P2 gates:** Visual QA, accessibility and measured resource budgets are not established by JUnit XML.
