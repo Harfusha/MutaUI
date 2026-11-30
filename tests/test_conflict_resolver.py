@@ -782,6 +782,8 @@ def test_windows_atomic_replace_blocks_rename_based_writer_until_rename(monkeypa
 
     assert rename_blocked == [True]
     assert target.read_bytes() == b"after"
+
+
 @pytest.mark.skipif(os.name != "nt", reason="Windows destination share lock")
 def test_windows_atomic_replace_refuses_target_with_existing_writer(tmp_path):
     parent = tmp_path / "sync"
