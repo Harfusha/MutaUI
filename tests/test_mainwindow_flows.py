@@ -4998,11 +4998,24 @@ def test_full_snapshot_export_requires_privacy_confirmation(window, monkeypatch,
     monkeypatch.setattr(
         QFileDialog, "getSaveFileName", lambda *args: (str(target), "JSON (*.json)")
     )
-    monkeypatch.setattr(QMessageBox, "question", lambda *args: QMessageBox.StandardButton.No)
+    monkeypatch.setattr(diagnostics_controller_module, "active_language", lambda: "cs")
+    confirmations = []
+
+    def decline_confirmation(*args):
+        confirmations.append(args[1:3])
+        return QMessageBox.StandardButton.No
+
+    monkeypatch.setattr(QMessageBox, "question", decline_confirmation)
 
     window.export_snapshot()
 
     assert not target.exists()
+    assert confirmations == [
+        (
+            "Snímek obsahuje citlivé údaje",
+            "Tento úplný snímek může obsahovat místní cesty, SSH hostitele, uživatelská jména a názvy relací. Uložte jej nebo sdílejte pouze s důvěryhodnými osobami. Pokračovat?",
+        )
+    ]
 
     monkeypatch.setattr(QMessageBox, "question", lambda *args: QMessageBox.StandardButton.Yes)
     window.export_snapshot()
@@ -6112,6 +6125,29 @@ def test_support_bundle_routes_full_snapshot_using_previewed_payload(window, mon
 
     assert captured["snapshot_payload"]["binary"] == "C:/private/mutagen.exe"
     assert "C:/private/mutagen.exe" in captured["preview"]
+
+
+def test_full_snapshot_payload_marks_stale_session_state(window):
+    window.snapshot = SimpleNamespace(
+        daemon=False,
+        version="",
+        binary="",
+        error=None,
+        registration="unknown",
+        sync=[],
+        forward=[],
+        sessions_stale=True,
+        sync_status="stale",
+        forward_status="unavailable",
+    )
+
+    payload = window._full_snapshot_payload()
+
+    assert payload["freshness"] == {
+        "sessions_stale": True,
+        "sync_status": "stale",
+        "forward_status": "unavailable",
+    }
 
 
 def test_support_bundle_routes_local_self_check(window, monkeypatch):

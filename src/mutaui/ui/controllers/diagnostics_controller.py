@@ -721,6 +721,11 @@ class DiagnosticsMixin:
             "binary": self.snapshot.binary,
             "error": self.snapshot.error,
             "registration": self.snapshot.registration,
+            "freshness": {
+                "sessions_stale": self.snapshot.sessions_stale,
+                "sync_status": self.snapshot.sync_status,
+                "forward_status": self.snapshot.forward_status,
+            },
             "sync": self.snapshot.sync,
             "forward": self.snapshot.forward,
         }
