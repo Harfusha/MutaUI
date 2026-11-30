@@ -14,7 +14,11 @@ from scripts.ci.install_actionlint import (
     extract_verified_actionlint,
     verify_sha256,
 )
-from scripts.ci.run_tests import run_tests, validate_branch_coverage
+from scripts.ci.run_tests import (
+    platform_branch_coverage_minimum,
+    run_tests,
+    validate_branch_coverage,
+)
 from scripts.ci.validate_junit import parse_and_validate_junit, platform_skips
 
 
@@ -175,6 +179,12 @@ def test_validate_branch_coverage_threshold(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError, match="below the required threshold"):
         validate_branch_coverage(fail_file, min_rate=0.95)
+
+
+def test_platform_branch_coverage_accounts_for_windows_only_race_tests() -> None:
+    assert platform_branch_coverage_minimum("win32") == 0.95
+    assert platform_branch_coverage_minimum("linux") == 0.948
+    assert platform_branch_coverage_minimum("darwin") == 0.948
 
 
 def test_actionlint_checksum_verification_success_and_tampered_fail(tmp_path: Path) -> None:
