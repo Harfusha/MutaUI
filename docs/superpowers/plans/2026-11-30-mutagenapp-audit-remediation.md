@@ -50,13 +50,13 @@
 - [x] Run focused regression groups, Ruff, formatting, strict mypy, docs/workflow checks, then full locally supported pytest.
 - [x] Review diff for data loss, session termination ordering, and misleading success claims.
 - [x] Record exact local receipts; mark hosted CI, live Mutagen, and physical platform checks unverified when unavailable.
-- [ ] Update the active Hub task and the prior 2026-11-29 plan receipt so completed claims match current evidence.
+- [x] Update the active Hub task and the prior 2026-11-29 plan receipt so completed claims match current evidence.
 
 ## Local verification receipt
 
 - Windows runner: `1958 passed, 2 skipped, 1 warning`; total coverage `97.04%`, branch coverage `4441/4674 = 95.01%`; all local CI gates passed. The two skips are the POSIX-only mode test and the intentionally gated live manual-conflict test.
 - Static checks: Ruff, format, mypy (116 files), settings reference, Markdown, strict MkDocs, source checks all passed.
 - Security audit: 255 files scanned, 119 skipped, 0 findings.
-- Secret baseline: 17 existing finding identities preserved; no added or removed finding.
+- Secret baseline: 17 existing finding identities preserved; no added or removed finding; one reviewed checksum line number refreshed after the test insertion.
 - Manual conflict writes remain disabled on all platforms. No documented compare-and-recover primitive proved safe against a racing writer; this avoids overwriting user data but leaves the UI feature unavailable.
-- Hosted CI #139 on `708f77fe70d3c6dbd7ef17a1d17dc64c47da5da4`: Windows checks passed; Linux ran 1,957 tests with 4 exact platform skips but failed the old universal 95% branch threshold at 94.87% (4,434/4,674), because three Windows-only race tests do not execute there. The POSIX threshold is now explicitly 94.8%; a new exact-SHA hosted run is pending. Live Mutagen daemon convergence and macOS/Linux native GUI checks remain unverified.
+- Hosted CI #139 on `708f77fe70d3c6dbd7ef17a1d17dc64c47da5da4`: Windows checks passed; Linux ran 1,957 tests with 4 exact platform skips but failed the old universal 95% branch threshold at 94.87% (4,434/4,674), because three Windows-only race tests do not execute there. CI #140 then exposed a stale reviewed-checksum line number after the added threshold test; secret scanning requested that line-only baseline refresh. The threshold and baseline are now corrected; the next exact-SHA hosted run is pending. Live Mutagen daemon convergence and macOS/Linux native GUI checks remain unverified.

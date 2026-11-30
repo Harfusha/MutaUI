@@ -166,12 +166,12 @@
         "macOS docs agree; legacy settings behavior follows the current migration-only policy.",
         "Each finding has fresh focused regression evidence; full required suite and static CI checks reported with limitations."
       ],
-      "blocker": "Hosted CI on resulting candidate SHA awaits push and completion; manual conflict resolution remains intentionally disabled because current OS paths cannot preserve a concurrent destination edit with a proven contract.",
+      "blocker": "Hosted CI run #140 on exact candidate 1aad0aa1d787cf2c27bce715e08f53a94abea0d2 is queued; must finish before completion. Manual conflict writing remains globally disabled until concurrent destination edits can be preserved safely.",
       "clarifications": [],
       "depends_on": [],
       "description": "Reopen the completed repository-audit task for the newly supplied audit against exact master 799ff1d46f8a6e2127fe34582de05daf9cc5815c. Reconcile and fix all 12 source-level findings, documentation/legacy items, and three CI failures; add focused regression tests and bounded validation. Preserve unrelated acceptance gates and do not claim external runtime evidence.",
       "kind": "code",
-      "next_action": "Local Windows runner, static checks, and security audit pass. Commit and push candidate, then verify hosted CI on exact SHA. Manual conflict writes remain fail-closed pending a proven compare-and-recover contract.",
+      "next_action": "Wait for Checks #140 on exact SHA 1aad0aa1d787cf2c27bce715e08f53a94abea0d2. Windows full suite/package passed on prior candidate; prior Linux run exposed the platform-only branch threshold gap, now fixed to explicit Windows 95% / POSIX 94.8% with regression test. If #140 passes, attach fresh receipt and close this task; preserve the manual-write safety gate and external platform limits.",
       "title": "Repo audit and complete acceptance crosswalk",
       "work_status": "in_progress"
     },
