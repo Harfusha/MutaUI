@@ -683,7 +683,9 @@ def test_create_postcheck_refuses_ambiguous_new_session_ids():
 
 
 def test_registration_platform():
-    if sys.platform != "win32":
+    if sys.platform == "darwin":
+        assert read_registration("")[0] == "unregistered"
+    elif sys.platform != "win32":
         assert read_registration("")[0] == "unsupported"
 
 
