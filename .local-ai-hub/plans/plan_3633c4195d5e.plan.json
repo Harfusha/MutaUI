@@ -45,12 +45,12 @@
         "File-manager integration passes in Nautilus, Dolphin, and Nemo across the supported distro matrix.",
         "Every additional declared Linux distribution outside Ubuntu has a clean-user smoke; unsupported distributions are explicitly excluded."
       ],
-      "blocker": "CI #152 passed on exact tested master SHA 5eeab6610eac2f9e6cc815841bf2d9473f8bf57d: Ubuntu 24.04 suite, Linux AppImage/DEB build, package verification, and OpenSSH host-key acceptance passed. Fedora 40/Arch and file-manager smoke receipts remain historical v9.3.0 evidence, not the current candidate. Exact-candidate Fedora install/run/uninstall, data retention, and supported Nautilus/Dolphin/Nemo combinations remain unverified.",
+      "blocker": "Current master SHA b0b5e51b4b9e20630224ca667d97affd31eb9857 passed GitHub push run #155 (run 46409635966). Fedora 45 WSL smoke on that SHA passed 45 file-manager integration tests, packaged self-test, AppImage self-test, unprivileged per-user AppImage install/run/removal with user-data retention, Nautilus and Nemo hook invocation, and Dolphin KService parsing/generated-command launch. This is WSLg, not physical Fedora. Fedora DEB was built but not natively installed; DEB install on Fedora is not verified. Visual context-menu selection was unavailable because host UI automation returned GetCursorPos access denied. Full target-distro, supported manager matrix, and physical desktop acceptance remain open.",
       "clarifications": [],
       "depends_on": [],
       "description": "Clean-user release acceptance AppImage/DEB v Ubuntu a cílové Fedoře; doplnit podporované distribuce mimo Ubuntu podle PR-034/E14, bez obecného tvrzení 'Linux'.",
       "kind": "code",
-      "next_action": "Keep this gate in progress. Verify the declared Fedora target and each supported file-manager combination on the exact candidate SHA; use the capability matrix to identify any additional declared distro. Do not treat Ubuntu CI or historical v9.3.0 smokes as current Fedora evidence.",
+      "next_action": "Keep this gate in progress. Obtain native acceptance on the declared Fedora target and clarify the Fedora package-format criterion; verify AppImage plus the appropriate native package installation, data retention/removal, and visible Nautilus/Dolphin/Nemo menu selection on each supported distro. Record Fedora 45 WSL as supplementary current-SHA evidence only.",
       "title": "Linux installed-user and distro acceptance",
       "work_status": "in_progress"
     },
@@ -78,12 +78,12 @@
         "Network fault/latency matrix doložena pro každou cílovou platformu a přesný candidate SHA.",
         "Destructive live conflict tests remain disabled; no real user session/files mutated."
       ],
-      "blocker": "CI #152 passed on exact tested master SHA 5eeab6610eac2f9e6cc815841bf2d9473f8bf57d: Windows isolated Mutagen integration and Ubuntu real OpenSSH host-key acceptance passed; Windows OpenSSH host-key case was skipped. Still missing operator-owned external SSH endpoints, macOS/cross-platform fault and latency matrix, installed-user hook-consent/package evidence, and live remote containment checks.",
+      "blocker": "Current master SHA b0b5e51b4b9e20630224ca667d97affd31eb9857 passed GitHub push run #155 (run 46409635966), including current Linux tests and real OpenSSH host-key acceptance. Fedora 45 WSL supplementary smoke on this SHA installed and invoked test-user Nautilus/Nemo hooks and launched the Dolphin generated command after KService parsing. Exact hook consent refusal/changed-target recovery, real isolated Mutagen sessions, live forwarding/socket cases, operator-controlled SSH/SFTP endpoints, native macOS and cross-platform fault/latency/remote-containment matrix remain unverified. WSLg does not establish physical Fedora desktop behavior.",
       "clarifications": [],
       "depends_on": [],
       "description": "Uzavřít G2/G3/AC live matrix s kandidátním SHA: reálný Mutagen, forward/socket, network fault/reconnect, SSH host-key, remote inspection containment, SFTP latency. Nový lokální důkaz: Windows + Mutagen 0.18.1, izolovaný project hook se odmítne bez shell consentu; při explicitním shell consentu proběhne hook, sync i terminate. Zbývající kandidátní CI/cross-platform síťová matice stále otevřená. Pouze izolované test sessions; nikdy netestovat destruktivní zásahy na uživatelských datech.",
       "kind": "code",
-      "next_action": "Keep blocked pending isolated operator-controlled SSH/SFTP endpoints and a native macOS validation environment. Run only isolated test sessions, verify project-hook consent and failure recovery, and do not mutate user sessions or external files.",
+      "next_action": "Keep blocked pending isolated operator-controlled SSH/SFTP endpoints and a native macOS validation environment. Verify consent refusal/changed-target behavior and failure recovery in isolated sessions; complete the target-platform fault, latency, forwarding/socket, and remote-containment matrix without mutating user sessions or external files. Treat current hosted Linux and Fedora 45 WSL hook launches as partial evidence only.",
       "title": "Live Mutagen, SSH/SFTP and project-hook acceptance",
       "work_status": "blocked"
     },
@@ -126,12 +126,12 @@
         "PR-034/E14: file-manager integration ověřena na podporovaných Linux distribucích mimo Ubuntu; podporované distro matrix aktualizována.",
         "8-hour soak na reálném kandidátu bez nevysvětleného pádu, orphan procesu nebo ztráty dat."
       ],
-      "blocker": "This host has no NVDA executable/running process. Display inventory reports virtual display adapters plus one 3840x2160 120 Hz adapter; physical multi-monitor identity/drag and scaled UI were not verified. Native macOS/Linux assistive technology, independent users, reference-hardware trials, sleep/wake and long-duration soak remain unavailable.",
+      "blocker": "Host has no NVDA executable/running process. Display inventory reports virtual display adapters plus one 3840x2160 120 Hz adapter; physical multi-monitor identity/drag and scaled UI were not verified. Current-SHA Fedora 45 WSL smoke supplies supplementary Linux evidence only, not physical Fedora or external-hardware acceptance. Native macOS/Linux assistive technology, independent users, reference-hardware trials, sleep/wake and long-duration soak remain unavailable.",
       "clarifications": [],
       "depends_on": [],
       "description": "Externí acceptance z G0/G1/G4 a AC/E/PR matic: assistive technology, usability, reference hardware, power/lifecycle, Linux desktop coverage and soak.",
       "kind": "code",
-      "next_action": "Keep physical acceptance open. Still required: NVDA/VoiceOver/Orca in EN/CS, physical 125/150/200% scaling and mixed-monitor drag, sleep/wake/network interruption, independent usability, reference-hardware SSD/performance and 8/24/72-hour soak. Current Windows full suite, offscreen UI matrix and Linux container package smokes remain synthetic/hosted evidence only.",
+      "next_action": "Keep physical acceptance open. Still required: NVDA/VoiceOver/Orca in EN/CS, physical 125/150/200% scaling and mixed-monitor drag, sleep/wake/network interruption, independent usability, reference-hardware SSD/performance and 8/24/72-hour soak. Fedora 45 WSL package and hook smokes are supplementary, not physical evidence.",
       "title": "Physical UX, accessibility and reference-hardware acceptance",
       "work_status": "blocked"
     },
@@ -167,14 +167,14 @@
         "macOS docs agree; legacy settings behavior follows the current migration-only policy.",
         "Each finding has fresh focused regression evidence; full required suite and static CI checks reported with limitations."
       ],
-      "blocker": "Repository audit fixes and regression gates are complete. A source-level Support Bundle privacy pass found no actionable issue in safe-report path filtering, preview/consent, opt-in logs, or cancel handling. The plan's separate independent privacy review is still unverified because the live local_ai_task schema rejected second_opinion and native subagent delegation is out of scope.",
+      "blocker": "Repository audit fixes and regression gates are complete. A source-level Support Bundle privacy pass found no actionable issue in safe-report path filtering, preview/consent, opt-in logs, or cancel handling. The required independent privacy review remains unverified: local_ai_task second_opinion timed out after 300 seconds, and native subagent delegation is outside this task's permitted workflow.",
       "clarifications": [],
       "depends_on": [],
       "description": "Dokončit repo audit z původního master 799ff1d a všechna repo-level doplnění; oddělené platformní a release brány zůstávají u vlastních úloh.",
       "kind": "code",
       "next_action": "Obtain an independent source review of Support Bundle safe-report exclusions, full-snapshot preview/consent, log bounds/toggles, cancellation, and local-only export. Do not use live user data or claim the independent sign-off from this primary-agent pass.",
       "title": "Repo audit and complete acceptance crosswalk",
-      "work_status": "in_progress"
+      "work_status": "blocked"
     },
     "task_f3_windows_acceptance": {
       "acceptance_criteria": [
