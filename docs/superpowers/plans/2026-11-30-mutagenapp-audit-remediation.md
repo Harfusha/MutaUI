@@ -67,3 +67,4 @@
 - Pin Linux CI and release package-build matrix to Ubuntu 24.04; align audit, DEB dependency, and docs to GLIBC 2.39; add floor and workflow regression coverage.
 - Local follow-up: 32 focused packaging/acceptance tests passed; static checks passed (Ruff, format, mypy, settings reference, Markdown, strict MkDocs, source checks); `git diff --check` passed.
 - New exact-candidate hosted CI remains pending. Manual conflict writes remain disabled; external, native desktop, and release acceptance remain separate gates.
+- CI #143 on `36ebca4ae0c456d927f95440c73d02077ea263e3` confirmed the Ubuntu 24.04 package audit path, but both OS test jobs stopped on a stale runner-matrix assertion in `tests/test_ci_release_separation.py`. Updated the assertion; 37 focused tests now pass. Push this correction and require a fresh exact-SHA CI run.

@@ -166,12 +166,12 @@
         "macOS docs agree; legacy settings behavior follows the current migration-only policy.",
         "Each finding has fresh focused regression evidence; full required suite and static CI checks reported with limitations."
       ],
-      "blocker": "Hosted CI #142 passed Windows checks and Linux test/report/package build, but Ubuntu 26.04 native-library audit failed: GLIBC 2.39–2.43 exceeded floor 2.38. Linux CI and release build are now pinned to Ubuntu 24.04; audit/DEB/docs aligned to GLIBC 2.39. Local 32 focused tests and all static checks pass; exact candidate CI is still pending. Manual conflict writes remain disabled until safe concurrent-write recovery is proven.",
+      "blocker": "Hosted CI #142 exposed Ubuntu 26.04 GLIBC 2.43 dependencies; fixed by pinning Linux package CI/release to Ubuntu 24.04 and aligning audit/DEB/docs floor to 2.39. Run #143 on 36ebca4 confirmed both platforms stop on one stale runner-matrix assertion, now updated. Local 37 focused tests pass; exact candidate CI is pending.",
       "clarifications": [],
       "depends_on": [],
       "description": "Reopen the completed repository-audit task for the newly supplied audit against exact master 799ff1d46f8a6e2127fe34582de05daf9cc5815c. Reconcile and fix all 12 source-level findings, documentation/legacy items, and three CI failures; add focused regression tests and bounded validation. Preserve unrelated acceptance gates and do not claim external runtime evidence.",
       "kind": "code",
-      "next_action": "Commit and push the pinned Ubuntu 24.04 / GLIBC 2.39 follow-up plus exact hosted #142 evidence. Verify full Windows/Linux checks and package audit on the pushed SHA; update this blocker with exact results. Do not run release workflow or tag. Preserve manual-conflict and physical-platform limits.",
+      "next_action": "Commit/push the updated CI runner matrix assertion and record #143 in the remediation plan. Verify fresh full Windows/Ubuntu 24.04 CI through native library/package audit on exact SHA. Do not run release workflow or tag; keep manual-conflict and external physical acceptance limits.",
       "title": "Repo audit and complete acceptance crosswalk",
       "work_status": "in_progress"
     },

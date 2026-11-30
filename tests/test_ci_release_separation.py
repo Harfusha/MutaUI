@@ -20,7 +20,7 @@ def test_pull_request_workflow_does_not_request_release_secrets() -> None:
 def test_only_release_schedules_the_macos_runners() -> None:
     ci = Path(".github/workflows/ci.yml").read_text(encoding="utf-8")
     release = Path(".github/workflows/release.yml").read_text(encoding="utf-8")
-    assert "os: [windows-latest, ubuntu-latest]" in ci
+    assert "os: [windows-latest, ubuntu-24.04]" in ci
     assert "macos-15" not in ci
     assert "macos-15-intel" not in ci
     assert "macos-15" in release
