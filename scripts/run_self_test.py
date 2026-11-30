@@ -10,7 +10,7 @@ import tempfile
 import time
 from pathlib import Path
 
-SUCCESS_MARKER = "OK: UI pages and server groups rendered."
+SUCCESS_MARKER = "OK: UI pages, server groups, and project hook consent verified."
 
 
 def _log_path() -> Path:

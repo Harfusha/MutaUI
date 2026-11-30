@@ -218,6 +218,10 @@ def main() -> int:
                 assert window.server_forward_table.rowCount() == len(
                     window.server_targets("forward", "server")
                 )
+            result_path.write_text("Testing packaged project hook consent.\n", encoding="utf-8")
+            from mutaui.services.packaged_project_acceptance import run_project_hook_acceptance
+
+            run_project_hook_acceptance()
             exit_code = 0
         except Exception:
             result_path.write_text(_traceback.format_exc(), encoding="utf-8")
@@ -247,7 +251,8 @@ def main() -> int:
         if exit_code == 0:
             suffix = " Settings recovery and file-backed history reopened." if history_path else ""
             result_path.write_text(
-                f"OK: UI pages and server groups rendered.{suffix}\n", encoding="utf-8"
+                f"OK: UI pages, server groups, and project hook consent verified.{suffix}\n",
+                encoding="utf-8",
             )
         # The windowed PyInstaller bootloader can retain worker threads after
         # the test window closes; explicit process status is the CI contract.

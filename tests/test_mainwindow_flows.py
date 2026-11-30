@@ -6699,7 +6699,7 @@ def test_main_version_prints_without_initializing_qt(monkeypatch, capsys):
 @pytest.mark.parametrize(
     ("window_fails", "expected_code", "expected_log", "with_env"),
     [
-        (False, 0, "OK: UI pages and server groups rendered.", False),
+        (False, 0, "OK: UI pages, server groups, and project hook consent verified.", False),
         (True, 1, "self-test window failed", False),
         (False, 0, "Settings recovery and file-backed history reopened.", True),
     ],
