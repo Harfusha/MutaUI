@@ -35,7 +35,7 @@
       "depends_on": [],
       "description": "Refresh F3 checkpoint only from current source, GitHub run attempt, exact SHA and owner gate evidence. Mark stale release/acceptance snapshots and old implementation checklists clearly as historical without deleting audit evidence.",
       "kind": "code",
-      "next_action": "Checks #98 passed all five jobs on master 56980c50795a4a60a77074e74fcd53a0fef547e1. Local follow-up fixes hidden or stale session targets, keyboard navigation, accessibility and theme, crash-recovery verification and missing Linux libGL dependency. Windows 1,624 passed with 95.32% branch coverage on the working copy. Static gates passed. Preserve external acceptance and defer signed release.",
+      "next_action": "Refreshed checkpoint: local master is 2eba1165e81fe686084cd75dbcefa2be764b637f, clean before this Windows CI change, and origin/master matched. CI #150 passed all three jobs on exact 2eba116. The v9.5.0 published release is accepted separately; master remains post-tag. The new installer smoke must receive an exact-SHA hosted CI receipt. External Linux desktop, macOS/network, incident, accessibility, reference-hardware, user-trial, and soak gates remain open.",
       "title": "Reconcile current F3 checkpoint and label historical snapshots",
       "work_status": "completed"
     },
@@ -45,12 +45,12 @@
         "File-manager integration passes in Nautilus, Dolphin, and Nemo across the supported distro matrix.",
         "Every additional declared Linux distribution outside Ubuntu has a clean-user smoke; unsupported distributions are explicitly excluded."
       ],
-      "blocker": "CI #149 on exact SHA 8f61dfddd0523d3e9ae04661c6d242bedba7cd36 passed Ubuntu 24.04 tests, Linux AppImage/DEB build and verification, SBOM and checksums. Fedora clean-user install/uninstall/data retention and Nautilus/Dolphin/Nemo matrix remain unverified on the exact candidate. Physical desktop/accessibility/soak are separate.",
+      "blocker": "Current master 2eba1165e81fe686084cd75dbcefa2be764b637f CI #150 passed Ubuntu 24.04 tests and Linux AppImage/DEB build plus verification. Fedora 40/Arch and file-manager smoke receipts in the repository are historical v9.3.0 evidence, not the current candidate. Exact-candidate Fedora install/run/uninstall, data retention, and supported Nautilus/Dolphin/Nemo combinations remain unverified.",
       "clarifications": [],
       "depends_on": [],
       "description": "Clean-user release acceptance AppImage/DEB v Ubuntu a cílové Fedoře; doplnit podporované distribuce mimo Ubuntu podle PR-034/E14, bez obecného tvrzení 'Linux'.",
       "kind": "code",
-      "next_action": "Run fresh install/run/uninstall and data-retention checks on the declared Fedora target and supported Nautilus, Dolphin and Nemo combinations using the exact candidate; perform clean-user smokes for each additional declared distro. Keep Linux acceptance in progress until those receipts exist.",
+      "next_action": "Keep this gate in progress. Verify the declared Fedora target and each supported file-manager combination on the exact candidate SHA; use the capability matrix to identify any additional declared distro. Do not treat Ubuntu CI or historical v9.3.0 smokes as current Fedora evidence.",
       "title": "Linux installed-user and distro acceptance",
       "work_status": "in_progress"
     },
@@ -78,12 +78,12 @@
         "Network fault/latency matrix doložena pro každou cílovou platformu a přesný candidate SHA.",
         "Destructive live conflict tests remain disabled; no real user session/files mutated."
       ],
-      "blocker": "CI #149 passed on exact SHA 8f61dfddd0523d3e9ae04661c6d242bedba7cd36; Windows ran the isolated Mutagen integration suite and Ubuntu's real OpenSSH host-key acceptance step passed. Windows OpenSSH host-key step was skipped. Still missing operator-owned external SSH endpoints, macOS and cross-platform fault/latency matrix, installed-user hook consent and packaged-runtime acceptance. Destructive tests remain disabled.",
+      "blocker": "CI #150 passed on exact master SHA 2eba1165e81fe686084cd75dbcefa2be764b637f: Windows isolated Mutagen integration and Ubuntu real OpenSSH host-key acceptance passed; Windows OpenSSH host-key case was skipped. Still missing operator-owned external SSH endpoints, macOS/cross-platform fault and latency matrix, installed-user hook-consent/package evidence, and live remote containment checks.",
       "clarifications": [],
       "depends_on": [],
       "description": "Uzavřít G2/G3/AC live matrix s kandidátním SHA: reálný Mutagen, forward/socket, network fault/reconnect, SSH host-key, remote inspection containment, SFTP latency. Nový lokální důkaz: Windows + Mutagen 0.18.1, izolovaný project hook se odmítne bez shell consentu; při explicitním shell consentu proběhne hook, sync i terminate. Zbývající kandidátní CI/cross-platform síťová matice stále otevřená. Pouze izolované test sessions; nikdy netestovat destruktivní zásahy na uživatelských datech.",
       "kind": "code",
-      "next_action": "Obstarat izolované externí SSH test endpointy a nativní macOS runner; doplnit platformní network fault/latency a instalovaný project-hook consent/runtime evidence pro přesný SHA. Zatím nepouštět destruktivní testy na uživatelských sessions.",
+      "next_action": "Keep blocked pending isolated operator-controlled SSH/SFTP endpoints and a native macOS validation environment. Run only isolated test sessions, verify project-hook consent and failure recovery, and do not mutate user sessions or external files.",
       "title": "Live Mutagen, SSH/SFTP and project-hook acceptance",
       "work_status": "blocked"
     },
@@ -104,17 +104,18 @@
     },
     "task_f3_owner_license_secrets": {
       "acceptance_criteria": [
-        "Public distribution remains deferred until owner/legal approves LGPL source delivery/offer, relinking or replaceable libraries, Windows one-file installation information, and notices.",
-        "Current functional build and CI artifacts remain unsigned; no signing or notarization credentials are required or configured."
+        "NOTICE.md records: LGPL distribution review: APPROVED (Approved by repository owner on 2026-11-20).",
+        "The v9.5.0 exact-tag release security gate passes and release assets include NOTICE.md and LGPL license texts.",
+        "Distribution remains unsigned; signing and notarization secrets are not required or configured."
       ],
-      "blocker": "Public-distribution LGPL approval remains deferred; it does not block the requested unsigned functional build and local CI validation.",
+      "blocker": null,
       "clarifications": [],
       "depends_on": [],
-      "description": "Before future public distribution, owner/legal must approve LGPL obligations for the PySide/Qt and Paramiko packages. No signing, notarization, or signing secrets are part of this task.",
+      "description": "Record the repository owner approval for LGPL obligations and notices for the unsigned public distribution.",
       "kind": "code",
-      "next_action": "User selected a functional application and CI, with no signing, notarization, or public-release work. Defer LGPL distribution review until public distribution is requested. Do not configure signing secrets.",
-      "title": "Future public-distribution legal review (deferred)",
-      "work_status": "blocked"
+      "next_action": "Owner approval is recorded in NOTICE.md and the v9.5.0 release legal gate passed. Reopen only if distribution terms or included LGPL dependencies change; signing and notarization remain out of scope.",
+      "title": "LGPL owner approval for unsigned public distribution",
+      "work_status": "completed"
     },
     "task_f3_physical_acceptance": {
       "acceptance_criteria": [
@@ -136,19 +137,19 @@
     },
     "task_f3_release_acceptance": {
       "acceptance_criteria": [
-        "Version 9.4.0 is consistent across application source, package metadata, and tag.",
-        "Windows/Linux release checks and package acceptance pass on the exact release commit; macOS configuration is reviewed statically and no macOS runner is scheduled.",
-        "Unsigned Windows/Linux assets, Linux CycloneDX SBOM, checksums, and release notes match the exact tag; no signatures, notarization, provenance, or attestations are produced.",
-        "Public distribution license notices and LGPL obligations remain present and the repository's recorded owner approval is retained."
+        "The v9.5.0 tag resolves to commit 40ef72a64e4a597eca82605e8abe6bbe2e484be5, and application/package version metadata is 9.5.0.",
+        "Exact-tag checks #46200198499 and verified cross-platform release workflow #46200741618 completed successfully on the tag commit.",
+        "Windows installer and package, Linux AppImage and DEB, license files, SBOMs, and workflow-generated checksums were produced by the exact-tag release workflow.",
+        "Release remains unsigned; no macOS runtime, signing, notarization, or provenance claims are made."
       ],
-      "blocker": "Exact master SHA 8f61dfddd0523d3e9ae04661c6d242bedba7cd36 has green CI #149, including Windows and Ubuntu checks and Linux package artifacts. No exact release tag/assets/release notes have been created or verified; public-distribution LGPL owner/legal approval is deferred. Signing/notarization remain excluded.",
+      "blocker": null,
       "clarifications": [],
       "depends_on": [],
-      "description": "Prepare and publish the next minor release with unsigned Windows and Linux assets. Run current candidate CI on Windows/Linux only; macOS is static-only per user. No signing, notarization, or signed provenance.",
+      "description": "Record acceptance of the latest already-published unsigned Windows/Linux release. This does not authorize publishing current master.",
       "kind": "code",
-      "next_action": "Keep release open. For a separately requested release, first verify the version/tag and owner/legal approval, then produce and verify unsigned assets, SBOM, checksums and release notes against that exact tag. Do not publish from this audit task.",
-      "title": "Unsigned v9.4.0 minor release",
-      "work_status": "in_progress"
+      "next_action": "The existing v9.5.0 release acceptance is complete. Current master 2eba1165e81fe686084cd75dbcefa2be764b637f is post-tag and remains untagged; this audit does not publish or tag it. A future release needs a separate explicit request and fresh exact-tag receipts.",
+      "title": "Unsigned v9.5.0 release acceptance (published)",
+      "work_status": "completed"
     },
     "task_f3_repo_scope": {
       "acceptance_criteria": [
@@ -166,28 +167,31 @@
         "macOS docs agree; legacy settings behavior follows the current migration-only policy.",
         "Each finding has fresh focused regression evidence; full required suite and static CI checks reported with limitations."
       ],
-      "blocker": null,
+      "blocker": "Repository audit fixes and regression gates are complete. A source-level Support Bundle privacy pass found no actionable issue in safe-report path filtering, preview/consent, opt-in logs, or cancel handling. The plan's separate independent privacy review is still unverified because the live local_ai_task schema rejected second_opinion and native subagent delegation is out of scope.",
       "clarifications": [],
       "depends_on": [],
       "description": "Dokončit repo audit z původního master 799ff1d a všechna repo-level doplnění; oddělené platformní a release brány zůstávají u vlastních úloh.",
       "kind": "code",
-      "next_action": "Repo audit hotov na 8f61dfddd0523d3e9ae04661c6d242bedba7cd36. CI #149 uspělo pro Windows (1 967 passed, 1 unrelated skip), Ubuntu 24.04 (1 962 passed, 7 platform skips) a dependency/workflow/YAML/secret job; oba platformní test reporty jsou SHA-bound. Lokální cílené testy a statické kontroly prošly. POSIX ruční náhrada zůstává bezpečně vypnutá; distro/file-manager matrix, nativní instalátory, cross-platform host/network faults, fyzická UX/accessibility/soak a přesný release zůstávají oddělenými otevřenými branami.",
+      "next_action": "Obtain an independent source review of Support Bundle safe-report exclusions, full-snapshot preview/consent, log bounds/toggles, cancellation, and local-only export. Do not use live user data or claim the independent sign-off from this primary-agent pass.",
       "title": "Repo audit and complete acceptance crosswalk",
-      "work_status": "completed"
+      "work_status": "in_progress"
     },
     "task_f3_windows_acceptance": {
       "acceptance_criteria": [
-        "Unsigned Windows app and installer build, fresh install, and upgrade from a genuine previous stable release pass in an isolated Windows environment.",
-        "User data/migration retained correctly; rollback works; uninstall follows documented data choice."
+        "Unsigned current-candidate Windows installer builds from the tested checkout in GitHub-hosted Windows CI.",
+        "A genuine prior stable installer is selected and its release metadata SHA-256 is checked when available.",
+        "Install prior release, upgrade to candidate, self-test both, and verify pre-existing profile marker survives.",
+        "Uninstall candidate, verify profile marker remains, reinstall prior release as rollback, and self-test it.",
+        "No installer is run on the user's host and no signing is performed."
       ],
-      "blocker": "Signing is excluded by the user. Native installer acceptance remains unverified: Inno Setup compiler and Windows Sandbox are absent, Docker Engine is Linux-only, and this host has no configured Windows VM.",
+      "blocker": "CI implementation and local workflow/test validation are complete, but exact-candidate Windows hosted execution has not run yet.",
       "clarifications": [],
       "depends_on": [],
-      "description": "Build and test the unsigned Windows app and installer, including clean install/upgrade from a genuine previous release, user-data retention, rollback, and documented uninstall behavior.",
+      "description": "Validate the current candidate installer in an isolated Windows CI runner against an authenticated previous stable release, including preservation of user data through upgrade, uninstall, and rollback.",
       "kind": "code",
-      "next_action": "Do not sign. Resume unsigned installer build/install/upgrade only in an isolated Windows runner; do not run the old installer on the user's host.",
-      "title": "Windows unsigned install, upgrade, and rollback",
-      "work_status": "blocked"
+      "next_action": "Commit and push the CI acceptance change under the user's prior commit/push authorization; require the exact-SHA Windows job to pass and inspect its installer step before closing this task.",
+      "title": "Windows unsigned install, upgrade, rollback and uninstall",
+      "work_status": "in_progress"
     }
   },
   "title": "MutaUI — Consolidated Completion and Release Acceptance"

@@ -17,6 +17,17 @@ def test_pull_request_workflow_does_not_request_release_secrets() -> None:
     assert "refs/tags/" not in workflow
 
 
+def test_pull_request_ci_exercises_windows_installer_rollback() -> None:
+    workflow = Path(".github/workflows/ci.yml").read_text(encoding="utf-8")
+    assert "Build Windows installer acceptance candidate" in workflow
+    assert "Select genuine previous Windows installer" in workflow
+    assert "Verify Windows install, upgrade, rollback and uninstall" in workflow
+    assert "Rollback installer run failed" in workflow
+    assert "Get-FileHash -Algorithm SHA256" in workflow
+    assert "Installed candidate version mismatch" in workflow
+    assert "Rollback version mismatch" in workflow
+
+
 def test_only_release_schedules_the_macos_runners() -> None:
     ci = Path(".github/workflows/ci.yml").read_text(encoding="utf-8")
     release = Path(".github/workflows/release.yml").read_text(encoding="utf-8")
