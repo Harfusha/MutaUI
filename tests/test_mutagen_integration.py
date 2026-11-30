@@ -1252,7 +1252,7 @@ def test_native_project_start_and_terminate_against_isolated_mutagen(
 @pytest.mark.skipif(not _mutagen_binary(), reason="Mutagen CLI is not installed")
 @pytest.mark.skipif(
     not MANUAL_RESOLUTION_ENABLED,
-    reason="Manual conflict resolution remains gated until destination races are recoverable",
+    reason="Race-safe manual conflict replacement is available only on Windows",
 )
 def test_real_native_conflict_resolution_flushes_and_verifies_exact_session(
     tmp_path, monkeypatch, short_daemon_data_dir

@@ -166,14 +166,14 @@
         "macOS docs agree; legacy settings behavior follows the current migration-only policy.",
         "Each finding has fresh focused regression evidence; full required suite and static CI checks reported with limitations."
       ],
-      "blocker": null,
+      "blocker": "Windows local-filesystem write races are guarded by a no-write-sharing target handle and FileRenameInfoEx POSIX replacement; focused Windows tests pass. POSIX remains disabled pending a conditional replace/recovery proof. Hosted CI and separate external acceptance gates remain open.",
       "clarifications": [],
       "depends_on": [],
       "description": "Reopen the completed repository-audit task for the newly supplied audit against exact master 799ff1d46f8a6e2127fe34582de05daf9cc5815c. Reconcile and fix all 12 source-level findings, documentation/legacy items, and three CI failures; add focused regression tests and bounded validation. Preserve unrelated acceptance gates and do not claim external runtime evidence.",
       "kind": "code",
-      "next_action": "Verified on exact candidate 56574f1b154aa4bfa27be75db29353bfb3e70948: hosted CI #144 all three jobs passed. Windows 1,962 passed / 2 skipped / 95.01% branch coverage; Ubuntu 24.04 1,961 passed / 4 skipped / 94.87%. Linux package GLIBC audit, AppImage/DEB build and self-tests, OpenSSH acceptance passed; Windows package and crash-recovery checks passed; dependency/YAML/secret gates and local static/focused checks passed. Manual conflict writes intentionally remain fail-closed; external/physical acceptance and release gates remain separate; no release/tag.",
+      "next_action": "Run hosted CI for the candidate and review its exact commit-bound receipts. Keep POSIX, installer, Linux desktop, live cross-platform and physical acceptance gates separate until their own evidence exists.",
       "title": "Repo audit and complete acceptance crosswalk",
-      "work_status": "completed"
+      "work_status": "in_progress"
     },
     "task_f3_windows_acceptance": {
       "acceptance_criteria": [

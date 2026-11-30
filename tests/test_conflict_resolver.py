@@ -21,16 +21,16 @@ from mutaui.services.conflict_resolver import (
 
 @pytest.fixture(autouse=True)
 def enable_platform_independent_resolver_unit_tests(monkeypatch, request):
-    if request.node.name != "test_manual_resolution_stays_gated_without_compare_replace":
+    if request.node.name != "test_manual_resolution_gate_matches_safe_platform_support":
         monkeypatch.setattr(conflict_resolver, "MANUAL_RESOLUTION_ENABLED", True)
 
 
-def test_manual_resolution_stays_gated_without_compare_replace():
-    assert conflict_resolver.MANUAL_RESOLUTION_ENABLED is False
+def test_manual_resolution_gate_matches_safe_platform_support():
+    assert conflict_resolver.MANUAL_RESOLUTION_ENABLED is (os.name == "nt")
 
 
-@pytest.mark.skipif(os.name != "nt", reason="Windows destination sharing semantics")
-def test_windows_cannot_replace_target_while_its_no_delete_share_handle_is_open(tmp_path):
+@pytest.mark.skipif(os.name != "nt", reason="Windows POSIX rename semantics")
+def test_windows_posix_replace_keeps_existing_target_handles_valid(tmp_path):
     import ctypes
     from ctypes import wintypes
 
@@ -53,21 +53,27 @@ def test_windows_cannot_replace_target_while_its_no_delete_share_handle_is_open(
     temporary = tmp_path / "temporary.txt"
     target.write_bytes(b"current")
     temporary.write_bytes(b"replacement")
-    target_handle = create_file(str(target), 0x80000000, 0x0001, None, 3, 0x00200000, None)
+    target_handle = create_file(
+        str(target),
+        0x80000000 | 0x0080 | 0x00010000,
+        0x0001 | 0x0004,
+        None,
+        3,
+        0x00200000,
+        None,
+    )
     temporary_handle = create_file(str(temporary), 0x00010000, 0x0001, None, 3, 0x00200000, None)
     invalid = ctypes.c_void_p(-1).value
     assert target_handle != invalid and temporary_handle != invalid
 
     try:
-        with pytest.raises(OSError) as error:
-            conflict_resolver._windows_rename_file(
-                kernel32.SetFileInformationByHandle, temporary_handle, target
-            )
-        assert error.value.winerror in {5, 32}
+        conflict_resolver._windows_rename_file(
+            kernel32.SetFileInformationByHandle, temporary_handle, target
+        )
     finally:
         close_handle(target_handle)
         close_handle(temporary_handle)
-    assert target.read_bytes() == b"current"
+    assert target.read_bytes() == b"replacement"
 
 
 def _case(tmp_path):
@@ -707,6 +713,94 @@ def test_windows_atomic_replace_rechecks_target_after_temp_is_ready(monkeypatch,
         )
 
     assert target.read_bytes() == b"changed during temp preparation"
+    assert not tuple(parent.glob(".mutaui-conflict-*"))
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows destination share lock")
+def test_windows_atomic_replace_blocks_writers_until_rename(monkeypatch, tmp_path):
+    parent = tmp_path / "sync"
+    parent.mkdir()
+    target = parent / "file.txt"
+    target.write_bytes(b"before")
+    chain = conflict_resolver._windows_directory_identities(parent)
+    original_rename = conflict_resolver._windows_rename_file
+    writer_blocked = []
+
+    def race_writer_during_rename(set_info, handle, destination):
+        try:
+            target.write_bytes(b"concurrent user edit")
+        except OSError:
+            writer_blocked.append(True)
+        else:
+            writer_blocked.append(False)
+        return original_rename(set_info, handle, destination)
+
+    monkeypatch.setattr(conflict_resolver, "_windows_rename_file", race_writer_during_rename)
+    conflict_resolver._atomic_replace(
+        target,
+        b"after",
+        mode=0o600,
+        expected_existing_sha256=hashlib.sha256(b"before").hexdigest(),
+        expected_parent_identity=chain[-1],
+        expected_parent_chain=chain,
+    )
+
+    assert writer_blocked == [True]
+    assert target.read_bytes() == b"after"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows destination share lock")
+def test_windows_atomic_replace_blocks_rename_based_writer_until_rename(monkeypatch, tmp_path):
+    parent = tmp_path / "sync"
+    parent.mkdir()
+    target = parent / "file.txt"
+    replacement = parent / "editor-save.txt"
+    target.write_bytes(b"before")
+    replacement.write_bytes(b"concurrent user edit")
+    chain = conflict_resolver._windows_directory_identities(parent)
+    original_rename = conflict_resolver._windows_rename_file
+    rename_blocked = []
+
+    def race_replacing_writer(set_info, handle, destination):
+        try:
+            replacement.replace(target)
+        except OSError:
+            rename_blocked.append(True)
+        else:
+            rename_blocked.append(False)
+        return original_rename(set_info, handle, destination)
+
+    monkeypatch.setattr(conflict_resolver, "_windows_rename_file", race_replacing_writer)
+    conflict_resolver._atomic_replace(
+        target,
+        b"after",
+        mode=0o600,
+        expected_existing_sha256=hashlib.sha256(b"before").hexdigest(),
+        expected_parent_identity=chain[-1],
+        expected_parent_chain=chain,
+    )
+
+    assert rename_blocked == [True]
+    assert target.read_bytes() == b"after"
+@pytest.mark.skipif(os.name != "nt", reason="Windows destination share lock")
+def test_windows_atomic_replace_refuses_target_with_existing_writer(tmp_path):
+    parent = tmp_path / "sync"
+    parent.mkdir()
+    target = parent / "file.txt"
+    target.write_bytes(b"before")
+    chain = conflict_resolver._windows_directory_identities(parent)
+
+    with target.open("r+b"), pytest.raises(ConflictResolutionError):
+        conflict_resolver._atomic_replace(
+            target,
+            b"after",
+            mode=0o600,
+            expected_existing_sha256=hashlib.sha256(b"before").hexdigest(),
+            expected_parent_identity=chain[-1],
+            expected_parent_chain=chain,
+        )
+
+    assert target.read_bytes() == b"before"
     assert not tuple(parent.glob(".mutaui-conflict-*"))
 
 

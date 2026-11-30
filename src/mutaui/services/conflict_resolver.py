@@ -24,8 +24,8 @@ from mutaui.services.action_planner import (
 from mutaui.services.conflict_inspector import ConflictRecord, safe_local_conflict_path
 
 Winner = Literal["alpha", "beta"]
-# Keep writes gated until every platform can preserve a target changed at rename time.
-MANUAL_RESOLUTION_ENABLED = False
+# Windows supports race-safe replacement; POSIX still lacks a conditional rename here.
+MANUAL_RESOLUTION_ENABLED = os.name == "nt"
 MAX_CONFLICT_BYTES = 16 * 1024 * 1024
 
 
@@ -372,25 +372,25 @@ def _windows_rename_file(set_info: Callable[..., int], handle: int, target: Path
     import ctypes
     from ctypes import wintypes
 
-    class _FileRenameInfo(ctypes.Structure):
+    class _FileRenameInfoEx(ctypes.Structure):
         _fields_ = [
-            ("replace_if_exists", wintypes.BOOLEAN),
+            ("flags", wintypes.DWORD),
             ("root_directory", wintypes.HANDLE),
             ("file_name_length", wintypes.DWORD),
             ("file_name", wintypes.WCHAR * 1),
         ]
 
     filename = str(target).encode("utf-16-le") + b"\0\0"
-    size = _FileRenameInfo.file_name.offset + len(filename)
+    size = _FileRenameInfoEx.file_name.offset + len(filename)
     buffer = ctypes.create_string_buffer(size)
-    info = ctypes.cast(buffer, ctypes.POINTER(_FileRenameInfo)).contents
-    info.replace_if_exists = True
+    info = ctypes.cast(buffer, ctypes.POINTER(_FileRenameInfoEx)).contents
+    info.flags = 0x1 | 0x2  # Replace the locked target while its old handle remains valid.
     info.root_directory = None
     info.file_name_length = len(filename) - 2
     ctypes.memmove(
-        ctypes.addressof(buffer) + _FileRenameInfo.file_name.offset, filename, len(filename)
+        ctypes.addressof(buffer) + _FileRenameInfoEx.file_name.offset, filename, len(filename)
     )
-    if not set_info(handle, 3, buffer, size):
+    if not set_info(handle, 22, buffer, size):
         raise _windows_last_error()
 
 
@@ -516,7 +516,13 @@ def _atomic_replace_windows(
         os.chmod(temporary, stat.S_IMODE(mode))
         phase = "opening current target"
         target_handle = create_file(
-            str(target), 0x80000000 | 0x0080, 0x0001, None, 3, 0x00200000, None
+            str(target),
+            0x80000000 | 0x0080 | 0x00010000,
+            0x0001 | 0x0004,
+            None,
+            3,
+            0x00200000,
+            None,
         )
         if target_handle == invalid:
             target_handle = None
@@ -542,9 +548,7 @@ def _atomic_replace_windows(
             digest.update(buffer.raw[: count.value])
         if digest.hexdigest() != expected_existing_sha256:
             raise fail("Target changed immediately before replacement.")
-        # shortcut: Win32 rejects replacing a destination held without delete sharing, upgrade if conditional replacement becomes available.
-        close_handle(target_handle)
-        target_handle = None
+        # Hold a delete-capable handle without write sharing through the rename.
         phase = "renaming open temporary handle to target"
         _windows_rename_file(set_info, temporary_handle, target)
     except OSError as exc:

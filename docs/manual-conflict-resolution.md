@@ -12,14 +12,16 @@ the losing file. It then asks the caller to flush and verify native convergence.
 If verification fails, it makes a best-effort restore and reports native state
 as uncertain.
 
-`MANUAL_RESOLUTION_ENABLED` remains **false on every platform**. Windows cannot
-conditionally replace only the previously hashed destination after releasing
-the handle needed for rename. POSIX directory descriptors pin the parent, but
-do not prevent another writer from changing the target between the final hash
-and rename. The gate stays closed until a concurrent version can be preserved
-and recovered without exposing it to the active sync session. The public
-resolver API has no caller-controlled override for the safety gate. The UI
-reports that native flush acceptance is not proof of healthy convergence.
+`MANUAL_RESOLUTION_ENABLED` is true only on Windows. The resolver opens the
+destination without write sharing, hashes it while holding that handle, then
+uses `FileRenameInfoEx` with replace and POSIX-semantics flags while the handle
+remains open. This blocks writers that started later; if a writer already holds
+the target, opening the guarded handle fails and no replacement occurs. A file
+system that does not support this rename mode fails closed. POSIX directory
+descriptors pin the parent, but do not prevent another writer from changing the
+target between the final hash and rename, so POSIX writes remain gated. The
+public resolver API has no caller-controlled override for the safety gate. The
+UI reports that native flush acceptance is not proof of healthy convergence.
 The UI route requires a fresh complete native list, one exact local/local
 session and conflict digest, a selected winner, an external backup folder, a
 review prompt, and typed exact-session confirmation. It performs an exact-ID
