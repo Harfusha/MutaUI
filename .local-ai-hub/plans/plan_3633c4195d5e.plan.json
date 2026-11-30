@@ -45,12 +45,12 @@
         "File-manager integration passes in Nautilus, Dolphin, and Nemo across the supported distro matrix.",
         "Every additional declared Linux distribution outside Ubuntu has a clean-user smoke; unsupported distributions are explicitly excluded."
       ],
-      "blocker": "Exact master SHA ddb1f45886917892ef1dcb95e038848d4eb6806e passed GitHub push run #156: Windows, Ubuntu, and dependency/workflow/secret jobs succeeded. Fedora 45 WSLg smoke on application source SHA b0b5e51 passed 45 integration tests, packaged self-tests, per-user AppImage install/run/removal, and data retention; Nautilus/Nemo hooks and Dolphin generated command launched. Commit ddb1f45 changes plan metadata only. Fedora DEB was built but not natively installed. Visible menu selection remained unavailable because host UI automation returned GetCursorPos access denied. Physical Fedora, exact target-distro matrix, and visible manager-menu acceptance remain open.",
+      "blocker": "GitHub Checks run #157 (46427866785) passed on exact SHA 2c627e836791a5ab3e9fb5321a30f8b4cbb67f12, including Ubuntu AppImage/DEB build and verification plus Linux integration tests. Fedora 45 WSLg package/hooks smoke remains supplementary; current WSL inventory exposes Ubuntu only. Native Fedora/other supported-distro installed-user acceptance and visible desktop menu interaction remain unverified.",
       "clarifications": [],
       "depends_on": [],
       "description": "Clean-user release acceptance AppImage/DEB v Ubuntu a cílové Fedoře; doplnit podporované distribuce mimo Ubuntu podle PR-034/E14, bez obecného tvrzení 'Linux'.",
       "kind": "code",
-      "next_action": "Keep this gate in progress. Obtain native acceptance on the declared Fedora target and clarify the Fedora package-format criterion; verify AppImage plus the appropriate native package installation, data retention/removal, and visible Nautilus/Dolphin/Nemo menu selection on each supported distro. Keep Fedora 45 WSLg as supplementary evidence only.",
+      "next_action": "Obtain a native Fedora or other supported non-Ubuntu distro installed-user run and visible file-manager menu checks; retain the task as in progress until those candidate-bound receipts exist.",
       "title": "Linux installed-user and distro acceptance",
       "work_status": "in_progress"
     },
@@ -79,12 +79,12 @@
         "Mutagen compatibility matrix covers the latest and immediately preceding stable releases with SHA-verified CLIs and isolated integration evidence; claims remain limited to tested OS/scenario rows.",
         "Destructive live conflict tests remain disabled; no real user session/files mutated."
       ],
-      "blocker": "Current master SHA ddb1f45886917892ef1dcb95e038848d4eb6806e passed GitHub run #156; pinned Mutagen v0.18.1 integration tests passed on Windows and Ubuntu, with Ubuntu OpenSSH host-key acceptance passing. Official SHA-verified Mutagen v0.18.0 passed the Windows x64 integration suite (14 tests) against an isolated daemon and temporary local folders. Both integration suites cover local-folder sync, not Mutagen forwarding or a live external SSH/SFTP session. Fedora 45 WSLg hook launches are supplementary. Exact consent refusal/changed-target recovery, live forwarding/socket cases, operator-controlled endpoints, native macOS, and cross-platform fault/latency/remote-containment remain unverified.",
+      "blocker": "GitHub Checks run #157 (46427866785) passed on exact SHA 2c627e836791a5ab3e9fb5321a30f8b4cbb67f12: Windows and Ubuntu logic/integration suites plus Ubuntu real OpenSSH host-key acceptance succeeded. Mutagen 0.18.1 CI and SHA-verified 0.18.0 Windows local-folder integration evidence remain limited to tested scenarios. Live forwarding/socket leave-overwrite, Windows/macOS network fault and reconnect, operator-controlled live SSH/SFTP traversal/containment, and multi-endpoint latency remain unverified.",
       "clarifications": [],
       "depends_on": [],
       "description": "Uzavřít G2/G3/AC live matrix s kandidátním SHA: reálný Mutagen, forward/socket, network fault/reconnect, SSH host-key, remote inspection containment, SFTP latency. Nový lokální důkaz: Windows + Mutagen 0.18.1, izolovaný project hook se odmítne bez shell consentu; při explicitním shell consentu proběhne hook, sync i terminate. Zbývající kandidátní CI/cross-platform síťová matice stále otevřená. Pouze izolované test sessions; nikdy netestovat destruktivní zásahy na uživatelských datech.",
       "kind": "code",
-      "next_action": "Keep blocked pending isolated operator-controlled SSH/SFTP endpoints and a native macOS validation environment. Complete Mutagen v0.18.1/v0.18.0 forwarding and remote-session scenarios on every supported native OS; verify consent refusal/changed-target recovery and target-platform fault, latency, and remote-containment cases without mutating user data.",
+      "next_action": "Run the forwarding/socket, network-fault, reconnect, SSH/SFTP containment and latency matrix against operator-controlled endpoints on each target OS; do not use destructive real-user sessions.",
       "title": "Live Mutagen, SSH/SFTP and project-hook acceptance",
       "work_status": "blocked"
     },
@@ -169,12 +169,12 @@
         "Session Doctor findings are compared against one real, sanitized incident; synthetic fixtures are not represented as real evidence.",
         "Each finding has fresh focused regression evidence; full required suite and static CI checks reported with limitations."
       ],
-      "blocker": "Repository audit fixes and regression gates are complete. A source-level Support Bundle privacy pass found no actionable issue in safe-report path filtering, preview/consent, opt-in logs, or cancel handling. Required independent privacy review remains unverified: local_ai_task second_opinion timed out after 300 seconds and native subagent delegation is outside the permitted workflow. No real sanitized Session Doctor incident was supplied, so that comparison remains unverified.",
+      "blocker": "Repository audit fixes and regression gates are complete. GitHub Checks run #157 (46427866785) passed all Windows, Ubuntu, dependency/workflow/YAML/secret steps on exact SHA 2c627e836791a5ab3e9fb5321a30f8b4cbb67f12. Current Hub security audit scanned 257 files and reported 0 findings (119 skipped), but is not an independent Support Bundle privacy review. Source-level review found no actionable issue; local_ai_task second_opinion and review both timed out after 300 seconds. No real sanitized Session Doctor incident was supplied.",
       "clarifications": [],
       "depends_on": [],
       "description": "Dokončit repo audit z původního master 799ff1d a všechna repo-level doplnění; oddělené platformní a release brány zůstávají u vlastních úloh.",
       "kind": "code",
-      "next_action": "Obtain an independent source review of Support Bundle safe-report exclusions, full-snapshot preview/consent, log bounds/toggles, cancellation, and local-only export. Obtain a real sanitized Session Doctor incident and compare observed evidence, certainty, and recommendations; do not use live user data or synthetic fixtures as real evidence.",
+      "next_action": "Obtain an independent Support Bundle source review and one real sanitized Session Doctor incident; compare observed evidence, certainty, and recommendations. Do not substitute synthetic fixtures or live user data.",
       "title": "Repo audit and complete acceptance crosswalk",
       "work_status": "blocked"
     },
