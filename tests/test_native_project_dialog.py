@@ -149,6 +149,24 @@ def test_project_viewer_renders_effective_settings_commands_and_retained_keys(tm
     assert "Validation notes:" in text
 
 
+def test_project_details_and_action_preview_use_czech_labels(tmp_path, monkeypatch):
+    _app()
+    monkeypatch.setattr(project_viewer_module, "active_language", lambda: "cs")
+    project = tmp_path / "mutagen.yml"
+    project.write_text("sync: {}\nbeforeCreate:\n  - echo sentinel\n", encoding="utf-8")
+
+    viewer = NativeProjectViewerDialog(project)
+    preview = NativeProjectActionDialog(
+        viewer.current, object(), tmp_path / "audit.jsonl", ActionPlanner(now=lambda: 0.0)
+    )
+    preview.action.setCurrentText("start")
+
+    assert "Adresář projektu:" in viewer.summary.toPlainText()
+    assert "Přesné argumenty příkazu (JSON):" in preview.preview.toPlainText()
+    assert '"start"' in preview.preview.toPlainText()
+    assert "echo sentinel" in preview.preview.toPlainText()
+
+
 def test_project_manager_selection_uses_reference_id(tmp_path):
     _app()
     project = tmp_path / "project" / "mutagen.yml"

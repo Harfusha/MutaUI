@@ -14,7 +14,7 @@ from mutaui.adapters.mutagen_client import human_bytes
 from mutaui.adapters.settings import load_settings, settings_path
 from mutaui.adapters.settings import write_settings as save_settings_file
 from mutaui.ui.localization import set_localized_text
-from mutaui.ui.preferences import active_language, translate_text
+from mutaui.ui.preferences import active_language, theme_color, translate_text
 from mutaui.ui.theme_constants import BLUE, BORDER, MUTED, TEXT
 
 
@@ -111,37 +111,42 @@ def readable_record_lines(value: object, *, indent: int = 0) -> list[str]:
     return [f"{pad}{value}"]
 
 
-def session_detail_html(lines: Iterable[str], separator_text: str) -> str:
+def session_detail_html(lines: Iterable[str], separator_text: str, *, theme: str = "dark") -> str:
     """Render session detail rows with visual hierarchy while escaping values."""
+    divider = theme_color(BORDER, theme)
+    foreground = theme_color(TEXT, theme)
+    muted = theme_color(MUTED, theme)
+    heading = theme_color(BLUE, theme)
+    language = active_language()
     rendered = []
     for line in lines:
         if line == separator_text:
-            rendered.append(f'<hr style="border:0;border-top:1px solid {BORDER};margin:9px 0;">')
+            rendered.append(f'<hr style="border:0;border-top:1px solid {divider};margin:9px 0;">')
         elif "\n" in line:
             field, value = line.split("\n", 1)
             rendered.append(
                 '<div style="margin:4px 0 10px 0;">'
-                f'<div style="color:{MUTED};font-size:11px;font-weight:600;">{html_escape(field)}</div>'
-                f'<div style="color:{TEXT};font-size:13px;">{html_escape(value)}</div>'
+                f'<div style="color:{muted};font-size:11px;font-weight:600;">{html_escape(translate_text(field, language))}</div>'
+                f'<div style="color:{foreground};font-size:13px;">{html_escape(value)}</div>'
                 "</div>"
             )
         elif line == line.upper() and len(line) <= 42:
             rendered.append(
-                f'<div style="color:{BLUE};font-size:11px;font-weight:700;margin:5px 0;">'
-                f"{html_escape(line)}</div>"
+                f'<div style="color:{heading};font-size:11px;font-weight:700;margin:5px 0;">'
+                f"{html_escape(translate_text(line, language))}</div>"
             )
         elif ": " in line:
             field, value = line.split(": ", 1)
             indent = len(field) - len(field.lstrip())
             rendered.append(
                 f'<div style="margin:2px 0 2px {indent * 10}px;">'
-                f'<span style="color:{MUTED};">{html_escape(field.strip())}:</span> '
-                f'<span style="color:{TEXT};">{html_escape(value)}</span></div>'
+                f'<span style="color:{muted};">{html_escape(translate_text(field.strip(), language))}:</span> '
+                f'<span style="color:{foreground};">{html_escape(value)}</span></div>'
             )
         else:
             indent = len(line) - len(line.lstrip())
             rendered.append(
-                f'<div style="margin:2px 0 2px {indent * 10}px;color:{TEXT};">'
+                f'<div style="margin:2px 0 2px {indent * 10}px;color:{foreground};">'
                 f"{html_escape(line.strip())}</div>"
             )
     return '<div style="line-height:1.35;">' + "".join(rendered) + "</div>"

@@ -13,12 +13,14 @@ from PySide6.QtWidgets import (
     QLayout,
     QPlainTextEdit,
     QPushButton,
+    QScrollArea,
+    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
 
 from mutaui.ui.localization import _LOCALIZED_ITEM_ROLE, set_localized_text
-from mutaui.ui.preferences import active_language, translate_text
+from mutaui.ui.preferences import active_language, theme_stylesheet, translate_text
 
 
 def card(*, layout: QLayout | None = None) -> tuple[QFrame, QVBoxLayout]:
@@ -28,6 +30,14 @@ def card(*, layout: QLayout | None = None) -> tuple[QFrame, QVBoxLayout]:
     box.setContentsMargins(21, 19, 21, 19)
     box.setSpacing(13)
     return frame, box
+
+
+def scroll_page(body: QWidget) -> QScrollArea:
+    page = QScrollArea()
+    page.setWidgetResizable(True)
+    page.setFrameShape(QFrame.Shape.NoFrame)
+    page.setWidget(body)
+    return page
 
 
 def label(text: str, *, muted: bool = False, size: int | None = None, bold: bool = False) -> QLabel:
@@ -45,6 +55,12 @@ def label(text: str, *, muted: bool = False, size: int | None = None, bold: bool
             style.append("font-weight: 700")
         result.setStyleSheet(";".join(style))
     return result
+
+
+def set_themed_style(widget: QWidget, stylesheet: str) -> None:
+    widget.setProperty("mutauiBaseStyleSheet", stylesheet)
+    theme = widget.window().property("mutauiResolvedTheme") or "dark"
+    widget.setStyleSheet(theme_stylesheet(stylesheet, theme))
 
 
 def button(
@@ -113,6 +129,12 @@ def localized_button(text: str) -> QPushButton:
     result = QPushButton()
     set_localized_text(result, text)
     return result
+
+
+def add_localized_tab(tabs: QTabWidget, page: QWidget, title: str) -> int:
+    index = tabs.addTab(page, translate_text(title, active_language()))
+    tabs.tabBar().setTabData(index, title)
+    return index
 
 
 def localized_checkbox(text: str) -> QCheckBox:

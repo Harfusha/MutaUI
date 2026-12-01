@@ -302,8 +302,8 @@ def test_m43_m44_navigation_context_and_bulk_action_styling(qapp: QApplication) 
     # Verify bulk action on sync page is not primary
     sync_page = window.sessions_page("sync")
     sync_now_btns = [
-        b for b in sync_page.findChildren(type(window.nav[0])) if "Sync now" in b.text()
+        b for b in sync_page.findChildren(type(window.nav[0])) if b.text() == "Sync all now"
     ]
-    if sync_now_btns:
-        assert sync_now_btns[0].property("kind") != "primary"
+    assert len(sync_now_btns) == 1
+    assert sync_now_btns[0].objectName() != "primary"
     window.close()

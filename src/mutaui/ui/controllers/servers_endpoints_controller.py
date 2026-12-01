@@ -3,18 +3,21 @@
 from __future__ import annotations
 
 from functools import partial
-from typing import Any, cast
+from typing import Any
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QModelIndex, QSignalBlocker, Qt
 from PySide6.QtWidgets import (
     QComboBox,
     QCompleter,
     QFrame,
+    QGridLayout,
     QHBoxLayout,
+    QHeaderView,
     QMenu,
     QMessageBox,
     QProgressBar,
     QScrollArea,
+    QSizePolicy,
     QTableWidgetItem,
     QVBoxLayout,
     QWidget,
@@ -25,18 +28,27 @@ from mutaui.services.endpoint_inspector import summary as inspect_session
 from mutaui.services.server_groups import group_servers, session_servers
 from mutaui.ui.formatters import _czech_plural, separator
 from mutaui.ui.localization import (
+    set_localized_accessible_name,
     set_localized_placeholder,
     set_localized_text,
     set_localized_tooltip,
 )
 from mutaui.ui.preferences import active_language, translate_text
 from mutaui.ui.theme_constants import AMBER, TEAL
-from mutaui.ui.widgets.basic import add_localized_item, button, card, label
+from mutaui.ui.widgets.basic import add_localized_item, button, card, label, set_themed_style
+from mutaui.ui.widgets.flow_layout import FlowLayout
+
+_ENDPOINT_SEARCH_ROLE = int(Qt.ItemDataRole.UserRole) + 1
+
+
+class EndpointCompleter(QCompleter):
+    def pathFromIndex(self, index: QModelIndex) -> str:
+        return str(index.data(Qt.ItemDataRole.DisplayRole) or "")
 
 
 class ServersEndpointsMixin:
     def endpoints_page(self: Any) -> QScrollArea:
-        """Both endpoints as reported by Mutagen itself. Nover open an extra connection."""
+        """Both endpoints as reported by the local Mutagen daemon."""
         page = QScrollArea()
         page.setWidgetResizable(True)
         page.setFrameShape(QFrame.Shape.NoFrame)
@@ -46,52 +58,63 @@ class ServersEndpointsMixin:
         layout.setContentsMargins(0, 3, 3, 15)
         layout.setSpacing(17)
         intro, il = card()
-        il.addWidget(label("Both Endpoint Statuses from the Mutagen Daemon", size=18, bold=True))
-        information = label(
-            "ALPHA/BETA data come from the local Mutagen daemon through 'mutagen sync list'. "
-            "No additional SSH/HTTP connections are made, nothing is installed on the server, and no service is started. "
-            "The remote mutagen-agent communicates only with its existing Mutagen daemon.",
-            muted=True,
-            size=12,
+        heading = FlowLayout()
+        title = label("Endpoint Comparison", size=18, bold=True)
+        title.setWordWrap(True)
+        heading.addWidget(title)
+        ep_refresh_btn = button("↻ Refresh from Mutagen", lambda: self.refresh(force=True))
+        set_localized_tooltip(
+            ep_refresh_btn, "Immediately refreshes status from the local Mutagen daemon."
         )
-        information.setWordWrap(True)
-        il.addWidget(information)
+        heading.addWidget(ep_refresh_btn)
+        il.addLayout(heading)
         chooser = QHBoxLayout()
-        chooser.addWidget(label("Session:", muted=True))
+        session_caption = label("Session:", muted=True, bold=True)
+        chooser.addWidget(session_caption)
         self.endpoint_combo = QComboBox()
-        self.endpoint_combo.setMinimumWidth(460)
+        self.endpoint_combo.setMinimumContentsLength(12)
+        self.endpoint_combo.setSizeAdjustPolicy(
+            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
+        )
         self.endpoint_combo.setEditable(True)
         self.endpoint_combo.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
-        set_localized_placeholder(
-            self.endpoint_combo.lineEdit(), "Search name, status, server, or path…"
-        )
-        completer = cast(QCompleter, self.endpoint_combo.completer())
+        editor = self.endpoint_combo.lineEdit()
+        session_caption.setBuddy(editor)
+        set_localized_accessible_name(editor, "Session")
+        set_localized_placeholder(editor, "Search name, status, server, or path…")
+        completer = EndpointCompleter(self.endpoint_combo.model(), self.endpoint_combo)
         completer.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
         completer.setFilterMode(Qt.MatchFlag.MatchContains)
+        completer.setCompletionRole(_ENDPOINT_SEARCH_ROLE)
+        self.endpoint_combo.setCompleter(completer)
+        completer.activated[QModelIndex].connect(self.pick_endpoint_completion)
         self.endpoint_combo.currentIndexChanged.connect(self.update_endpoint_details)
         set_localized_tooltip(
             self.endpoint_combo,
             "Search by name, status, server, or path. Select a session for ALPHA/BETA details.",
         )
         chooser.addWidget(self.endpoint_combo, 1)
-        ep_refresh_btn = button("↻ Refresh from Mutagen", lambda: self.refresh(force=True))
-        set_localized_tooltip(
-            ep_refresh_btn, "Immediately refreshes status from the local Mutagen daemon."
-        )
-        chooser.addWidget(ep_refresh_btn)
         il.addLayout(chooser)
         self.endpoint_status = label("Waiting for information from the local daemon.", muted=True)
         self.endpoint_status.setWordWrap(True)
+        self.endpoint_status.setTextFormat(Qt.TextFormat.PlainText)
+        self.endpoint_status.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         il.addWidget(self.endpoint_status)
         layout.addWidget(intro)
-        panes = QHBoxLayout()
-        panes.setSpacing(14)
+        comparison, comparison_layout = card()
+        panes = QGridLayout()
+        panes.setHorizontalSpacing(28)
+        panes.setVerticalSpacing(10)
+        panes.setColumnStretch(0, 1)
+        panes.setColumnStretch(1, 1)
         self.endpoint_cards: dict[str, dict[str, Any]] = {}
-        for side in ("left", "right"):
-            f, l = card()
-            title = label("ALPHA" if side == "left" else "BETA", size=18, bold=True)
-            address = label("—", muted=True)
+        for column, (side, name) in enumerate((("left", "ALPHA"), ("right", "BETA"))):
+            title = label(name, size=15, bold=True)
+            address = label("—")
             address.setWordWrap(True)
+            address.setTextFormat(Qt.TextFormat.PlainText)
+            address.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            address.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
             conn = label("—", size=17, bold=True)
             stats = label("—", muted=True, size=12)
             stats.setWordWrap(True)
@@ -102,9 +125,12 @@ class ServersEndpointsMixin:
             progress.hide()
             stage = label("—", muted=True, size=11)
             stage.setWordWrap(True)
-            for el in (title, address, separator(), conn, stats, issues, progress, stage):
-                l.addWidget(el)
-            l.addStretch()
+            stage.setTextFormat(Qt.TextFormat.PlainText)
+            stage.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+            for row, widget in enumerate(
+                (title, conn, address, separator(), stats, issues, progress, stage)
+            ):
+                panes.addWidget(widget, row, column, Qt.AlignmentFlag.AlignTop)
             self.endpoint_cards[side] = dict(
                 title=title,
                 address=address,
@@ -114,16 +140,30 @@ class ServersEndpointsMixin:
                 progress=progress,
                 stage=stage,
             )
-            panes.addWidget(f, 1)
-        layout.addLayout(panes)
+        comparison_layout.addLayout(panes)
+        layout.addWidget(comparison)
         bottom, bl = card()
-        bl.addWidget(label("Sync Session Overview", size=15, bold=True))
+        bl.addWidget(label("Session Overview", size=15, bold=True))
         self.endpoint_session_info = label("—", muted=True)
         self.endpoint_session_info.setWordWrap(True)
+        self.endpoint_session_info.setTextFormat(Qt.TextFormat.PlainText)
+        self.endpoint_session_info.setSizePolicy(
+            QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred
+        )
         bl.addWidget(self.endpoint_session_info)
         layout.addWidget(bottom)
         explanation, el = card()
-        el.addWidget(label("What Mutagen Does Not Provide", size=15, bold=True))
+        data_heading = label("Endpoint Data Source and Limits", size=15, bold=True)
+        data_heading.setWordWrap(True)
+        el.addWidget(data_heading)
+        information = label(
+            "ALPHA/BETA data come from the local Mutagen daemon through 'mutagen sync list'. "
+            "No additional SSH/HTTP connections are made, nothing is installed on the server, and no service is started. "
+            "The remote mutagen-agent communicates only with its existing Mutagen daemon.",
+            muted=True,
+            size=11,
+        )
+        el.addWidget(information)
         note = label(
             "This view does not measure the server's overall CPU, RAM, disk, or network use, or detailed "
             "internal logs from the remote agent. This information is not included in the standard "
@@ -139,11 +179,19 @@ class ServersEndpointsMixin:
         page.setWidget(body)
         return page
 
+    def pick_endpoint_completion(self: Any, completion: QModelIndex) -> None:
+        key = completion.data(Qt.ItemDataRole.UserRole)
+        for index in range(self.endpoint_combo.count()):
+            if self.endpoint_combo.itemData(index) == key:
+                self.endpoint_combo.setCurrentIndex(index)
+                return
+
     def update_endpoint_sessions(self: Any, snapshot: Snapshot) -> None:
         if not hasattr(self, "endpoint_combo"):
             return
         options = [("sync", x) for x in snapshot.sync] + [("forward", x) for x in snapshot.forward]
-        current = self.endpoint_combo.currentData()
+        combo = self.endpoint_combo
+        current = combo.currentData()
         entries = []
         for kind, session in options:
             sid = str(session.get("identifier") or "")
@@ -158,20 +206,31 @@ class ServersEndpointsMixin:
             tooltip = f"{kind_name} · {name}\nID: {sid}\nStatus: {status}\nSource: {source}\nTarget: {target}"
             entries.append((kind, sid, text, tooltip))
         keys = [(kind, sid) for kind, sid, _, _ in entries]
-        old = [self.endpoint_combo.itemData(i) for i in range(self.endpoint_combo.count())]
-        old_labels = [self.endpoint_combo.itemText(i) for i in range(self.endpoint_combo.count())]
+        old = [combo.itemData(i) for i in range(combo.count())]
+        old_labels = [combo.itemText(i) for i in range(combo.count())]
         labels = [text for _, _, text, _ in entries]
-        if keys != old or labels != old_labels:
-            self.endpoint_combo.blockSignals(True)
-            self.endpoint_combo.clear()
-            for kind, sid, text, tooltip in entries:
-                index = self.endpoint_combo.count()
-                self.endpoint_combo.addItem(text, (kind, sid))
-                self.endpoint_combo.setItemData(index, tooltip, Qt.ItemDataRole.ToolTipRole)
-            if current in keys:
-                self.endpoint_combo.setCurrentIndex(keys.index(current))
-            self.endpoint_combo.blockSignals(False)
-        if self.pages.currentIndex() == 9 or keys != old or labels != old_labels:
+        changed = keys != old or labels != old_labels
+        editor = combo.lineEdit()
+        draft = combo.currentText()
+        preserve_draft = editor is not None and draft != combo.itemText(combo.currentIndex())
+        cursor = editor.cursorPosition() if preserve_draft else 0
+        with QSignalBlocker(combo):
+            if changed:
+                combo.clear()
+                for kind, sid, text, _ in entries:
+                    combo.addItem(text, (kind, sid))
+                if current in keys:
+                    combo.setCurrentIndex(keys.index(current))
+            for index, (_, _, _, tooltip) in enumerate(entries):
+                if combo.itemData(index, Qt.ItemDataRole.ToolTipRole) != tooltip:
+                    combo.setItemData(index, tooltip, Qt.ItemDataRole.ToolTipRole)
+                    combo.setItemData(index, tooltip.replace("\n", " "), _ENDPOINT_SEARCH_ROLE)
+            if preserve_draft and combo.currentText() != draft:
+                combo.setEditText(draft)
+                editor.setCursorPosition(cursor)
+            elif changed and editor is not None:
+                editor.setCursorPosition(0)
+        if self.pages.currentIndex() == 9 or changed:
             self.update_endpoint_details()
 
     def update_endpoint_details(self: Any, *_args: object) -> None:
@@ -191,13 +250,16 @@ class ServersEndpointsMixin:
                 else "The local Mutagen daemon is unavailable.",
             )
             set_localized_text(self.endpoint_session_info, "—")
-            for view in self.endpoint_cards.values():
+            for side, view in self.endpoint_cards.items():
+                set_localized_text(view["title"], "ALPHA" if side == "left" else "BETA")
                 set_localized_text(view["address"], "—")
+                view["address"].setToolTip("")
                 set_localized_text(view["conn"], "Unavailable")
+                set_themed_style(view["conn"], "font-size:17px;font-weight:700")
                 set_localized_text(view["stats"], "—")
                 set_localized_text(view["issues"], "—")
                 view["progress"].hide()
-                set_localized_text(view["stage"], "—")
+                view["stage"].hide()
             return
         data = inspect_session(session, kind)
         endpoint_status = f"{data['name']} · {data['state_text']} · status from the local daemon"
@@ -208,13 +270,15 @@ class ServersEndpointsMixin:
         set_localized_text(self.endpoint_status, endpoint_status, czech=endpoint_status_cs)
         for side, endpoint in (("left", data["left"]), ("right", data["right"])):
             widgets = self.endpoint_cards[side]
-            widgets["title"].setText(endpoint.side)
-            widgets["address"].setText(endpoint.address)
+            set_localized_text(widgets["title"], endpoint.side)
+            set_localized_text(widgets["address"], endpoint.address, czech=endpoint.address)
+            widgets["address"].setToolTip(endpoint.address)
             set_localized_text(
                 widgets["conn"], "● Connected" if endpoint.connected else "● Disconnected"
             )
-            widgets["conn"].setStyleSheet(
-                f"color:{TEAL if endpoint.connected else AMBER};font-size:17px;font-weight:700"
+            set_themed_style(
+                widgets["conn"],
+                f"color:{TEAL if endpoint.connected else AMBER};font-size:17px;font-weight:700",
             )
             if kind == "sync":
 
@@ -226,24 +290,44 @@ class ServersEndpointsMixin:
                     if endpoint.scanned is not None
                     else "Unknown"
                 )
-                widgets["stats"].setText(
-                    f"Scan complete: {scan}    •    Files: {count(endpoint.files)}\n"
-                    f"Directories: {count(endpoint.directories)}    •    Symlinks: {count(endpoint.symlinks)}\n"
-                    f"Total file size: {human_bytes(endpoint.total_file_size) if endpoint.total_file_size is not None else '—'}"
+                scan_cs = {"Yes": "Ano", "No": "Ne", "Unknown": "Neznámo"}[scan]
+                size = (
+                    human_bytes(endpoint.total_file_size)
+                    if endpoint.total_file_size is not None
+                    else "—"
                 )
-                widgets["issues"].setText(
-                    f"Scan issues: {endpoint.scan_problems}    •    Transition issues: {endpoint.transition_problems}"
+                set_localized_text(
+                    widgets["stats"],
+                    f"Scan complete: {scan}\nFiles: {count(endpoint.files)}\n"
+                    f"Directories: {count(endpoint.directories)}\n"
+                    f"Symlinks: {count(endpoint.symlinks)}\nTotal file size: {size}",
+                    czech=f"Dokončená kontrola: {scan_cs}\nSoubory: {count(endpoint.files)}\n"
+                    f"Adresáře: {count(endpoint.directories)}\n"
+                    f"Symbolické odkazy: {count(endpoint.symlinks)}\nCelková velikost: {size}",
+                )
+                set_localized_text(
+                    widgets["issues"],
+                    f"Scan issues: {endpoint.scan_problems}\n"
+                    f"Transition issues: {endpoint.transition_problems}",
+                    czech=f"Problémy kontroly: {endpoint.scan_problems}\n"
+                    f"Problémy při zápisu změn: {endpoint.transition_problems}",
                 )
                 if endpoint.staging_percent is not None:
                     widgets["progress"].setValue(round(endpoint.staging_percent))
                     widgets["progress"].show()
                 else:
                     widgets["progress"].hide()
+                widgets["stage"].show()
                 if endpoint.staging_path or endpoint.staging_percent is not None:
-                    widgets["stage"].setText(
-                        f"Receiving: {endpoint.staging_path or 'file'}\n"
-                        f"{human_bytes(endpoint.staging_bytes)} / {human_bytes(endpoint.staging_expected_bytes)}"
-                        f" · {endpoint.staging_files}/{endpoint.staging_expected_files} files"
+                    received = (
+                        f"{human_bytes(endpoint.staging_bytes)} / "
+                        f"{human_bytes(endpoint.staging_expected_bytes)}"
+                        f" · {endpoint.staging_files}/{endpoint.staging_expected_files}"
+                    )
+                    set_localized_text(
+                        widgets["stage"],
+                        f"Receiving: {endpoint.staging_path or 'file'}\n{received} files",
+                        czech=f"Příjem: {endpoint.staging_path or 'soubor'}\n{received} souborů",
                     )
                 else:
                     set_localized_text(
@@ -258,19 +342,29 @@ class ServersEndpointsMixin:
                     widgets["issues"], "Traffic details are available for the session as a whole."
                 )
                 widgets["progress"].hide()
-                set_localized_text(widgets["stage"], "—")
+                widgets["stage"].hide()
         if kind == "sync":
             lines = [
                 f"Successful cycles: {data['successful_cycles']}    •    Conflicts: {data['conflicts']}"
             ]
+            lines_cs = [
+                f"Úspěšné cykly: {data['successful_cycles']}    •    Konflikty: {data['conflicts']}"
+            ]
         else:
+            outbound = human_bytes(data["total_outbound_data"])
+            inbound = human_bytes(data["total_inbound_data"])
             lines = [
                 f"Open connections: {data['open_connections']}    •    Total connections: {data['total_connections']}",
-                f"Data to destination: {human_bytes(data['total_outbound_data'])}    •    Back: {human_bytes(data['total_inbound_data'])}",
+                f"Data to destination: {outbound}    •    Back: {inbound}",
+            ]
+            lines_cs = [
+                f"Otevřená spojení: {data['open_connections']}    •    Celkem: {data['total_connections']}",
+                f"Data k cíli: {outbound}    •    Zpět: {inbound}",
             ]
         if data["last_error"]:
             lines.append("Last error: " + data["last_error"][:1200])
-        self.endpoint_session_info.setText("\n".join(lines))
+            lines_cs.append("Poslední chyba: " + data["last_error"][:1200])
+        set_localized_text(self.endpoint_session_info, "\n".join(lines), czech="\n".join(lines_cs))
 
     def servers_page(self: Any) -> QScrollArea:
         """Server grouping is based exclusively on endpoint URLs in local Mutagen data."""
@@ -283,7 +377,10 @@ class ServersEndpointsMixin:
         layout.setSpacing(15)
         layout.setContentsMargins(0, 3, 0, 0)
         top, tl = card()
-        tl.addWidget(label("Server Groups", size=18, bold=True))
+        heading = QHBoxLayout()
+        heading.addWidget(label("Server Groups", size=18, bold=True), 1)
+        heading.addWidget(button("↻ Refresh", lambda: self.refresh(force=True)))
+        tl.addLayout(heading)
         desc = label(
             "Hosts are identified from Mutagen ALPHA/BETA and source/destination addresses. "
             "No new SSH connections or server service are used. An alias for the same server may be recognized as a different host.",
@@ -292,26 +389,53 @@ class ServersEndpointsMixin:
         )
         desc.setWordWrap(True)
         tl.addWidget(desc)
-        choose = QHBoxLayout()
-        choose.addWidget(label("Action Scope:"))
-        self.server_selector = QComboBox()
-        add_localized_item(self.server_selector, "All Sessions", "__all__")
-        self.server_selector.currentIndexChanged.connect(self.update_server_details)
-        choose.addWidget(self.server_selector, 1)
-        choose.addWidget(button("↻ Refresh", lambda: self.refresh(force=True)))
-        tl.addLayout(choose)
         self.server_overview = self.make_table(
             ["SERVER", "SYNC", "PORTS", "PAUSED", "ISSUES"], 175, stretch_columns=(0,)
         )
         self.server_overview.setMinimumHeight(0)
         self.server_overview.setMaximumHeight(16777215)
-        self.server_overview.cellDoubleClicked.connect(self.pick_server_row)
+        group_header = self.server_overview.horizontalHeader()
+        group_header.setMinimumSectionSize(44)
+        group_header.setSectionResizeMode(0, QHeaderView.ResizeMode.Interactive)
+        group_header.setStretchLastSection(True)
+        group_header.setSortIndicatorShown(False)
+        self.server_overview.setColumnWidth(0, 168)
+        self.server_overview.cellActivated.connect(self.pick_server_row)
+        set_localized_accessible_name(self.server_overview, "Server Groups")
+        self.server_group_hint = label(
+            "Double-click a server or press Enter to set the action scope.", muted=True, size=11
+        )
+        self.server_group_hint.setWordWrap(True)
+        tl.addWidget(self.server_group_hint)
         tl.addWidget(self.server_overview)
+        self.server_group_empty = label("No server groups in the current snapshot.", muted=True)
+        self.server_group_empty.setWordWrap(True)
+        self.server_group_empty.hide()
+        tl.addWidget(self.server_group_empty)
         layout.addWidget(top)
         actions, ac = card()
+        scope_caption = label("Action Scope:", bold=True)
+        ac.addWidget(scope_caption)
+        self.server_selector = QComboBox()
+        self.server_selector.setMinimumContentsLength(16)
+        self.server_selector.setSizeAdjustPolicy(
+            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
+        )
+        add_localized_item(self.server_selector, "All Sessions", "__all__")
+        scope_caption.setBuddy(self.server_selector)
+        set_localized_accessible_name(self.server_selector, "Action Scope:")
+        self.server_selector.currentIndexChanged.connect(self.update_server_details)
+        ac.addWidget(self.server_selector)
         self.server_scope_label = label("Select a server or all sessions", size=15, bold=True)
+        self.server_scope_label.setWordWrap(True)
+        self.server_scope_label.setTextFormat(Qt.TextFormat.PlainText)
+        self.server_scope_label.setSizePolicy(
+            QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred
+        )
         ac.addWidget(self.server_scope_label)
-        first = QHBoxLayout()
+        ac.addWidget(separator())
+        ac.addWidget(label("Sync Sessions", bold=True))
+        first = FlowLayout()
         b_srv_sync = button(
             "↻ Sync now", partial(self.bulk_action, "sync", "flush", "server"), kind="primary"
         )
@@ -320,41 +444,36 @@ class ServersEndpointsMixin:
         )
         first.addWidget(b_srv_sync)
         self.b_srv_sync = b_srv_sync
-        b_srv_pause = button(
-            "⏸ Pause Sync Sessions", partial(self.bulk_action, "sync", "pause", "server")
-        )
+        b_srv_pause = button("Pause", partial(self.bulk_action, "sync", "pause", "server"))
+        set_localized_accessible_name(b_srv_pause, "⏸ Pause Sync Sessions")
         set_localized_tooltip(b_srv_pause, "Pauses all sync sessions in the selected group.")
         first.addWidget(b_srv_pause)
         self.b_srv_pause = b_srv_pause
-        b_srv_resume = button(
-            "▶ Resume Sync Sessions", partial(self.bulk_action, "sync", "resume", "server")
-        )
+        b_srv_resume = button("Resume", partial(self.bulk_action, "sync", "resume", "server"))
+        set_localized_accessible_name(b_srv_resume, "▶ Resume Sync Sessions")
         set_localized_tooltip(b_srv_resume, "Resumes paused sync sessions in the selected group.")
         first.addWidget(b_srv_resume)
         self.b_srv_resume = b_srv_resume
-        first.addStretch()
         ac.addLayout(first)
-        second = QHBoxLayout()
-        b_fwd_pause = button(
-            "⏸ Pause Forwards", partial(self.bulk_action, "forward", "pause", "server")
-        )
+        ac.addWidget(label("Port Forwarding", bold=True))
+        second = FlowLayout()
+        b_fwd_pause = button("Pause", partial(self.bulk_action, "forward", "pause", "server"))
+        set_localized_accessible_name(b_fwd_pause, "⏸ Pause Forwards")
         set_localized_tooltip(b_fwd_pause, "Pauses all port forwards in the selected group.")
         second.addWidget(b_fwd_pause)
         self.b_fwd_pause = b_fwd_pause
-        b_fwd_resume = button(
-            "▶ Resume Forwards", partial(self.bulk_action, "forward", "resume", "server")
-        )
+        b_fwd_resume = button("Resume", partial(self.bulk_action, "forward", "resume", "server"))
+        set_localized_accessible_name(b_fwd_resume, "▶ Resume Forwards")
         set_localized_tooltip(b_fwd_resume, "Resumes paused port forwards in the selected group.")
         second.addWidget(b_fwd_resume)
         self.b_fwd_resume = b_fwd_resume
-        second.addStretch()
         ac.addLayout(second)
         advanced = button("More Bulk Actions ▾", self.show_server_advanced_actions)
         self.server_advanced_button = advanced
         set_localized_tooltip(
             advanced, "Shows more bulk actions: terminate sessions, reset, and group diagnostics."
         )
-        ac.addWidget(advanced)
+        ac.addWidget(advanced, alignment=Qt.AlignmentFlag.AlignLeft)
         self.b_server_advanced = advanced
         warning = label(
             "Bulk commands use only the selected IDs. Pausing and resuming take effect immediately "
@@ -366,34 +485,45 @@ class ServersEndpointsMixin:
         warning.setWordWrap(True)
         ac.addWidget(warning)
         layout.addWidget(actions)
-        listings, ls = card()
-        ls.addWidget(
-            label("Sync sessions in the selected group · double-click to view details", muted=True)
+        sync_listing, ls = card()
+        sync_label = label(
+            "Sync sessions in the selected group · double-click to view details", bold=True
         )
+        sync_label.setWordWrap(True)
+        ls.addWidget(sync_label)
         self.server_sync_table = self.make_table(
             ["SESSION", "STATUS", "ALPHA", "BETA"], 155, stretch_columns=(0, 2, 3)
         )
         self.server_sync_table.setMinimumHeight(0)
         self.server_sync_table.setMaximumHeight(16777215)
-        self.server_sync_table.cellDoubleClicked.connect(
+        set_localized_accessible_name(self.server_sync_table, "Sync sessions table")
+        self.server_sync_table.cellActivated.connect(
             lambda row, col: self.open_group_session("sync", row)
         )
         ls.addWidget(self.server_sync_table)
         self.server_sync_empty = label("This server has no sync sessions.", muted=True)
+        self.server_sync_empty.setWordWrap(True)
         ls.addWidget(self.server_sync_empty)
-        ls.addWidget(label("Forwarding sessions in the selected group", muted=True))
+        layout.addWidget(sync_listing)
+        forward_listing, fl = card()
+        forward_label = label("Forwarding sessions in the selected group", bold=True)
+        forward_label.setWordWrap(True)
+        fl.addWidget(forward_label)
         self.server_forward_table = self.make_table(
             ["SESSION", "STATUS", "SOURCE", "DESTINATION"], 130, stretch_columns=(0, 2, 3)
         )
         self.server_forward_table.setMinimumHeight(0)
         self.server_forward_table.setMaximumHeight(16777215)
-        self.server_forward_table.cellDoubleClicked.connect(
+        set_localized_accessible_name(self.server_forward_table, "Forwarding sessions table")
+        self.server_forward_table.cellActivated.connect(
             lambda row, col: self.open_group_session("forward", row)
         )
-        ls.addWidget(self.server_forward_table)
+        fl.addWidget(self.server_forward_table)
         self.server_forward_empty = label("This server has no port forwards.", muted=True)
-        ls.addWidget(self.server_forward_empty)
-        layout.addWidget(listings, 1)
+        self.server_forward_empty.setWordWrap(True)
+        fl.addWidget(self.server_forward_empty)
+        layout.addWidget(forward_listing)
+        layout.addStretch()
         page.setWidget(root)
         return page
 
@@ -476,9 +606,14 @@ class ServersEndpointsMixin:
                         item.setText(value)
                     if col == 0:
                         item.setData(Qt.ItemDataRole.UserRole, group.key)
+                        item.setToolTip(value)
         finally:
             view.setUpdatesEnabled(True)
         self.fit_table_to_rows(view)
+        if hasattr(self, "server_group_empty"):
+            self.server_group_empty.setVisible(not groups)
+            self.server_group_hint.setVisible(bool(groups))
+            view.setVisible(bool(groups))
         if self.pages.currentIndex() == 10:
             self.update_server_details()
 
@@ -514,10 +649,11 @@ class ServersEndpointsMixin:
                 "Previously selected group is no longer available · Choose another group or All Sessions",
                 czech="Dříve vybraná skupina není dostupná · Vyberte jinou skupinu nebo Všechny relace",
             )
-            self.server_sync_empty.setVisible(True)
-            self.server_forward_empty.setVisible(True)
-            self.server_sync_table.setRowCount(0)
-            self.server_forward_table.setRowCount(0)
+            self.server_sync_empty.show()
+            self.server_forward_empty.show()
+            for table in (self.server_sync_table, self.server_forward_table):
+                table.setRowCount(0)
+                table.hide()
             return
         for btn in action_buttons:
             if btn is not None:
@@ -544,11 +680,12 @@ class ServersEndpointsMixin:
         ):
             table.setSortingEnabled(False)
             table.setRowCount(len(sessions))
+            table.setVisible(bool(sessions))
             for row, sess in enumerate(sessions):
                 state = classify(sess, kind)[1]
                 cols = [
                     sess.get("name") or str(sess.get("identifier"))[:20],
-                    state,
+                    translate_text(state, self.ui_language),
                     endpoint_text(sess.get("alpha" if kind == "sync" else "source"), kind),
                     endpoint_text(sess.get("beta" if kind == "sync" else "destination"), kind),
                 ]
@@ -558,6 +695,7 @@ class ServersEndpointsMixin:
                         item = QTableWidgetItem()
                         table.setItem(row, col, item)
                     item.setText(str(value))
+                    item.setToolTip(str(value))
                     if col == 0:
                         item.setData(Qt.ItemDataRole.UserRole, sess.get("identifier"))
             self.fit_table_to_rows(table)

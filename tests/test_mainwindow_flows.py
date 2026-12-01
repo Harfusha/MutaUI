@@ -2341,12 +2341,12 @@ def test_basic_mode_hides_empty_advanced_navigation_sections(window):
     window.set_ui_mode("basic")
 
     assert window.nav_section_labels["endpoints"].isHidden()
-    assert window.nav_section_labels["servers"].isHidden()
+    assert window.nav[10].isHidden()
     assert not window.nav_section_labels["action-history"].isHidden()
 
     window.set_ui_mode("advanced")
     assert not window.nav_section_labels["endpoints"].isHidden()
-    assert not window.nav_section_labels["servers"].isHidden()
+    assert not window.nav[10].isHidden()
 
 
 def test_safe_support_report_exports_metadata_and_event_counts_without_event_text(
@@ -2524,7 +2524,7 @@ def test_language_switch_updates_navigation_page_header_and_returns_to_english(
     )
     assert window.nav[5].toolTip() == f"{expected_nav_shortcut} · Nastavení aplikace"
     assert window.mode_selector.itemText(0) == "Základní"
-    assert window.nav_section_labels["overview"].text() == "PRACOVNÍ PROSTOR"
+    assert window.nav_section_labels["overview"].text() == "Pracovní prostor"
     assert window.side_state.text() == "●  Služba Mutagen je spuštěna"
     assert window.side_sub.text() == "3 relace · 1 přesměrování"
     file_dialog_args = []
@@ -4242,7 +4242,7 @@ def test_bulk_action_deduplicates_ids_and_honors_cancel(window, monkeypatch):
 
     window.bulk_action("sync", "pause", "all")
 
-    assert "1 selected sessions" in prompts[0]
+    assert "Sessions affected: 1" in prompts[0]
     assert submissions == []
 
 

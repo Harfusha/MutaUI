@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QThreadPool
+from PySide6.QtCore import QSignalBlocker, Qt, QThreadPool
 from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import (
     QComboBox,
@@ -21,9 +21,14 @@ from mutaui.services.ssh_profiles import (
     resolve_ssh_options,
     test_ssh_connection,
 )
-from mutaui.ui.localization import set_localized_placeholder, set_localized_title
+from mutaui.ui.localization import (
+    set_localized_accessible_name,
+    set_localized_placeholder,
+    set_localized_title,
+)
 from mutaui.ui.preferences import active_language, translate_text
 from mutaui.ui.widgets.basic import button, label
+from mutaui.ui.widgets.flow_layout import FlowLayout
 from mutaui.ui.worker import Worker
 
 
@@ -39,46 +44,71 @@ class SSHProfileManagerDialog(QDialog):
         self._config_valid = False
         self._running = False
         set_localized_title(self, "SSH Profiles")
-        self.resize(760, 560)
+        self.resize(760, 520)
         layout = QVBoxLayout(self)
-        layout.addWidget(label("Read-only OpenSSH profile inspection", size=18, bold=True))
+        layout.setContentsMargins(24, 20, 24, 20)
+        layout.setSpacing(12)
+        title = label("Read-only OpenSSH profile inspection", size=20, bold=True)
+        title.setWordWrap(True)
+        layout.addWidget(title)
         layout.addWidget(
             label(
-                "Configuration and private keys are never changed or opened. Effective options use local `ssh -G`; the connection test requires a known host key.",
+                "Inspect aliases from your local OpenSSH config. The optional connection test requires a known host key.",
                 muted=True,
             )
         )
         self.config_status = label(str(self.config_path), muted=True)
+        self.config_status.setTextFormat(Qt.TextFormat.PlainText)
+        self.config_status.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.config_status.setWordWrap(True)
-        layout.addWidget(self.config_status)
+        self.config_status.setMinimumWidth(1)
+        config_row = QHBoxLayout()
+        config_row.addWidget(self.config_status, 1)
+        self.reload_button = button("Reload config", self.reload_config)
+        config_row.addWidget(self.reload_button)
+        layout.addLayout(config_row)
+        self.config_notices = QPlainTextEdit()
+        self.config_notices.setReadOnly(True)
+        self.config_notices.setMaximumHeight(76)
+        set_localized_accessible_name(self.config_notices, "SSH configuration notices")
+        layout.addWidget(self.config_notices)
+
         row = QHBoxLayout()
         self.alias_input = QComboBox()
-        self.alias_input.setEditable(False)
+        self.alias_input.setSizeAdjustPolicy(
+            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
+        )
+        alias_label = label("SSH alias")
+        alias_label.setBuddy(self.alias_input)
+        set_localized_accessible_name(self.alias_input, "SSH alias")
+        row.addWidget(alias_label)
         row.addWidget(self.alias_input, 1)
-        row.addWidget(button("Reload config", self.reload_config))
+        layout.addLayout(row)
+        self.details = QPlainTextEdit()
+        self.details.setReadOnly(True)
+        set_localized_accessible_name(self.details, "SSH details")
+        set_localized_placeholder(
+            self.details, "Select an SSH alias, then choose Resolve with ssh -G."
+        )
+        layout.addWidget(self.details, 1)
+
+        footer = QHBoxLayout()
+        controls = FlowLayout()
         self.resolve_button = button(
             "Resolve with ssh -G",
             lambda: self.resolve_selected(async_execution=True),
             kind="primary",
         )
-        row.addWidget(self.resolve_button)
-        layout.addLayout(row)
-        self.details = QPlainTextEdit()
-        self.details.setReadOnly(True)
-        set_localized_placeholder(
-            self.details, "Select an SSH alias to inspect its effective options."
-        )
-        layout.addWidget(self.details, 1)
-        controls = QHBoxLayout()
         self.test_button = button(
             "Test connection…",
             lambda: self.test_selected(async_execution=True),
-            kind="primary",
         )
+        controls.addWidget(self.resolve_button)
         controls.addWidget(self.test_button)
-        controls.addStretch(1)
-        controls.addWidget(button("Done", self.accept))
-        layout.addLayout(controls)
+        footer.addLayout(controls, 1)
+        footer.addWidget(button("Done", self.accept), alignment=Qt.AlignmentFlag.AlignBottom)
+        layout.addLayout(footer)
+        self.alias_input.currentTextChanged.connect(self._selection_changed)
         self.reload_config()
 
     def closeEvent(self, event: QCloseEvent) -> None:
@@ -99,31 +129,52 @@ class SSHProfileManagerDialog(QDialog):
         event.accept()
 
     def reload_config(self) -> None:
+        selected = self.alias_input.currentText()
         result = parse_ssh_config(self.config_path)
-        self.alias_input.clear()
         self._profiles = {profile.alias: profile for profile in result.profiles}
-        self.alias_input.addItems(list(self._profiles))
-        notices = [str(self.config_path), "Read-only; no SSH files were changed."]
-        notices.extend(result.warnings)
-        if not result.valid:
-            notices.insert(1, "Config could not be read safely; SSH operations are disabled.")
-            self.alias_input.setEnabled(False)
-        else:
-            self.alias_input.setEnabled(bool(self._profiles))
-        self.config_status.setText("\n".join(notices))
+        with QSignalBlocker(self.alias_input):
+            self.alias_input.clear()
+            self.alias_input.addItems(list(self._profiles))
+            if selected in self._profiles:
+                self.alias_input.setCurrentText(selected)
+        language = active_language()
+        status = translate_text(
+            "Read-only"
+            if result.valid
+            else "Config could not be read safely. SSH operations are disabled.",
+            language,
+        )
+        self.config_status.setText(f"{status} · {self.config_path}")
+        self.config_notices.setPlainText("\n".join(result.warnings))
+        self.config_notices.setVisible(bool(result.warnings))
         self._config_valid = result.valid
+        self._selection_changed()
+
+    def _selection_changed(self) -> None:
+        self.details.clear()
         if not self._profiles:
             self.details.setPlainText(
-                "No concrete SSH aliases found. Wildcard and Match rules are shown as warnings."
+                translate_text(
+                    "No concrete SSH aliases found. Wildcard and Match rules appear in configuration notices.",
+                    active_language(),
+                )
             )
+        self._update_actions()
+
+    def _update_actions(self) -> None:
+        available = self._config_valid and bool(self._profiles) and not self._running
+        self.alias_input.setEnabled(available)
+        self.reload_button.setEnabled(not self._running)
+        selected = available and self.alias_input.currentText() in self._profiles
+        self.resolve_button.setEnabled(selected)
+        self.test_button.setEnabled(selected)
 
     def resolve_selected(self, checked: bool = False, *, async_execution: bool = False) -> None:
         alias = self.alias_input.currentText()
         if not self._config_valid or alias not in self._profiles or self._running:
             return
         self._running = True
-        self.resolve_button.setEnabled(False)
-        self.test_button.setEnabled(False)
+        self._update_actions()
         self.details.setPlainText(
             translate_text(
                 "Resolving effective SSH configuration in background…", active_language()
@@ -135,8 +186,7 @@ class SSHProfileManagerDialog(QDialog):
 
         def on_success(result: object) -> None:
             self._running = False
-            self.resolve_button.setEnabled(True)
-            self.test_button.setEnabled(True)
+            self._update_actions()
             success = getattr(result, "success", False)
             message = getattr(result, "message", "") or "SSH resolution failed"
             stderr = getattr(result, "stderr", "")
@@ -179,8 +229,7 @@ class SSHProfileManagerDialog(QDialog):
 
         def on_error(err_str: str) -> None:
             self._running = False
-            self.resolve_button.setEnabled(True)
-            self.test_button.setEnabled(True)
+            self._update_actions()
             self.details.setPlainText(f"Error resolving SSH config: {err_str}")
 
         if not async_execution:
@@ -214,8 +263,7 @@ class SSHProfileManagerDialog(QDialog):
         if answer != QMessageBox.StandardButton.Yes:
             return
         self._running = True
-        self.resolve_button.setEnabled(False)
-        self.test_button.setEnabled(False)
+        self._update_actions()
         self.details.appendPlainText(
             translate_text("\nTesting SSH connection in background…", active_language())
         )
@@ -225,14 +273,14 @@ class SSHProfileManagerDialog(QDialog):
 
         def on_success(result: object) -> None:
             self._running = False
-            self.resolve_button.setEnabled(True)
-            self.test_button.setEnabled(True)
+            self._update_actions()
             message = getattr(result, "message", "")
             stderr = getattr(result, "stderr", "")
             success = getattr(result, "success", False)
             detail = message
             if stderr.strip():
                 detail += "\n\n" + stderr.strip()
+            self.details.appendPlainText(detail)
             if success:
                 QMessageBox.information(
                     self, translate_text("SSH connection test", active_language()), detail
@@ -244,12 +292,13 @@ class SSHProfileManagerDialog(QDialog):
 
         def on_error(err_str: str) -> None:
             self._running = False
-            self.resolve_button.setEnabled(True)
-            self.test_button.setEnabled(True)
+            self._update_actions()
+            detail = f"SSH test failed: {err_str}"
+            self.details.appendPlainText(detail)
             QMessageBox.warning(
                 self,
                 translate_text("SSH connection test", active_language()),
-                f"SSH test failed: {err_str}",
+                detail,
             )
 
         if not async_execution:

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from typing import Any, cast
+from unicodedata import combining, normalize
 
 from PySide6.QtCore import QEvent, QObject, Qt
 from PySide6.QtGui import QKeyEvent
@@ -22,8 +23,13 @@ from mutaui.ui.localization import (
     set_localized_title,
 )
 from mutaui.ui.page_shell import PAGE_ROUTES
-from mutaui.ui.preferences import active_language, translate_text
+from mutaui.ui.preferences import active_language, translate_route, translate_text
 from mutaui.ui.widgets.basic import label
+from mutaui.ui.widgets.stroke_icons import stroke_icon
+
+
+def _search_text(text: str) -> str:
+    return "".join(char for char in normalize("NFD", text.casefold()) if not combining(char))
 
 
 class QuickNavigator(QDialog):
@@ -60,9 +66,18 @@ class QuickNavigator(QDialog):
         self.search.installEventFilter(self)
         layout.addWidget(self.search)
         self.list = QListWidget()
-        self.list.setSpacing(2)
+        self.list.setSpacing(3)
+        self.list.setWordWrap(True)
         set_localized_accessible_name(self.list, "Search results")
         layout.addWidget(self.list, 1)
+        self.result_hint = label("", muted=True, size=12)
+        self.result_hint.setWordWrap(True)
+        self.result_hint.hide()
+        layout.addWidget(self.result_hint)
+        self.list.currentItemChanged.connect(self._show_result_hint)
+        self.no_results = label("No matching pages, sessions, or commands.", muted=True)
+        self.no_results.setWordWrap(True)
+        layout.addWidget(self.no_results)
         self.search.textChanged.connect(self.filter)
         self.search.returnPressed.connect(self.choose)
         self.list.itemActivated.connect(lambda _: self.choose())
@@ -87,34 +102,51 @@ class QuickNavigator(QDialog):
 
     def filter(self, term: str) -> None:
         self.list.clear()
-        query = term.casefold().split()
+        query = _search_text(term).split()
+        exact_query = " ".join(query)
+        exact_count = 0
         lang = active_language()
-        for index, page in enumerate(self.PAGES):
-            caption = self.CAPTIONS[index] if index < len(self.CAPTIONS) else ""
-            route = PAGE_ROUTES[index] if index < len(PAGE_ROUTES) else None
-            title_en = page
-            title_cs = translate_text(page, "cs")
-            caption_en = caption
-            caption_cs = translate_text(caption, "cs")
-            route_id = route.route_id if route else ""
-            searchable = f"{title_en} {title_cs} {caption_en} {caption_cs} {route_id}".casefold()
+        parent = self.parentWidget()
+        theme = parent.window().property("mutauiResolvedTheme") if parent else None
+        for index, route in enumerate(PAGE_ROUTES):
+            czech_title = translate_route(route.route_id, "title", "cs", route.title)
+            czech_description = translate_text(route.search_description, "cs")
+            czech_caption = translate_route(route.route_id, "caption", "cs", route.caption)
+            searchable = _search_text(
+                f"{route.title} {czech_title} {route.search_description} "
+                f"{czech_description} {czech_caption} {route.route_id}"
+            )
             if all(word in searchable for word in query):
-                glyph = self.GLYPHS[index] if index < len(self.GLYPHS) else "·"
-                display_title = translate_text(page, lang)
-                item = QListWidgetItem(f"  {glyph}   {display_title}")
+                title = czech_title if lang == "cs" else route.title
+                description = czech_caption if lang == "cs" else route.search_description
+                item = QListWidgetItem(stroke_icon(route.route_id, theme or "dark"), title)
                 item.setData(Qt.ItemDataRole.UserRole, index)
-                item.setToolTip(translate_text(caption, lang))
-                self.list.addItem(item)
+                item.setToolTip(description)
+                if exact_query in (_search_text(route.title), _search_text(czech_title)):
+                    self.list.insertItem(exact_count, item)
+                    exact_count += 1
+                else:
+                    self.list.addItem(item)
         for action, kind, identifier, title, searchable in self.commands:
             title_localized = translate_text(title, lang)
-            searchable_full = f"{title} {title_localized} {searchable}".casefold()
+            searchable_full = _search_text(f"{title} {title_localized} {searchable}")
             if all(word in searchable_full for word in query):
-                item = QListWidgetItem(f"  ↪   {title_localized}")
+                item = QListWidgetItem(title_localized)
                 item.setData(Qt.ItemDataRole.UserRole, ("command", action, kind, identifier))
                 item.setToolTip(title_localized)
                 self.list.addItem(item)
+        self.no_results.setVisible(self.list.count() == 0)
         if self.list.count():
             self.list.setCurrentRow(0)
+
+    def _show_result_hint(
+        self, current: QListWidgetItem | None, _previous: QListWidgetItem | None
+    ) -> None:
+        text = current.toolTip() if current is not None else ""
+        if current is not None and text == current.text():
+            text = ""
+        self.result_hint.setText(text)
+        self.result_hint.setVisible(bool(text))
 
     def choose(self) -> None:
         item = self.list.currentItem()

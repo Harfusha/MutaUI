@@ -22,8 +22,7 @@ from PySide6.QtWidgets import QToolTip, QWidget
 
 from mutaui.adapters.mutagen_client import human_bytes
 from mutaui.services.performance import envelope_downsample, nearest_time_index
-
-MUTED = "#A0AEC0"
+from mutaui.ui.preferences import active_language, theme_color, translate_text
 
 
 class Graph(QWidget):
@@ -134,6 +133,9 @@ class Graph(QWidget):
     def paintEvent(self, event: Any) -> None:
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        theme = self.window().property("mutauiResolvedTheme") or "dark"
+        axis_ink = QColor("#50627E" if theme == "light" else "#A4B3C9")
+        grid_ink = QColor("#E1E9F4" if theme == "light" else "#334257")
         rect = self._plot_rect()
         if rect.width() <= 0 or rect.height() <= 0:
             p.end()
@@ -154,22 +156,26 @@ class Graph(QWidget):
         p.setFont(axis_font)
         for idx in range(5):
             y = rect.bottom() - rect.height() * idx / 4
-            p.setPen(QPen(QColor("#2A3650"), 1, Qt.PenStyle.DashLine))
+            p.setPen(QPen(grid_ink, 1))
             p.drawLine(QPointF(rect.left(), y), QPointF(rect.right(), y))
-            p.setPen(QColor(MUTED))
+            p.setPen(axis_ink)
             p.drawText(
                 QRectF(0, y - 9, rect.left() - 9, 18),
                 Qt.AlignmentFlag.AlignRight,
                 self.amount(upper * idx / 4),
             )
         if not items:
-            p.setPen(QColor(MUTED))
-            p.drawText(rect, Qt.AlignmentFlag.AlignCenter, "Waiting for the first samples…")
+            p.setPen(axis_ink)
+            p.drawText(
+                rect,
+                Qt.AlignmentFlag.AlignCenter,
+                translate_text("Waiting for the first samples…", active_language()),
+            )
             p.end()
             return
         start, end = items[0][0], items[-1][0]
         span = max(1.0, end - start)
-        p.setPen(QColor(MUTED))
+        p.setPen(axis_ink)
         timefmt = "%H:%M:%S" if span < 1200 else "%d.%m. %H:%M"
         p.drawText(
             QRectF(rect.left(), rect.bottom() + 8, 165, 18),
@@ -294,15 +300,19 @@ class Graph(QWidget):
                 p.setBrush(color)
                 p.drawEllipse(paths_to_draw[-1][2], 3.5, 3.5)
 
-        draw_cached(primary_paths, self.color, True)
-        if self.secondary:
-            draw_cached(secondary_paths, self.secondary, False)
+        primary = QColor(theme_color(self.color.name().upper(), theme))
+        secondary = (
+            QColor(theme_color(self.secondary.name().upper(), theme)) if self.secondary else None
+        )
+        draw_cached(primary_paths, primary, True)
+        if secondary:
+            draw_cached(secondary_paths, secondary, False)
         if 0 <= self.hover_index < len(primary_pts):
             point = primary_pts[self.hover_index]
-            dot_color = self.color
+            dot_color = primary
             if point is None and 0 <= self.hover_index < len(secondary_pts):
                 point = secondary_pts[self.hover_index]
-                dot_color = self.secondary or self.color
+                dot_color = secondary or primary
             if point is not None:
                 # Vertical + horizontal crosshair
                 p.setPen(QPen(QColor("#71809C"), 1, Qt.PenStyle.DashLine))

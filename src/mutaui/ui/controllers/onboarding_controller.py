@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QUrl
+from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QFileDialog,
@@ -34,10 +34,13 @@ from mutaui.ui.onboarding import (
 from mutaui.ui.preferences import active_language, translate_text
 from mutaui.ui.settings_registry import setting_tooltip
 from mutaui.ui.widgets.basic import (
+    card,
+    label,
     localized_button,
     localized_checkbox,
     localized_label,
 )
+from mutaui.ui.widgets.flow_layout import FlowLayout
 
 
 class OnboardingMixin:
@@ -55,19 +58,34 @@ class OnboardingMixin:
             self.onboarding_wizard = None
 
         wizard = QWizard(self)
+        wizard.setWizardStyle(QWizard.WizardStyle.ClassicStyle)
         set_localized_title(wizard, "Welcome to Mutagen Control")
-        wizard.setMinimumWidth(560)
+        wizard.setMinimumSize(550, 385)
+        available = wizard.screen().availableGeometry()
+        wizard.resize(min(670, available.width() - 42), min(465, available.height() - 64))
+        for role, text in (
+            (QWizard.WizardButton.BackButton, "Back"),
+            (QWizard.WizardButton.NextButton, "Next"),
+            (QWizard.WizardButton.FinishButton, "Finish"),
+            (QWizard.WizardButton.CancelButton, "Cancel"),
+        ):
+            wizard.setButtonText(role, translate_text(text, self.ui_language))
         self.onboarding_wizard = wizard
         self._onboarding_pending_client: MutagenClient | None = None
 
         welcome = QWizardPage()
         set_localized_title(welcome, "Welcome", page_title=True)
         welcome_layout = QVBoxLayout(welcome)
+        welcome_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
+        welcome_intro, welcome_content = card()
+        welcome_content.addWidget(label("Set up Mutagen Control", size=21, bold=True))
         welcome_text = localized_label(
             "Mutagen Control uses the Mutagen CLI already installed on this computer. This guide checks the local CLI only. It does not connect to remote endpoints or create sessions unless you explicitly run the isolated local test."
         )
         welcome_text.setWordWrap(True)
-        welcome_layout.addWidget(welcome_text)
+        welcome_content.addWidget(welcome_text)
+        welcome_layout.addWidget(welcome_intro)
+        updates_card, updates_content = card()
         self.onboarding_update_check = localized_checkbox("Check releases on startup")
         self.onboarding_update_check.setChecked(
             bool(self.conf.get("check_updates_on_startup", False))
@@ -75,20 +93,26 @@ class OnboardingMixin:
         self.onboarding_update_check.setToolTip(
             setting_tooltip("check_updates_on_startup", self.ui_language)
         )
-        welcome_layout.addWidget(self.onboarding_update_check)
+        updates_content.addWidget(self.onboarding_update_check)
         update_consent_note = localized_label(
             "Optional. If enabled, MutaUI checks public GitHub release metadata at startup. No session or device data is sent; no files are downloaded or installed."
         )
         update_consent_note.setWordWrap(True)
-        welcome_layout.addWidget(update_consent_note)
+        updates_content.addWidget(update_consent_note)
+        welcome_layout.addWidget(updates_card)
         install_help = localized_button("Open official Mutagen installation guide")
         install_help.clicked.connect(self.open_mutagen_install_guide)
         welcome_layout.addWidget(install_help)
+        welcome_layout.addStretch(1)
         wizard.addPage(welcome)
 
         cli_page = QWizardPage()
         set_localized_title(cli_page, "Find and check Mutagen", page_title=True)
-        cli_layout = QVBoxLayout(cli_page)
+        cli_page_layout = QVBoxLayout(cli_page)
+        cli_page_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
+        cli_card, cli_layout = card()
+        cli_layout.addWidget(label("Mutagen executable", size=20, bold=True))
+        cli_page_layout.addWidget(cli_card)
         self.onboarding_cli_status = localized_label(
             "CLI not checked yet. Version and help checks are read-only and disable daemon autostart."
         )
@@ -96,29 +120,39 @@ class OnboardingMixin:
         cli_layout.addWidget(self.onboarding_cli_status)
         detect = localized_button("Check detected CLI")
         detect.clicked.connect(self.check_onboarding_cli)
-        cli_layout.addWidget(detect)
+        cli_actions = FlowLayout()
+        cli_actions.addWidget(detect)
         choose = localized_button("Choose Mutagen executable…")
         choose.clicked.connect(self.choose_onboarding_cli)
-        cli_layout.addWidget(choose)
+        cli_actions.addWidget(choose)
+        cli_layout.addLayout(cli_actions)
+        cli_page_layout.addStretch(1)
         wizard.addPage(cli_page)
 
         daemon_page = QWizardPage()
         set_localized_title(daemon_page, "Daemon verification", page_title=True)
-        daemon_layout = QVBoxLayout(daemon_page)
+        daemon_page_layout = QVBoxLayout(daemon_page)
+        daemon_page_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
+        daemon_card, daemon_layout = card()
+        daemon_layout.addWidget(label("Local daemon", size=20, bold=True))
+        daemon_page_layout.addWidget(daemon_card)
         daemon_note = localized_label(
             "Mutagen manages sessions through a per-user background daemon. Mutagen Control will automatically connect to your daemon when starting."
         )
         daemon_note.setWordWrap(True)
         daemon_layout.addWidget(daemon_note)
-        self.onboarding_test_status = localized_label("Mutagen CLI is ready.")
+        self.onboarding_test_status = localized_label("The local test has not run yet.")
         self.onboarding_test_status.setWordWrap(True)
         daemon_layout.addWidget(self.onboarding_test_status)
         run_local_test = localized_button("Run isolated local-only sync test")
         run_local_test.clicked.connect(self.run_onboarding_local_test)
-        daemon_layout.addWidget(run_local_test)
+        daemon_actions = FlowLayout()
+        daemon_actions.addWidget(run_local_test)
         start_daemon_btn = localized_button("Start Mutagen daemon")
         start_daemon_btn.clicked.connect(self.start_onboarding_daemon)
-        daemon_layout.addWidget(start_daemon_btn)
+        daemon_actions.addWidget(start_daemon_btn)
+        daemon_layout.addLayout(daemon_actions)
+        daemon_page_layout.addStretch(1)
         wizard.addPage(daemon_page)
 
         wizard.accepted.connect(self.complete_onboarding)

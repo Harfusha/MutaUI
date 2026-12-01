@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import replace
+from html import escape
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
@@ -10,9 +11,11 @@ from PySide6.QtWidgets import (
     QDialogButtonBox,
     QFormLayout,
     QHBoxLayout,
+    QHeaderView,
     QLineEdit,
     QMessageBox,
     QPlainTextEdit,
+    QStackedWidget,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -28,6 +31,7 @@ from mutaui.services.connection_profiles import (
 from mutaui.ui.localization import (
     set_localized_accessible_name,
     set_localized_placeholder,
+    set_localized_text,
     set_localized_title,
 )
 from mutaui.ui.preferences import active_language, translate_text
@@ -38,6 +42,17 @@ from mutaui.ui.widgets.basic import (
     label,
     localized_checkbox,
 )
+from mutaui.ui.widgets.flow_layout import FlowLayout
+
+
+def _editor_form(dialog: QDialog) -> QFormLayout:
+    dialog.resize(620, 420)
+    form = QFormLayout(dialog)
+    form.setContentsMargins(24, 20, 24, 20)
+    form.setSpacing(10)
+    form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+    form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
+    return form
 
 
 class ConnectionProfilesDialog(QDialog):
@@ -47,13 +62,21 @@ class ConnectionProfilesDialog(QDialog):
         super().__init__(parent)
         self.store = store
         set_localized_title(self, "Connection Profiles")
-        self.resize(920, 560)
+        self.resize(980, 560)
         layout = QVBoxLayout(self)
-        layout.addWidget(label("Saved local connection profiles", size=18, bold=True))
+        layout.setContentsMargins(24, 20, 24, 20)
+        layout.setSpacing(12)
+        heading = QHBoxLayout()
+        title = label("Saved local connection profiles", size=20, bold=True)
+        title.setWordWrap(True)
+        heading.addWidget(title, 1)
+        heading.addWidget(button("New…", self.new_profile, kind="primary"))
+        layout.addLayout(heading)
         filters = QHBoxLayout()
         self.search_input = QLineEdit()
         self.search_input.setClearButtonEnabled(True)
         set_localized_placeholder(self.search_input, "Search name or tag")
+        set_localized_accessible_name(self.search_input, "Search name or tag")
         self.kind_filter = QComboBox()
         add_localized_item(self.kind_filter, "All types", None)
         add_localized_item(self.kind_filter, "Sync", "sync")
@@ -65,34 +88,87 @@ class ConnectionProfilesDialog(QDialog):
         layout.addLayout(filters)
         self.table = QTableWidget(0, 6)
         set_localized_accessible_name(self.table, "Connection profiles table")
-        self.table.setHorizontalHeaderLabels(
-            ["Name", "Type", "Endpoint A / Source", "Endpoint B / Destination", "Tags", "Favorite"]
+        columns = (
+            "Name",
+            "Type",
+            "Endpoint A",
+            "Endpoint B",
+            "Tags",
+            "Favorite",
         )
+        self.table.setHorizontalHeaderLabels(
+            [translate_text(text, active_language()) for text in columns]
+        )
+        for column, tooltip in ((2, "Endpoint A / Source"), (3, "Endpoint B / Destination")):
+            header_item = self.table.horizontalHeaderItem(column)
+            if header_item is not None:
+                header_item.setToolTip(translate_text(tooltip, active_language()))
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
-        self.table.horizontalHeader().setStretchLastSection(True)
-        layout.addWidget(self.table, 1)
-        controls = QHBoxLayout()
-        controls.addWidget(button("New…", self.new_profile, kind="primary"))
-        controls.addWidget(button("Edit…", self.edit_selected))
-        controls.addWidget(button("Duplicate", self.duplicate_selected))
-        controls.addWidget(button("Favorite", self.toggle_favorite))
-        controls.addWidget(button("Delete…", self.delete_selected, kind="danger"))
-        controls.addStretch(1)
-        controls.addWidget(button("Done", self.accept))
-        layout.addLayout(controls)
+        self.table.setAlternatingRowColors(True)
+        self.table.setShowGrid(False)
+        self.table.setWordWrap(False)
+        self.table.verticalHeader().hide()
+        header = self.table.horizontalHeader()
+        header.setMinimumSectionSize(58)
+        header.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        header.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
+        header.setSectionResizeMode(5, QHeaderView.ResizeMode.ResizeToContents)
+        self.table.setColumnWidth(0, 130)
+        self.table.setColumnWidth(4, 82)
+        self.table.setHorizontalScrollMode(QTableWidget.ScrollMode.ScrollPerPixel)
+        self.profile_view = QStackedWidget()
+        self.empty_state = label("", muted=True)
+        self.empty_state.setWordWrap(True)
+        self.empty_state.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.profile_view.addWidget(self.table)
+        self.profile_view.addWidget(self.empty_state)
+        layout.addWidget(self.profile_view, 1)
+
+        controls = FlowLayout()
+        self.edit_button = button("Edit…", self.edit_selected)
+        self.duplicate_button = button("Duplicate", self.duplicate_selected)
+        self.favorite_button = button("Add to favorites", self.toggle_favorite)
+        self.delete_button = button("Delete…", self.delete_selected, kind="danger")
+        for action in (
+            self.edit_button,
+            self.duplicate_button,
+            self.favorite_button,
+            self.delete_button,
+        ):
+            controls.addWidget(action)
+        footer = QHBoxLayout()
+        footer.addLayout(controls, 1)
+        footer.addWidget(button("Done", self.accept), alignment=Qt.AlignmentFlag.AlignBottom)
+        layout.addLayout(footer)
         self.table.cellDoubleClicked.connect(lambda _r, _c: self.edit_selected())
+        self.table.itemSelectionChanged.connect(self._selection_changed)
         self.search_input.textChanged.connect(self.refresh)
         self.kind_filter.currentIndexChanged.connect(self.refresh)
         self.favorites_only.stateChanged.connect(lambda _state: self.refresh())
         self.refresh()
 
     def selected_profile(self) -> ConnectionProfile | None:
-        row = self.table.currentRow()
-        item = self.table.item(row, 0) if row >= 0 else None
+        rows = self.table.selectionModel().selectedRows()
+        item = self.table.item(rows[0].row(), 0) if rows else None
         profile = item.data(Qt.ItemDataRole.UserRole) if item is not None else None
         return profile if isinstance(profile, ConnectionProfile) else None
+
+    def _selection_changed(self) -> None:
+        profile = self.selected_profile()
+        for action in (
+            self.edit_button,
+            self.duplicate_button,
+            self.favorite_button,
+            self.delete_button,
+        ):
+            action.setEnabled(profile is not None)
+        set_localized_text(
+            self.favorite_button,
+            "Remove from favorites" if profile and profile.favorite else "Add to favorites",
+        )
 
     def refresh(self, *_args: object) -> None:
         kind = self.kind_filter.currentData()
@@ -103,28 +179,39 @@ class ConnectionProfilesDialog(QDialog):
         )
         selected = self.selected_profile()
         selected_id = selected.id if selected else None
+        self.table.clearSelection()
         self.table.setRowCount(len(profiles))
         for row, profile in enumerate(profiles):
             values = (
                 profile.name,
-                profile.kind.title(),
+                translate_text(profile.kind.title(), active_language()),
                 profile.endpoint_a,
                 profile.endpoint_b,
                 ", ".join(profile.tags),
-                "★" if profile.favorite else "",
+                translate_text("Yes", active_language()) if profile.favorite else "",
             )
             for column, value in enumerate(values):
                 item = QTableWidgetItem(value)
+                item.setToolTip(f"<p>{escape(value)}</p>" if value else "")
                 if column == 0:
                     item.setData(Qt.ItemDataRole.UserRole, profile)
                 self.table.setItem(row, column, item)
             if profile.id == selected_id:
                 self.table.selectRow(row)
+        if not profiles:
+            set_localized_text(
+                self.empty_state,
+                "No profiles match these filters."
+                if self.store.profiles
+                else "No saved profiles yet. Choose New… to create one.",
+            )
+        self.profile_view.setCurrentWidget(self.table if profiles else self.empty_state)
+        self._selection_changed()
 
     def new_profile(self) -> None:
         dialog = QDialog(self)
         set_localized_title(dialog, "New Connection Profile")
-        form = QFormLayout(dialog)
+        form = _editor_form(dialog)
         name = QLineEdit()
         kind = QComboBox()
         add_localized_item(kind, "Sync", "sync")
@@ -145,6 +232,8 @@ class ConnectionProfilesDialog(QDialog):
         controls = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel
         )
+        set_localized_text(controls.button(QDialogButtonBox.StandardButton.Save), "Save")
+        set_localized_text(controls.button(QDialogButtonBox.StandardButton.Cancel), "Cancel")
         controls.accepted.connect(dialog.accept)
         controls.rejected.connect(dialog.reject)
         form.addRow(controls)
@@ -186,7 +275,7 @@ class ConnectionProfilesDialog(QDialog):
             return
         dialog = QDialog(self)
         set_localized_title(dialog, "Edit Connection Profile")
-        form = QFormLayout(dialog)
+        form = _editor_form(dialog)
         name = QLineEdit(profile.name)
         kind = QComboBox()
         add_localized_item(kind, "Sync", "sync")
@@ -215,6 +304,8 @@ class ConnectionProfilesDialog(QDialog):
         controls = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel
         )
+        set_localized_text(controls.button(QDialogButtonBox.StandardButton.Save), "Save")
+        set_localized_text(controls.button(QDialogButtonBox.StandardButton.Cancel), "Cancel")
         controls.accepted.connect(dialog.accept)
         controls.rejected.connect(dialog.reject)
         form.addRow(controls)
@@ -281,7 +372,10 @@ class ConnectionProfilesDialog(QDialog):
         result = QMessageBox.question(
             self,
             translate_text("Delete Profile", active_language()),
-            f"Delete local profile '{profile.name}'? This does not affect any Mutagen session.",
+            translate_text(
+                "Delete local profile '{name}'? This does not affect any Mutagen session.",
+                active_language(),
+            ).format(name=profile.name),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )

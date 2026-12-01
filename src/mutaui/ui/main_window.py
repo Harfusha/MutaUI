@@ -24,6 +24,7 @@ from PySide6.QtGui import (
     QShowEvent,
 )
 from PySide6.QtWidgets import (
+    QBoxLayout,
     QComboBox,
     QFrame,
     QHBoxLayout,
@@ -83,6 +84,7 @@ from mutaui.ui.preferences import (
 from mutaui.ui.preferences_controller import PreferencesController
 from mutaui.ui.styles import CSS
 from mutaui.ui.widgets.basic import button, label
+from mutaui.ui.widgets.stroke_icons import set_stroke_icon, stroke_icon
 
 
 class MainWindow(
@@ -377,8 +379,10 @@ class MainWindow(
             target = self.sync_search
         elif idx == 2 and hasattr(self, "forward_search"):
             target = self.forward_search
-        elif idx in (3, 4) and hasattr(self, "tail_filter"):
-            target = self.tail_filter
+        elif idx == 3 and hasattr(self, "history_tabs"):
+            target = (
+                self.event_search if self.history_tabs.currentIndex() == 0 else self.tail_filter
+            )
         if target is not None:
             target.setFocus()
             target.selectAll()
@@ -388,18 +392,23 @@ class MainWindow(
 
     def apply_theme(self, theme: str) -> None:
         self.preferences_controller.apply_theme(theme)
-        self._update_theme_toggle_icon()
+        self._update_theme_toggle_icon(self.property("mutauiResolvedTheme"))
+        if hasattr(self, "pages") and self.pages.currentIndex() in (1, 2):
+            self.refresh_detail("sync" if self.pages.currentIndex() == 1 else "forward")
 
-    def _update_theme_toggle_icon(self) -> None:
+    def _update_theme_toggle_icon(self, resolved: str | None = None) -> None:
         if not hasattr(self, "theme_toggle_btn"):
             return
-        theme = self.conf.get("theme", "dark")
-        try:
-            system_is_light = QGuiApplication.styleHints().colorScheme() == Qt.ColorScheme.Light
-        except (AttributeError, RuntimeError):
-            system_is_light = False
-        resolved = resolve_theme(theme, system_is_light=system_is_light)
-        self.theme_toggle_btn.setText("☀️" if resolved == "dark" else "🌙")
+        if resolved is None:
+            try:
+                system_is_light = QGuiApplication.styleHints().colorScheme() == Qt.ColorScheme.Light
+            except (AttributeError, RuntimeError):
+                system_is_light = False
+            resolved = resolve_theme(
+                self.conf.get("theme", "dark"), system_is_light=system_is_light
+            )
+        icon = "sun" if resolved == "dark" else "moon"
+        self.theme_toggle_btn.setIcon(stroke_icon(icon, resolved))
 
     def toggle_theme_quick(self) -> None:
         theme = self.conf.get("theme", "dark")
@@ -437,20 +446,19 @@ class MainWindow(
         outer.setSpacing(0)
         sidebar = QFrame()
         sidebar.setObjectName("sidebar")
-        sidebar.setFixedWidth(251)
+        sidebar.setFixedWidth(218)
         self.sidebar = sidebar
         sidelay = QVBoxLayout(sidebar)
-        sidelay.setContentsMargins(18, 24, 18, 18)
-        sidelay.setSpacing(7)
+        sidelay.setContentsMargins(14, 22, 14, 16)
+        sidelay.setSpacing(8)
         logorow = QHBoxLayout()
+        logorow.setSpacing(10)
         logo = QLabel()
-        logo.setPixmap(self.make_icon().pixmap(39, 39))
+        logo.setPixmap(self.make_icon().pixmap(34, 34))
         logorow.addWidget(logo)
-        titles = QVBoxLayout()
-        titles.setSpacing(1)
-        titles.addWidget(label("MUTAGEN", size=19, bold=True))
-        titles.addWidget(label("CONTROL  /  SERVER MANAGER", muted=True, size=10))
-        logorow.addLayout(titles)
+        brand = label("Mutagen Control", size=16, bold=True)
+        brand.setWordWrap(True)
+        logorow.addWidget(brand, 1)
         logorow.addStretch()
         self.theme_toggle_btn = QPushButton()
         self.theme_toggle_btn.setObjectName("themeToggle")
@@ -459,10 +467,11 @@ class MainWindow(
         self._update_theme_toggle_icon()
         self.theme_toggle_btn.clicked.connect(self.toggle_theme_quick)
         set_localized_tooltip(self.theme_toggle_btn, "Toggle dark/light theme")
+        set_localized_accessible_name(self.theme_toggle_btn, "Toggle dark/light theme")
         logorow.addWidget(self.theme_toggle_btn)
         sidelay.addLayout(logorow)
-        sidelay.addSpacing(17)
-        nav_scroller = QScrollArea()
+        sidelay.addSpacing(14)
+        nav_scroller = self.nav_scroller = QScrollArea()
         nav_scroller.setObjectName("navscroll")
         nav_scroller.setFrameShape(QFrame.Shape.NoFrame)
         nav_scroller.setWidgetResizable(True)
@@ -471,22 +480,24 @@ class MainWindow(
         nav_content.setObjectName("navcontent")
         nav_layout = QVBoxLayout(nav_content)
         nav_layout.setContentsMargins(0, 0, 2, 0)
-        nav_layout.setSpacing(4)
+        nav_layout.setSpacing(2)
         self.nav = []
         self.nav_section_labels = {}
         for i, route in enumerate(PAGE_ROUTES):
             if route.section:
                 nav_layout.addSpacing(12 if i else 1)
-                section_label = label(route.section, muted=True, size=10)
+                section_label = label(route.section, muted=True, size=11, bold=True)
+                section_label.setContentsMargins(9, 0, 0, 4)
                 nav_layout.addWidget(section_label)
                 self.nav_section_labels[route.route_id] = section_label
             b = button(
-                f"{route.glyph}    {translate_route(route.route_id, 'title', self.ui_language, route.title)}",
+                translate_route(route.route_id, "title", self.ui_language, route.title),
                 partial(self.set_page, i),
                 kind="nav",
             )
+            set_stroke_icon(b, route.route_id)
             b.setCheckable(True)
-            b.setMinimumHeight(37)
+            b.setMinimumHeight(36)
             b.setToolTip(
                 translate_route(route.route_id, "tooltip", self.ui_language, route.tooltip)
             )
@@ -498,38 +509,37 @@ class MainWindow(
         statecard = QFrame()
         statecard.setObjectName("inner")
         sc = QVBoxLayout(statecard)
-        sc.setContentsMargins(15, 15, 15, 15)
-        sc.addWidget(label("MUTAGEN STATUS", muted=True, size=10))
+        sc.setContentsMargins(12, 10, 12, 10)
+        sc.setSpacing(4)
         self.side_state = label("●  Checking…", bold=True)
+        self.side_state.setWordWrap(True)
         sc.addWidget(self.side_state)
         self.side_sub = label("Waiting for first update", muted=True, size=11)
         self.side_sub.setWordWrap(True)
         sc.addWidget(self.side_sub)
         sidelay.addWidget(statecard)
-        # Footer row: version on left, keyboard shortcut hint on right
-        footer_row = QHBoxLayout()
-        footer_row.setSpacing(4)
-        footer_row.addWidget(label(f"v{__version__}", muted=True, size=10))
-        footer_row.addStretch()
-        nav_hint = label("Ctrl+K  navigation", muted=True, size=10)
-        set_localized_tooltip(nav_hint, "Ctrl+K — quick navigation between pages")
-        footer_row.addWidget(nav_hint)
-        sidelay.addLayout(footer_row)
+        version = label(f"v{__version__}", muted=True, size=11)
+        version.setContentsMargins(4, 0, 0, 0)
+        sidelay.addWidget(version)
         outer.addWidget(sidebar)
         content = QWidget()
         content.setObjectName("main")
-        cr = QVBoxLayout(content)
+        cr = self.content_layout = QVBoxLayout(content)
         cr.setContentsMargins(31, 26, 31, 18)
         cr.setSpacing(18)
-        topline = QHBoxLayout()
+        topline = self.page_header = QBoxLayout(QBoxLayout.Direction.LeftToRight)
+        topline.setSpacing(10)
         titlearea = QVBoxLayout()
         titlearea.setSpacing(3)
-        self.page_name = label("Overview", size=25, bold=True)
+        self.page_name = label("Overview", size=34, bold=True)
         self.page_caption = label("Manage Mutagen in one place", muted=True)
+        self.page_caption.setWordWrap(True)
         titlearea.addWidget(self.page_name)
         titlearea.addWidget(self.page_caption)
-        topline.addLayout(titlearea)
-        topline.addStretch()
+        topline.addLayout(titlearea, 1)
+        header_actions = QHBoxLayout()
+        header_actions.setSpacing(10)
+        header_actions.setAlignment(Qt.AlignmentFlag.AlignRight)
         self.mode_selector = QComboBox()
         set_localized_accessible_name(self.mode_selector, "Interface mode")
         for mode in ("basic", "advanced"):
@@ -538,17 +548,21 @@ class MainWindow(
         self.mode_selector.currentIndexChanged.connect(
             lambda _index: self.set_ui_mode(self.mode_selector.currentData())
         )
-        topline.addWidget(self.mode_selector)
+        header_actions.addWidget(self.mode_selector)
         self.updated = label("Not updated", muted=True, size=11)
-        topline.addWidget(self.updated)
-        nav_btn = button("⌕  Go  Ctrl+K", self.open_navigator)
+        self.updated.setWordWrap(True)
+        self.updated.setVisible(not self.demo)
+        nav_btn = button("Go to…", self.open_navigator, kind="quiet")
+        set_stroke_icon(nav_btn, "search")
         set_localized_tooltip(nav_btn, "Ctrl+K — Quick navigation: go to any page")
-        topline.addWidget(nav_btn)
-        self.refresh_btn = button("↻  Refresh Status", lambda: self.refresh(force=True))
+        header_actions.addWidget(nav_btn)
+        self.refresh_btn = button("Refresh status", lambda: self.refresh(force=True), kind="quiet")
+        set_stroke_icon(self.refresh_btn, "refresh")
         set_localized_tooltip(
             self.refresh_btn, "Ctrl+R or F5 — Force immediate status refresh from Mutagen"
         )
-        topline.addWidget(self.refresh_btn)
+        header_actions.addWidget(self.refresh_btn)
+        topline.addLayout(header_actions)
         cr.addLayout(topline)
         self.pages = LazyStackedWidget()
         cr.addWidget(self.pages, 1)
@@ -574,10 +588,9 @@ class MainWindow(
         self.footer = label("Mutagen CLI  /  local connection", muted=True, size=11)
         bottom.addWidget(self.footer)
         bottom.addStretch()
+        bottom.addWidget(self.updated)
         self.writer_status = label("History: waiting for samples", muted=True, size=10)
         bottom.addWidget(self.writer_status)
-        bottom.addSpacing(15)
-        bottom.addWidget(label("CPU/RAM = all local Mutagen processes", muted=True, size=11))
         cr.addLayout(bottom)
         outer.addWidget(content, 1)
         self.set_page(0)
@@ -586,7 +599,21 @@ class MainWindow(
         super().resizeEvent(event)
         if hasattr(self, "sidebar"):
             w = event.size().width() if hasattr(event, "size") else self.width()
-            self.sidebar.setFixedWidth(190 if w < 900 else 251)
+            compact = w < 1100
+            self.sidebar.setFixedWidth(190 if compact else 218)
+            self.page_header.setDirection(
+                QBoxLayout.Direction.TopToBottom if compact else QBoxLayout.Direction.LeftToRight
+            )
+            margins = (18, 18, 18, 14) if compact else (28, 24, 28, 16)
+            self.content_layout.setContentsMargins(*margins)
+            self.content_layout.setSpacing(12 if compact else 16)
+            wide_overview = w >= 1280
+            horizontal = QBoxLayout.Direction.LeftToRight
+            vertical = QBoxLayout.Direction.TopToBottom
+            self.overview_body.setDirection(horizontal if wide_overview else vertical)
+            self.overview_charts.setDirection(vertical if wide_overview else horizontal)
+            for workspace in (self.sync_workspace, self.forward_workspace):
+                workspace.setDirection(horizontal if wide_overview else vertical)
 
     def closeEvent(self, event: Any) -> None:
         TrayMixin.closeEvent(self, event)
@@ -594,9 +621,8 @@ class MainWindow(
     def set_page(self, index: int) -> None:
         route = PAGE_ROUTES[index]
         self.pages.setCurrentIndex(index)
-        # Context retention (M43): ensure current route button is visible in nav even if in basic mode
-        if hasattr(self, "nav") and index < len(self.nav):
-            self.nav[index].setVisible(True)
+        if self.ui_mode == "basic":
+            self.preferences_controller.update_navigation(route.route_id)
         self.page_name.setText(
             translate_route(route.route_id, "title", self.ui_language, route.title)
         )
@@ -605,6 +631,7 @@ class MainWindow(
         )
         for i, b in enumerate(self.nav):
             b.setChecked(i == index)
+        self.nav_scroller.ensureWidgetVisible(self.nav[index], 0, 4)
         if index in (0, 6):
             self.refresh_charts(force=True)
         if index == 6 and hasattr(self, "process_table"):

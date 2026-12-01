@@ -4,15 +4,27 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from contextlib import suppress
+from html import escape
 from pathlib import Path
 
-from PySide6.QtCore import QMetaObject, QObject, QProcess, QRunnable, QThreadPool, QUrl, Signal
+from PySide6.QtCore import (
+    QEvent,
+    QMetaObject,
+    QObject,
+    QProcess,
+    QRunnable,
+    QSignalBlocker,
+    QThreadPool,
+    QUrl,
+    Signal,
+)
 from PySide6.QtGui import QCloseEvent, QDesktopServices
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
     QFileDialog,
     QHBoxLayout,
+    QHeaderView,
     QLabel,
     QLineEdit,
     QMessageBox,
@@ -53,6 +65,8 @@ from mutaui.services.remote_inspector import (
 )
 from mutaui.ui.conflict_recommendations_dialog import ConflictRecommendationsDialog
 from mutaui.ui.preferences import active_language, translate_text
+from mutaui.ui.widgets.basic import button, label
+from mutaui.ui.widgets.flow_layout import FlowLayout
 
 
 def _text(value: str) -> str:
@@ -84,7 +98,7 @@ class _InspectionTask(QRunnable):
 
 def _changes_text(changes: tuple[ConflictChange, ...]) -> str:
     if not changes:
-        return "No change details reported"
+        return _text("No change details reported")
     return "\n".join(f"{change.kind}: {change.path}" for change in changes)
 
 
@@ -103,7 +117,8 @@ class ConflictInspectorDialog(QDialog):
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle(_text("Conflict Inspector"))
-        self.resize(980, 650)
+        available = self.screen().availableGeometry()
+        self.resize(min(980, available.width() - 48), min(650, available.height() - 72))
         self._snapshots = {item.identity.identifier: item for item in snapshots}
         self._records = tuple(
             record for snapshot in snapshots for record in conflicts_for_snapshot(snapshot)
@@ -138,30 +153,41 @@ class ConflictInspectorDialog(QDialog):
         self._inspection_pool.setMaxThreadCount(2)
 
         layout = QVBoxLayout(self)
-        if not self._records:
-            note = QLabel(
-                _text("No active conflicts detected. All synchronized files are in sync.")
-            )
-        else:
-            note = QLabel(
-                _text(
-                    "Active file conflicts detected. Review details and differences between endpoints safely below."
-                )
-            )
+        layout.setContentsMargins(20, 16, 20, 16)
+        layout.setSpacing(8)
+        sync_snapshots = [snapshot for snapshot in snapshots if snapshot.identity.kind == "sync"]
+        current_snapshots = [snapshot for snapshot in sync_snapshots if not snapshot.stale_reason]
         excluded = sum(
             value
-            for snapshot in snapshots
+            for snapshot in current_snapshots
             if isinstance((value := snapshot.native_config.get("excludedConflicts")), int)
             and not isinstance(value, bool)
+            and value > 0
         )
+        if not current_snapshots:
+            empty_status = "Current sync status is unavailable. Refresh sessions and try again."
+        elif excluded or any(snapshot.conflicts for snapshot in current_snapshots):
+            empty_status = "No reported conflict entries are available to inspect."
+        else:
+            empty_status = "No active file conflicts were reported in the available snapshots."
+        self._empty_status = _text(empty_status)
+        notes = []
+        if current_snapshots and len(current_snapshots) < len(sync_snapshots):
+            notes.append(_text("Some sync sessions have stale status. Refresh to check them."))
         if excluded:
-            note.setText(
-                note.text()
-                + f" {_text('The native list omitted')} {excluded} {_text('additional conflict(s).')}"
+            notes.append(
+                _text("The native list omitted {count} additional conflict(s).").format(
+                    count=excluded
+                )
             )
-        note.setWordWrap(True)
-        layout.addWidget(note)
+        if notes:
+            source_note = label("", muted=True)
+            source_note.setText(" ".join(notes))
+            source_note.setWordWrap(True)
+            layout.addWidget(source_note)
+
         self.recommendation_status = QLabel()
+        self.recommendation_status.setObjectName("muted")
         self.recommendation_status.setWordWrap(True)
         self.manage_recommendations = QPushButton(_text("Manage advice rules…"))
         self.manage_recommendations.setAccessibleName(_text("Manage advice rules"))
@@ -179,58 +205,73 @@ class ConflictInspectorDialog(QDialog):
         filters = QHBoxLayout()
         self.search = QLineEdit()
         self.search.setClearButtonEnabled(True)
-        self.search.setPlaceholderText("Filter by session or relative path")
+        self.search.setPlaceholderText(_text("Filter by session or relative path"))
+        self.search.setAccessibleName(self.search.placeholderText())
         self.session_filter = QComboBox()
-        self.session_filter.addItem("All sessions", "")
-        for identifier, snapshot in sorted(self._snapshots.items()):
-            if any(record.session_identifier == identifier for record in self._records):
-                self.session_filter.addItem(snapshot.identity.name or identifier, identifier)
+        self.session_filter.addItem(_text("All Sessions"), "")
+        self.session_filter.setAccessibleName(_text("Filter conflicts by session"))
+        self.session_filter.setMinimumContentsLength(16)
+        self.session_filter.setSizeAdjustPolicy(
+            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
+        )
+        sessions = {(record.session_name, record.session_identifier) for record in self._records}
+        for name, identifier in sorted(sessions, key=lambda item: (item[0].casefold(), item[1])):
+            self.session_filter.addItem(name, identifier)
         filters.addWidget(self.search, 2)
         filters.addWidget(self.session_filter, 1)
+        self.clear_filters = button("Clear filters", self._clear_filters, kind="quiet")
+        filters.addWidget(self.clear_filters)
         layout.addLayout(filters)
 
+        self.results_status = label("", bold=True)
+        self.results_status.setWordWrap(True)
+        layout.addWidget(self.results_status)
+
         self.table = QTableWidget(0, 4)
-        self.table.setHorizontalHeaderLabels(("Session", "Conflict path", "ALPHA", "BETA"))
+        self.table.setHorizontalHeaderLabels(
+            (_text("Conflict path"), _text("Session"), "ALPHA", "BETA")
+        )
+        self.table.setAccessibleName(_text("Conflict list"))
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.setAlternatingRowColors(True)
-        self.table.horizontalHeader().setStretchLastSection(True)
+        self.table.setWordWrap(False)
+        self.table.verticalHeader().hide()
+        self.table.verticalHeader().setDefaultSectionSize(34)
+        header = self.table.horizontalHeader()
+        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        header.setSectionResizeMode(1, QHeaderView.ResizeMode.Interactive)
+        header.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
+        self.table.setColumnWidth(1, 150)
+        self.table.setMinimumHeight(92)
         layout.addWidget(self.table, 2)
 
+        layout.addWidget(label("Conflict details", bold=True))
         self.details = QPlainTextEdit()
         self.details.setReadOnly(True)
-        self.details.setPlaceholderText("Select a conflict to inspect its native details.")
+        self.details.setAccessibleName(_text("Conflict details"))
+        self.details.setMinimumHeight(110)
         layout.addWidget(self.details, 1)
 
-        actions = QHBoxLayout()
-        actions.addStretch()
-        self.open_alpha = QPushButton("Open ALPHA path")
-        self.open_beta = QPushButton("Open BETA path")
-        self.inspect_alpha = QPushButton("Inspect ALPHA remote copy…")
-        self.inspect_beta = QPushButton("Inspect BETA remote copy…")
-        self.open_remote_copy = QPushButton("Open inspected copy")
-        self.compare_remote_local = QPushButton("Compare with local copy…")
-        self.resolve_selected = QPushButton(_text("Resolve selected conflict…"))
+        self.open_alpha = button("Open ALPHA")
+        self.open_beta = button("Open BETA")
+        self.inspect_alpha = button("Fetch ALPHA…")
+        self.inspect_beta = button("Fetch BETA…")
+        self.open_remote_copy = button("Open copy")
+        self.compare_remote_local = button("Compare…")
+        self.compare_remote_local.setAccessibleName(_text("Compare with local copy…"))
+        self.resolve_selected = button("Review manual resolution…", kind="danger")
         self.resolve_selected.setAccessibleName(_text("Resolve selected conflict"))
-        self.open_remote_copy.setEnabled(False)
-        self.compare_remote_local.setEnabled(False)
         self.resolve_selected.setVisible(
             MANUAL_RESOLUTION_ENABLED and self._on_manual_resolution is not None
         )
-        self.resolve_selected.setEnabled(False)
-        if not self.resolve_selected.isVisible():
-            self.resolve_selected.setToolTip(
-                _text("Manual conflict resolution remains unavailable until its safety gates pass.")
-            )
-        self.inspect_alpha.setEnabled(False)
-        self.inspect_beta.setEnabled(False)
-        if self._audit_path is None:
-            self.inspect_alpha.setToolTip(
-                "A local audit path is required before remote inspection."
-            )
-            self.inspect_beta.setToolTip("A local audit path is required before remote inspection.")
-        close = QPushButton("Close")
+        self.resolve_selected.setToolTip(
+            _text("Review the winning copy and backups before applying any changes.")
+        )
+        self.open_remote_copy.setToolTip(_text("Open the temporary read-only SSH preview."))
+        close = button("Close")
         self.open_alpha.clicked.connect(lambda: self._open_selected("alpha"))
         self.open_beta.clicked.connect(lambda: self._open_selected("beta"))
         self.inspect_alpha.clicked.connect(lambda: self._inspect_selected_remote("alpha"))
@@ -238,22 +279,52 @@ class ConflictInspectorDialog(QDialog):
         self.open_remote_copy.clicked.connect(self._open_remote_copy)
         self.compare_remote_local.clicked.connect(self._compare_remote_with_local)
         self.resolve_selected.clicked.connect(self._resolve_selected)
-        close.clicked.connect(self.accept)
-        actions.addWidget(self.open_alpha)
-        actions.addWidget(self.open_beta)
-        actions.addWidget(self.inspect_alpha)
-        actions.addWidget(self.inspect_beta)
-        actions.addWidget(self.open_remote_copy)
-        actions.addWidget(self.compare_remote_local)
-        actions.addWidget(self.resolve_selected)
-        actions.addWidget(close)
-        layout.addLayout(actions)
+        close.clicked.connect(self.close)
+        for heading, buttons in (
+            ("Local files", (self.open_alpha, self.open_beta)),
+            (
+                "Remote preview",
+                (
+                    self.inspect_alpha,
+                    self.inspect_beta,
+                    self.open_remote_copy,
+                    self.compare_remote_local,
+                ),
+            ),
+        ):
+            actions = FlowLayout()
+            actions.addWidget(label(heading, bold=True))
+            for action in buttons:
+                actions.addWidget(action)
+            layout.addLayout(actions)
+        self.preview_status = label("", muted=True)
+        self.preview_status.setWordWrap(True)
+        layout.addWidget(self.preview_status)
+        footer = QHBoxLayout()
+        footer.addStretch()
+        footer.addWidget(self.resolve_selected)
+        footer.addWidget(close)
+        layout.addLayout(footer)
+        for action in self.findChildren(QPushButton):
+            action.setAutoDefault(False)
         self._update_recommendation_status()
 
         self.search.textChanged.connect(self._refresh)
         self.session_filter.currentIndexChanged.connect(self._refresh)
         self.table.itemSelectionChanged.connect(self._show_details)
         self._refresh()
+        self.search.setFocus()
+
+    def event(self, event: QEvent) -> bool:
+        handled = bool(super().event(event))
+        if event.type() in (QEvent.Type.Resize, QEvent.Type.LayoutRequest):
+            layout = self.layout()
+            if layout is not None:
+                # The box layout's ordinary minimum omits rows added by action wrapping.
+                minimum = max(0, layout.minimumHeightForWidth(self.width()))
+                if self.minimumHeight() != minimum:
+                    self.setMinimumHeight(minimum)
+        return handled
 
     def _update_recommendation_status(self) -> None:
         if self._recommendation_load_error:
@@ -281,44 +352,66 @@ class ConflictInspectorDialog(QDialog):
         self._show_details()
 
     def _refresh(self, *_args: object) -> None:
+        selected = self._selected()
+        query = self.search.text()
+        session_identifier = str(self.session_filter.currentData() or "")
         self._visible_records = filter_conflicts(
             self._records,
-            query=self.search.text(),
-            session_identifier=str(self.session_filter.currentData() or ""),
+            query=query,
+            session_identifier=session_identifier,
         )
-        self.table.setRowCount(len(self._visible_records))
-        for row, record in enumerate(self._visible_records):
-            session = self._snapshots[record.session_identifier]
-            alpha = ", ".join(item.kind for item in record.alpha_changes) or "Unknown"
-            beta = ", ".join(item.kind for item in record.beta_changes) or "Unknown"
-            for column, value in enumerate(
-                (
-                    session.identity.name or record.session_identifier,
+        selected_row = 0
+        with QSignalBlocker(self.table):
+            self.table.setRowCount(len(self._visible_records))
+            for row, record in enumerate(self._visible_records):
+                if record is selected:
+                    selected_row = row
+                alpha = ", ".join(dict.fromkeys(item.kind for item in record.alpha_changes))
+                beta = ", ".join(dict.fromkeys(item.kind for item in record.beta_changes))
+                values = (
                     record.relative_path,
-                    alpha,
-                    beta,
+                    record.session_name,
+                    alpha or _text("Unknown"),
+                    beta or _text("Unknown"),
                 )
-            ):
-                cell = QTableWidgetItem(value)
-                self.table.setItem(row, column, cell)
+                for column, value in enumerate(values):
+                    cell = QTableWidgetItem(value)
+                    tip = record.session_identifier if column == 1 else value
+                    cell.setToolTip(f"<qt>{escape(tip)}</qt>")
+                    self.table.setItem(row, column, cell)
+            if self._visible_records:
+                self.table.selectRow(selected_row)
+        self.clear_filters.setEnabled(bool(query or session_identifier))
         if self._visible_records:
-            self.table.selectRow(0)
+            status = _text("Showing {visible} of {total} conflicts").format(
+                visible=len(self._visible_records), total=len(self._records)
+            )
+        elif self._records:
+            status = _text("No conflicts match these filters.")
         else:
-            self.details.clear()
-            self.open_alpha.setEnabled(False)
-            self.open_beta.setEnabled(False)
-            self.inspect_alpha.setEnabled(False)
-            self.inspect_beta.setEnabled(False)
-            self.resolve_selected.setEnabled(False)
+            status = self._empty_status
+        self.results_status.setText(status)
+        self._show_details()
+
+    def _clear_filters(self) -> None:
+        with QSignalBlocker(self.search), QSignalBlocker(self.session_filter):
+            self.search.clear()
+            self.session_filter.setCurrentIndex(0)
+        self._refresh()
+        self.search.setFocus()
 
     def _selected(self) -> ConflictRecord | None:
         row = self.table.currentRow()
-        return self._visible_records[row] if 0 <= row < len(self._visible_records) else None
+        if self.table.selectionModel().hasSelection() and 0 <= row < len(self._visible_records):
+            return self._visible_records[row]
+        return None
 
     def _resolve_selected(self) -> None:
         record = self._selected()
         if (
-            record is not None
+            MANUAL_RESOLUTION_ENABLED
+            and record is not None
+            and record.relative_path != "(path unavailable)"
             and self._on_manual_resolution is not None
             and self._on_manual_resolution(record)
         ):
@@ -326,59 +419,122 @@ class ConflictInspectorDialog(QDialog):
 
     def _show_details(self) -> None:
         record = self._selected()
+        self._update_detail_actions(record)
         if record is None:
-            self.resolve_selected.setEnabled(False)
+            self.details.clear()
+            self.details.setPlaceholderText(
+                _text("Select a conflict to inspect its native details.")
+                if self._visible_records
+                else ""
+            )
             return
         session = self._snapshots[record.session_identifier]
-        details = (
-            f"Session: {record.session_name}\n"
-            f"Exact session identifier: {record.session_identifier}\n"
-            f"Relative conflict root: {record.relative_path}\n\n"
-            f"ALPHA changes:\n{_changes_text(record.alpha_changes)}\n\n"
-            f"BETA changes:\n{_changes_text(record.beta_changes)}\n\n"
-            f"Native digest: {record.native_digest or 'Not reported'}\n"
-            f"Staging metadata: {record.staging_metadata or 'Not reported'}\n"
-            f"Snapshot: {session.measured_at.isoformat()}"
+        details: tuple[str, ...] = (
+            _text("Relative conflict root: {path}").format(path=record.relative_path),
+            _text("Session: {name}").format(name=record.session_name),
+            _text("Exact session identifier: {identifier}").format(
+                identifier=record.session_identifier
+            ),
+            "",
+            _text("ALPHA changes"),
+            _changes_text(record.alpha_changes),
+            "",
+            _text("BETA changes"),
+            _changes_text(record.beta_changes),
+            "",
+            _text("Native digest: {digest}").format(
+                digest=record.native_digest or _text("Not reported")
+            ),
+            _text("Staging metadata: {metadata}").format(
+                metadata=record.staging_metadata or _text("Not reported")
+            ),
+            _text("Snapshot: {timestamp}").format(timestamp=session.measured_at.isoformat()),
         )
         recommendation = recommend_conflict_choice(
             record, self._recommendation_policy, enabled=RECOMMENDATIONS_ENABLED
         )
         if recommendation is not None:
             details += (
-                "\n\n"
-                + _text("ADVISORY ONLY — manual review required")
-                + f"\nRule: {recommendation.rule_id}"
-                + f"\nExact session identifier: {recommendation.session_identifier}"
-                + f"\nExact conflict path: {recommendation.relative_path}"
-                + f"\nPreferred side: {recommendation.preferred_side.upper()}"
-                + f"\nReason: {recommendation.explanation}"
+                "",
+                _text("ADVISORY ONLY — manual review required"),
+                _text("Rule: {id}").format(id=recommendation.rule_id),
+                _text("Exact session identifier: {identifier}").format(
+                    identifier=recommendation.session_identifier
+                ),
+                _text("Exact conflict path: {path}").format(path=recommendation.relative_path),
+                _text("Preferred side: {side}").format(side=recommendation.preferred_side.upper()),
+                _text("Reason: {reason}").format(reason=recommendation.explanation),
             )
-        self.details.setPlainText(details)
-        self.open_alpha.setEnabled(self._local_path(record, "alpha") is not None)
-        self.open_beta.setEnabled(self._local_path(record, "beta") is not None)
-        self.inspect_alpha.setEnabled(self._remote_endpoint(record, "alpha") is not None)
-        self.inspect_beta.setEnabled(self._remote_endpoint(record, "beta") is not None)
+        artifact = self._selected_artifact(record)
+        if artifact is not None:
+            details += (
+                "",
+                _text("Remote preview"),
+                _text("Remote copy: {kind} · {size} bytes").format(
+                    kind=_text("text") if artifact.is_text else _text("binary"),
+                    size=artifact.size_bytes,
+                ),
+                f"SHA-256: {artifact.sha256}",
+                _text("Host key SHA-256: {digest}").format(digest=artifact.host_key_sha256),
+                _text("Temporary path: {path}").format(path=artifact.local_path),
+            )
+        self.details.setPlainText("\n".join(details))
+
+    def _update_detail_actions(self, record: ConflictRecord | None) -> None:
+        for side, local, preview in (
+            ("alpha", self.open_alpha, self.inspect_alpha),
+            ("beta", self.open_beta, self.inspect_beta),
+        ):
+            has_local = record is not None and self._local_path(record, side) is not None
+            local.setEnabled(has_local)
+            local.setToolTip(
+                _text("Open the original file on this computer.")
+                if has_local
+                else _text("No accessible local file on this side.")
+            )
+            has_remote = record is not None and self._remote_endpoint(record, side) is not None
+            preview.setEnabled(has_remote and self._inspection_task is None)
+            preview.setToolTip(
+                _text("A local audit path is required before remote inspection.")
+                if self._audit_path is None
+                else _text("Read one SSH file into a temporary local copy, up to 2 MiB.")
+            )
+        self.open_remote_copy.setEnabled(self._selected_artifact(record) is not None)
         self._update_compare_enabled(record)
+        self.preview_status.setText(_text("Fetching SSH preview…"))
+        self.preview_status.setVisible(self._inspection_task is not None)
         self.resolve_selected.setEnabled(
-            MANUAL_RESOLUTION_ENABLED and self._on_manual_resolution is not None
+            record is not None
+            and record.relative_path != "(path unavailable)"
+            and MANUAL_RESOLUTION_ENABLED
+            and self._on_manual_resolution is not None
         )
 
+    def _selected_artifact(self, record: ConflictRecord | None) -> RemoteInspectionArtifact | None:
+        if record is None or self._remote_artifact_target != (
+            record.session_identifier,
+            record.relative_path,
+        ):
+            return None
+        return self._remote_artifact
+
     def _update_compare_enabled(self, record: ConflictRecord | None) -> None:
-        if record is None or self._remote_artifact is None or self._remote_artifact_side is None:
+        if (
+            record is None
+            or self._selected_artifact(record) is None
+            or self._remote_artifact_side is None
+        ):
             self.compare_remote_local.setEnabled(False)
             return
-        target = (record.session_identifier, record.relative_path)
         local_side = "beta" if self._remote_artifact_side == "alpha" else "alpha"
-        self.compare_remote_local.setEnabled(
-            self._remote_artifact_target == target
-            and self._local_path(record, local_side) is not None
-        )
+        self.compare_remote_local.setEnabled(self._local_path(record, local_side) is not None)
 
     def _remote_endpoint(self, record: ConflictRecord, side: str) -> Endpoint | None:
         snapshot = self._snapshots[record.session_identifier]
         endpoint = snapshot.alpha_or_source if side == "alpha" else snapshot.beta_or_destination
         if (
             snapshot.stale_reason
+            or record.relative_path == "(path unavailable)"
             or endpoint is None
             or endpoint.kind != "ssh"
             or not endpoint.host
@@ -390,6 +546,8 @@ class ConflictInspectorDialog(QDialog):
         return endpoint
 
     def _inspect_selected_remote(self, side: str) -> None:
+        if self._inspection_task is not None:
+            return
         record = self._selected()
         endpoint = self._remote_endpoint(record, side) if record is not None else None
         if record is None or endpoint is None or self._audit_path is None:
@@ -430,11 +588,6 @@ class ConflictInspectorDialog(QDialog):
             port=endpoint.port or 22,
             audit_path=self._audit_path,
         )
-        self.inspect_alpha.setEnabled(False)
-        self.inspect_beta.setEnabled(False)
-        self.details.appendPlainText(
-            f"\nRemote inspection in progress ({side.upper()}: {username}@{hostname}:{endpoint.port or 22}:{endpoint_root}/{record.relative_path}, limit 2 MiB)…"
-        )
         task = _InspectionTask(request)
         if task.signals is None:
             return
@@ -442,6 +595,7 @@ class ConflictInspectorDialog(QDialog):
         self._inspection_task = task
         self._inspection_target = (record.session_identifier, record.relative_path)
         self._inspection_side = side
+        self._show_details()
         self._inspection_pool.start(task)
 
     def _inspection_completed(self, artifact: object, error: object) -> None:
@@ -464,14 +618,12 @@ class ConflictInspectorDialog(QDialog):
                 artifact.close()
             self.close()
             return
-        record = self._selected()
-        if record is not None:
-            self.inspect_alpha.setEnabled(self._remote_endpoint(record, "alpha") is not None)
-            self.inspect_beta.setEnabled(self._remote_endpoint(record, "beta") is not None)
         if isinstance(error, Exception):
+            self._show_details()
             QMessageBox.warning(self, "Remote inspection", str(error))
             return
         if not isinstance(artifact, RemoteInspectionArtifact):
+            self._show_details()
             return
         record = self._selected()
         current_target = (
@@ -479,25 +631,19 @@ class ConflictInspectorDialog(QDialog):
         )
         if current_target != self._inspection_target:
             artifact.close()
+            self._show_details()
             return
         if self._remote_artifact is not None:
             self._remote_artifact.close()
         self._remote_artifact = artifact
         self._remote_artifact_side = self._inspection_side
         self._remote_artifact_target = self._inspection_target
-        self.open_remote_copy.setEnabled(True)
-        self._update_compare_enabled(record)
-        self.details.appendPlainText(
-            f"\nRemote copy: {'text' if artifact.is_text else 'binary'} · "
-            f"{artifact.size_bytes} bytes\n"
-            f"SHA-256: {artifact.sha256}\n"
-            f"Host key SHA-256: {artifact.host_key_sha256}\n"
-            f"Temporary path: {artifact.local_path}"
-        )
+        self._show_details()
 
     def _open_remote_copy(self) -> None:
-        if self._remote_artifact is not None:
-            QDesktopServices.openUrl(QUrl.fromLocalFile(str(self._remote_artifact.local_path)))
+        artifact = self._selected_artifact(self._selected())
+        if artifact is not None:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(artifact.local_path)))
 
     def _compare_remote_with_local(self) -> None:
         record = self._selected()

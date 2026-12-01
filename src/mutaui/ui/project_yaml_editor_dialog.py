@@ -5,13 +5,12 @@ from __future__ import annotations
 from pathlib import Path
 
 from PySide6.QtWidgets import (
-    QCheckBox,
     QDialog,
-    QDialogButtonBox,
-    QLabel,
+    QFormLayout,
+    QLineEdit,
     QMessageBox,
     QPlainTextEdit,
-    QPushButton,
+    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -24,6 +23,19 @@ from mutaui.projects.project_editor import (
     apply_project_yaml_edit,
     preview_project_yaml_edit,
 )
+from mutaui.ui.localization import (
+    set_localized_accessible_name,
+    set_localized_placeholder,
+    set_localized_title,
+)
+from mutaui.ui.widgets.basic import (
+    add_localized_row,
+    add_localized_tab,
+    button,
+    label,
+    localized_checkbox,
+)
+from mutaui.ui.widgets.flow_layout import FlowLayout
 
 
 class ProjectYamlEditorDialog(QDialog):
@@ -38,57 +50,74 @@ class ProjectYamlEditorDialog(QDialog):
         self.audit_path = Path(audit_path)
         self.preview: ProjectEditPreview | None = None
         self.receipt: ProjectEditReceipt | None = None
-        self.setWindowTitle("Edit Native Mutagen Project")
-        self.resize(920, 700)
+        set_localized_title(self, "Edit Native Mutagen Project")
+        available = self.screen().availableGeometry()
+        self.resize(min(920, available.width() - 48), min(700, available.height() - 72))
         layout = QVBoxLayout(self)
-        warning = QLabel(
-            "Edits this project file in place with a backup. Project-owned sessions stay "
-            "owned by mutagen.yml; this does not recreate detached sessions or run hooks."
+        layout.addWidget(
+            label(
+                "Saving updates this project file and keeps a backup. "
+                "Project actions and hooks require separate consent.",
+                muted=True,
+            )
         )
-        warning.setWordWrap(True)
-        layout.addWidget(warning)
+        file_form = QFormLayout()
+        project_file = QLineEdit(str(snapshot.path))
+        project_file.setReadOnly(True)
+        project_file.setCursorPosition(0)
+        project_file.setToolTip(str(snapshot.path))
+        add_localized_row(file_form, "Native file", project_file)
+        set_localized_accessible_name(project_file, "Native file")
+        layout.addLayout(file_form)
+        self.tabs = QTabWidget()
+        self.tabs.setUsesScrollButtons(True)
         self.editor = QPlainTextEdit(snapshot.raw_text or "")
         self.editor.setTabStopDistance(28)
-        self.editor.setPlaceholderText("Native Mutagen project YAML")
-        layout.addWidget(self.editor, 1)
+        set_localized_placeholder(self.editor, "Native Mutagen project YAML")
         self.diff = QPlainTextEdit()
         self.diff.setReadOnly(True)
-        self.diff.setPlaceholderText("Stage a valid edit to review the exact YAML diff.")
-        layout.addWidget(self.diff, 1)
-        controls = QVBoxLayout()
-        self.stage_button = QPushButton("Validate and preview diff")
-        self.consent = QCheckBox(
-            "I reviewed this diff and authorize changing this exact mutagen.yml."
-        )
-        self.apply_button = QPushButton("Apply with backup")
-        self.apply_button.setEnabled(False)
+        set_localized_placeholder(self.diff, "Validate the edit to review the exact YAML diff.")
+        for page, title in ((self.editor, "Project YAML"), (self.diff, "Diff preview")):
+            set_localized_accessible_name(page, title)
+            add_localized_tab(self.tabs, page, title)
+        layout.addWidget(self.tabs, 1)
+        self.consent = localized_checkbox("Approve shown diff")
+        set_localized_accessible_name(self.consent, "I approve this diff for the shown file")
+        layout.addWidget(self.consent)
+        controls = FlowLayout()
+        self.stage_button = button("Validate and preview diff", self.stage_edit)
+        self.apply_button = button("Apply with backup", self.apply_edit, kind="primary")
+        self.apply_button.setAutoDefault(False)
         controls.addWidget(self.stage_button)
-        controls.addWidget(self.consent)
         controls.addWidget(self.apply_button)
+        controls.addWidget(button("Close", self.reject))
         layout.addLayout(controls)
-        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
-        buttons.rejected.connect(self.reject)
-        buttons.accepted.connect(self.accept)
-        layout.addWidget(buttons)
-        self.stage_button.clicked.connect(self.stage_edit)
         self.consent.toggled.connect(self._update_apply_enabled)
-        self.apply_button.clicked.connect(self.apply_edit)
+        self.editor.textChanged.connect(self.invalidate_preview)
+        self.invalidate_preview()
+        self.editor.setFocus()
+
+    def invalidate_preview(self) -> None:
+        self.preview = None
+        self.diff.clear()
+        self.consent.setChecked(False)
+        self.consent.setEnabled(False)
+        self._update_apply_enabled(False)
 
     def _update_apply_enabled(self, checked: bool) -> None:
         self.apply_button.setEnabled(checked and self.preview is not None)
 
     def stage_edit(self) -> None:
-        self.consent.setChecked(False)
+        self.invalidate_preview()
         try:
             self.preview = preview_project_yaml_edit(self.snapshot, self.editor.toPlainText())
         except ProjectEditError as exc:
-            self.preview = None
-            self.diff.clear()
-            self._update_apply_enabled(False)
             QMessageBox.warning(self, "Native Mutagen Project", str(exc))
             return
         self.diff.setPlainText(self.preview.yaml_preview.diff or "No changes.")
-        self._update_apply_enabled(False)
+        self.tabs.setCurrentWidget(self.diff)
+        self.diff.setFocus()
+        self.consent.setEnabled(True)
 
     def apply_edit(self) -> None:
         if self.preview is None or not self.consent.isChecked():

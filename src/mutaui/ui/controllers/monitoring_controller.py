@@ -39,10 +39,15 @@ from mutaui.services.monitoring import (
 )
 from mutaui.services.quiet_hours import quiet_hours_active
 from mutaui.ui.formatters import field_format
-from mutaui.ui.localization import set_localized_text, set_localized_tooltip
+from mutaui.ui.localization import (
+    set_localized_accessible_name,
+    set_localized_text,
+    set_localized_tooltip,
+)
 from mutaui.ui.preferences import active_language, translate_text
 from mutaui.ui.theme_constants import BG, BLUE, RED, TEAL
-from mutaui.ui.widgets.basic import button, card, label, localized_label
+from mutaui.ui.widgets.basic import add_localized_item, button, card, label, localized_label
+from mutaui.ui.widgets.flow_layout import FlowLayout
 from mutaui.ui.widgets.graph import Graph
 
 
@@ -390,13 +395,15 @@ class MonitoringMixin:
         body.setObjectName("scrollbody")
         layout = QVBoxLayout(body)
         layout.setContentsMargins(0, 3, 3, 18)
-        layout.setSpacing(18)
+        layout.setSpacing(15)
+        links = FlowLayout()
+        layout.addLayout(links)
         control, cl = card()
-        heading = QHBoxLayout()
-        heading.addWidget(label("Resource and Traffic Trends", size=17, bold=True))
-        heading.addStretch()
+        heading = FlowLayout()
+        cl.addWidget(label("Time range and exports", size=19, bold=True))
         heading.addWidget(label("Show:", muted=True))
         self.monitor_range = QComboBox()
+        set_localized_accessible_name(self.monitor_range, "Monitoring period")
         for title, hours in [
             ("5 minutes", 5 / 60),
             ("30 minutes", 0.5),
@@ -405,13 +412,13 @@ class MonitoringMixin:
             ("24 hours", 24),
             ("48 hours", 48),
         ]:
-            self.monitor_range.addItem(title, hours)
+            add_localized_item(self.monitor_range, title, hours)
         self.monitor_range.setCurrentIndex(1)
         self.monitor_range.currentIndexChanged.connect(
             lambda _=None: self.refresh_charts(force=True)
         )
         heading.addWidget(self.monitor_range)
-        self.monitor_live_button = button("⏸ Freeze Graphs", self.toggle_charts)
+        self.monitor_live_button = button("Pause live charts", self.toggle_charts)
         set_localized_tooltip(
             self.monitor_live_button, "Stops automatic graph updates for easier viewing"
         )
@@ -436,6 +443,7 @@ class MonitoringMixin:
         self.gui_usage_label = label(
             "Application load: waiting for measurements", muted=True, size=11
         )
+        self.gui_usage_label.setWordWrap(True)
         cl.addWidget(self.gui_usage_label)
         layout.addWidget(control)
         stats_panel, stats_layout = card()
@@ -447,7 +455,6 @@ class MonitoringMixin:
         self.stats_label.setWordWrap(True)
         self.stats_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         stats_layout.addWidget(self.stats_label)
-        layout.addWidget(stats_panel)
         self.monitor_graphs = {}
         self.monitor_labels = {}
         chart_specs = [
@@ -476,16 +483,18 @@ class MonitoringMixin:
             line.setSpacing(14)
             for key, title, subtitle, color, secondary, unit in chart_specs[index : index + 2]:
                 panel, content = card()
-                top = QHBoxLayout()
+                top = FlowLayout()
                 top.addWidget(label(title, size=15, bold=True))
-                top.addStretch()
-                val = label("—", muted=True, size=12)
+                val = label("—", size=16, bold=True)
+                val.setWordWrap(True)
                 self.monitor_labels[key] = val
                 top.addWidget(val)
                 content.addLayout(top)
-                content.addWidget(label(subtitle, muted=True, size=10))
+                detail = label(subtitle, muted=True, size=10)
+                detail.setWordWrap(True)
+                content.addWidget(detail)
                 graph = Graph(color, panel, unit=unit, secondary=secondary)
-                graph.setMinimumHeight(205)
+                graph.setMinimumHeight(178)
                 content.addWidget(graph)
                 self.monitor_graphs[key] = graph
                 line.addWidget(panel, 1)
@@ -503,15 +512,31 @@ class MonitoringMixin:
         self.process_table.setMinimumHeight(0)
         self.process_table.setMaximumHeight(16777215)
         process_l.addWidget(self.process_table)
+        layout.addWidget(stats_panel)
         layout.addWidget(process_card)
+        for title, section in (
+            ("Live charts", control),
+            ("Period summary", stats_panel),
+            ("Local processes", process_card),
+        ):
+            links.addWidget(
+                button(
+                    title,
+                    lambda _checked=False, target=section: page.verticalScrollBar().setValue(
+                        target.y() - 8
+                    ),
+                    kind="quiet",
+                )
+            )
         layout.addStretch()
         page.setWidget(body)
         return page
 
     def toggle_charts(self: Any) -> None:
         self.chart_frozen = not self.chart_frozen
-        self.monitor_live_button.setText(
-            "▶ Resume Graph Updates" if self.chart_frozen else "⏸ Freeze Graphs"
+        set_localized_text(
+            self.monitor_live_button,
+            "Resume live charts" if self.chart_frozen else "Pause live charts",
         )
         if not self.chart_frozen:
             self.refresh_charts(force=True)

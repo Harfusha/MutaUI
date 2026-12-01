@@ -39,6 +39,7 @@ from mutaui.ui.localization import set_localized_text, set_localized_tooltip
 from mutaui.ui.preferences import active_language
 from mutaui.ui.session_alerts import check_alerts as check_session_alerts
 from mutaui.ui.styles.main_stylesheet import AMBER, RED, TEAL
+from mutaui.ui.widgets.basic import set_themed_style
 from mutaui.ui.worker import cleanup_worker_dispatcher, submit_background_task
 
 
@@ -367,7 +368,7 @@ class SnapshotLifecycleMixin:
         side_title, side_sub, side_accent = format_side_status(snap, czech_plural=_czech_plural)
         accent_colors = {"teal": TEAL, "amber": AMBER, "red": RED}
         set_localized_text(self.side_state, side_title.en, czech=side_title.cs)
-        self.side_state.setStyleSheet(f"color:{accent_colors.get(side_accent, AMBER)}")
+        set_themed_style(self.side_state, f"color:{accent_colors.get(side_accent, AMBER)}")
         set_localized_text(self.side_sub, side_sub.en, czech=side_sub.cs)
 
         hero_title, hero_sub = format_hero_status(snap)
@@ -382,8 +383,9 @@ class SnapshotLifecycleMixin:
 
         daemon_title, daemon_desc, daemon_accent = format_daemon_status(snap)
         set_localized_text(self.daemon_title, daemon_title.en, czech=daemon_title.cs)
-        self.daemon_title.setStyleSheet(
-            f"color:{accent_colors.get(daemon_accent, AMBER)};font-size:22px;font-weight:750"
+        set_themed_style(
+            self.daemon_title,
+            f"color:{accent_colors.get(daemon_accent, AMBER)};font-size:22px;font-weight:750",
         )
         set_localized_text(self.daemon_desc, daemon_desc.en, czech=daemon_desc.cs)
 
@@ -417,7 +419,7 @@ class SnapshotLifecycleMixin:
                 "stale": AMBER,
                 "unavailable": RED,
             }.get(overview.scope_severity, AMBER)
-            self.overview_scope_label.setStyleSheet(f"color:{scope_color}; font-size:11px;")
+            set_themed_style(self.overview_scope_label, f"color:{scope_color}; font-size:11px;")
 
         lang = active_language()
         ring_tooltip = overview.ring_detail.cs if lang == "cs" else overview.ring_detail.en

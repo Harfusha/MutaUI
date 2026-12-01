@@ -113,11 +113,15 @@ def test_theme_stylesheet_only_replaces_dark_colors_in_light_mode():
 
 
 def test_wizard_pages_follow_the_active_theme_colors():
+    from mutaui.ui.preferences import theme_color
     from mutaui.ui.styles.main_stylesheet import BG, CSS, TEXT
 
     assert f"QWizard, QWizardPage {{ background: {BG}; color: {TEXT}; }}" in CSS
     light = theme_stylesheet(CSS, "light")
-    assert "QWizard, QWizardPage { background: #F5F7FA; color: #17212B; }" in light
+    assert (
+        f"QWizard, QWizardPage {{ background: {theme_color(BG, 'light')}; "
+        f"color: {theme_color(TEXT, 'light')}; }}" in light
+    )
 
 
 def test_only_secondary_pages_are_hidden_in_basic_mode():

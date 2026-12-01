@@ -52,9 +52,12 @@ from mutaui.ui.widgets.basic import (
     add_localized_item,
     add_localized_row,
     button,
+    card,
     label,
     localized_checkbox,
+    scroll_page,
 )
+from mutaui.ui.widgets.flow_layout import FlowLayout
 
 
 def _text(text: str) -> str:
@@ -80,23 +83,49 @@ class SessionDialog(QDialog):
         self.settings_file = settings_file or _default_settings_path()
         self.default_profile = default_profile
         self.default_sync_mode = "two-way-safe"
-        set_localized_title(self, "New Sync" if kind == "sync" else "New Forward")
-        self.setMinimumWidth(520)
-        box = QVBoxLayout(self)
-        box.setSpacing(16)
-        box.setContentsMargins(26, 24, 26, 22)
-        box.addWidget(label("New Session Settings", size=21, bold=True))
-        box.addWidget(
-            label(
-                "Paths can be local, SSH, or Docker. For SSH, use preconfigured keys.", muted=True
-            )
+        title = "New Sync" if kind == "sync" else "New Forward"
+        set_localized_title(self, title)
+        self.setMinimumSize(520, 360)
+        available = self.screen().availableGeometry()
+        self.resize(min(740, available.width() - 48), min(720, available.height() - 72))
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(24, 18, 24, 18)
+        outer.setSpacing(12)
+        outer.addWidget(label(title, size=23, bold=True))
+        body = QWidget()
+        body.setObjectName("scrollbody")
+        box = QVBoxLayout(body)
+        box.setSpacing(14)
+        box.setContentsMargins(0, 0, 10, 0)
+        self.form_scroll = scroll_page(body)
+        outer.addWidget(self.form_scroll, 1)
+
+        def add_section(title: str) -> QVBoxLayout:
+            frame, section = card()
+            section.addWidget(label(title, size=15, bold=True))
+            box.addWidget(frame)
+            return section
+
+        def add_form(section: QVBoxLayout) -> QFormLayout:
+            form = QFormLayout()
+            form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
+            form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
+            form.setVerticalSpacing(10)
+            section.addLayout(form)
+            return form
+
+        endpoints = add_section("Endpoints")
+        endpoint_hint = label(
+            "Local, SSH, or Docker paths. SSH uses your configured keys."
+            if kind == "sync"
+            else "The source listens for connections and sends traffic to the destination.",
+            muted=True,
         )
-        form = QFormLayout()
-        form.setVerticalSpacing(14)
-        form.setLabelAlignment(Qt.AlignmentFlag.AlignRight)
+        endpoint_hint.setWordWrap(True)
+        endpoints.addWidget(endpoint_hint)
+        form = add_form(endpoints)
         self.name = QLineEdit()
         set_localized_placeholder(self.name, "e.g. my-project")
-        add_localized_row(form, "Name", self.name)
         self.a = QLineEdit()
         self.b = QLineEdit()
         self.socket_overwrite_source: QComboBox | None = None
@@ -141,10 +170,20 @@ class SessionDialog(QDialog):
         rowa = QHBoxLayout()
         rowa.addWidget(self.a)
         if kind == "sync":
-            rowa.addWidget(button("…", self.browse_alpha))
-        form.addRow("ALPHA" if kind == "sync" else "Source", rowa)
-        form.addRow("BETA" if kind == "sync" else "Destination", self.b)
+            rowa.addWidget(button("Browse…", self.browse_alpha))
+        source_label = "ALPHA" if kind == "sync" else "Listening address"
+        set_localized_accessible_name(self.a, source_label)
+        add_localized_row(form, source_label, rowa)
+        add_localized_row(form, "BETA" if kind == "sync" else "Destination address", self.b)
+        add_localized_row(form, "Name", self.name)
+        options = add_section("Sync options" if kind == "sync" else "Forwarding options")
+        form = add_form(options)
+        self.pause = localized_checkbox("Start paused")
+        set_localized_tooltip(self.pause, "Start the session manually with Resume.")
+        if kind == "forward":
+            form.addRow(self.pause)
         if kind == "forward" and self.ui_mode == "advanced":
+            socket_form = add_form(add_section("Unix socket options"))
             self.socket_overwrite_source = QComboBox()
             add_localized_item(self.socket_overwrite_source, "Leave existing entry", "leave")
             add_localized_item(
@@ -167,17 +206,27 @@ class SessionDialog(QDialog):
                 set_localized_placeholder(control, "Optional socket group")
             for control in (self.socket_permission_source, self.socket_permission_destination):
                 set_localized_placeholder(control, "Optional octal mode, e.g. 0600")
-            add_localized_row(form, "Source socket overwrite mode", self.socket_overwrite_source)
             add_localized_row(
-                form, "Destination socket overwrite mode", self.socket_overwrite_destination
+                socket_form, "Source socket overwrite mode", self.socket_overwrite_source
             )
-            add_localized_row(form, "Source socket owner", self.socket_owner_source)
-            add_localized_row(form, "Destination socket owner", self.socket_owner_destination)
-            add_localized_row(form, "Source socket group", self.socket_group_source)
-            add_localized_row(form, "Destination socket group", self.socket_group_destination)
-            add_localized_row(form, "Source socket permission mode", self.socket_permission_source)
             add_localized_row(
-                form, "Destination socket permission mode", self.socket_permission_destination
+                socket_form, "Destination socket overwrite mode", self.socket_overwrite_destination
+            )
+            add_localized_row(socket_form, "Source socket owner", self.socket_owner_source)
+            add_localized_row(
+                socket_form, "Destination socket owner", self.socket_owner_destination
+            )
+            add_localized_row(socket_form, "Source socket group", self.socket_group_source)
+            add_localized_row(
+                socket_form, "Destination socket group", self.socket_group_destination
+            )
+            add_localized_row(
+                socket_form, "Source socket permission mode", self.socket_permission_source
+            )
+            add_localized_row(
+                socket_form,
+                "Destination socket permission mode",
+                self.socket_permission_destination,
             )
             socket_note = label(
                 "Socket flags are checked against the installed Mutagen CLI before creation. "
@@ -186,7 +235,7 @@ class SessionDialog(QDialog):
                 muted=True,
             )
             socket_note.setWordWrap(True)
-            form.addRow("", socket_note)
+            socket_form.addRow(socket_note)
         self.mode = QComboBox()
         sync_modes = ["two-way-safe", "one-way-safe"]
         if self.ui_mode == "advanced":
@@ -243,11 +292,6 @@ class SessionDialog(QDialog):
             self.ignore_vcs,
             "Checked: ignore VCS directories. Unchecked: propagate them. Partially checked: inherit global and Mutagen defaults.",
         )
-        self.pause = localized_checkbox("Start paused")
-        set_localized_tooltip(
-            self.pause,
-            "The session will be created, but sync will not start. Start it manually with the Resume button.",
-        )
         self.replica_backup = localized_checkbox(
             "I have a recoverable backup of the BETA destination"
         )
@@ -259,7 +303,7 @@ class SessionDialog(QDialog):
         if kind == "sync":
             self.profile = QComboBox()
             for code, (title, _flags) in PROFILES.items():
-                self.profile.addItem(title, code)
+                add_localized_item(self.profile, title, code)
             self.profile.setCurrentIndex(max(0, self.profile.findData(default_profile)))
             set_localized_tooltip(
                 self.profile,
@@ -267,8 +311,11 @@ class SessionDialog(QDialog):
             )
             add_localized_row(form, "File Change Detection", self.profile)
             add_localized_row(form, "Mode", self.mode)
-            form.addRow("", self.mode_help)
+            form.addRow(self.mode_help)
             update_mode_help(self.mode.currentText())
+            form.addRow(self.replica_backup)
+            form.addRow(self.pause)
+            ignore_form = add_form(add_section("Ignore rules"))
             self.ignore_preset = QComboBox()
             self.ignore_presets = {
                 "None": (),
@@ -292,40 +339,30 @@ class SessionDialog(QDialog):
             self.ignore_preset.addItems(list(self.ignore_presets))
             set_localized_accessible_name(self.ignore_preset, "Ignore preset")
             self.ignore_preset.activated.connect(self.apply_ignore_preset)
-            preset_row = QHBoxLayout()
+            preset_row = FlowLayout()
             preset_row.addWidget(self.ignore_preset)
             preset_row.addWidget(
                 button("Import .gitignore/.dockerignore…", self.import_ignore_file)
             )
             preset_row.addWidget(button("Explain path…", self.explain_ignore))
-            add_localized_row(form, "Ignore preset", preset_row)
-            add_localized_row(form, "Ignore", self.ignore)
-            form.addRow("", self.ignore_vcs)
-        form.addRow("", self.pause)
-        if kind == "sync":
-            form.addRow("", self.replica_backup)
-        box.addLayout(form)
-        info = label(
-            "Warning: one-way-replica mode can overwrite and delete files at the destination."
-            if kind == "sync"
-            else "Forwarding exposes the destination connection through the specified source.",
-            muted=True,
-        )
-        info.setWordWrap(True)
-        box.addWidget(info)
-        box.addWidget(
-            label("Exact CLI argument preview (JSON array; no shell parsing)", muted=True)
-        )
-        self.command_preview = QPlainTextEdit()
-        self.command_preview.setReadOnly(True)
-        self.command_preview.setFixedHeight(84)
-        box.addWidget(self.command_preview)
-        box.addWidget(
+            add_localized_row(ignore_form, "Ignore preset", preset_row)
+            add_localized_row(ignore_form, "Ignore", self.ignore)
+            ignore_form.addRow(self.ignore_vcs)
+        review = add_section("Review and create")
+        review.addWidget(
             button(
                 "Preview Effective New-Session Configuration…",
                 self.preview_effective_session_configuration,
-            )
+            ),
+            alignment=Qt.AlignmentFlag.AlignLeft,
         )
+        preview_caption = "Exact CLI argument preview (JSON array; no shell parsing)"
+        self.command_preview = QPlainTextEdit()
+        self.command_preview.setReadOnly(True)
+        self.command_preview.setFixedHeight(96)
+        set_localized_accessible_name(self.command_preview, preview_caption)
+        review.addWidget(label(preview_caption, muted=True))
+        review.addWidget(self.command_preview)
         self.name.textChanged.connect(self.update_command_preview)
         self.a.textChanged.connect(self.update_command_preview)
         self.b.textChanged.connect(self.update_command_preview)
@@ -370,11 +407,14 @@ class SessionDialog(QDialog):
         controls = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Cancel | QDialogButtonBox.StandardButton.Ok
         )
-        set_localized_text(controls.button(QDialogButtonBox.StandardButton.Ok), "Create Session")
+        create = controls.button(QDialogButtonBox.StandardButton.Ok)
+        create.setObjectName("primary")
+        set_localized_text(create, "Create Session")
         set_localized_text(controls.button(QDialogButtonBox.StandardButton.Cancel), "Cancel")
         controls.accepted.connect(self.validate)
         controls.rejected.connect(self.reject)
-        box.addWidget(controls)
+        outer.addWidget(controls)
+        (self.b if initial_path else self.a).setFocus()
 
     def browse_alpha(self) -> None:
         selected = QFileDialog.getExistingDirectory(
@@ -494,23 +534,22 @@ class SessionDialog(QDialog):
                 preview.error,
             )
             return
-        lines = [
+        summary = [
             f"{translate_text('Global source', active_language())}: {preview.source_path}",
-            translate_text(details[0], active_language()),
-            translate_text(details[1], active_language()),
+            " ".join(translate_text(detail, active_language()) for detail in details),
         ]
-        lines.extend(
+        values = [
             f"{key} = {json.dumps(value, ensure_ascii=False)}  [{origin}]"
             for key, value, origin in preview.values
+        ]
+        summary.append(
+            "\n".join(values)
+            or translate_text("No explicit global or CLI configuration values.", active_language())
         )
-        if not preview.values:
-            lines.append(
-                translate_text("No explicit global or CLI configuration values.", active_language())
-            )
         QMessageBox.information(
             self,
             translate_text("Effective Configuration", active_language()),
-            "\n\n".join(lines),
+            "\n\n".join(summary),
         )
 
     def apply_connection_profile(self, *_args: object) -> None:
@@ -730,12 +769,15 @@ class SessionDialog(QDialog):
         return None
 
     def validate(self) -> None:
-        endpoint_message = self.endpoint_error(self.a.text()) or self.endpoint_error(self.b.text())
-        if endpoint_message:
-            QMessageBox.warning(
-                self, translate_text("Invalid Endpoint", active_language()), endpoint_message
-            )
-            return
+        for endpoint in (self.a, self.b):
+            endpoint_message = self.endpoint_error(endpoint.text())
+            if endpoint_message:
+                QMessageBox.warning(
+                    self, translate_text("Invalid Endpoint", active_language()), endpoint_message
+                )
+                endpoint.setFocus()
+                self.form_scroll.ensureWidgetVisible(endpoint)
+                return
         socket_message = self.forward_socket_error()
         if socket_message:
             QMessageBox.warning(

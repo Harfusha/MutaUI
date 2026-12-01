@@ -6,7 +6,7 @@ from typing import Any
 
 from PySide6.QtCore import QSignalBlocker, Qt
 from PySide6.QtGui import QAction, QGuiApplication
-from PySide6.QtWidgets import QComboBox, QTableView, QTableWidget, QWidget
+from PySide6.QtWidgets import QComboBox, QPushButton, QTableView, QTableWidget, QTabWidget, QWidget
 
 from mutaui.adapters.mutagen_client import human_bytes
 from mutaui.ui.localization import _LOCALIZED_ITEM_ROLE
@@ -22,6 +22,7 @@ from mutaui.ui.preferences import (
 )
 from mutaui.ui.widgets.health_ring import HealthRing
 from mutaui.ui.widgets.session_table import SessionTableModel
+from mutaui.ui.widgets.stroke_icons import stroke_icon
 
 
 class PreferencesController:
@@ -36,17 +37,7 @@ class PreferencesController:
             with QSignalBlocker(window.mode_selector):
                 window.mode_selector.setCurrentIndex(window.mode_selector.findData(window.ui_mode))
         advanced = window.ui_mode == "advanced"
-        visible_sections: set[str] = set()
-        section_route: str | None = None
-        for route, nav_button in zip(PAGE_ROUTES, window.nav, strict=True):
-            if route.section:
-                section_route = route.route_id
-            route_visible = advanced or route.route_id not in ADVANCED_ROUTE_IDS
-            nav_button.setVisible(route_visible)
-            if section_route is not None and route_visible:
-                visible_sections.add(section_route)
-        for route_id, section_label in window.nav_section_labels.items():
-            section_label.setVisible(route_id in visible_sections)
+        self.update_navigation()
         if (
             not advanced
             and hasattr(window, "pages")
@@ -55,15 +46,45 @@ class PreferencesController:
         ):
             window.set_page(0)
 
+    def update_navigation(self, current_route: str | None = None) -> None:
+        window = self.window
+        advanced = window.ui_mode == "advanced"
+        visible_sections: set[str] = set()
+        section_route: str | None = None
+        for route, nav_button in zip(PAGE_ROUTES, window.nav, strict=True):
+            if route.section:
+                section_route = route.route_id
+            route_visible = (
+                advanced
+                or route.route_id == current_route
+                or route.route_id not in ADVANCED_ROUTE_IDS
+            )
+            nav_button.setVisible(route_visible)
+            if section_route is not None and route_visible:
+                visible_sections.add(section_route)
+        for route_id, section_label in window.nav_section_labels.items():
+            section_label.setVisible(route_id in visible_sections)
+
     def apply_theme(self, theme: str) -> None:
         try:
             system_is_light = QGuiApplication.styleHints().colorScheme() == Qt.ColorScheme.Light
         except (AttributeError, RuntimeError):
             system_is_light = False
         resolved = resolve_theme(theme, system_is_light=system_is_light)
+        if hasattr(self.window, "setProperty"):
+            self.window.setProperty("mutauiResolvedTheme", resolved)
         self.window.setStyleSheet(theme_stylesheet(self.stylesheet, resolved))
         if hasattr(self.window, "findChildren"):
-            for widget in self.window.findChildren(QWidget, "metricValue"):
+            for table in self.window.findChildren(QTableView):
+                model = table.model()
+                if isinstance(model, SessionTableModel):
+                    model.set_theme(resolved)
+            for widget in self.window.findChildren(QWidget):
+                icon_name = widget.property("mutauiStrokeIcon")
+                if isinstance(widget, QPushButton) and isinstance(icon_name, str):
+                    widget.setIcon(
+                        stroke_icon(icon_name, resolved, primary=widget.objectName() == "primary")
+                    )
                 base_stylesheet = widget.property("mutauiBaseStyleSheet")
                 if isinstance(base_stylesheet, str):
                     widget.setStyleSheet(theme_stylesheet(base_stylesheet, resolved))
@@ -111,6 +132,11 @@ class PreferencesController:
                     if isinstance(localized, str)
                     else translate_text(source_text, window.ui_language)
                 )
+        for tabs in window.findChildren(QTabWidget):
+            for index in range(tabs.count()):
+                title = tabs.tabBar().tabData(index)
+                if isinstance(title, str):
+                    tabs.setTabText(index, translate_text(title, window.ui_language))
         for combo in window.findChildren(QComboBox):
             for index in range(combo.count()):
                 source_item = combo.itemData(index, _LOCALIZED_ITEM_ROLE)
@@ -131,7 +157,7 @@ class PreferencesController:
         for index, route in enumerate(PAGE_ROUTES):
             title = translate_route(route.route_id, "title", window.ui_language, route.title)
             tooltip = translate_route(route.route_id, "tooltip", window.ui_language, route.tooltip)
-            window.nav[index].setText(f"{route.glyph}    {title}")
+            window.nav[index].setText(title)
             window.nav[index].setToolTip(tooltip)
             section_label = window.nav_section_labels.get(route.route_id)
             if section_label is not None and route.section:

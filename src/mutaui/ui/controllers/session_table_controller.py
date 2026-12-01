@@ -19,6 +19,7 @@ from mutaui.adapters.mutagen_client import classify
 from mutaui.adapters.mutagen_snapshot import from_session_dict
 from mutaui.adapters.settings import settings_path
 from mutaui.services.server_groups import session_servers
+from mutaui.ui.localization import set_localized_text
 from mutaui.ui.preferences import active_language, translate_text
 
 
@@ -134,19 +135,21 @@ class SessionTableMixin:
         current = table.currentIndex()
         if current.isValid() and table.isRowHidden(current.row()):
             table.selectionModel().clear()
-        self.fit_table_to_rows(table)
-        if (
-            hasattr(self, "statusBar")
-            and self.statusBar()
-            and (needle or code is not None or server_key != "__all__" or only_favorites)
-        ):
-            lang = getattr(self, "ui_language", "en")
-            msg = (
-                f"Zobrazeno {visible_rows} z {total_rows} relací ({kind})"
-                if lang == "cs"
-                else f"Showing {visible_rows} of {total_rows} {kind} sessions"
+        feedback = self.sync_filter_feedback if kind == "sync" else self.forward_filter_feedback
+        clear = self.sync_clear_filters if kind == "sync" else self.forward_clear_filters
+        filtered = bool(needle or code is not None or server_key != "__all__" or only_favorites)
+        if filtered and visible_rows:
+            set_localized_text(
+                feedback,
+                f"Showing {visible_rows} of {total_rows} sessions",
+                czech=f"Zobrazeno {visible_rows} z {total_rows} relací",
             )
-            self.statusBar().showMessage(msg, 3000)
+        elif filtered:
+            set_localized_text(feedback, "No sessions match these filters.")
+        feedback.setVisible(filtered and total_rows > 0)
+        clear.setVisible(filtered)
+        table.setVisible(visible_rows > 0)
+        self.fit_table_to_rows(table)
 
     def session_double_click(self: Any, kind: str, index: QModelIndex) -> None:
         if not index.isValid():

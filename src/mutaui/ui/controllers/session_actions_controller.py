@@ -9,21 +9,21 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
 
-from PySide6.QtCore import QPoint
+from PySide6.QtCore import QPoint, Qt
 from PySide6.QtWidgets import (
     QApplication,
     QDialog,
     QDialogButtonBox,
     QFileDialog,
-    QHBoxLayout,
+    QFormLayout,
     QInputDialog,
     QLineEdit,
     QMenu,
     QMessageBox,
     QPlainTextEdit,
-    QPushButton,
     QTableWidget,
     QTableWidgetItem,
+    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -86,17 +86,29 @@ from mutaui.ui.localization import (
     set_localized_accessible_name,
     set_localized_text,
     set_localized_title,
+    set_localized_tooltip,
 )
 from mutaui.ui.performance_tuning import apply_performance_assistant
 from mutaui.ui.preferences import active_language, translate_text
 from mutaui.ui.session_configuration_table import fill_session_configuration_table
 from mutaui.ui.theme_constants import AMBER, BLUE, RED, TEAL
-from mutaui.ui.widgets.basic import button, label, localized_checkbox
+from mutaui.ui.widgets.basic import (
+    add_localized_row,
+    button,
+    label,
+    localized_checkbox,
+    scroll_page,
+    set_themed_style,
+)
+from mutaui.ui.widgets.flow_layout import FlowLayout
 
 
 class SessionActionsMixin:
     def refresh_detail(self: Any, kind: str) -> None:
         sess = self.selected_session(kind)
+        selection_actions = getattr(self, f"{kind}_selection_actions", None)
+        if selection_actions is not None:
+            selection_actions.setVisible(bool(sess))
         details = self.sync_details if kind == "sync" else self.forward_details
         title = self.sync_title if kind == "sync" else self.forward_title
         tag = self.sync_tag if kind == "sync" else self.forward_tag
@@ -105,10 +117,11 @@ class SessionActionsMixin:
         progress_bar.hide()
         fav_button = self.sync_favorite_button if kind == "sync" else self.forward_favorite_button
         fav_button.setEnabled(bool(sess))
-        fav_button.setText(
+        set_localized_text(
+            fav_button,
             "★ Remove from Favorites"
             if sess and sess.get("identifier") in self.favorites[kind]
-            else "☆ Add to Favorites"
+            else "☆ Add to Favorites",
         )
         for b in controls.values():
             b.setEnabled(bool(sess) and not self.demo and not self.pending_action)
@@ -131,15 +144,14 @@ class SessionActionsMixin:
             tag.setText("")
             set_localized_text(
                 details,
-                "Select a row above to view details, status, statistics, and available actions.",
+                "Select a session to see its details and actions.",
             )
             return
         state, description = classify(sess, kind)
         title.setText(sess.get("name") or "Untitled Session")
-        tag.setText(description)
-        tag.setStyleSheet(
-            f"color:{ {'error': RED, 'active': TEAL, 'paused': AMBER}.get(state, BLUE) }"
-        )
+        set_localized_text(tag, description)
+        tag_color = {"error": RED, "active": TEAL, "paused": AMBER}.get(state, BLUE)
+        set_themed_style(tag, f"color:{tag_color}")
         first = endpoint_text(sess.get("alpha" if kind == "sync" else "source"), kind)
         second = endpoint_text(sess.get("beta" if kind == "sync" else "destination"), kind)
         sep = "─" * 44
@@ -214,7 +226,8 @@ class SessionActionsMixin:
         )
         if custom_note:
             lines += [sep, "📝 NOTE: " + custom_note]
-        details.setText(session_detail_html(lines, sep))
+        theme = details.window().property("mutauiResolvedTheme") or "dark"
+        details.setText(session_detail_html(lines, sep, theme=theme))
         if "flush" in controls:
             controls["flush"].setEnabled(
                 not sess.get("paused") and not self.demo and not self.pending_action
@@ -291,46 +304,82 @@ class SessionActionsMixin:
             return
         identifier = str(sess.get("identifier") or "")
         prefs = dict(self.conf.get("session_prefs", {}).get(identifier, {}))
+        language = active_language()
+        session_name = str(sess.get("name") or translate_text("Unnamed session", language))
         dialog = QDialog(self)
-        dialog.setWindowTitle("Session Settings · " + (sess.get("name") or identifier[:14]))
-        dialog.setMinimumWidth(480)
+        set_localized_title(dialog, "Session settings")
+        dialog.setMinimumSize(500, 380)
+        available = dialog.screen().availableGeometry()
+        dialog.resize(min(900, available.width() - 48), min(660, available.height() - 72))
         box = QVBoxLayout(dialog)
-        box.setSpacing(15)
-        box.setContentsMargins(24, 22, 24, 22)
-        box.addWidget(label("Display and Notification Settings", size=17, bold=True))
-        box.addWidget(
-            label(
-                f"Exact Mutagen ID (read-only): {identifier} · Name: {sess.get('name') or 'Unnamed'}",
-                muted=True,
-                size=11,
-            )
-        )
+        box.setSpacing(12)
+        box.setContentsMargins(24, 18, 24, 18)
+        title = label("", size=23, bold=True)
+        title.setTextFormat(Qt.TextFormat.PlainText)
+        title.setWordWrap(True)
+        title.setText(session_name)
+        box.addWidget(title)
+        identity = QFormLayout()
+        exact_id = QLineEdit(identifier)
+        exact_id.setReadOnly(True)
+        add_localized_row(identity, "Exact Mutagen ID", exact_id)
+        box.addLayout(identity)
+
+        tabs = QTabWidget(dialog)
+        box.addWidget(tabs, 1)
+        general = QWidget()
+        general_form = QFormLayout(general)
+        general_form.setContentsMargins(16, 16, 16, 16)
+        general_form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
+        general_form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
         notifications = localized_checkbox("Notify about new errors in this session")
         notifications.setChecked(bool(prefs.get("notifications", True)))
-        box.addWidget(notifications)
-        box.addWidget(label("Session Note", muted=True))
         note = QLineEdit(str(prefs.get("note", "")))
         note.setMaxLength(180)
-        box.addWidget(note)
+        add_localized_row(general_form, "Session Note", note)
+        general_form.addRow(notifications)
+        tabs.addTab(general, translate_text("General", language))
+
         fields_by_key: Mapping[str, SyncConfigField | ForwardConfigField]
         config_rows: Sequence[SyncConfigRow | ForwardConfigRow]
+        if kind in ("sync", "forward"):
+            configuration = QWidget()
+            configuration.setObjectName("scrollbody")
+            config_layout = QVBoxLayout(configuration)
+            config_layout.setContentsMargins(14, 14, 14, 14)
+            config_layout.setSpacing(10)
+            config_page = scroll_page(configuration)
+            tabs.addTab(config_page, translate_text("Configuration", language))
+
+            config_table = QTableWidget(0, 6)
+            headers = ("Field", "Native value", "Origin", "Impact", "Capability", "Proposed value")
+            config_table.setHorizontalHeaderLabels(
+                [translate_text(text, language) for text in headers]
+            )
+            config_table.setWordWrap(True)
+            config_table.setMinimumHeight(120)
+            config_table.setAlternatingRowColors(True)
+            config_table.setHorizontalScrollMode(QTableWidget.ScrollMode.ScrollPerPixel)
+            config_table.verticalHeader().setVisible(False)
+            config_table.horizontalHeader().moveSection(5, 2)
+            for column, width in enumerate((150, 108, 132, 150, 152, 156)):
+                config_table.setColumnWidth(column, width)
+            actions = FlowLayout()
+            apply_proposal = button("Review saved draft…")
+            set_localized_text(apply_proposal, "Review saved draft…", czech="Kontrola návrhu…")
+            set_localized_tooltip(
+                apply_proposal,
+                "Uses the last saved proposal. Save edits before reviewing replacement.",
+            )
         if kind == "sync":
-            box.addWidget(label("Actual Mutagen Sync Configuration", size=14, bold=True))
             proposals = prefs.get("configuration_proposal", {})
             if not isinstance(proposals, dict):
                 proposals = {}
             fields_by_key = {field.key: field for field in SYNC_CONFIG_FIELDS}
             sync_rows = session_configuration_rows(sess, proposals)
             config_rows = sync_rows
-            config_table = QTableWidget(len(config_rows), 6)
+            config_table.setRowCount(len(config_rows))
             set_localized_accessible_name(config_table, "Project configuration table")
-            config_table.setHorizontalHeaderLabels(
-                ["Field", "Native value", "Origin", "Impact", "Capability", "Proposed value"]
-            )
-            config_table.setWordWrap(True)
-            config_table.setMinimumSize(1000, 390)
-            config_table.setAlternatingRowColors(True)
-            config_table.horizontalHeader().setStretchLastSection(True)
             fill_session_configuration_table(
                 config_table,
                 sync_rows,
@@ -338,21 +387,9 @@ class SessionActionsMixin:
                 proposals,
                 proposal_tooltip="Local proposal only. Installed Mutagen support must be verified before replacement.",
             )
-            box.addWidget(config_table)
-            explanation = label(
-                "Current values are read-only snapshots. Edit Proposed value to keep a local replacement draft. "
-                "Saving this dialog does not change the existing Mutagen session. Capability checks and a reviewed replacement workflow are required before applying any proposal.",
-                muted=True,
-                size=11,
-            )
-            explanation.setWordWrap(True)
-            box.addWidget(explanation)
             if self.ui_mode == "advanced":
-                performance_assistant = QPushButton(
-                    "Asistent ladění výkonu…"
-                    if active_language().casefold().startswith("cs")
-                    else "Performance Tuning Assistant…"
-                )
+                performance_assistant = button("Tune performance…")
+                set_localized_text(performance_assistant, "Tune performance…", czech="Ladit výkon…")
                 performance_assistant.setObjectName("performanceTuningAssistant")
                 performance_assistant.setAccessibleName(
                     "Asistent ladění výkonu"
@@ -376,7 +413,7 @@ class SessionActionsMixin:
                     if active_language().casefold().startswith("cs")
                     else "Shows qualitative, documentation-based guidance. Suggestions only fill a local replacement draft."
                 )
-                box.addWidget(performance_assistant)
+                actions.addWidget(performance_assistant)
 
             def quick_ignore_selected_file() -> None:
                 local_roots = []
@@ -458,33 +495,20 @@ class SessionActionsMixin:
                         str(exc),
                     )
 
-            box.addWidget(button("Quick Ignore a Local File…", quick_ignore_selected_file))
-            apply_proposal = QPushButton("Review saved replacement proposal…")
+            actions.addWidget(button("Quick Ignore a Local File…", quick_ignore_selected_file))
             apply_proposal.setEnabled(bool(proposals) and not self.demo)
-            apply_proposal.setToolTip(
-                "Uses the last saved proposal. Save edits before reviewing replacement."
-            )
             apply_proposal.clicked.connect(
                 lambda _checked=False, exact_id=identifier: self.review_sync_replacement(exact_id)
             )
-            box.addWidget(apply_proposal)
         elif kind == "forward":
-            box.addWidget(label("Actual Mutagen Forwarding Configuration", size=14, bold=True))
             proposals = prefs.get("forward_configuration_proposal", {})
             if not isinstance(proposals, dict):
                 proposals = {}
             fields_by_key = {field.key: field for field in FORWARD_CONFIG_FIELDS}
             forward_rows = forward_configuration_rows(sess, proposals)
             config_rows = forward_rows
-            config_table = QTableWidget(len(config_rows), 6)
+            config_table.setRowCount(len(config_rows))
             set_localized_accessible_name(config_table, "Forwarding configuration table")
-            config_table.setHorizontalHeaderLabels(
-                ["Field", "Native value", "Origin", "Impact", "Capability", "Proposed value"]
-            )
-            config_table.setWordWrap(True)
-            config_table.setMinimumSize(1000, 260)
-            config_table.setAlternatingRowColors(True)
-            config_table.horizontalHeader().setStretchLastSection(True)
             fill_session_configuration_table(
                 config_table,
                 forward_rows,
@@ -492,28 +516,32 @@ class SessionActionsMixin:
                 proposals,
                 proposal_tooltip="Local proposal only. CLI, endpoint and platform support must be verified before replacement.",
             )
-            box.addWidget(config_table)
-            explanation = label(
-                "Forwarding settings are current read-only values plus a local proposal. Socket overwrite, owner, group and permissions require verified CLI, endpoint and platform support. Existing sessions stay unchanged.",
-                muted=True,
-                size=11,
-            )
-            explanation.setWordWrap(True)
-            box.addWidget(explanation)
-            apply_proposal = QPushButton("Review saved forwarding replacement…")
             apply_proposal.setEnabled(bool(proposals) and not self.demo)
-            apply_proposal.setToolTip(
-                "Uses the last saved proposal. Save edits before reviewing replacement."
-            )
             apply_proposal.clicked.connect(
                 lambda _checked=False, exact_id=identifier: self.review_forward_replacement(
                     exact_id
                 )
             )
-            box.addWidget(apply_proposal)
+        if kind in ("sync", "forward"):
+            actions.addWidget(apply_proposal)
+            explanation = label("", muted=True)
+            set_localized_text(
+                explanation,
+                "Edit Proposed value and save a local draft. Review the saved draft to replace the session.",
+                czech="Upravte navrhovanou hodnotu a uložte místní návrh. Před náhradou relace návrh zkontrolujte.",
+            )
+            explanation.setWordWrap(True)
+            config_layout.addWidget(explanation)
+            config_table.resizeRowsToContents()
+            config_layout.addWidget(config_table, 1)
+            config_layout.addLayout(actions)
         controls = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel
         )
+        save = controls.button(QDialogButtonBox.StandardButton.Save)
+        save.setObjectName("primary")
+        set_localized_text(save, "Save local settings")
+        set_localized_text(controls.button(QDialogButtonBox.StandardButton.Cancel), "Cancel")
 
         def accept_dialog() -> None:
             if kind in ("sync", "forward"):
@@ -526,6 +554,7 @@ class SessionActionsMixin:
                         kind, sess, fields_by_key, proposal_values
                     )
                 except (ValueError, TypeError, json.JSONDecodeError) as exc:
+                    tabs.setCurrentWidget(config_page)
                     QMessageBox.warning(
                         dialog, translate_text("Invalid proposal", active_language()), str(exc)
                     )
@@ -539,6 +568,7 @@ class SessionActionsMixin:
         controls.accepted.connect(accept_dialog)
         controls.rejected.connect(dialog.reject)
         box.addWidget(controls)
+        note.setFocus()
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         self.conf.setdefault("session_prefs", {})[identifier] = {
@@ -568,7 +598,12 @@ class SessionActionsMixin:
     ) -> None:
         dialog = QDialog(parent or self)
         set_localized_title(dialog, "Raw Mutagen session JSON")
+        dialog.setMinimumSize(420, 290)
+        available = dialog.screen().availableGeometry()
+        dialog.resize(min(760, available.width() - 48), min(580, available.height() - 72))
         layout = QVBoxLayout(dialog)
+        layout.setContentsMargins(24, 18, 24, 18)
+        layout.setSpacing(12)
         notice = label(
             "Read-only native snapshot. It may include local paths and remote endpoint details.",
             muted=True,
@@ -579,17 +614,21 @@ class SessionActionsMixin:
         raw_json.setObjectName("rawNativeSessionJsonSource")
         raw_json.setPlainText(json.dumps(session, ensure_ascii=False, indent=2))
         raw_json.setReadOnly(True)
-        raw_json.setAccessibleName(translate_text("Raw Mutagen session JSON", active_language()))
+        raw_json.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
+        raw_json.setTabChangesFocus(True)
+        set_localized_accessible_name(raw_json, "Raw Mutagen session JSON")
         layout.addWidget(raw_json, 1)
-        actions = QHBoxLayout()
+        controls = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         copy_button = button(
             "Copy JSON", lambda: QApplication.clipboard().setText(raw_json.toPlainText())
         )
         copy_button.setObjectName("copyRawNativeSessionJson")
-        actions.addWidget(copy_button)
-        actions.addWidget(button("Close", dialog.accept))
-        layout.addLayout(actions)
-        dialog.resize(720, 560)
+        controls.addButton(copy_button, QDialogButtonBox.ButtonRole.ActionRole)
+        close = controls.button(QDialogButtonBox.StandardButton.Close)
+        set_localized_text(close, "Close")
+        controls.rejected.connect(dialog.accept)
+        layout.addWidget(controls)
+        close.setFocus()
         dialog.exec()
 
     def review_sync_replacement(self: Any, session_identifier: str) -> None:
@@ -1243,34 +1282,49 @@ class SessionActionsMixin:
                 self,
                 translate_text("Limit Exceeded", active_language()),
                 translate_text(
-                    "The selection contains {count} sessions, which exceeds the limit of {limit} targets for bulk actions. Narrow your selection using filters or server groups.",
+                    "There are {count} eligible sessions. The bulk action limit is {limit}. Choose a smaller group on Servers or act on one session at a time.",
                     active_language(),
                 ).format(count=len(ids), limit=BULK_OPERATION_LIMIT),
             )
             return
+        language = active_language()
         action_name = {
-            "flush": "Run Sync Cycle Now",
+            "flush": "Sync now",
             "pause": "Pause",
             "resume": "Resume",
-            "reset": "Reset History",
-            "terminate": "Terminate",
+            "reset": "Reset session history",
+            "terminate": "Terminate sessions",
         }[action]
-        group_name = "all sessions" if scope == "all" else self.server_selector.currentText()
-        body = f"{action_name} {len(ids)} selected sessions ({group_name})?"
+        group_name = (
+            translate_text("All Sessions", language)
+            if scope == "all"
+            else self.server_selector.currentText()
+        )
+        body = translate_text(
+            "{action}\n\nScope: {scope}\nSessions affected: {count}", language
+        ).format(action=translate_text(action_name, language), scope=group_name, count=len(ids))
+        if scope == "all":
+            body += "\n" + translate_text("Table filters do not change this scope.", language)
         action_spec = ACTION_SPECS.get(f"{kind}_{action}")
         if action_spec is not None:
-            body += f"\n\n{translate_text(action_spec.description, active_language())} · {action_spec.risk}"
+            body += f"\n\n{translate_text(action_spec.description, language)} · {action_spec.risk}"
         if action == "flush":
-            body += "\n\nThis starts a sync cycle and does not wait for all transfers to finish."
+            body += "\n\n" + translate_text(
+                "This starts a sync cycle and does not wait for all transfers to finish.", language
+            )
         if action in ("pause", "resume"):
-            body += "\n\nThis changes the current session status and their behavior at the daemon's next start."
+            body += "\n\n" + translate_text(
+                "This changes the current session status and their behavior at the daemon's next start.",
+                language,
+            )
         if action in ("reset", "terminate"):
-            body += "\n\nThis may change sync history or permanently terminate sessions."
+            body += "\n\n" + translate_text(
+                "This may change sync history or permanently terminate sessions.", language
+            )
         preview_args = [kind, action]
         if kind == "sync" and action == "flush":
             preview_args.append("--skip-wait")
         preview_args.extend(ids)
-        language = active_language()
         body += "\n\n" + translate_text("Exact session IDs:", language) + "\n" + "\n".join(ids)
         body += "\n\n" + translate_text("Command preview: {command}", language).format(
             command="mutagen " + " ".join(preview_args)

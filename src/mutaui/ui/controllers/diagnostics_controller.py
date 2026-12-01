@@ -19,9 +19,9 @@ from PySide6.QtWidgets import (
     QApplication,
     QDialog,
     QFileDialog,
-    QHBoxLayout,
     QInputDialog,
     QMessageBox,
+    QScrollArea,
     QTextBrowser,
     QVBoxLayout,
     QWidget,
@@ -43,12 +43,24 @@ from mutaui.services.insights import local_self_check, safe_diagnostic_report, s
 from mutaui.services.session_doctor import SessionDoctorContext, diagnose_sessions
 from mutaui.services.session_health_observer import observe_session_health
 from mutaui.ui.conflict_inspector_dialog import ConflictInspectorDialog
-from mutaui.ui.localization import set_localized_text, set_localized_tooltip
-from mutaui.ui.preferences import active_language, translate_text
+from mutaui.ui.localization import (
+    set_localized_accessible_name,
+    set_localized_text,
+    set_localized_tooltip,
+)
+from mutaui.ui.preferences import active_language, theme_color, translate_text
 from mutaui.ui.support_bundle_dialog import SupportBundleDialog
-from mutaui.ui.theme_constants import AMBER, RED, TEAL, TEXT
+from mutaui.ui.theme_constants import AMBER, BG, BLUE, BORDER, RED, TEAL, TEXT
 from mutaui.ui.troubleshooter_dialog import TroubleshooterDialog
-from mutaui.ui.widgets.basic import button, card, label, localized_label
+from mutaui.ui.widgets.basic import (
+    button,
+    card,
+    label,
+    localized_label,
+    scroll_page,
+    set_themed_style,
+)
+from mutaui.ui.widgets.flow_layout import FlowLayout
 
 
 class DiagnosticsMixin:
@@ -56,56 +68,69 @@ class DiagnosticsMixin:
     _doctor_previous_issue_count: int | None = None
     _doctor_current_issue_count: int | None = None
 
-    def diagnostics_page(self: Any) -> QWidget:
+    def diagnostics_page(self: Any) -> QScrollArea:
         root = QWidget()
         root.setObjectName("main")
-        l = QVBoxLayout(root)
-        l.setContentsMargins(0, 3, 0, 0)
-        l.setSpacing(16)
-        card1, vl = card()
-        head = QHBoxLayout()
-        head.addWidget(label("Diagnostics Overview", size=17, bold=True))
-        head.addStretch()
-        troubleshoot_btn = button("Troubleshoot…", self.open_troubleshooter)
+        layout = QVBoxLayout(root)
+        layout.setContentsMargins(0, 3, 0, 0)
+        layout.setSpacing(16)
+
+        problems, findings = card()
+        findings.addWidget(label("Conflicts, Errors, and Issues", size=17, bold=True))
+        self.diag_problem_count = label("Waiting for data…", muted=True)
+        self.diag_problem_count.setWordWrap(True)
+        findings.addWidget(self.diag_problem_count)
+
+        investigation = FlowLayout()
+        troubleshoot_btn = button("Troubleshoot…", self.open_troubleshooter, kind="primary")
         set_localized_text(troubleshoot_btn, "Troubleshoot…", czech="Řešení potíží…")
         set_localized_tooltip(
             troubleshoot_btn, "Analyze sync failures and guide step-by-step resolution"
         )
-        head.addWidget(troubleshoot_btn)
+        investigation.addWidget(troubleshoot_btn)
         conflicts_btn = button("Conflict Inspector", self.open_conflict_inspector)
         set_localized_text(conflicts_btn, "Conflict Inspector", czech="Přehled konfliktů")
         set_localized_tooltip(conflicts_btn, "Inspect file conflicts between endpoints")
-        head.addWidget(conflicts_btn)
-        full_btn = button("Support Bundle", self.open_support_bundle, kind="primary")
-        set_localized_text(full_btn, "Support Bundle", czech="Balíček podpory")
-        support_tooltip = "Export diagnostic reports, session snapshots, or logs"
-        support_tooltip_cs = "Exportovat diagnostický report, snímek relací nebo protokoly"
-        full_btn.setProperty("mutauiSourceTooltip", support_tooltip)
-        full_btn.setProperty("mutauiCzechTooltip", support_tooltip_cs)
-        full_btn.setToolTip(support_tooltip_cs if active_language() == "cs" else support_tooltip)
-        head.addWidget(full_btn)
+        investigation.addWidget(conflicts_btn)
+        findings.addLayout(investigation)
+
+        self.diagnostics_view = QTextBrowser()
+        self.diagnostics_view.setOpenExternalLinks(True)
+        self.diagnostics_view.setMinimumHeight(220)
+        set_localized_accessible_name(self.diagnostics_view, "Conflicts, Errors, and Issues")
+        set_themed_style(
+            self.diagnostics_view,
+            f"background:{BG};color:{TEXT};border:1px solid {BORDER};border-radius:8px;",
+        )
+        findings.addWidget(self.diagnostics_view, 1)
+        layout.addWidget(problems, 1)
+
+        support, support_layout = card()
+        support_layout.addWidget(label("Reports and Support", size=16, bold=True))
+        report_actions = FlowLayout()
+        support_btn = button("Support Bundle", self.open_support_bundle, kind="primary")
+        set_localized_tooltip(support_btn, "Export diagnostic reports, session snapshots, or logs")
+        report_actions.addWidget(support_btn)
         copy_btn = button("Copy Summary", self.copy_diagnostics)
         set_localized_tooltip(copy_btn, "Copies the diagnostic summary to the clipboard")
-        head.addWidget(copy_btn)
-        vl.addLayout(head)
-        note_lbl = label(
-            "Diagnostics help troubleshoot session issues. Use Support Bundle to create exportable reports.",
-            muted=True,
-        )
-        note_lbl.setWordWrap(True)
-        vl.addWidget(note_lbl)
+        report_actions.addWidget(copy_btn)
+        support_layout.addLayout(report_actions)
+        layout.addWidget(support)
+
+        system, system_layout = card()
+        system_layout.addWidget(label("System Status", size=16, bold=True))
         self.diag_summary = localized_label("Waiting for data…")
         self.diag_summary.setWordWrap(True)
         self.diag_summary.setTextFormat(Qt.TextFormat.PlainText)
         self.diag_summary.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        vl.addWidget(self.diag_summary)
+        system_layout.addWidget(self.diag_summary)
 
-        hub_row = QHBoxLayout()
+        hub_row = FlowLayout()
         hub_row.setSpacing(10)
         hub_row.addWidget(label("Related tools:", muted=True, size=11))
 
         daemon_btn = button("Daemon (Ctrl+5) →", partial(self.set_page, 4))
-        set_localized_text(daemon_btn, "Daemon (Ctrl+5) →", czech="Daemon (Ctrl+5) →")
+        set_localized_text(daemon_btn, "Daemon (Ctrl+5) →", czech="Služba Mutagen (Ctrl+5) →")
         set_localized_tooltip(daemon_btn, "Open Mutagen daemon management and registration")
         hub_row.addWidget(daemon_btn)
 
@@ -117,28 +142,13 @@ class DiagnosticsMixin:
         hub_row.addWidget(history_btn)
 
         monitoring_btn = button("Monitoring (Ctrl+7) →", partial(self.set_page, 6))
-        set_localized_text(monitoring_btn, "Monitoring (Ctrl+7) →", czech="Monitoring (Ctrl+7) →")
+        set_localized_text(monitoring_btn, "Monitoring (Ctrl+7) →", czech="Monitorování (Ctrl+7) →")
         set_localized_tooltip(monitoring_btn, "View historical resource usage and process graphs")
         hub_row.addWidget(monitoring_btn)
 
-        hub_row.addStretch()
-        vl.addLayout(hub_row)
-        l.addWidget(card1)
-        problems, pl = card()
-        problems_head = QHBoxLayout()
-        problems_head.addWidget(label("Conflicts, Errors, and Issues", size=16, bold=True))
-        problems_head.addStretch()
-        self.diag_problem_count = label("", muted=True, size=11)
-        problems_head.addWidget(self.diag_problem_count)
-        pl.addLayout(problems_head)
-        self.diagnostics_view = QTextBrowser()
-        self.diagnostics_view.setOpenExternalLinks(True)
-        self.diagnostics_view.setStyleSheet(
-            f"font-family:Consolas,monospace;font-size:12px;background:#0A1421;color:{TEXT};"
-        )
-        pl.addWidget(self.diagnostics_view)
-        l.addWidget(problems, 1)
-        return root
+        system_layout.addLayout(hub_row)
+        layout.addWidget(system)
+        return scroll_page(root)
 
     def open_conflict_inspector(self: Any) -> None:
         sessions = []
@@ -399,7 +409,7 @@ class DiagnosticsMixin:
         )
         if snap.error:
             summary += "\nCLI error: " + snap.error
-        self.diag_summary.setText(summary)
+        set_localized_text(self.diag_summary, summary)
         sessions = []
         observed_sessions: tuple[
             tuple[Literal["sync", "forward"], list[dict[str, Any]], datetime | None], ...
@@ -494,6 +504,11 @@ class DiagnosticsMixin:
                 or "none"
             )
         )
+        language = active_language()
+        theme = self.diagnostics_view.window().property("mutauiResolvedTheme") or "dark"
+        link_color = theme_color(BLUE, theme)
+        findings: list[str] = []
+        health_notes: list[str] = []
         affected: dict[str, int] = {}
         for issue in report.issues:
             name = issue.session_identifier or "Mutagen / global"
@@ -501,22 +516,33 @@ class DiagnosticsMixin:
             stamp = (
                 issue.observed_at.isoformat(timespec="seconds") if issue.observed_at else "unknown"
             )
-            notes.extend(
-                [
-                    f"[{issue.severity.upper()} / {issue.certainty}] {issue.code} — {name}",
-                    f"  {translate_text(issue.explanation, active_language())} (evidence: {stamp})",
-                    *(
-                        [f"  Detail: {issue.technical_detail[:500]}"]
-                        if issue.technical_detail
-                        else []
-                    ),
-                    *[
-                        f"  Safe next step: {translate_text(action, active_language())}"
-                        for action in issue.suggested_actions
-                    ],
-                    *([f"  Help: {issue.article_url}"] if issue.article_url else []),
-                ]
+            finding_heading = (
+                f"[{issue.severity.upper()} / {issue.certainty}] {issue.code} — {name}"
             )
+            explanation = html_escape(translate_text(issue.explanation, language))
+            observed = translate_text("Observed {time}", language).format(time=stamp)
+            finding_lines = [
+                f"<b>{html_escape(finding_heading)}</b>",
+                explanation,
+                f"<small>{html_escape(observed)}</small>",
+            ]
+            if issue.technical_detail:
+                details = html_escape(issue.technical_detail[:500]).replace("\n", "<br>")
+                finding_lines.append(f"<code>{details}</code>")
+            findings.append(f"<p>{'<br>'.join(finding_lines)}</p>")
+            if issue.suggested_actions:
+                actions = "".join(
+                    f"<li>{html_escape(translate_text(action, language))}</li>"
+                    for action in issue.suggested_actions
+                )
+                heading = html_escape(translate_text("Suggested next steps", language))
+                findings.append(f"<p><b>{heading}</b></p><ul>{actions}</ul>")
+            if issue.article_url:
+                safe_url = html_escape(issue.article_url, quote=True)
+                help_text = html_escape(translate_text("Mutagen documentation", language))
+                findings.append(
+                    f'<p><a href="{safe_url}" style="color:{link_color};">{help_text}</a></p>'
+                )
         for health in health_results:
             success_age = (
                 "unknown"
@@ -528,23 +554,25 @@ class DiagnosticsMixin:
                 if health.last_command_duration_seconds is None
                 else f"{health.last_command_duration_seconds:.2f}s"
             )
-            notes.append(
+            health_notes.append(
                 f"[HEALTH] {health.session_identifier}: {health.state}; "
                 f"confirmed error streak={health.error_streak}; reconnects={health.reconnect_count}; "
                 f"last healthy observation={success_age}; latest list command={duration}"
             )
             if health.incident_id:
-                notes.append(f"  Incident: {health.incident_id}")
+                health_notes.append(f"  Incident: {health.incident_id}")
             for transition in health.transitions[-5:]:
                 previous_state = transition.from_state or "initial"
-                notes.append(
+                health_notes.append(
                     f"  Transition: {previous_state} → {transition.to_state} "
                     f"({transition.observed_at.isoformat(timespec='seconds')})"
                 )
             if health.environment_event:
-                notes.append(f"  Environment grace: {health.environment_event}")
+                health_notes.append(f"  Environment grace: {health.environment_event}")
             if health.recommend_manual_action:
-                notes.append("  Assisted recommendation is ready; no recovery action was executed.")
+                health_notes.append(
+                    "  Assisted recommendation is ready; no recovery action was executed."
+                )
         if self.health_tracker.policy.mode == "auto_safe":
             eligible = [
                 session.identity.identifier
@@ -558,16 +586,16 @@ class DiagnosticsMixin:
             ]
             if eligible:
                 if getattr(self, "pending_poll", False):
-                    notes.append(
+                    health_notes.append(
                         f"  [AUTO-SAFE] Status refresh coalesced with active poll for {len(eligible)} session(s)"
                     )
                 elif getattr(self, "pending_action", False):
-                    notes.append(
+                    health_notes.append(
                         f"  [AUTO-SAFE] Status refresh deferred: user action pending for {len(eligible)} session(s)"
                     )
                 else:
                     self._pending_autosafe_sessions = list(eligible)
-                    notes.append(
+                    health_notes.append(
                         f"  [AUTO-SAFE] Scoped status refresh requested for {len(eligible)} session(s)"
                     )
                     if hasattr(self, "refresh") and not getattr(self, "_refreshing", False):
@@ -582,17 +610,17 @@ class DiagnosticsMixin:
             "Per-session finding counts: "
             + (", ".join(f"{name}={count}" for name, count in affected.items()) or "none")
         )
-        formatted_notes = []
-        for line in notes:
-            if line.startswith("  Help: "):
-                url = line.removeprefix("  Help: ")
-                safe_url = html_escape(url, quote=True)
-                formatted_notes.append(
-                    f'&nbsp;&nbsp;Help: <a href="{safe_url}">{html_escape(url)}</a>'
-                )
-            else:
-                formatted_notes.append(html_escape(line))
-        self.diagnostics_view.setHtml("<br>".join(formatted_notes))
+        snapshot_heading = html_escape(translate_text("Snapshot details", language))
+        sections = [*findings, f"<h4>{snapshot_heading}</h4>", "<br>".join(map(html_escape, notes))]
+        if health_notes:
+            health_heading = html_escape(translate_text("Session health", language))
+            sections.extend(
+                (f"<h4>{health_heading}</h4>", "<br>".join(map(html_escape, health_notes)))
+            )
+        scroll = self.diagnostics_view.verticalScrollBar()
+        scroll_position = scroll.value()
+        self.diagnostics_view.setHtml("".join(sections))
+        scroll.setValue(scroll_position)
         if hasattr(self, "diag_problem_count"):
             if report.issue_count:
                 session_ids = {
@@ -606,14 +634,22 @@ class DiagnosticsMixin:
                     text = f"⚠  {report.issue_count} findings · {session_count} affected session(s)"
                 else:
                     text = f"⚠  {report.issue_count} findings · {global_count} global finding(s)"
-                self.diag_problem_count.setText(text)
-                self.diag_problem_count.setStyleSheet(f"color:{RED};font-size:11px;")
+                czech = f"⚠  Nálezy: {report.issue_count}"
+                if session_count:
+                    czech += f" · Dotčené relace: {session_count}"
+                if global_count:
+                    czech += f" · Globální nálezy: {global_count}"
+                if not report.authoritative:
+                    text += " · Snapshot incomplete or stale"
+                    czech += " · Snímek je neúplný nebo zastaralý"
+                set_localized_text(self.diag_problem_count, text, czech=czech)
+                set_themed_style(self.diag_problem_count, f"color:{RED};font-size:11px;")
             elif not report.authoritative:
                 set_localized_text(self.diag_problem_count, "?  snapshot unknown or stale")
-                self.diag_problem_count.setStyleSheet(f"color:{AMBER};font-size:11px;")
+                set_themed_style(self.diag_problem_count, f"color:{AMBER};font-size:11px;")
             else:
                 set_localized_text(self.diag_problem_count, "✓  no findings in recent snapshot")
-                self.diag_problem_count.setStyleSheet(f"color:{TEAL};font-size:11px;")
+                set_themed_style(self.diag_problem_count, f"color:{TEAL};font-size:11px;")
 
     def export_safe_report(self: Any) -> None:
         path, _ = QFileDialog.getSaveFileName(

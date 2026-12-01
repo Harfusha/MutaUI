@@ -2,27 +2,28 @@
 
 from __future__ import annotations
 
-BG = "#0B1019"
-CARD = "#141D2A"
-CARD2 = "#1C2B3A"
-BORDER = "#2A394A"
-MUTED = "#A0AEC0"
-TEXT = "#F1F6FA"
-TEAL = "#61E0B9"
-BLUE = "#7AAEFF"
-AMBER = "#F2BF70"
-RED = "#FB8696"
+from mutaui.ui.styles.control_icons import register_control_icons
+from mutaui.ui.theme_constants import AMBER, BG, BLUE, BORDER, CARD, CARD2, MUTED, RED, TEAL, TEXT
+
+__all__ = ["AMBER", "BG", "BLUE", "BORDER", "CARD", "CARD2", "CSS", "MUTED", "RED", "TEAL", "TEXT"]
+
+register_control_icons()
 
 CSS = f"""
 QWidget {{ color: {TEXT}; font-family: 'Segoe UI', 'Inter', sans-serif; font-size: 13px; }}
 QMainWindow, QWidget#main, QScrollArea, QWidget#scrollbody {{ background: {BG}; }}
-QFrame#sidebar {{ background: #101824; border-right: 1px solid {BORDER}; }}
-QScrollArea#navscroll, QWidget#navcontent {{ background: #101824; border: 0; }}
+QFrame#sidebar {{ background: #141D2B; border-right: 1px solid {BORDER}; }}
+QScrollArea#navscroll, QWidget#navcontent {{ background: #141D2B; border: 0; }}
 QListWidget {{ background:#111D2B; border:1px solid {BORDER}; border-radius:9px; padding:5px; }}
 QListWidget::item {{ padding:12px; margin:2px; border-radius:7px; }}
 QListWidget::item:selected {{ background:#1D4B47; color:{TEXT}; }}
 QFrame#card {{ background: {CARD}; border: 1px solid {BORDER}; border-radius: 15px; }}
-QFrame#inner {{ background: #182536; border: 1px solid {BORDER}; border-radius: 11px; }}
+QFrame#inner {{ background: #233346; border-radius: 12px; }}
+QFrame#overviewLead {{
+    background: qlineargradient(x1:0, y1:1, x2:1, y2:0, stop:0 #243755, stop:1 #262D4F);
+    border: 1px solid #3F5279; border-radius: 18px;
+}}
+QFrame#metricDivider {{ background: {BORDER}; }}
 QLabel#muted {{ color: {MUTED}; }}
 QLabel#eyebrow {{ color: {MUTED}; font-size: 11px; font-weight: 700; }}
 QLabel#hero {{ font-size: 25px; font-weight: 750; }}
@@ -31,54 +32,73 @@ QLabel#metric {{ font-size: 28px; font-weight: 750; }}
 QLabel#section {{ font-size: 16px; font-weight: 700; }}
 QLabel#smallnum {{ font-size: 19px; font-weight: 700; }}
 QPushButton {{ background: {CARD2}; color: {TEXT}; border: 1px solid {BORDER}; border-radius: 9px;
-              padding: 7px 16px 8px 16px; min-height: 22px; font-weight: 600; }}
-QPushButton:hover {{ background: #26344E; border-color: #435675; }}
-QPushButton:pressed {{ background: #344866; }}
+              padding: 6px 13px 6px 13px; min-height: 22px; font-weight: 600; }}
+QPushButton:hover {{ background: #303F56; border-color: #526984; }}
+QPushButton:pressed {{ background: #3B5071; }}
+QPushButton#quiet {{ background: transparent; border-color: transparent; color: {TEXT}; }}
+QPushButton#quiet:hover {{ background: #303F56; border-color: {BORDER}; }}
+QPushButton#quiet:focus {{ border-color: {BLUE}; }}
 QPushButton:disabled {{ color: #9BAAC0; background: #171E2D; border-color: #33435B; }}
 QPushButton:focus {{ border-color: {BLUE}; }}
 QPushButton#primary:focus {{ border-color: #B6FFE9; }}
 QPushButton#danger:focus {{ border-color: {RED}; }}
-QPushButton#primary {{ background: {TEAL}; color: #071A1A; border-color: {TEAL}; font-weight: 700; min-height: 22px; }}
-QPushButton#primary:hover {{ background: #94F4D9; }}
-QPushButton#primary:pressed {{ background: #3EC6A2; }}
+QPushButton#primary {{ background: #91B2FF; color: #101933; border-color: #91B2FF; font-weight: 700; min-height: 22px; }}
+QPushButton#primary:hover {{ background: #ACC4FF; }}
+QPushButton#primary:pressed {{ background: #7299FB; }}
+QPushButton#primary:disabled, QPushButton#danger:disabled {{
+    color: #9BAAC0; background: #171E2D; border-color: #33435B;
+}}
 QPushButton#danger {{ background: #3B2537; border-color: #734050; color: #FFACB8; }}
 QPushButton#danger:hover {{ background: #513044; }}
 QPushButton#nav {{ text-align: left; background: transparent; border: 1px solid transparent;
-                  color: {MUTED}; border-radius: 9px; padding: 9px 13px; font-size: 13px; }}
-QPushButton#nav:hover {{ background: #1A263A; color: {TEXT}; }}
-QPushButton#nav:checked {{ background: #173A35; border-color: #36685F; color: {TEXT}; font-weight: 800; }}
+                  color: {MUTED}; border-radius: 8px; padding: 6px 9px; font-size: 13px; }}
+QPushButton#nav:hover {{ background: #303F56; color: {TEXT}; }}
+QPushButton#nav:checked {{ background: #2B3F63; color: {TEXT}; font-weight: 700; }}
 QPushButton#nav:focus {{ border-color: {BLUE}; }}
-QPushButton#themeToggle {{ background: transparent; border: 1px solid {BORDER}; border-radius: 8px; padding: 2px; font-size: 15px; }}
-QPushButton#themeToggle:hover {{ background: #1A263A; border-color: {BLUE}; }}
-QLineEdit, QComboBox, QSpinBox, QPlainTextEdit {{ background: #101829; color: {TEXT};
-                           border: 1px solid {BORDER}; border-radius: 9px; padding: 7px 11px;
+QPushButton#themeToggle {{ background: transparent; border: 1px solid transparent; border-radius: 8px; padding: 2px; }}
+QPushButton#themeToggle:hover, QPushButton#themeToggle:focus {{ background: #303F56; border-color: {BLUE}; }}
+QLineEdit, QComboBox, QAbstractSpinBox, QPlainTextEdit, QTextEdit, QTextBrowser {{ background: #151F2E; color: {TEXT};
+                           border: 1px solid {BORDER}; border-radius: 8px; padding: 5px 10px;
                            min-height: 22px; selection-background-color: #385F6A; }}
-QComboBox {{ padding-right: 27px; }}
-QComboBox::drop-down {{ subcontrol-origin: padding; subcontrol-position: top right;
-                        width: 28px; border-left: 1px solid {BORDER}; }}
-QComboBox::down-arrow {{ width: 7px; height: 7px; }}
-QSpinBox {{ padding-right: 20px; }}
-QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QPlainTextEdit:focus {{ border-color: {TEAL}; }}
+QComboBox {{ padding-right: 25px; }}
+QComboBox::drop-down {{ subcontrol-origin: border; subcontrol-position: top right;
+                        width: 25px; border: 0; background: transparent; }}
+QComboBox::down-arrow {{ image: url(:/mutaui/control/chevron.png); width: 15px; height: 15px; }}
+QAbstractSpinBox {{ padding-right: 25px; }}
+QAbstractSpinBox::up-button, QAbstractSpinBox::down-button {{
+    subcontrol-origin: border; width: 23px; border: 0; background: transparent;
+}}
+QAbstractSpinBox::up-button {{ subcontrol-position: top right; }}
+QAbstractSpinBox::down-button {{ subcontrol-position: bottom right; }}
+QAbstractSpinBox::up-arrow {{ image: url(:/mutaui/control/chevron-up.png); width: 13px; height: 13px; }}
+QAbstractSpinBox::down-arrow {{ image: url(:/mutaui/control/chevron.png); width: 13px; height: 13px; }}
+QTabWidget::pane {{ border: 0; top: -1px; }}
+QTabBar::tab {{ background: transparent; color: {MUTED}; padding: 9px 15px;
+                border-bottom: 2px solid transparent; font-weight: 600; }}
+QTabBar::tab:selected {{ border-color: #91B2FF; color: {TEXT}; }}
+QTabBar::tab:hover, QTabBar::tab:focus {{ background: #303F56; }}
+QLineEdit:focus, QComboBox:focus, QAbstractSpinBox:focus, QPlainTextEdit:focus, QTextEdit:focus {{ border-color: {TEAL}; }}
 QListWidget:focus, QTableWidget:focus, QTableView:focus {{ border: 2px solid {BLUE}; }}
 QComboBox QAbstractItemView {{ background: #17243A; border: 1px solid {BORDER}; selection-background-color: #2D4955; }}
-QTableWidget, QTableView {{ background: {CARD}; color: {TEXT}; alternate-background-color: #182136; border: 0; border-radius: 10px;
+QTableWidget, QTableView {{ background: {CARD}; color: {TEXT}; alternate-background-color: #1E2A3A; border: 0; border-radius: 10px;
                 gridline-color: transparent; selection-background-color: #233D4F; }}
-QTableWidget::item, QTableView::item {{ padding: 8px 8px; border-bottom: 1px solid #232F46; }}
+QTableWidget::item, QTableView::item {{ padding: 8px 8px; border-bottom: 1px solid #283649; }}
 QTableWidget::item:selected, QTableView::item:selected {{ color: white; }}
 QTableView#sessionTable::item:focus {{ border: 0; }}
 QTableView#sessionTable:focus {{ border: 2px solid {BLUE}; }}
 QHeaderView::section {{ background: {CARD}; color: {MUTED}; border: 0;
-                        border-bottom: 1px solid {BORDER}; padding: 11px 8px; font-size: 11px; font-weight: 750; }}
+                        border-bottom: 1px solid {BORDER}; padding: 8px 8px; font-size: 11px; font-weight: 700; }}
 QScrollBar:vertical {{ background: transparent; width: 8px; }}
-QScrollBar::handle:vertical {{ background: #355063; border-radius: 4px; min-height: 28px; }}
+QScrollBar::handle:vertical {{ background: #526984; border-radius: 4px; min-height: 28px; }}
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
 QScrollBar:horizontal {{ background: transparent; height: 8px; }}
-QScrollBar::handle:horizontal {{ background: #355063; border-radius: 4px; min-width: 28px; }}
+QScrollBar::handle:horizontal {{ background: #526984; border-radius: 4px; min-width: 28px; }}
 QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {{ width: 0; }}
 QCheckBox {{ spacing: 10px; }}
 QCheckBox::indicator {{ width: 17px; height: 17px; border: 1px solid {BORDER}; border-radius: 4px;
-                        background: #101829; }}
-QCheckBox::indicator:checked {{ background: {TEAL}; border-color: {TEAL}; }}
+                        background: #151F2E; }}
+QCheckBox::indicator:checked {{ background: {TEAL}; border-color: {TEAL};
+                                image: url(:/mutaui/control/check.png); }}
 QCheckBox::indicator:hover {{ border-color: {TEAL}; }}
 QCheckBox:focus::indicator {{ border-color: {BLUE}; }}
 QDialog {{ background: #101729; }}

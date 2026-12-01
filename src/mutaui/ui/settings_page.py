@@ -5,12 +5,13 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtGui import QFont
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QComboBox,
     QFormLayout,
     QFrame,
     QHBoxLayout,
+    QLabel,
     QLayout,
     QLineEdit,
     QPlainTextEdit,
@@ -21,25 +22,70 @@ from PySide6.QtWidgets import (
 )
 
 from mutaui.services.sync_profiles import PROFILES
-from mutaui.ui.localization import set_localized_placeholder
+from mutaui.ui.global_config_editor import configure_yaml_view
+from mutaui.ui.localization import set_localized_accessible_name, set_localized_placeholder
 from mutaui.ui.preferences import translate
 from mutaui.ui.settings_registry import setting_tooltip
-from mutaui.ui.widgets.basic import add_localized_row, button, card, label, localized_checkbox
+from mutaui.ui.widgets.basic import (
+    add_localized_item,
+    add_localized_row,
+    button,
+    card,
+    label,
+    localized_checkbox,
+    scroll_page,
+)
+from mutaui.ui.widgets.flow_layout import FlowLayout
 
 
 def build_settings_page(window: Any) -> QScrollArea:
-    page = QScrollArea()
-    page.setWidgetResizable(True)
-    page.setFrameShape(QFrame.Shape.NoFrame)
     root = QWidget()
     root.setObjectName("scrollbody")
     layout = QVBoxLayout(root)
     layout.setContentsMargins(0, 3, 8, 14)
-    layout.setSpacing(17)
+    layout.setSpacing(16)
     layout.setSizeConstraint(QLayout.SizeConstraint.SetMinimumSize)
-    appearance, al = card()
-    al.addWidget(label("Display and Language", size=16, bold=True))
+    page = scroll_page(root)
+    sections: dict[str, tuple[QFrame, QLabel]] = {}
+
+    def jump_to_section(key: str) -> None:
+        section, heading = sections[key]
+        heading.setFocus(Qt.FocusReason.ShortcutFocusReason)
+        page.verticalScrollBar().setValue(section.y() - layout.contentsMargins().top())
+
+    def add_section(key: str, title: str) -> QVBoxLayout:
+        section, content = card()
+        heading = label(title, size=16, bold=True)
+        heading.setObjectName(f"settingsSection.{key}")
+        heading.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
+        content.addWidget(heading)
+        sections[key] = section, heading
+        layout.addWidget(section)
+        return content
+
+    navigation, nav_layout = card()
+    nav_layout.addWidget(label("Settings sections", bold=True))
+    jumps = FlowLayout()
+    for key, title in (
+        ("appearance", "Appearance"),
+        ("cli", "Mutagen CLI"),
+        ("behavior", "Behavior"),
+        ("globalYaml", "Global YAML"),
+        ("profiles", "Connection Profiles"),
+        ("ignores", "Ignore Presets"),
+        ("projects", "Projects"),
+        ("portability", "Import and Export"),
+        ("about", "About"),
+    ):
+        link = button(title, lambda _checked=False, section=key: jump_to_section(section))
+        link.setObjectName(f"settingsJump.{key}")
+        jumps.addWidget(link)
+    nav_layout.addLayout(jumps)
+    layout.addWidget(navigation)
+
+    al = add_section("appearance", "Display and Language")
     appearance_form = QFormLayout()
+    appearance_form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
     appearance_form.setVerticalSpacing(14)
     window.theme_input = QComboBox()
     window.theme_input.setToolTip(setting_tooltip("theme", window.ui_language))
@@ -51,7 +97,7 @@ def build_settings_page(window: Any) -> QScrollArea:
     window.theme_input.currentIndexChanged.connect(
         lambda _index: window.apply_theme(window.theme_input.currentData())
     )
-    appearance_form.addRow(translate("appearance.theme", window.ui_language), window.theme_input)
+    add_localized_row(appearance_form, "Theme", window.theme_input)
     window.language_input = QComboBox()
     window.language_input.setToolTip(setting_tooltip("language", window.ui_language))
     for language, key in (("en", "appearance.english"), ("cs", "appearance.czech")):
@@ -62,9 +108,7 @@ def build_settings_page(window: Any) -> QScrollArea:
     window.language_input.currentIndexChanged.connect(
         lambda _index: window.apply_ui_language(window.language_input.currentData())
     )
-    appearance_form.addRow(
-        translate("appearance.language", window.ui_language), window.language_input
-    )
+    add_localized_row(appearance_form, "Language", window.language_input)
     al.addLayout(appearance_form)
     al.addWidget(
         label(
@@ -73,8 +117,7 @@ def build_settings_page(window: Any) -> QScrollArea:
             size=11,
         )
     )
-    layout.addWidget(appearance)
-    pathcard, pl = card()
+    pl = add_section("cli", "Mutagen CLI Location")
     import sys
 
     placeholder_path = (
@@ -82,7 +125,6 @@ def build_settings_page(window: Any) -> QScrollArea:
         if sys.platform == "win32"
         else "/usr/local/bin/mutagen   (or blank = PATH)"
     )
-    pl.addWidget(label("Mutagen CLI Location", size=16, bold=True))
     pl.addWidget(
         label(
             "The application communicates with the Mutagen CLI. If it is not on the system PATH, select it manually.",
@@ -91,6 +133,7 @@ def build_settings_page(window: Any) -> QScrollArea:
     )
     r = QHBoxLayout()
     window.binary_edit = QLineEdit(window.conf.get("binary", ""))
+    set_localized_accessible_name(window.binary_edit, "Mutagen executable")
     window.binary_edit.setToolTip(setting_tooltip("binary", window.ui_language))
     set_localized_placeholder(window.binary_edit, placeholder_path)
     r.addWidget(window.binary_edit, 1)
@@ -98,10 +141,9 @@ def build_settings_page(window: Any) -> QScrollArea:
     pl.addLayout(r)
     window.version_label = label(window._version_label_text, muted=True)
     pl.addWidget(window.version_label)
-    layout.addWidget(pathcard)
-    prefs, pr = card()
-    pr.addWidget(label("Application Behavior", size=16, bold=True))
+    pr = add_section("behavior", "Application Behavior")
     form = QFormLayout()
+    form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
     form.setVerticalSpacing(18)
     window.interval_input = QSpinBox()
     window.interval_input.setRange(2, 30)
@@ -147,14 +189,13 @@ def build_settings_page(window: Any) -> QScrollArea:
     add_localized_row(form, "Idle After", window.quiet_after_input)
     window.new_sync_profile_input = QComboBox()
     for code, (title, _) in PROFILES.items():
-        window.new_sync_profile_input.addItem(title, code)
+        add_localized_item(window.new_sync_profile_input, title, code)
     window.new_sync_profile_input.setCurrentIndex(
         max(
             0,
             window.new_sync_profile_input.findData(window.conf.get("new_sync_profile", "default")),
         )
     )
-    window.new_sync_profile_input.setMinimumWidth(290)
     window.new_sync_profile_input.setToolTip(
         setting_tooltip("new_sync_profile", window.ui_language)
     )
@@ -181,33 +222,36 @@ def build_settings_page(window: Any) -> QScrollArea:
     )
     explanation.setWordWrap(True)
     pr.addWidget(explanation)
-    pr.addWidget(button("Save Settings", window.save_settings, kind="primary"))
-    layout.addWidget(prefs)
-    global_config, global_layout = card()
-    global_layout.addWidget(label("Global Mutagen YAML", size=16, bold=True))
+    pr.addWidget(
+        button("Save Settings", window.save_settings, kind="primary"),
+        alignment=Qt.AlignmentFlag.AlignLeft,
+    )
+    global_layout = add_section("globalYaml", "Global Mutagen YAML")
     global_layout.addWidget(
         label(
             "Edit Mutagen defaults for newly created sessions. Existing sessions keep their creation-time configuration.",
             muted=True,
         )
     )
-    config_path_row = QHBoxLayout()
     window.global_config_path_input = QLineEdit()
     window.global_config_path_input.setText(str(Path.home() / ".mutagen.yml"))
     window.global_config_path_input.setReadOnly(True)
+    set_localized_accessible_name(window.global_config_path_input, "Global YAML file")
     set_localized_placeholder(
         window.global_config_path_input, "Select the Mutagen global YAML file"
     )
-    config_path_row.addWidget(window.global_config_path_input, 1)
-    config_path_row.addWidget(button("Choose file…", window.browse_global_config))
-    config_path_row.addWidget(button("Load", window.load_global_config))
-    global_layout.addLayout(config_path_row)
+    global_layout.addWidget(window.global_config_path_input)
+    config_file_actions = FlowLayout()
+    config_file_actions.addWidget(button("Choose file…", window.browse_global_config))
+    config_file_actions.addWidget(button("Load", window.load_global_config))
+    global_layout.addLayout(config_file_actions)
     window.global_config_editor = QPlainTextEdit()
+    set_localized_accessible_name(window.global_config_editor, "Global YAML draft")
     set_localized_placeholder(
         window.global_config_editor, "Load a global Mutagen YAML file to edit it safely."
     )
     window.global_config_editor.setMinimumHeight(180)
-    window.global_config_editor.setFont(QFont("Consolas"))
+    configure_yaml_view(window.global_config_editor)
     global_layout.addWidget(window.global_config_editor)
     window.global_config_status = label("No global config loaded.", muted=True, size=11)
     window.global_config_status.setWordWrap(True)
@@ -216,59 +260,59 @@ def build_settings_page(window: Any) -> QScrollArea:
         "Open read-only recovery…", window.show_global_yaml_recovery
     )
     window.global_yaml_recovery_button.setEnabled(False)
-    global_layout.addWidget(window.global_yaml_recovery_button)
-    global_layout.addWidget(
+    config_actions = FlowLayout()
+    config_actions.addWidget(window.global_yaml_recovery_button)
+    config_actions.addWidget(
         button("Review diff and save…", window.preview_global_config, kind="primary")
     )
-    layout.addWidget(global_config)
-    profiles_card, profiles_layout = card()
-    profiles_layout.addWidget(label("Connection Profiles", size=16, bold=True))
+    global_layout.addLayout(config_actions)
+    profiles_layout = add_section("profiles", "Connection Profiles")
     profiles_layout.addWidget(
         label(
             "Store reusable endpoint pairs, safe defaults, tags, and favorites locally. Profiles do not own or change Mutagen sessions.",
             muted=True,
         )
     )
-    profiles_layout.addWidget(
+    profile_actions = FlowLayout()
+    profile_actions.addWidget(
         button("Manage Connection Profiles…", window.manage_connection_profiles)
     )
-    profiles_layout.addWidget(button("Inspect SSH Profiles…", window.manage_ssh_profiles))
-    layout.addWidget(profiles_card)
-    ignore_card, ignore_layout = card()
-    ignore_layout.addWidget(label("Ignore Presets", size=16, bold=True))
+    profile_actions.addWidget(button("Inspect SSH Profiles…", window.manage_ssh_profiles))
+    profiles_layout.addLayout(profile_actions)
+    ignore_layout = add_section("ignores", "Ignore Presets")
     ignore_layout.addWidget(
         label(
             "Manage ordered local rules for new sync drafts. Imported rules are reviewed before use; source files and existing sessions stay unchanged.",
             muted=True,
         )
     )
-    ignore_layout.addWidget(button("Manage Ignore Presets…", window.manage_ignore_presets))
-    layout.addWidget(ignore_card)
-    projects_card, projects_layout = card()
-    projects_layout.addWidget(label("Native Mutagen Projects", size=16, bold=True))
+    ignore_layout.addWidget(
+        button("Manage Ignore Presets…", window.manage_ignore_presets),
+        alignment=Qt.AlignmentFlag.AlignLeft,
+    )
+    projects_layout = add_section("projects", "Native Mutagen Projects")
     projects_layout.addWidget(
         label(
             "Import and inspect mutagen.yml files without editing them or running project hooks and commands.",
             muted=True,
         )
     )
-    projects_layout.addWidget(button("Manage Native Projects…", window.manage_native_projects))
-    layout.addWidget(projects_card)
-    portability, portability_layout = card()
-    portability_layout.addWidget(label("Import and Export", size=16, bold=True))
+    projects_layout.addWidget(
+        button("Manage Native Projects…", window.manage_native_projects),
+        alignment=Qt.AlignmentFlag.AlignLeft,
+    )
+    portability_layout = add_section("portability", "Import and Export")
     portability_layout.addWidget(
         label(
             "Portable bundles include validated connection profiles and selected safe preferences. Session notes, history, Mutagen state, executable paths, and private keys stay local.",
             muted=True,
         )
     )
-    transfer = QVBoxLayout()
+    transfer = FlowLayout()
     transfer.addWidget(button("Export Portable Bundle…", window.export_portable_bundle))
     transfer.addWidget(button("Import Portable Bundle…", window.import_portable_bundle))
     portability_layout.addLayout(transfer)
-    layout.addWidget(portability)
-    note, nl = card()
-    nl.addWidget(label("Information and Limitations", size=16, bold=True))
+    nl = add_section("about", "Information and Limitations")
     text = label(
         "• CPU, RAM, and process I/O are totals for local Mutagen processes, not individual sessions.\n"
         "• The Mutagen CLI provides no universal bandwidth limit for existing sync sessions; watch/polling profiles apply to new sessions.\n"
@@ -279,7 +323,5 @@ def build_settings_page(window: Any) -> QScrollArea:
     )
     text.setWordWrap(True)
     nl.addWidget(text)
-    layout.addWidget(note)
     layout.addStretch()
-    page.setWidget(root)
     return page
