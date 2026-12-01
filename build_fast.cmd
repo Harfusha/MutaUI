@@ -1,10 +1,10 @@
 @echo off
 setlocal EnableExtensions
 cd /d "%~dp0"
-title Mutagen Control 9.1 - Fast-start builder
+title Mutagen Control - Fast-start builder
 set "PYTHONUTF8=1"
 echo ========================================================
-echo   MUTAGEN CONTROL 9.1 - Fast Startup (one-folder)
+echo   MUTAGEN CONTROL - Fast Startup (one-folder)
 echo ========================================================
 echo.
 if /I not "%OS%"=="Windows_NT" goto :error

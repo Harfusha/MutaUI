@@ -1,7 +1,7 @@
 @echo off
 setlocal EnableExtensions
 cd /d "%~dp0"
-title Mutagen Control 8.2 - Debug builder
+title Mutagen Control - Debug builder
 set "PYTHONUTF8=1"
 if not exist ".venv\Scripts\python.exe" (
   echo Run start.cmd or build_fast.cmd first.

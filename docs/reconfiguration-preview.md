@@ -1,19 +1,32 @@
 # Reconfiguration preview
 
-Reconfiguration previews are read-only. They bind to the exact native session
-identifier and SHA-256 of the current canonical native snapshot, then show a
-structured current/proposed configuration diff. Sync replacement calls out
-that session history is cleared and a new scan is triggered. The preview never
-executes Mutagen commands.
+A preview compares the current native configuration with a saved local proposal
+for one exact sync or forwarding session. It shows the changed fields and the
+command that would recreate that session. Sync replacement clears the old sync
+history and triggers a new scan; forwarding replacement briefly interrupts its
+listener.
 
-The validator preserves the complete native JSON object and verifies a finite
-JSON round-trip. It also requires an explicitly supplied command argument list
-and exact target association; it never reconstructs missing original command
-arguments from session names. Unrepresented configuration fields, broad
-`--all` selectors, stale snapshots, malformed JSON values, or a target mismatch
-keep the snapshot incomplete for any future replacement flow.
+The preview builder in `mutaui.services.reconfiguration` is read-only and never
+executes Mutagen commands. Its `execution_enabled` flag remains false. The GUI
+passes eligible, explicitly reviewed proposals to the separate
+[controlled replacement](controlled-replacement.md) coordinator.
 
-`snapshot_inputs_complete` means that required preview inputs were present. It
-does not authorize execution. PR-027 owns controlled replacement and must add a
-fresh preflight, explicit user consent, restore verification, and a hard block
-for incomplete snapshots. No replacement path is enabled by PR-026.
+## What binds a preview to a session
+
+The native JSON snapshot must survive a finite JSON round-trip, preserve its
+configuration, and have verified create arguments associated with the same exact
+session ID. A SHA-256 fingerprint covers configuration and identity. Volatile
+status, transfer counters, scan progress, and similar runtime fields are excluded
+so ordinary activity does not invalidate a configuration preview; endpoints,
+labels, pause state, and unknown configuration fields remain significant.
+
+Missing provenance, unrepresented configuration fields, malformed values, broad
+`--all` selectors, stale snapshots, or a target mismatch block replacement.
+Create arguments are not guessed from a session name. The GUI checks supported
+flags against the installed `sync create --help` or `forward create --help`
+before offering execution.
+
+`snapshot_inputs_complete` means that the snapshot and command inputs passed
+validation. Execution still requires current preflight, non-project ownership,
+explicit consent, and post-create verification. Saving a proposal in
+**Session Settings** alone does not change a running session.

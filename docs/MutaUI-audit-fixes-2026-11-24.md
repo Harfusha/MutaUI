@@ -1,4 +1,11 @@
+---
+search:
+  exclude: true
+---
+
 # MutaUI — Přehled oprav rozšířeného auditu (2026-11-24)
+
+**Historical record — not current instructions.** This document preserves the scope, evidence, and plans recorded at the time. Its commands, completion claims, and agent handoff steps may be superseded. Use the [current guides and archive index](history.md) before acting on it.
 
 Tento dokument eviduje stav řešení všech 92 nálezů (`M01`–`M92`) a 55 akceptačních případů (`A01`–`A55`) ze zdrojového auditu `MutaUI_rozsireny_audit_2026-11-24.md` (výchozí revize `89506c1614354ba30d3e3fc892cb171f44b72102`, vydání `9.1.1`). Původní audit zůstává beze změny.
 

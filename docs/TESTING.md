@@ -1,28 +1,84 @@
 # Runtime and integration testing
 
-## Packaged application
+Use the locked Python 3.12 environment from [build and release](developer/build-and-release.md). All commands below run from the repository root. Tests that invoke Mutagen create disposable local endpoints and isolated daemon data; they must not use a normal user's session database.
 
-Run the `Build Mutagen Control for Windows` workflow manually to build both EXEs and run their `--self-test` checks. If either check fails, inspect the uploaded `mutagen-control-self-test.log` artifact before changing packaging inputs.
+## Static checks and full test suite
 
-For crash-recovery acceptance, run `python scripts/run_crash_recovery_self_test.py --executable <path-to-MutagenControl.exe>` against each built EXE. The runner creates isolated settings and SQLite history in a temporary profile, exits a fixture process during a WAL transaction, then verifies that the packaged app restores the last valid settings and reopens the committed history without contacting a Mutagen daemon.
-
-## Isolated local Mutagen daemon
-
-The optional test `tests/test_mutagen_integration.py` starts a real Mutagen daemon against temporary local folders. It sets `MUTAGEN_DATA_DIRECTORY` to a temporary directory so the test does not use the normal daemon's session database. Run it on a machine with Mutagen installed:
-
-```powershell
-$env:MUTAGEN_BINARY = "C:\Program Files\Mutagen\mutagen.exe"
-.venv\Scripts\python.exe -m pytest -q tests/test_mutagen_integration.py
+```sh
+uv run --locked python scripts/ci/run_static_checks.py
 ```
 
-The integration suite uses a temporary `two-way-safe` session, checks that a marker file reaches the second local folder, and terminates its test session and daemon. It also suspends the isolated daemon while the GUI issues 20 refresh requests, measures Qt heartbeat latency, and counts real Mutagen CLI processes with `psutil` to check responsiveness and process storms. CI skips these tests when no Mutagen executable is installed.
+This runs Ruff lint/format checks, mypy, generated settings-reference validation, Markdown, strict MkDocs and source checks. Dependency exports, dependency/secret scanning and workflow linting run in the separate security job; see [static security checks](security/static-analysis.md).
 
-The Support Bundle dialog offers the safe allowlist, a previewed full snapshot with confirmation, and a local log snapshot. Raw event messages and monitored log lines have separate opt-in controls and a confirmation; neither is included by default, and nothing is uploaded. The real-CLI export integration test starts Mutagen with an isolated data directory, obtains a fresh snapshot through the GUI's CLI refresh, writes the Safe JSON Report, and checks that the CLI binary and isolated data paths are absent. CI installs the pinned Mutagen CLI before running this test; locally, set `MUTAGEN_BINARY` to the installed executable and run `pytest -q tests/test_mutagen_integration.py::test_real_mutagen_safe_report_export_uses_isolated_cli_snapshot`.
+For the full test runner, install the pinned Mutagen CLI used by CI and select its executable. On Linux/macOS:
 
-## SSH recovery check
+```sh
+bash scripts/install-mutagen-test-cli.sh
+export MUTAGEN_BINARY="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/mutagen-test-cli/mutagen"
+export QT_QPA_PLATFORM=offscreen
+uv run --locked python scripts/ci/run_tests.py
+```
 
-SSH integration needs an operator-provided test host and credentials, so CI does not invent or use them. To validate recovery manually, use two disposable folders and a separate SSH account/path, create a `two-way-safe` session, confirm the initial sync, briefly make the SSH endpoint unavailable, then restore it and confirm the session returns to an active state and transfers a new marker. Inspect the session error and logs during the outage. Do not use production data for this check. No SSH recovery run is claimed by this repository's automated tests.
+The installer defaults to Mutagen 0.18.1 and verifies the upstream archive checksum. Outside GitHub Actions, its child shell cannot set the parent shell's environment, which is why the explicit `MUTAGEN_BINARY` assignment is needed.
 
-## Qt dependency
+On Windows PowerShell:
 
-The application imports QtCore, QtGui, and QtWidgets only. Runtime requirements therefore pin `PySide6-Essentials` 6.8.3; the larger PySide6 distribution adds Qt modules the application does not import. The pin was checked in a clean Python 3.12 environment by building the Windows one-folder app and passing its packaged self-test. Qt Essentials 6.11.1 and 6.12.0 failed at frozen `QtCore` import on that same host, so they are not used until packaging is verified again.
+```powershell
+./scripts/install-mutagen-test-cli.ps1
+$env:QT_QPA_PLATFORM = "offscreen"
+uv run --locked python scripts/ci/run_tests.py
+```
+
+The PowerShell installer sets `MUTAGEN_BINARY` and `PATH` in the current process. You can instead set `MUTAGEN_BINARY` to an already installed executable.
+
+The runner writes JUnit, coverage and commit-bound evidence. It enforces the exact platform skip allowlist in `scripts/ci/validate_junit.py`, 95% combined coverage from `pyproject.toml`, and branch coverage of at least 95% on Windows or 94.8% on POSIX. Missing Mutagen can cause direct pytest runs to skip integration tests; that is not a successful full CI-equivalent run. Do not use `--allow-skipped` or lower coverage thresholds to present an incomplete run as passing.
+
+## Isolated local Mutagen integration
+
+`tests/test_mutagen_integration.py` exercises a real local Mutagen CLI. With the environment above, a focused run is:
+
+```sh
+uv run --locked python -m pytest -q tests/test_mutagen_integration.py
+```
+
+The suite covers local sync, daemon responsiveness and process count while refreshes are queued, application exit/restart without stopping the daemon, reading an existing session, Safe JSON export, ignore ordering, inherited global defaults, forwarding failures and native project hooks. Native conflict write/flush verification is a Windows-specific test; the platform skip policy records this distinction.
+
+Each fixture sets `MUTAGEN_DATA_DIRECTORY` to its own temporary location and cleans up its sessions and daemon. The full runner uses a short temporary test root on POSIX to stay within Unix socket path-length limits. If a focused integration test encounters a daemon socket-path error, use a fresh short `--basetemp` directory; pytest owns and clears that directory.
+
+## Real OpenSSH acceptance
+
+Linux PR CI installs OpenSSH server/client tools and runs:
+
+```sh
+uv run --locked python -m pytest -q integration/ssh --tb=short
+```
+
+This suite starts its own loopback OpenSSH server, creates temporary client and host keys, and uses fixture-owned configuration and known-hosts files. It checks wrong/changed host-key rejection, acceptance of a pinned key, recovery after a server interruption and SFTP inspection/audit behavior. It does not need an external host or personal credentials. Run it as a normal user with `sshd`, `ssh` and `ssh-keygen` installed; Linux CI prepares `/run/sshd`.
+
+This verifies the application's SSH/SFTP integration. End-to-end Mutagen recovery against a real remote host is separate: use a disposable account/path and a `two-way-safe` session, interrupt the endpoint, restore it and verify a new marker transfers. Record the host/platform and result without sharing credentials.
+
+## Packaged application
+
+Run a built executable's self-test with the helper, which waits for the explicit success marker and reports its diagnostic log:
+
+```sh
+uv run --locked python scripts/run_self_test.py dist-fast/MutagenControl/MutagenControl.exe --require-project-hooks
+```
+
+For `run_self_test.py`, use the matching executable path on Linux/macOS. The self-test renders demo pages and server groups, then exercises native-project hook consent with a non-executing fake executor. It does not connect to a real Mutagen daemon.
+
+The separate packaged crash-recovery helper is **Windows-only**, as in CI. It isolates the Windows application-data profile, interrupts a fixture during a SQLite WAL transaction, and verifies recovery in the packaged app:
+
+```powershell
+uv run --locked python scripts/run_crash_recovery_self_test.py --executable dist-fast/MutagenControl/MutagenControl.exe
+```
+
+Do not run this helper against Linux/macOS packages: its `APPDATA` isolation does not redirect those platforms' native settings paths.
+
+Regular PR CI checks an onedir package on Windows and Linux; the manually dispatched Windows build checks both onedir and onefile EXEs. Tagged releases also build and test both macOS DMGs. These runs are separate from manual desktop, installer and accessibility walkthroughs. See [build and release](developer/build-and-release.md) and the [acceptance record](acceptance-traceability.md).
+
+## Qt and visual checks
+
+Runtime dependencies pin `PySide6-Essentials==6.8.3` in `pyproject.toml`; this includes the QtCore, QtGui, QtWidgets and QtNetwork modules used by the application. Changing Qt requires rechecking frozen application startup on the target platforms.
+
+Use the [visual QA workflow](ui-visual-qa.md) for screenshots. Rendering images and passing offscreen smoke tests establish that the UI can be built; inspect actual images and native interactions before claiming visual or accessibility acceptance.

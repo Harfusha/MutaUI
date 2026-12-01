@@ -1,50 +1,68 @@
 # Privacy and local data
 
-This page describes data flows implemented by MutaUI. It is a product inventory, not an independent privacy or legal review.
+This page describes implemented data flows and storage. It is a product inventory, not an independent privacy or legal review.
 
-## Data stored on this computer
+## Profile directory and local files
 
-MutaUI stores settings under the `APPDATA` directory when set (on Windows, typically `%APPDATA%\MutagenControl`); otherwise it uses `~/.config/MutagenControl`. The settings file is `settings.json`; history and metrics use a local `metrics.sqlite3` database. Connection profiles and ignore presets use separate JSON files in the same directory. These files can contain local paths, endpoint names, hostnames, usernames, and other values the user entered.
+| Platform | Default directory |
+| --- | --- |
+| Windows | `%APPDATA%\MutagenControl`; without `APPDATA`, `~/.config/MutagenControl` |
+| macOS | `~/Library/Application Support/MutagenControl` |
+| Linux | `$XDG_CONFIG_HOME/MutagenControl`, or `~/.config/MutagenControl` |
 
-MutaUI does not sync these settings, profiles, presets, or history to a MutaUI service. A sync session explicitly created through MutaUI may send or receive file contents through Mutagen and the configured endpoints; that transfer follows the selected Mutagen configuration.
+`MUTAGEN_CONTROL_CONFIG_DIR` overrides the directory on every platform. Supported older profile locations are imported once at startup with a completion receipt; they are not continuously read as a second profile. See the [settings schema and migration](reference/app-settings-schema.md).
 
-## Network requests
+The directory contains local application data such as:
 
-Release checks are disabled by default. When the user enables and saves the setting, MutaUI may request public release metadata from GitHub. The request identifies the application version in its user agent. It does not include session, endpoint, path, or device data. MutaUI does not download or install an update.
+- `settings.json` and its recovery/migration backups: preferences, selected executable, favorites, notes, and session configuration proposals.
+- `metrics.sqlite3`: process measurements, session history, and events.
+- `connection-profiles.json`, `ignore-presets.json`, and `mutagen-projects.json`: reusable endpoint/configuration data and native project references.
+- `session-provenance.json`: exact-ID session creation arguments used by reviewed replacement; it is excluded from portable export.
+- `conflict-recommendations.json` and operation audit files: local conflict decisions and action records.
 
-During normal monitoring, MutaUI makes read-only local CLI queries to inspect the installed Mutagen daemon and session status. These queries do not upload data to a MutaUI service. Existing Mutagen sessions may continue syncing their configured endpoints independently of the MutaUI window. Session creation, reconfiguration, and recovery operations initiated in MutaUI use the installed Mutagen CLI and follow the selected endpoint configuration and consent flow.
+These files can identify local paths, endpoints, usernames, hosts, and projects. Some retain raw error or event text. MutaUI does not upload the profile directory or synchronize it to a MutaUI service. Mutagen sessions can independently transfer files through the configured endpoints.
 
-The onboarding CLI version and help checks are read-only. Its optional sync test uses temporary local folders and a temporary Mutagen data directory; it does not use SSH or the existing Mutagen daemon.
+## Network requests and external programs
+
+Release checking is disabled by default. After the user enables and saves it, MutaUI can request public release metadata from GitHub. Its user agent contains the application version; its request payload does not contain session, endpoint, path, or device data. GitHub still receives normal network connection metadata. MutaUI does not download or install an update.
+
+Normal monitoring queries the local Mutagen CLI/daemon. Read-only inventory and onboarding checks disable daemon autostart. Existing sessions may continue syncing independently of the window. The optional onboarding sync test uses temporary local folders and an isolated Mutagen data directory.
+
+Two explicit SSH features have different implementations:
+
+- **SSH Profiles:** reads bounded local OpenSSH configuration, can run local `ssh -G`, and offers a user-requested `ssh` connection test using batch mode and strict host-key checking. It does not edit SSH configuration or host-key files.
+- **Remote Conflict Inspector:** uses Paramiko SFTP with an explicitly selected key and an existing trusted host key to read one approved remote file. The host receives an SSH connection and the selected file request. MutaUI does not write to the remote endpoint. Temporary inspection/diff copies are removed when the inspector closes. See the [remote inspection boundary](security/remote-inspection.md).
+
+Native project hooks/custom commands run only after their preview and consent; those commands can perform their own filesystem and network operations. A user-selected external diff tool receives local conflict-copy paths.
 
 ## Export choices
 
-- **Safe diagnostics:** uses an allowlist. It excludes session identifiers and names, paths, hosts, authentication material, and raw errors. The UI "Copy diagnostics" feature defaults to this safe sanitized summary.
-- **Full session snapshot & diagnostics copy:** can contain local paths, endpoints, session names, binary locations, and daemon details. MutaUI previews it and asks for explicit confirmation before saving to disk or copying raw details to the clipboard.
-- **Session log snapshot:** event messages and monitored log lines are omitted by default. Selecting either raw-text option prompts for confirmation because logs may contain paths, hostnames, usernames, or credentials. The user selects a local destination.
-- **Portable profile bundle:** exports selected connection profiles, ignore presets, and safe preferences. It excludes the application binary, session notes, and history; import previews choices before writing local files.
+- **Safe diagnostics:** uses an allowlist and excludes session IDs/names, paths, hosts, authentication material, and raw errors. **Copy Summary** also uses a sanitized summary by default.
+- **Full session snapshot or raw diagnostics:** can contain local paths, endpoints, names, executable locations, and raw errors. Export/copy requires confirmation; the full snapshot preview can be truncated.
+- **Session log snapshot:** omits event text and monitored log lines by default. Including either requires confirmation because raw logs may contain sensitive details.
+- **Portable profile bundle:** includes connection profiles, ignore presets, and selected preferences. Machine-local endpoint paths are redacted by default, while remote endpoint labels/paths, usernames, and tags can remain. The UI does not export or apply project references. See the [bundle schema](reference/profile-export-schema.md).
 
-MutaUI does not automatically upload these exports. Review each preview and save only to a location you control. See [troubleshooting and diagnostic exports](troubleshooting/debugging.md) for the available support data.
+Exports are saved locally or copied to the clipboard; MutaUI does not automatically upload them. Review their contents before sharing. The Support Bundle dialog also offers a local self-check of paths, database integrity, runtime versions, and the Mutagen executable.
 
-## Operational audit files and retention rules
+## Audit files and retention
 
-MutaUI writes append-only JSONL operational audit records for high-impact actions:
+| File in the profile directory | Contents | Rotation |
+| --- | --- | --- |
+| `mutagen-project-actions.jsonl` | Project creation/actions/YAML edits, source hashes, paths, and outcome records | Shared rotation for actions/edits; the project-creation writer appends directly |
+| `mutagen-remote-inspection.jsonl` | Prepared/completed/failed SFTP inspections, target hashes, sizes, and host-key digest; no raw host/path/key names | Shared audit rotation |
+| `manual-conflict-resolution-audit.jsonl` | Session ID, candidate hashes, selected side, and resolution outcome | Shared audit rotation |
+| `session-replacement-audit.jsonl` | Plan/session IDs, phases, argument fingerprint, outcomes, and notes for sync/forward replacement | Direct append; no automatic rotation in the current implementation |
 
-- **Project action audits (`*.audit.jsonl`):** Records project action execution, preflight hashes, hook names, and post-check verification state.
-- **Project YAML edit audits (`*.audit.jsonl`):** Records in-place YAML project modifications and backup creation.
-- **Conflict inspection audits (`remote-inspection.audit.jsonl`):** Records SFTP connection attempts, target hashes, and host-key digests without logging private paths or credentials.
-- **Manual resolution manifests & audits:** Records candidate hashes and atomic file replacement manifests in dedicated backup directories (`mutaui-conflict-<hex>`).
+The shared `audit_retention.py` writer rotates an existing file once it has reached 5 MiB, **before the next append**, and keeps up to three numbered backups (`.1`, `.2`, `.3`). An individual append can therefore take the active file over 5 MiB. This is not a universal retention limit for every MutaUI file: project creation can append without rotation until an action/edit uses the shared writer, and session replacement uses a separate unrotated writer.
 
-**Retention policy:**
-
-- Each operational audit file is capped at 5 MiB.
-- When reaching 5 MiB, the file is automatically rotated into up to 3 numbered backups (`.1`, `.2`, `.3`) with the oldest removed.
-- Clearing the UI log stream or metrics view does NOT purge operational audit files, ensuring auditability and rollback data remain available for recovery.
+Manual conflict resolution also saves the original file contents and an integrity manifest in `mutaui-conflict-<hex>` directories under the selected backup location. These recovery files, settings/YAML backups, and provenance archives are not removed by audit rotation. Clearing UI logs or metrics does not purge operation audits or recovery backups. Keep recovery data until the corresponding changes have been verified; handle it as potentially sensitive local content.
 
 ## Source references
 
-- Settings and history paths: `app.py` (`settings_path`, `MainWindow.__init__`).
-- Routine local daemon polling: `app.py` (`MainWindow.refresh`) and `src/mutaui/adapters/mutagen_client.py`.
-- Release metadata request: `src/mutaui/services/update_checker.py`.
-- Safe diagnostics and log export allowlists: `src/mutaui/services/insights.py`.
-- Portable export/import: `src/mutaui/services/portable_bundle.py` and `app.py`.
-- Platform capability and acceptance limits: [capability matrix](capability-matrix.md) and [acceptance traceability](acceptance-traceability.md).
+- Paths, migration, and settings recovery: `src/mutaui/adapters/settings.py`, `app.py::_prepare_profile_data`.
+- History and provenance initialization: `src/mutaui/ui/main_window.py`.
+- Local CLI polling: `src/mutaui/ui/controllers/snapshot_controller.py`, `src/mutaui/adapters/mutagen_client.py`.
+- Optional network requests: `src/mutaui/services/update_checker.py`, `ssh_profiles.py`, and `remote_inspector.py`.
+- Diagnostic exports: `src/mutaui/services/insights.py`, `src/mutaui/ui/controllers/diagnostics_controller.py`.
+- Portable data: `src/mutaui/services/portable_bundle.py`, `src/mutaui/ui/controllers/settings_bundle_controller.py`.
+- Retention and direct audit writers: `src/mutaui/services/audit_retention.py`, `src/mutaui/projects/native_project.py`, `src/mutaui/ui/controllers/session_actions_controller.py`.

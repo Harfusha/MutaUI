@@ -1,42 +1,45 @@
-# Platform and version capability policy
+# Platform and CLI capabilities
 
-| Capability | Windows | macOS | Linux | Evidence policy |
-|---|---|---|---|---|
-| GUI runtime | CI packaged self-test passed; clean-user install/upgrade not verified | No package in current workflow; native GUI acceptance unverified | Ubuntu 24.04 x86-64 runner pinned to keep GLIBC at the declared 2.39 floor; hosted verification pending | CI evidence is not a clean-user support guarantee |
-| Mutagen CLI | Discover installed binary and query `version`/`--help` | Same | Same | Runtime capability detection; do not infer from OS |
-| Daemon registration / app auto-start | Windows HKCU Run (`mutagen daemon register`) | MutaUI-managed launchd user agent; upstream Mutagen CLI registration unsupported | MutaUI-managed systemd --user or XDG autostart; upstream Mutagen CLI registration unsupported | Keep MutaUI auto-start distinct from Mutagen daemon registration |
-| Forward transports | Capability-gate TCP/npipe | Capability-gate TCP/Unix | Capability-gate TCP/Unix | Exact installed CLI help is authoritative |
-| Packaging | Portable and single-file workflow; packaged self-test passed in CI | Release workflow is configured to build and smoke-check unsigned ARM64 and Intel DMGs; next hosted run remains unverified | AppImage and DEB CI/release build target pinned to Ubuntu 24.04; Ubuntu 26.04 candidate audit found GLIBC 2.43 dependencies | Clean-user install and supported-distro matrix remain required |
+This page describes implemented behavior and configured build targets. Dated test results, release runs, and remaining acceptance gaps belong in [acceptance traceability](acceptance-traceability.md). A passing package self-test establishes what that test exercised on its runner; it does not certify every OS version, desktop environment, or endpoint.
 
-## Linux package and file-manager smoke (updated 2026-11-30)
+## Platform behavior
 
-| Distribution | Package and install evidence | File-manager evidence | Limits |
-|---|---|---|---|
-| Ubuntu 24.04 x86-64 | Final 9.3.0 DEB installed; packaged UI self-test passed; uninstall removed the executable and retained user settings | Nautilus, Dolphin, and Nemo menu actions passed | Container/Xvfb validation |
-| Fedora 40 x86-64 | Final 9.3.0 AppImage self-test and per-user hook install, v3-to-v4 upgrade, and removal passed | Nemo Scripts menu launched the app with a selected path containing spaces | Container/Xvfb; `/dev/fuse` unavailable, so the hook's extraction fallback ran |
-| Arch x86-64 | Final 9.3.0 AppImage self-test and per-user hook install, v3-to-v4 upgrade, and removal passed | Nemo Scripts menu launched the app with a selected path containing spaces | Container/Xvfb; `/dev/fuse` unavailable, so the hook's extraction fallback ran |
-| Fedora 45 WSLg (source `b0b5e51`) | 45 integration tests and packaged self-tests passed; per-user AppImage install/run/removal passed and user data remained; DEB built but not installed | Test-user Nautilus/Nemo hooks invoked; Dolphin KService parsed and generated command launched | WSLg only; visible menu click failed with host `GetCursorPos` access denied; no physical Fedora or native DEB acceptance |
-| Other distributions | Not acceptance-tested | Not acceptance-tested | GLIBC compatibility floor alone does not establish distro support |
+| Capability | Windows | macOS | Linux |
+| --- | --- | --- | --- |
+| Desktop UI | PySide6 desktop and tray integration | PySide6 desktop and tray integration | PySide6 desktop and tray integration; runtime desktop libraries are required |
+| Regular pull-request CI | `windows-latest` | No macOS runner in the regular Checks matrix | `ubuntu-24.04` |
+| Tagged release builds | x64 installer, portable ZIP, single-file EXE | ARM64 and Intel DMGs on `macos-15` / `macos-15-intel` | x86-64 AppImage and DEB on `ubuntu-24.04` |
+| Native daemon registration | Calls Mutagen `daemon register` / `unregister`; reads HKCU Run status | Calls Mutagen `daemon register` / `unregister`; reads `~/Library/LaunchAgents/io.mutagen.mutagen.plist` | Disabled and rejected as unsupported by the adapter; configure startup outside MutaUI |
+| File-manager routing | Optional Explorer Send To shortcut | Launch flags available; no Finder service installer in this repository | Optional per-user Nautilus, Dolphin, and Nemo integration |
+| Profile directory | `%APPDATA%\MutagenControl` | `~/Library/Application Support/MutagenControl` | `$XDG_CONFIG_HOME/MutagenControl` or `~/.config/MutagenControl` |
 
-Container and WSLg checks do not establish physical Fedora, native-host FUSE, accessibility, DPI, soak, or native installed-user acceptance. Current exact master CI run #156 passed on `ddb1f45886917892ef1dcb95e038848d4eb6806e`; run #121 remains historical.
+Daemon registration starts **Mutagen**, not the MutaUI window. MutaUI does not create a separate Linux systemd/XDG autostart service or its own macOS daemon launch agent. Read-only status checks do not start a stopped daemon. `MUTAGEN_CONTROL_CONFIG_DIR` overrides the profile location on every platform.
 
-## Candidate Mutagen CLI matrix (updated 2026-11-30)
+See the [package compatibility reference](reference/compatibility-matrix.md) for artifact/runtime boundaries and the [installation guide](installation.md) for setup. The v9.6.0 release includes packages from all four release runners; exact runs and release assets are linked in [acceptance traceability](acceptance-traceability.md).
 
-The official stable release list identifies v0.18.1 as latest and v0.18.0 as the immediately preceding stable release. These are the candidate test pair only; this table does not claim either version is supported by MutaUI.
+## Feature boundaries
 
-| Candidate | Role | CLI / daemon smoke | Sync and forwarding integration | Result |
-|---|---|---|---|---|
-| v0.18.1 | Latest stable | Pinned CLI install and isolated daemon integration passed in exact-SHA CI run #156 on Windows and Ubuntu; `daemon register --help` available | Isolated two-way-safe local-folder sync passed on Windows and Ubuntu; Mutagen forwarding and external SSH/SFTP scenarios remain untested | SHA256SUMS matched `76f8223d5e6b607efdd9516473669ae5492e4f142887352d59bc6934d1f07a2d`; Authenticode `NotSigned` |
-| v0.18.0 | Previous stable | Windows x64 version/help and isolated daemon checks passed; official Windows amd64 tarball SHA256 verified | Windows x64 `tests/test_mutagen_integration.py`: 14 passed in 18.44s using temporary daemon and local folders; no SSH/SFTP or forwarding | ZIP hash `438405c73c26078120472612613ad97d9dc8e318a0656ab88eb71ff4b0ca4eee`; tar.gz hash `511e20ae47c9873c95f4db7742a2a0e3da423fcad38318481d16a775e5f97f91`; Authenticode `NotSigned` |
+| Feature | Implemented behavior | Limit to keep visible |
+| --- | --- | --- |
+| CLI discovery | Finds the installed executable and reads its version and sync/forward create help | Mutagen is installed separately; a help response is not endpoint acceptance |
+| Session inventory | Reads native sync/forward snapshots through the local CLI | Host grouping does not establish a network connection or resolve DNS |
+| New sessions | Validates drafts, shows exact arguments, and applies the relevant risk/consent flow | Native option behavior still depends on the installed Mutagen version and endpoint |
+| Session settings | Reads native values and stores local proposals | Saving a proposal alone does not change a running session |
+| Sync and forwarding replacement | Reviews a replacement, checks installed CLI help and provenance, executes it, and verifies the result | Missing creation provenance, stale source state, or an unsupported option can block execution; see [controlled replacement](controlled-replacement.md) |
+| Global/project YAML | Previews validated changes, rechecks original bytes, and writes a backup | Saving a file does not automatically recreate existing sessions |
+| Project hooks/commands | Shows exact native action and project commands before consent | Hooks and custom commands can execute shell code |
+| SSH Profiles | Reads local OpenSSH configuration; explicit option resolution and connection test | Does not edit SSH config or `known_hosts` |
+| Remote conflict inspection | Explicit bounded Paramiko SFTP read into a temporary local copy | Existing host-key trust and a selected key are required; no remote write or two-remote-copy diff |
+| Recovery | Monitor-only default, assisted recommendations, and budgeted Auto-safe eligibility checks | Auto-safe has no connected recovery executor and does not run repair commands |
+| Portable data | Imports/exports profiles, ignore presets, and selected preferences | Does not back up Mutagen state/history; the UI does not apply the schema's project-reference field |
 
-The release `SHA256SUMS` manifests were downloaded over HTTPS and matched; their GPG signatures were not verified because GPG is not installed. Targeted help comparison found identical long-option sets for v0.18.1/v0.18.0: 46 `sync create`, 18 `forward create`, and 1 `daemon register`; all help commands exited 0. Integration tests exercise isolated local-folder sync only. No Mutagen forwarding session, live external SSH/SFTP endpoint, or previous-version macOS/Linux integration was verified. Acceptance remains open for those scenarios and supported-OS coverage. Mutagen documents that the daemon must be restarted after upgrades because its command API is not stable.
+## Version and verification policy
 
-Sources: [v0.18.1 release](https://github.com/mutagen-io/mutagen/releases/tag/v0.18.1), [v0.18.0 release](https://github.com/mutagen-io/mutagen/releases/tag/v0.18.0), [daemon upgrade guidance](https://mutagen.io/documentation/introduction/daemon/).
+- Dependency versions come from `pyproject.toml` and `uv.lock`; regenerate the pinned `requirements*.txt` exports after changing them.
+- The repository pins PySide6 Essentials 6.8.3 and Python 3.12. Do not substitute the minimum version advertised by an unrelated Qt release for an application support claim.
+- CI pins Mutagen 0.18.1 for its isolated integration fixtures. This is a test input, not a statement about the latest upstream release or a supported range.
+- Inspect installed CLI help for options used in a create/replacement operation. Do not infer endpoint or platform behavior from the version string alone.
+- Unknown native YAML fields are retained by the round-trip reader. MutaUI application settings use an allowlist and discard unknown keys; these are separate schemas.
+- Keep historical receipts attached to the version, source SHA, runner, and scenario they tested. Use the current run's artifacts when assessing a new change.
 
-## Version strategy
-
-- Keep dependency declarations in `pyproject.toml`, update `uv.lock`, and regenerate the pinned `requirements*.txt` compatibility exports. Review upgrades only after clean package smoke.
-- PySide6 Essentials 6.8.3 is the current repository pin. `docs/TESTING.md` records later Qt pins that failed frozen import on the tested host.
-- Do not pin Mutagen behavior to a remembered “latest” version. Discover installed version and supported commands/options at runtime.
-- Establish a tested Mutagen compatibility matrix with current and previous supported releases before advertising compatibility.
-- Unknown future native keys remain visible and preserved; unsupported actions fail closed with a reason.
+Implementation references: `.github/workflows/ci.yml`, `.github/workflows/release.yml`, `src/mutaui/adapters/mutagen_client.py` (`read_registration`, `prepare_daemon_plan`), `src/mutaui/adapters/settings.py`, and `src/mutaui/services/command_line.py`.

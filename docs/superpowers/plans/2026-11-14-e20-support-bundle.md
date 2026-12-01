@@ -1,4 +1,11 @@
+---
+search:
+  exclude: true
+---
+
 # E20 Support Bundle Implementation Plan
+
+**Historical record — not current instructions.** This document preserves the scope, evidence, and plans recorded at the time. Its commands, completion claims, and agent handoff steps may be superseded. Use the [current guides and archive index](../../history.md) before acting on it.
 
 > **For agentic workers:** Follow this plan in the current owned checkout. Keep the existing safe export format stable.
 

@@ -1,4 +1,11 @@
+---
+search:
+  exclude: true
+---
+
 # Nemo File Manager Integration Plan
+
+**Historical record — not current instructions.** This document preserves the scope, evidence, and plans recorded at the time. Its commands, completion claims, and agent handoff steps may be superseded. Use the [current guides and archive index](../../history.md) before acting on it.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -30,10 +37,12 @@
 ### Task 1: Add Nemo to the existing opt-in integration
 
 **Files:**
+
 - Modify: `src/mutaui/services/linux_file_manager_integration.py`
 - Test: `tests/test_linux_file_manager_integration.py`
 
 **Interfaces:**
+
 - Consumes: `install_linux_file_manager_integration(...)` and `remove_linux_file_manager_integration(...)`.
 - Produces: the per-user Nemo script `nemo/scripts/Open folder in MutaUI`; the existing CLI install/remove actions remain unchanged.
 

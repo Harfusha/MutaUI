@@ -1,3 +1,5 @@
 # Remote inspection
 
-This file is retained for compatibility. The canonical security boundary and verification limits are documented in [Remote conflict inspection security boundary](security/remote-inspection.md).
+Use [Remote conflict inspection](security/remote-inspection.md) for the current Paramiko SFTP workflow, host-key and path controls, temporary-copy lifecycle, and verification limits.
+
+SSH Profiles is a separate OpenSSH-based feature for local configuration inspection and an explicit connection test. See [SSH profiles](ssh-profiles.md).

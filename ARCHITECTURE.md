@@ -1,31 +1,49 @@
 # Architecture
 
-See the rendered [architecture diagram and data flow](docs/architecture.md).
+Mutagen Control (MutaUI) is a PySide6 desktop application around the locally installed Mutagen CLI. Mutagen owns sessions and transfers. MutaUI owns its interface, local preferences, diagnostics, and the review/execution of requested operations.
 
-## Source layout
+See the [command and data flow](docs/architecture.md), [developer guide](docs/developer/index.md), and [capability policy](docs/capability-matrix.md). Historical plans describe decisions at the time they were written; implementation lives in the modules below.
 
-`app.py` is the application entry point. Application code lives under `src/mutaui`, split into `ui`, `services`, `adapters`, `domain`, `projects`, and `platform`. Development scripts live in `scripts`; benchmarks live in `benchmarks`.
+## Source map
 
-**Data:** The local `MutagenClient` calls only the native CLI (`sync list --template`, `forward list --template`). Exported native endpoint models are used for both sides of a sync. Host grouping is string-based and does not open its own SSH, DNS, or HTTP connections.
+| Area | Implementation | Responsibility |
+| --- | --- | --- |
+| Entry point | `app.py`, `services/command_line.py`, `services/instance_lifecycle.py` | Launch arguments, profile migration, demo/self-test modes, and local single-instance routing |
+| Main window | `ui/main_window.py`, `ui/controllers/`, `ui/page_shell.py` | Window composition, lazy pages, session interactions, and Qt worker coordination |
+| Native CLI | `adapters/mutagen_client.py`, `adapters/cli_executor.py`, `adapters/mutagen_snapshot.py` | Executable discovery, bounded CLI calls, session snapshots, and native actions |
+| Action lifecycle | `services/action_planner.py`, `services/reconfiguration.py`, `services/replacement.py` | Preflight identity, previews, consent, stale-state rejection, replacement, and outcome verification |
+| Preferences and profiles | `adapters/settings.py`, `services/connection_profiles.py`, `services/ignore_presets.py`, `services/portable_bundle.py` | Current-schema local stores, one-time migration, validation, and reviewed imports |
+| Native YAML | `adapters/yaml_config.py`, `adapters/yaml_config_editor.py`, `projects/` | Round-trip reading, global/project edit previews, backups, and native project actions |
+| Conflict workflows | `services/conflict_inspector.py`, `services/remote_inspector.py`, `services/diff_integration.py`, `services/conflict_resolver.py` | Local inspection, explicit SFTP copies, external diff, and reviewed local resolution |
+| Monitoring and health | `services/monitoring.py`, `services/async_recorder.py`, `services/session_health_observer.py`, `services/health_tracker.py` | Local process metrics, history, session health, and bounded recovery policy |
+| Platform integration | `platform/macos/`, `services/power_events.py`, `services/linux_file_manager_integration.py`, `packaging/` | Power notifications, native packaging, and optional file-manager hooks |
 
-**Performance:** `QThreadPool` handles CLI calls and process measurements; history uses a separate SQLite writer, history cache, and cached graph geometry. `AdaptivePolling` changes only the GUI status refresh interval in response to detected changes or Mutagen's current phase. It does not change the frequency of actual sync cycles.
+Paths in the table are relative to `src/mutaui` except `app.py` and `packaging/`. Scripts and benchmarks live in `scripts/` and `benchmarks/`. `app.py` imports GUI symbols used by tests, but the main window and controllers are implemented under `src/mutaui/ui`.
 
-**Native watch profiles:** A whitelist of `sync create` parameters: `portable`, `force-poll`, `no-watch`, and `watch-polling-interval`. They cannot change running sessions. Existing sync settings show native values and local proposed replacements; proposals are stored in MutaUI preferences and never mutate running sessions. Capability status remains unverified until checked against the installed CLI.
+## Session and network boundaries
 
-**Forwarding settings:** Native source/destination socket values are read-only. MutaUI can retain validated socket overwrite, owner, group and permission proposals locally; no running forward is modified. CLI, endpoint and platform capability checks are required before replacement.
+Session inventory calls local `mutagen sync list` and `mutagen forward list` with JSON templates. Host grouping is string-based and makes no DNS or network requests. Read-only CLI calls disable daemon autostart. Existing Mutagen sessions may continue transferring data independently of the GUI.
 
-**Connection profiles:** Versioned `connection-profiles.json` is separate from application and Mutagen configuration. It stores reusable endpoint pairs, validated defaults, tags and favorites. Corrupt or unsupported profile data is retained unchanged; duplicate profiles receive new IDs.
+MutaUI also has explicit network features. SSH Profiles uses local OpenSSH for `ssh -G` and a user-requested connection test. Conflict Inspector uses **Paramiko SFTP**, with a selected key and existing host-key trust, to read one approved remote conflict copy. These paths are separate from Mutagen's own SSH transport. Release checking is an optional GitHub metadata request, disabled by default. See [privacy](docs/privacy.md) and the [remote inspection boundary](docs/security/remote-inspection.md).
 
-**SSH profiles:** `src/mutaui/services/ssh_profiles.py` reads OpenSSH config and bounded includes, lists concrete aliases, and runs local `ssh -G` only on request. The user-invoked connection test uses `BatchMode=yes` and `StrictHostKeyChecking=yes`; the manager does not write SSH config, known-hosts, or key files.
+Mutagen operations pass argument lists without shell parsing. Native session actions use exact IDs and the applicable action plan. Project hooks and custom commands are a separate execution boundary: the preview shows their content and execution requires consent; Mutagen then runs those project commands.
 
-**Portable data:** `src/mutaui/services/portable_bundle.py` uses a versioned checksummed JSON envelope, explicit profile import preview, stable-ID/semantic duplicate checks, and per-file atomic writes with backups. It exports only an allowlist of preferences; machine paths are redacted by default, and executable paths, notes, Mutagen state and history stay local. Legacy settings migration keeps exact source bytes and supports validated rollback; SQLite history is not touched.
+## Configuration and replacement
 
-**Ignore presets:** `src/mutaui/services/ignore_presets.py` stores ordered, versioned local rules with atomic replacement, backups and stale-write rejection. `.gitignore`/`.dockerignore` conversion is bounded and preview-only until the user applies supported rows to a new sync draft; possible negation overrides are called out. Portable imports validate preset structure and expose explicit conflict choices. Relative-path matching is advisory and not verified against a live Mutagen CLI in this environment.
+Application polling intervals affect GUI refresh and sampling only. Native watch profiles provide creation arguments; selecting a profile does not change an existing session.
 
-**Native projects:** `mutaui.projects.native_project` reads existing `mutagen.yml` files through the round-trip YAML adapter and keeps local project references in a separate versioned store. The viewer shows sync/forward declarations, merged default/session settings, hooks, custom commands, source hash, and debounced external-change diffs. New project files use validated create-if-absent writes. `project_actions.py` previews exact CLI arguments, rechecks the source hash, gates hooks/custom commands on explicit consent, and writes a local intent/result audit. Runtime project health, lock state, and CLI operation remain unverified without the installed CLI.
+Session settings show native values alongside local sync/forward proposals. Applying a proposal goes through the reviewed replacement flow, including installed CLI help checks, source fingerprints, and saved creation provenance where required. `services/session_provenance.py` stores exact-ID creation arguments in `session-provenance.json`; this local store is not included in portable exports. Missing or stale provenance can block a replacement instead of guessing how to recreate the original session.
 
-**Qt:** Session details and settings use `QScrollArea` and layouts with a minimum size based on their contents. The circular indicator draws small text in pixel units. Tables have specific empty states. The GUI smoke test checks sync counts against the selected server and does not assume a fixed group order.
+Global YAML and native project files can be edited explicitly. The reader preserves comments, unknown native fields, original bytes, encoding, and newline metadata. The editor validates a preview, rechecks its source hash, and writes with a backup. The project editor adds project validation and an audit. Saving YAML does not silently reconfigure running sessions. Creation of a new project file still refuses to overwrite an existing file.
 
-**Native YAML:** `mutaui.adapters.yaml_config` reads bounded UTF-8 Mutagen YAML with ruamel.yaml's safe round-trip loader. It preserves the original bytes, hash, encoding and newline metadata, retains comments and unknown fields in the in-memory document, rejects duplicate keys and non-mapping roots, and renders previews in memory only. This reader does not write configuration files.
+Application settings are different from native Mutagen YAML: settings use an allowlist and discard unsupported keys. Startup performs supported profile/settings/history migrations before normal use; old formats are not a parallel runtime configuration. See [settings storage](docs/reference/app-settings-schema.md) and [portable bundles](docs/reference/profile-export-schema.md).
 
-**EXE:** Build scripts run unit tests and the Qt smoke test on Windows before the PyInstaller build. Python/PySide6 is not needed to run the finished EXE; the Mutagen CLI remains an external dependency.
+## Qt work and local history
+
+Qt workers run CLI calls, diagnostics, and process sampling outside the main event loop. Snapshot refresh gates prevent overlapping refreshes and reject obsolete results. `AdaptivePolling` changes refresh cadence according to observed activity; it does not change Mutagen's sync cadence.
+
+Persistent metrics use SQLite and a dedicated `AsyncRecorder` writer. Demo mode uses synthetic snapshots and in-memory history. If persistent history cannot be opened, the UI can continue with in-memory history. Logs, metrics, operation audits, and recovery backups are separate stores with different retention behavior; see [local data and retention](docs/privacy.md).
+
+## Build and verification
+
+`pyproject.toml` and `uv.lock` define the Python 3.12 environment. The common static runner is `scripts/ci/run_static_checks.py`; the evidence-producing test runner is `scripts/ci/run_tests.py`. Build scripts and workflows run packaged self-tests in addition to source tests. Release packaging targets Windows x64, Linux x86-64, and macOS ARM64/Intel; a configured target alone is not evidence that a particular release passed. Follow [build and release](docs/developer/build-and-release.md) for the current commands and evidence boundaries.

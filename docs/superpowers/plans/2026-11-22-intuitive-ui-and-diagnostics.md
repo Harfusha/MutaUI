@@ -1,4 +1,11 @@
+---
+search:
+  exclude: true
+---
+
 # Intuitive UI, Button Clipping Fix, and Diagnostics Hub Implementation Plan
+
+**Historical record — not current instructions.** This document preserves the scope, evidence, and plans recorded at the time. Its commands, completion claims, and agent handoff steps may be superseded. Use the [current guides and archive index](../../history.md) before acting on it.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 

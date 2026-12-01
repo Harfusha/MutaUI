@@ -1,31 +1,29 @@
-# Compatibility matrix / Matice kompatibility
+# Package compatibility / Kompatibilita balíčků
 
 ## English
 
-Compatibility is discovered from the installed Mutagen CLI and endpoint capabilities. Packaging existence does not prove that every platform version is supported.
+The tagged-release workflow builds the following artifacts. The v9.6.0 release completed all four build targets; see [acceptance traceability](../acceptance-traceability.md) for its source SHA, run, and assets. Check the actual release assets when downloading another version.
 
-### Operating system and packaging matrix
+| Platform | Architecture and artifacts | Build/runtime boundary | Signing and acceptance |
+| --- | --- | --- | --- |
+| Windows | x64: Inno Setup installer, portable ZIP, single-file EXE | Built on `windows-latest`; source runs require Python 3.12 | No signing step in the release workflow. Installer and packaged tests exercise their runner; they do not establish a minimum supported Windows build |
+| macOS | ARM64 and Intel: `.dmg` containing the application bundle | Built on `macos-15` and `macos-15-intel`; the plist patch declares a macOS 12.0 baseline | No signing/notarization step. Successful hosted builds do not establish manual GUI acceptance on every declared OS version |
+| Linux | x86-64: AppImage and `.deb` | Built on Ubuntu 24.04; native-library audit rejects GLIBC requirements above 2.39 | SHA-256 release manifest; desktop libraries, display server, permissions, and distribution behavior still need verification |
 
-| Operating System | Architecture | Package Types | Signature Status | Minimum Runtime Baseline | Verification / Support Status |
-|---|---|---|---|---|---|
-| **Windows 10 / 11** | `x86_64` (`x64`) | Inno Setup installer, Portable ZIP, Single-file EXE | Unsigned (`Authenticode NotSigned`) | Windows 10 build 19041+ | CI test passed. SmartScreen displays unknown publisher warning on first run. User settings and history are preserved across same-user upgrades and uninstalls. |
-| **macOS 12.0+** (Monterey, Ventura, Sonoma, Sequoia) | `arm64` (Apple Silicon), `x86_64` (Intel) | Disk Image (`.dmg`) | Unsigned and unnotarized | macOS 12.0 (Qt6 Cocoa minimum) | Release matrix includes Apple Silicon and Intel runners; hosted runs are not yet verified. Gatekeeper may require first-launch confirmation. |
-| **Linux (Modern)** (Ubuntu 24.04+, Debian 13+, Fedora 40+) | `x86_64` (`amd64`) | AppImage, Debian package (`.deb`) | Checksum verified (`SHA256SUMS.txt`) | **`GLIBC >= 2.39`**, X11 (`libxcb`) or Wayland | Prebuilt binaries require GLIBC >= 2.39. CI and release builds use Ubuntu 24.04. Supports X11 and Wayland. Non-FUSE AppImage execution requires per-user `TMPDIR`. |
-| **Linux (Older)** (Ubuntu 22.04 LTS, Debian 12, Fedora 39, and systems below GLIBC 2.39) | `x86_64` | Source run with system Python 3.12 | Checksum verified | `GLIBC < 2.39` | **Unsupported by prebuilt packages.** System GLIBC is older than bundled Python/Qt requirements. Must run from source or build custom packages. |
+For the published Linux binaries, treat GLIBC 2.39 as the distribution baseline. Older systems such as Ubuntu 22.04 or Debian 12 need a separately verified source environment or a build for that system; installing the prebuilt archive does not lower its native-library requirements. Source use still needs Python 3.12, the locked dependencies, and the platform's Qt runtime libraries.
 
-See the maintained [capability matrix](../capability-matrix.md) and [acceptance traceability](../acceptance-traceability.md) before relying on platform-specific features.
+AppImage execution needs FUSE or the documented extraction fallback. A GLIBC check alone does not establish support for every Linux distribution, X11/Wayland setup, file manager, accessibility configuration, or DPI setting. Refer to the [Linux setup guide](../getting-started/linux.md).
+
+Checksums detect a changed download but are not a code-signing identity. Package creation, automated self-tests, clean-user installation, and manual desktop acceptance are different evidence. Keep them separate when reporting compatibility.
+
+Mutagen is an external dependency. The [capability matrix](../capability-matrix.md) describes daemon registration, file-manager integration, and CLI checks; [CLI and capabilities](cli-and-capabilities.md) distinguishes local launch flags from Mutagen commands.
 
 ## Česky
 
-Kompatibilita se zjišťuje podle nainstalovaného Mutagen CLI a schopností endpointu. Existence balíčku nedokazuje podporu všech verzí platformy.
+Workflow vydání vytváří Windows x64 instalátor, přenosný ZIP a samostatné EXE; macOS ARM64 a Intel DMG; a Linux x86-64 AppImage a DEB. Vydání v9.6.0 dokončilo všechny čtyři build cíle. Konkrétní SHA, běh a balíčky jsou v [přehledu akceptace](../acceptance-traceability.md); u jiné verze ověřte její skutečně publikované soubory.
 
-### Matice operačních systémů a distribučních balíčků
+Windows build běží na `windows-latest`, ale neurčuje tím nejstarší podporovaný build Windows. macOS používá `macos-15` a `macos-15-intel`; metadata deklarují minimum macOS 12.0, které samo o sobě nedokládá ruční ověření všech těchto verzí. Workflow neobsahuje podepisování Windows ani podepisování/notarizaci macOS.
 
-| Operační systém | Architektura | Typy balíčků | Stav podpisu | Minimální běhové požadavky | Stav ověření a podpory |
-|---|---|---|---|---|---|
-| **Windows 10 / 11** | `x86_64` (`x64`) | Inno Setup instalátor, Přenosný ZIP, Samostatné EXE | Bez podpisu (`Authenticode NotSigned`) | Windows 10 build 19041+ | CI testy prošly. SmartScreen zobrazí varování na neznámého vydavatele. Uživatelská nastavení a historie zůstávají zachovány při upgradu i odinstalaci. |
-| **macOS 12.0+** (Monterey, Ventura, Sonoma, Sequoia) | `arm64` (Apple Silicon), `x86_64` (Intel) | Diskový obraz (`.dmg`) | Bez podpisu a notarizace | macOS 12.0 (minimum Qt6 Cocoa) | Release matice obsahuje ARM i Intel runnery; běhy hostované GitHubem zatím nejsou ověřeny. Gatekeeper může vyžadovat potvrzení při prvním spuštění. |
-| **Linux (Moderní)** (Ubuntu 24.04+, Debian 13+, Fedora 40+) | `x86_64` (`amd64`) | AppImage, balíček Debian (`.deb`) | Ověřeno kontrolním součtem (`SHA256SUMS.txt`) | **`GLIBC >= 2.39`**, X11 (`libxcb`) nebo Wayland | Předpřipravené balíčky vyžadují GLIBC >= 2.39. CI a release se balí na Ubuntu 24.04. Podporuje X11 i Wayland. Spuštění AppImage bez FUSE vyžaduje privátní `TMPDIR`. |
-| **Linux (Starší)** (Ubuntu 22.04 LTS, Debian 12, Fedora 39 a systémy s GLIBC < 2.39) | `x86_64` | Spuštění ze zdroje se systémovým Pythonem 3.12 | Ověřeno kontrolním součtem | `GLIBC < 2.39` | **Předpřipravené balíčky nejsou podporovány.** Systémová GLIBC je starší než požadavky přibalených binárek. Nutno spustit ze zdrojového kódu. |
+Linuxové balíčky vznikají na Ubuntu 24.04 a audit odmítne knihovny vyžadující GLIBC novější než 2.39. Pro publikované binárky počítejte s GLIBC 2.39. Starší distribuce, například Ubuntu 22.04 a Debian 12, vyžadují samostatně ověřené spuštění ze zdrojů nebo vlastní build; i ten potřebuje Python 3.12, uzamčené závislosti a knihovny Qt. AppImage vyžaduje FUSE nebo popsaný postup rozbalení.
 
-Před použitím funkcí specifických pro platformu ověřte [matici schopností](../capability-matrix.md) a [přehled akceptace](../acceptance-traceability.md).
+SHA-256 ověřuje obsah souboru, nenahrazuje podpis vydavatele. Vytvoření balíčku, automatický self-test, instalace u čistého uživatele a ruční ověření desktopu jsou různé důkazy. Samotná verze GLIBC nezaručuje podporu všech distribucí, X11/Wayland prostředí, správců souborů, přístupnosti ani DPI. Podrobnosti jsou v [matici schopností](../capability-matrix.md) a [instalaci Linuxu](../getting-started/linux.md).
