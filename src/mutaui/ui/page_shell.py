@@ -28,7 +28,7 @@ PAGE_ROUTES = (
         "Session overview and system resource usage",
         "◈",
         "Ctrl+1 · Status overview and graphs",
-        "WORKSPACE",
+        "Workspace",
     ),
     PageRoute(
         "sync",
@@ -37,7 +37,6 @@ PAGE_ROUTES = (
         "Manage sync sessions",
         "⇄",
         "Ctrl+2 · Manage sync sessions",
-        "SESSIONS",
     ),
     PageRoute(
         "forwarding",
@@ -54,7 +53,7 @@ PAGE_ROUTES = (
         "Records of commands run through the application",
         "≡",
         "Ctrl+4 · Action records",
-        "TOOLS & DIAGNOSTICS",
+        "Tools",
     ),
     PageRoute(
         "daemon",
@@ -103,7 +102,7 @@ PAGE_ROUTES = (
         "ALPHA/BETA endpoint status from the daemon",
         "◎",
         "Ctrl+0 · ALPHA / BETA endpoint status",
-        "ENDPOINT STATUS",
+        "Connections",
     ),
     PageRoute(
         "servers",
@@ -112,7 +111,6 @@ PAGE_ROUTES = (
         "Server groups and bulk actions",
         "▣",
         "Ctrl+Shift+1 · Server groups and bulk actions",
-        "SERVER GROUPS",
     ),
 )
 

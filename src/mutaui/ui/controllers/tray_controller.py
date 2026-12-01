@@ -59,6 +59,15 @@ class TrayMixin:
         quit_action = localized_action("Quit", self)
         quit_action.triggered.connect(self.quit_app)
         menu.addAction(show_action)
+        for title, index in (("Open synchronization", 1), ("Open diagnostics", 7)):
+            action = localized_action(title, self)
+            action.triggered.connect(
+                lambda _checked=False, target=index: self.open_tray_page(target)
+            )
+            menu.addAction(action)
+        refresh_action = localized_action("Refresh status", self)
+        refresh_action.triggered.connect(lambda: self.refresh(force=True))
+        menu.addAction(refresh_action)
         menu.addSeparator()
         menu.addAction(quit_action)
         self.tray.setContextMenu(menu)
@@ -74,6 +83,10 @@ class TrayMixin:
             self.update_tray_status(self.snapshot, {})
         if QSystemTrayIcon.isSystemTrayAvailable():
             self.tray.show()
+
+    def open_tray_page(self: Any, index: int) -> None:
+        self.show_window()
+        self.set_page(index)
 
     def _tray_status_icon(self: Any, status: str) -> QIcon:
         pixmap = self.windowIcon().pixmap(64, 64)

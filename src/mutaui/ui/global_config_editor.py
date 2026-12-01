@@ -4,15 +4,14 @@ import difflib
 from pathlib import Path
 from typing import Any
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QApplication,
     QDialog,
     QFileDialog,
     QHBoxLayout,
-    QLabel,
     QMessageBox,
     QPlainTextEdit,
-    QPushButton,
     QVBoxLayout,
 )
 
@@ -24,42 +23,49 @@ from mutaui.adapters.yaml_config_editor import (
     preview_yaml_text,
 )
 from mutaui.ui.localization import (
+    set_localized_accessible_name,
     set_localized_text,
     set_localized_title,
 )
 from mutaui.ui.preferences import active_language, translate_text
-from mutaui.ui.widgets.basic import label
+from mutaui.ui.widgets.basic import button, card, label
+
+
+def configure_yaml_view(editor: QPlainTextEdit) -> None:
+    editor.setStyleSheet("font-family: Consolas, Menlo, 'DejaVu Sans Mono', monospace;")
+    editor.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
+    editor.setTabChangesFocus(True)
 
 
 def show_config_compare_dialog(parent: Any, external_text: str, draft_text: str) -> None:
+    language = active_language()
     diff_lines = list(
         difflib.unified_diff(
             external_text.splitlines(keepends=True),
             draft_text.splitlines(keepends=True),
-            fromfile="External file (on disk)",
-            tofile="Your draft (in editor)",
+            fromfile=translate_text("External file (on disk)", language),
+            tofile=translate_text("Your draft (in editor)", language),
         )
     )
-    diff_text = "".join(diff_lines) or "No textual differences detected."
+    diff_text = "".join(diff_lines) or translate_text("No textual differences detected.", language)
     dialog = QDialog(parent)
-    dialog.setWindowTitle(translate_text("Compare External Config vs Draft", active_language()))
+    set_localized_title(dialog, "Compare External Config vs Draft")
     layout = QVBoxLayout(dialog)
-    info = QLabel(
-        translate_text(
-            "Comparing external file changes on disk against your local editor draft:",
-            active_language(),
-        ),
-        dialog,
+    summary, summary_layout = card()
+    summary_layout.addWidget(label("Compare External Config vs Draft", size=18, bold=True))
+    summary_layout.addWidget(
+        label(
+            "Comparing external file changes on disk against your local editor draft:", muted=True
+        )
     )
-    info.setWordWrap(True)
-    layout.addWidget(info)
+    layout.addWidget(summary)
     view = QPlainTextEdit(dialog)
+    set_localized_accessible_name(view, "YAML differences")
+    configure_yaml_view(view)
     view.setPlainText(diff_text)
     view.setReadOnly(True)
     layout.addWidget(view, 1)
-    close_btn = QPushButton(translate_text("Close", active_language()), dialog)
-    close_btn.clicked.connect(dialog.accept)
-    layout.addWidget(close_btn)
+    layout.addWidget(button("Close", dialog.accept), alignment=Qt.AlignmentFlag.AlignRight)
     dialog.resize(720, 520)
     dialog.exec()
 
@@ -119,38 +125,47 @@ def show_global_yaml_recovery(window: Any) -> None:
     dialog = QDialog(window)
     set_localized_title(dialog, "Global YAML recovery")
     layout = QVBoxLayout(dialog)
-    explanation = label(
-        "This source is read-only. Copy it, repair it in an external editor, then load it again.",
-        muted=True,
+    summary, summary_layout = card()
+    summary_layout.addWidget(label("Global YAML recovery", size=18, bold=True))
+    summary_layout.addWidget(
+        label(
+            "This source is read-only. Copy it, repair it in an external editor, then load it again.",
+            muted=True,
+        )
     )
-    explanation.setWordWrap(True)
-    layout.addWidget(explanation)
     details = label(
-        translate_text("Source path: {path}\\nParse error: {error}", active_language()).format(
+        translate_text("Source path: {path}\\nParse error: {error}", active_language())
+        .replace("\\n", "\n")
+        .format(
             path=snapshot.source_path or "",
-            error=snapshot.error or "Unknown parse error",
+            error=snapshot.error or translate_text("Unknown parse error", active_language()),
         ),
         muted=True,
         size=11,
     )
-    details.setWordWrap(True)
-    layout.addWidget(details)
+    details.setTextFormat(Qt.TextFormat.PlainText)
+    details.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+    summary_layout.addWidget(details)
+    layout.addWidget(summary)
     raw_source = QPlainTextEdit(dialog)
     raw_source.setObjectName("globalYamlRecoverySource")
+    configure_yaml_view(raw_source)
     raw_source.setPlainText(snapshot.text or "")
     raw_source.setReadOnly(True)
-    raw_source.setAccessibleName(translate_text("Raw Mutagen YAML source", active_language()))
+    set_localized_accessible_name(raw_source, "Raw Mutagen YAML source")
     layout.addWidget(raw_source, 1)
     actions = QHBoxLayout()
-    copy_button = QPushButton(translate_text("Copy raw YAML", active_language()), dialog)
+    actions.addStretch(1)
+    copy_button = button(
+        "Copy raw YAML", lambda: QApplication.clipboard().setText(snapshot.text or "")
+    )
     copy_button.setObjectName("copyGlobalYamlRecovery")
-    copy_button.setAccessibleName(translate_text("Copy raw YAML", active_language()))
-    copy_button.clicked.connect(lambda: QApplication.clipboard().setText(snapshot.text or ""))
+    set_localized_accessible_name(copy_button, "Copy raw YAML")
     actions.addWidget(copy_button)
-    close_button = QPushButton(translate_text("Close", active_language()), dialog)
-    close_button.clicked.connect(dialog.accept)
+    close_button = button("Close", dialog.accept)
     actions.addWidget(close_button)
     layout.addLayout(actions)
+    close_button.setDefault(True)
     dialog.resize(720, 520)
     dialog.exec()
 
@@ -174,6 +189,7 @@ def preview_global_config(window: Any) -> None:
     confirm = QMessageBox(window)
     set_localized_title(confirm, "Review Mutagen YAML changes")
     confirm.setIcon(QMessageBox.Icon.Question)
+    confirm.setTextFormat(Qt.TextFormat.PlainText)
     raw_path = getattr(snapshot, "source_path", None) or getattr(snapshot, "path", None)
     snapshot_path = Path(raw_path) if raw_path is not None else (Path.home() / ".mutagen.yml")
     backup_target = snapshot_path.with_name(f"{snapshot_path.name}.bak")
@@ -186,14 +202,15 @@ def preview_global_config(window: Any) -> None:
         active_language(),
     ).format(target=snapshot_path, backup=backup_target)
     confirm.setText(confirm_text)
-    confirm.setDetailedText(preview.diff or "No changes.")
+    confirm.setDetailedText(preview.diff or translate_text("No changes.", active_language()))
     apply_button = confirm.addButton(
         translate_text("Save reviewed changes", active_language()),
         QMessageBox.ButtonRole.AcceptRole,
     )
-    confirm.addButton(
+    cancel_button = confirm.addButton(
         translate_text("Cancel", active_language()), QMessageBox.ButtonRole.RejectRole
     )
+    confirm.setDefaultButton(cancel_button)
     confirm.exec()
     if confirm.clickedButton() is not apply_button:
         return
@@ -219,9 +236,10 @@ def preview_global_config(window: Any) -> None:
             translate_text("Keep draft and merge manually", active_language()),
             QMessageBox.ButtonRole.ActionRole,
         )
-        choice.addButton(
+        cancel_button = choice.addButton(
             translate_text("Cancel", active_language()), QMessageBox.ButtonRole.RejectRole
         )
+        choice.setDefaultButton(cancel_button)
         choice.exec()
         if choice.clickedButton() is reload_button:
             window.load_global_config()

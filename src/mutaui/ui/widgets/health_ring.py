@@ -15,6 +15,7 @@ from mutaui.ui.localization import (
 )
 from mutaui.ui.preferences import (
     active_language,
+    theme_color,
     translate_text,
 )
 
@@ -34,7 +35,7 @@ class HealthRing(QWidget):
         self.total = 0
         self.healthy = 0
         self.scope: Literal["current", "partial", "stale", "unavailable"] = "current"
-        self.setFixedSize(122, 122)
+        self.setFixedSize(104, 104)
         set_localized_tooltip(self, "Share of sessions with no reported issues")
         set_localized_accessible_name(self, "Share of sessions with no reported issues")
 
@@ -61,10 +62,12 @@ class HealthRing(QWidget):
     def paintEvent(self, event: Any) -> None:
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.scale(self.width() / 122, self.height() / 122)
+        theme = self.window().property("mutauiResolvedTheme") or "dark"
         area = QRectF(18, 18, 86, 86)
         p.setPen(
             QPen(
-                QColor("#314354"),
+                QColor(theme_color("#314354", theme)),
                 10,
                 Qt.PenStyle.SolidLine,
                 Qt.PenCapStyle.RoundCap,
@@ -75,12 +78,12 @@ class HealthRing(QWidget):
         if show_score:
             fraction = self.healthy / self.total
             if self.scope == "partial":
-                ring_color = QColor(AMBER if fraction >= 0.7 else RED)
+                ring_color = AMBER if fraction >= 0.7 else RED
             else:
-                ring_color = QColor(TEAL if fraction >= 0.9 else AMBER if fraction >= 0.7 else RED)
+                ring_color = TEAL if fraction >= 0.9 else AMBER if fraction >= 0.7 else RED
             p.setPen(
                 QPen(
-                    ring_color,
+                    QColor(theme_color(ring_color, theme)),
                     10,
                     Qt.PenStyle.SolidLine,
                     Qt.PenCapStyle.RoundCap,
@@ -90,21 +93,21 @@ class HealthRing(QWidget):
         elif self.scope == "stale":
             p.setPen(
                 QPen(
-                    QColor(AMBER),
+                    QColor(theme_color(AMBER, theme)),
                     4,
                     Qt.PenStyle.DashLine,
                     Qt.PenCapStyle.RoundCap,
                 )
             )
             p.drawArc(area, 0, 360 * 16)
-        p.setPen(QColor(TEXT))
+        p.setPen(QColor(theme_color(TEXT, theme)))
         value_font = QFont("Segoe UI")
         value_font.setPixelSize(23)
         value_font.setWeight(QFont.Weight.Bold)
         p.setFont(value_font)
         value = f"{self.healthy / self.total:.0%}" if show_score else "—"
         p.drawText(QRectF(12, 44, 98, 30), Qt.AlignmentFlag.AlignCenter, value)
-        p.setPen(QColor(MUTED))
+        p.setPen(QColor(theme_color(MUTED, theme)))
         caption_font = QFont("Segoe UI")
         caption_font.setPixelSize(9)
         p.setFont(caption_font)

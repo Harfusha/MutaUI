@@ -106,19 +106,20 @@ def test_quick_theme_toggle(tmp_path: Any, monkeypatch: Any) -> None:
     # Start with dark theme
     window.conf["theme"] = "dark"
     window._update_theme_toggle_icon()
-    assert window.theme_toggle_btn.text() == "☀️"
+    dark_icon = window.theme_toggle_btn.icon().cacheKey()
+    assert not window.theme_toggle_btn.icon().isNull()
 
     # Click toggle -> switches to light
     window.toggle_theme_quick()
     assert window.conf["theme"] == "light"
-    assert window.theme_toggle_btn.text() == "🌙"
+    assert window.theme_toggle_btn.icon().cacheKey() != dark_icon
     assert len(saved_settings) >= 1
     assert saved_settings[-1]["theme"] == "light"
 
     # Click toggle again -> switches back to dark
     window.toggle_theme_quick()
     assert window.conf["theme"] == "dark"
-    assert window.theme_toggle_btn.text() == "☀️"
+    assert window.theme_toggle_btn.icon().cacheKey() == dark_icon
     assert saved_settings[-1]["theme"] == "dark"
 
     window.close()
@@ -313,6 +314,7 @@ def test_search_clear_buttons_and_shortcuts(tmp_path: Any, monkeypatch: Any) -> 
 
     window.tail_filter.setText("log-term")
     window.set_page(3)
+    window.history_tabs.setCurrentIndex(1)
     window.focus_search()
     assert window.tail_filter.selectedText() == "log-term"
 
@@ -883,16 +885,17 @@ def test_session_double_click_and_filter_status(tmp_path: Any, monkeypatch: Any)
     window.session_double_click("sync", valid_index)
     assert opened == ["sync"]
 
-    # 3. Filter table shows status bar message
-    window.ui_language = "en"
-    window.sync_search.setText("demo")
+    # 3. Filter count stays next to the table and follows the language.
+    window.apply_ui_language("en")
+    window.sync_search.setText("web-project")
     window.filter_table("sync")
-    assert "Showing" in window.statusBar().currentMessage()
+    assert window.sync_filter_feedback.text() == "Showing 1 of 3 sessions"
 
-    window.ui_language = "cs"
+    window.apply_ui_language("cs")
     window.filter_table("sync")
-    assert "Zobrazeno" in window.statusBar().currentMessage()
+    assert window.sync_filter_feedback.text() == "Zobrazeno 1 z 3 relací"
 
+    window.apply_ui_language("en")
     window.close()
 
 

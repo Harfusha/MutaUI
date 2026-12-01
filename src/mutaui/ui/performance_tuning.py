@@ -13,7 +13,6 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QPlainTextEdit,
-    QPushButton,
     QTableWidget,
     QVBoxLayout,
     QWidget,
@@ -21,15 +20,20 @@ from PySide6.QtWidgets import (
 
 from mutaui.services.performance_advisor import analyze_sync_session
 from mutaui.services.sync_configuration import SyncConfigRow
-from mutaui.ui.preferences import active_language
+from mutaui.ui.preferences import active_language, theme_color
+from mutaui.ui.theme_constants import BLUE
+from mutaui.ui.widgets.basic import button, card, label
 
 _DOCS = (
-    ("Watching", "https://mutagen.io/documentation/synchronization/watching/"),
     (
-        "Probing and scanning",
+        ("Watching", "Sledování změn"),
+        "https://mutagen.io/documentation/synchronization/watching/",
+    ),
+    (
+        ("Probing and scanning", "Zjišťování vlastností a skenování"),
         "https://mutagen.io/documentation/synchronization/probing-and-scanning/",
     ),
-    ("Staging", "https://mutagen.io/documentation/synchronization/staging/"),
+    (("Staging", "Příprava souborů"), "https://mutagen.io/documentation/synchronization/staging/"),
 )
 
 
@@ -116,7 +120,7 @@ class PerformanceTuningDialog(QDialog):
             else "Official Mutagen documentation",
         }
         self.setWindowTitle(self._copy["title"])
-        self.setMinimumSize(650, 470)
+        self.resize(710, 530)
         self.recommendations: dict[str, object] = {}
         self.advice = analyze_sync_session(
             session,
@@ -128,52 +132,59 @@ class PerformanceTuningDialog(QDialog):
         self.recommendations = {} if stale else dict(self.advice["recommendations"])
 
         layout = QVBoxLayout(self)
-        heading = QLabel(self._copy["title"], self)
-        heading.setStyleSheet("font-size: 18px; font-weight: 600;")
-        layout.addWidget(heading)
+        summary, summary_layout = card()
+        summary_layout.addWidget(label(self._copy["title"], size=18, bold=True))
+        summary_layout.addWidget(label(self._copy["draft_only"], muted=True))
+        layout.addWidget(summary)
 
         self.report = QPlainTextEdit(self)
         self.report.setObjectName("performanceTuningReport")
         self.report.setReadOnly(True)
+        self.report.setTabChangesFocus(True)
         self.report.setAccessibleName(self._copy["title"])
         self.report.setPlainText(self._report_text(czech, stale))
         layout.addWidget(self.report, 1)
 
-        sources = QLabel(self._source_links(), self)
+        sources = QLabel(self._source_links(czech), self)
         sources.setTextFormat(Qt.TextFormat.RichText)
+        sources.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
         sources.setOpenExternalLinks(True)
+        sources.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
         sources.setWordWrap(True)
         sources.setAccessibleName(self._copy["source"])
         layout.addWidget(sources)
 
         buttons = QHBoxLayout()
         buttons.addStretch(1)
-        self.apply_button = QPushButton(self._copy["apply"], self)
+        self.apply_button = button(self._copy["apply"], self.accept)
         self.apply_button.setObjectName("applyPerformanceSuggestions")
         self.apply_button.setEnabled(bool(self.recommendations))
-        self.apply_button.clicked.connect(self.accept)
-        self.close_button = QPushButton(self._copy["close"], self)
-        self.close_button.clicked.connect(self.reject)
-        buttons.addWidget(self.apply_button)
+        self.close_button = button(self._copy["close"], self.reject)
         buttons.addWidget(self.close_button)
+        buttons.addWidget(self.apply_button)
         layout.addLayout(buttons)
+        self.close_button.setDefault(True)
 
     def _report_text(self, czech: bool, stale: bool) -> str:
-        lines = [
-            self._copy["qualitative"],
-            self._copy["unknown_entries"],
-            self._copy["large_roots"],
-        ]
+        lines: list[str] = []
         if self.recommendations:
-            lines.extend(("", self._copy["recommendations"]))
+            lines.append(self._copy["recommendations"])
             for key, value in self.recommendations.items():
                 lines.append(f"• {key}: {value}")
         else:
-            lines.extend(("", self._copy["no_recommendation"]))
-        if stale:
-            lines.extend(("", self._copy["stale"]))
+            lines.append(self._copy["stale" if stale else "no_recommendation"])
+        lines.extend(
+            (
+                "",
+                self._copy["qualitative"],
+                self._copy["unknown_entries"],
+                self._copy["large_roots"],
+            )
+        )
         for warning in self.advice["warnings"]:
             code = warning["code"]
+            if code in {"full_scan_large_roots", "snapshot_stale"}:
+                continue
             side = warning.get("side", "").upper()
             seconds = warning.get("seconds", "")
             messages = {
@@ -185,7 +196,6 @@ class PerformanceTuningDialog(QDialog):
                 "polling_interval_unknown": "Polling interval is not reported."
                 if not czech
                 else "Interval vynuceného skenování není uveden.",
-                "full_scan_large_roots": self._copy["large_roots"],
                 "local_root_unreported": f"{side}: local root path is not reported."
                 if not czech
                 else f"{side}: cesta místního kořene není uvedena.",
@@ -210,7 +220,6 @@ class PerformanceTuningDialog(QDialog):
                 "staging_path_network_uninspected": "The Mutagen data directory is a network share; its filesystem was not inspected."
                 if not czech
                 else "Adresář dat Mutagenu je na síťovém úložišti; souborový systém nebyl zkoumán.",
-                "snapshot_stale": self._copy["stale"],
             }
             lines.extend(("", messages.get(code, code)))
         lines.extend(
@@ -218,13 +227,17 @@ class PerformanceTuningDialog(QDialog):
                 "",
                 self._copy["remote"],
                 self._copy["capabilities"],
-                self._copy["draft_only"],
                 self._copy["replacement"],
             )
         )
         return "\n".join(lines)
 
-    def _source_links(self) -> str:
-        links = " · ".join(f'<a href="{url}">{name}</a>' for name, url in _DOCS)
-        label = self._copy["source"]
-        return f"{label}: {links}"
+    def _source_links(self, czech: bool) -> str:
+        parent = self.parentWidget()
+        theme = parent.window().property("mutauiResolvedTheme") if parent is not None else None
+        color = theme_color(BLUE, theme or "light")
+        links = " · ".join(
+            f'<a href="{url}" style="color:{color};">{names[czech]}</a>' for names, url in _DOCS
+        )
+        source = self._copy["source"]
+        return f"{source}: {links}"

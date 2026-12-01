@@ -17,7 +17,6 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
-    QScrollArea,
     QVBoxLayout,
     QWidget,
 )
@@ -29,6 +28,10 @@ from mutaui.services.session_doctor import (
     get_diagnostic_remedy,
 )
 from mutaui.ui.formatters import get_active_language as active_language
+from mutaui.ui.preferences import theme_color, translate_text
+from mutaui.ui.theme_constants import BLUE
+from mutaui.ui.widgets.basic import button, card, label, scroll_page
+from mutaui.ui.widgets.flow_layout import FlowLayout
 
 
 class TroubleshooterDialog(QDialog):
@@ -51,71 +54,40 @@ class TroubleshooterDialog(QDialog):
         self._on_open_settings = on_open_settings
         self._czech = active_language().casefold().startswith("cs")
 
-        self.setWindowTitle(
-            "Průvodce řešením potíží se synchronizací"
-            if self._czech
-            else "Sync Troubleshooting Assistant"
-        )
+        self.setWindowTitle("Řešení potíží s relacemi" if self._czech else "Session Troubleshooter")
         self.resize(720, 560)
-        self.setMinimumSize(600, 480)
+        self.setMinimumSize(460, 420)
 
         main_layout = QVBoxLayout(self)
         main_layout.setContentsMargins(18, 18, 18, 18)
         main_layout.setSpacing(14)
 
-        # Header
-        header_layout = QVBoxLayout()
-        header_layout.setSpacing(4)
-        title_label = QLabel(
-            "Diagnostický pomocník Mutagenu" if self._czech else "Mutagen Diagnostic Assistant",
-            self,
-        )
-        title_label.setStyleSheet("font-size: 17px; font-weight: bold; color: #E8EEF5;")
-        header_layout.addWidget(title_label)
+        title = "Diagnostický pomocník Mutagenu" if self._czech else "Mutagen Diagnostic Assistant"
+        main_layout.addWidget(label(title, size=17, bold=True))
 
-        sub_label = QLabel(
-            "Zde naleznete vysvětlení příčiny a doporučený postup nápravy pro časté problémy se synchronizací."
-            if self._czech
-            else "Explains root causes and step-by-step guidance to resolve common synchronization failures.",
-            self,
-        )
-        sub_label.setStyleSheet("color: #8C9BAE; font-size: 12px;")
-        sub_label.setWordWrap(True)
-        header_layout.addWidget(sub_label)
-        main_layout.addLayout(header_layout)
-
-        # Session selector bar
         selector_layout = QHBoxLayout()
-        selector_label = QLabel("Relace:" if self._czech else "Session:", self)
-        selector_label.setStyleSheet("font-weight: bold; font-size: 13px;")
+        selector_label = label("Relace" if self._czech else "Session", bold=True)
         selector_layout.addWidget(selector_label)
-
         self.session_combo = QComboBox(self)
-        self.session_combo.setStyleSheet(
-            "QComboBox { padding: 6px 10px; font-size: 13px; background: #131E2B; border: 1px solid #2B3A4C; border-radius: 4px; color: #E8EEF5; } "
-            "QComboBox::drop-down { border: none; } "
-            "QComboBox QAbstractItemView { background: #131E2B; color: #E8EEF5; selection-background-color: #1E3148; }"
+        selector_label.setBuddy(self.session_combo)
+        self.session_combo.setMinimumContentsLength(16)
+        self.session_combo.setSizeAdjustPolicy(
+            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
         )
         selector_layout.addWidget(self.session_combo, 1)
         main_layout.addLayout(selector_layout)
 
-        # Scrollable content area for diagnosis & remediation
-        self.scroll_area = QScrollArea(self)
-        self.scroll_area.setWidgetResizable(True)
-        self.scroll_area.setStyleSheet(
-            "QScrollArea { border: 1px solid #212E3F; border-radius: 6px; background: #0C1521; }"
-        )
-
         self.content_widget = QWidget()
-        self.content_widget.setStyleSheet("background: #0C1521;")
+        self.content_widget.setObjectName("scrollbody")
         self.content_layout = QVBoxLayout(self.content_widget)
-        self.content_layout.setContentsMargins(16, 16, 16, 16)
-        self.content_layout.setSpacing(14)
-        self.scroll_area.setWidget(self.content_widget)
+        self.content_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
+        self.content_layout.setContentsMargins(0, 0, 0, 0)
+        self.content_layout.setSpacing(12)
+        self.scroll_area = scroll_page(self.content_widget)
         main_layout.addWidget(self.scroll_area, 1)
 
         # Bottom action bar
-        actions_layout = QHBoxLayout()
+        actions_layout = FlowLayout()
         actions_layout.setSpacing(10)
 
         self.copy_btn = QPushButton(
@@ -126,6 +98,13 @@ class TroubleshooterDialog(QDialog):
 
         self.export_btn = QPushButton("Uložit zprávu…" if self._czech else "Export Report…", self)
         self.export_btn.clicked.connect(self._export_diagnostic_report)
+        export_description = (
+            "Zpráva může obsahovat názvy relací a technické podrobnosti."
+            if self._czech
+            else "The report may contain session names and technical details."
+        )
+        self.export_btn.setToolTip(export_description)
+        self.copy_btn.setToolTip(export_description)
         actions_layout.addWidget(self.export_btn)
 
         if self._on_open_settings is not None:
@@ -136,19 +115,14 @@ class TroubleshooterDialog(QDialog):
             actions_layout.addWidget(self.settings_btn)
 
         if self._on_refresh is not None:
-            self.refresh_btn = QPushButton(
-                "Zkontrolovat stav" if self._czech else "Refresh Status", self
+            self.refresh_btn = button(
+                "Zkontrolovat stav" if self._czech else "Refresh Status",
+                self._refresh_status,
+                kind="primary",
             )
-            self.refresh_btn.clicked.connect(self._refresh_status)
             actions_layout.addWidget(self.refresh_btn)
 
-        actions_layout.addStretch()
-
         close_btn = QPushButton("Zavřít" if self._czech else "Close", self)
-        close_btn.setStyleSheet(
-            "QPushButton { background: #1E2D40; color: #E8EEF5; border: 1px solid #2B3D55; border-radius: 4px; padding: 6px 16px; font-weight: bold; } "
-            "QPushButton:hover { background: #26384F; }"
-        )
         close_btn.clicked.connect(self.accept)
         actions_layout.addWidget(close_btn)
 
@@ -164,13 +138,17 @@ class TroubleshooterDialog(QDialog):
             return []
         return [issue for issue in self._report.issues if issue.session_identifier == session_id]
 
+    def _snapshot_is_current(self, session: SessionSnapshot) -> bool:
+        return not session.stale_reason and bool(getattr(self._report, "authoritative", False))
+
     def _populate_sessions(self, preselect_id: str | None = None) -> None:
         self.session_combo.clear()
+        self.session_combo.setEnabled(bool(self._sessions))
         if not self._sessions:
             self.session_combo.addItem("Žádné relace" if self._czech else "No sessions", "")
             return
 
-        first_problem_index = 0
+        first_problem_index = None
         preselect_index = -1
 
         for idx, session in enumerate(self._sessions):
@@ -185,17 +163,21 @@ class TroubleshooterDialog(QDialog):
                 session.conflicts
             )
 
-            icon = "🔴 " if has_error else ("🟠 " if has_warning else "🟢 ")
-            label = f"{icon}{name} ({session.state})"
-            self.session_combo.addItem(label, ident)
+            if has_error:
+                marker = "🔴"
+            elif has_warning:
+                marker = "🟠"
+            else:
+                marker = "🟢" if self._snapshot_is_current(session) else "⚪"
+            self.session_combo.addItem(f"{marker} {name} ({session.state})", ident)
 
-            if (has_error or has_warning) and first_problem_index == 0:
+            if (has_error or has_warning) and first_problem_index is None:
                 first_problem_index = idx
 
             if preselect_id and ident == preselect_id:
                 preselect_index = idx
 
-        target_index = preselect_index if preselect_index >= 0 else first_problem_index
+        target_index = preselect_index if preselect_index >= 0 else first_problem_index or 0
         if 0 <= target_index < self.session_combo.count():
             self.session_combo.setCurrentIndex(target_index)
 
@@ -203,217 +185,196 @@ class TroubleshooterDialog(QDialog):
         self._render_current_diagnosis()
 
     def _render_current_diagnosis(self) -> None:
-        # Clear existing layout
         while self.content_layout.count():
             child = self.content_layout.takeAt(0)
-            if child.widget():
-                child.widget().deleteLater()
+            widget = child.widget()
+            if widget is not None:
+                widget.hide()
+                widget.deleteLater()
 
         selected_id = self.session_combo.currentData()
         session = next((s for s in self._sessions if s.identity.identifier == selected_id), None)
+        self.copy_btn.setEnabled(session is not None)
+        self.export_btn.setEnabled(session is not None)
+        if self._on_open_settings is not None:
+            self.settings_btn.setEnabled(session is not None)
 
-        if not session:
-            empty_lbl = QLabel(
-                "Není vybrána žádná relace k diagnostice."
-                if self._czech
-                else "No session selected for diagnosis.",
-                self.content_widget,
+        if session is None:
+            frame, box = card()
+            box.addWidget(
+                label("Žádné relace" if self._czech else "No sessions available", bold=True)
             )
-            empty_lbl.setStyleSheet("color: #8C9BAE; font-size: 13px;")
-            self.content_layout.addWidget(empty_lbl)
+            if not getattr(self._report, "authoritative", False):
+                box.addWidget(
+                    label(
+                        "Obnovte stav a načtěte seznam relací."
+                        if self._czech
+                        else "Refresh status to check for sessions.",
+                        muted=True,
+                    )
+                )
+            self.content_layout.addWidget(frame)
+            if self._report:
+                for issue in self._report.issues:
+                    if not issue.session_identifier:
+                        self._render_issue(issue)
             return
+
+        if not self._snapshot_is_current(session):
+            stale_message = label(
+                "Stav relace zatím nelze potvrdit. Zkontrolujte aktuální stav."
+                if self._czech
+                else "Session health is unconfirmed. Refresh status for a current diagnosis.",
+                size=13,
+                bold=True,
+            )
+            stale_message.setWordWrap(True)
+            self.content_layout.addWidget(stale_message)
 
         issues = self._issues_for_session(session.identity.identifier)
 
-        # If no issues from doctor, but session state is error/halted:
         if not issues and session.state.casefold() in {"error", "halted"}:
             detail = str(session.native_config.get("lastError", ""))
             remedy = get_diagnostic_remedy(
                 "session_error", language="cs" if self._czech else "en", detail=detail
             )
             self._render_issue_card(
-                code="session_error",
-                title=remedy.title,
                 severity="error",
                 explanation=remedy.explanation,
                 detail=detail,
                 remedy=remedy,
-                session=session,
             )
             return
 
-        # If session is healthy:
         if not issues:
-            self._render_healthy_card(session)
+            if self._snapshot_is_current(session):
+                self._render_healthy_card(session)
             return
 
-        # Render each identified issue
         for issue in issues:
-            code = issue.code or "session_error"
-            remedy = get_diagnostic_remedy(
-                code,
-                language="cs" if self._czech else "en",
-                detail=issue.technical_detail or issue.explanation,
-            )
-            self._render_issue_card(
-                code=code,
-                title=remedy.title,
-                severity=issue.severity,
-                explanation=remedy.explanation,
-                detail=issue.technical_detail,
-                remedy=remedy,
-                session=session,
-            )
+            self._render_issue(issue)
+
+    def _render_issue(self, issue: DiagnosticIssue) -> None:
+        language = "cs" if self._czech else "en"
+        remedy = get_diagnostic_remedy(
+            issue.code or "session_error",
+            language=language,
+            detail=issue.technical_detail or issue.explanation,
+        )
+        self._render_issue_card(
+            severity=issue.severity,
+            explanation=translate_text(issue.explanation or remedy.explanation, language),
+            detail=issue.technical_detail,
+            remedy=remedy,
+            certainty=issue.certainty,
+        )
 
     def _render_healthy_card(self, session: SessionSnapshot) -> None:
-        card = QWidget(self.content_widget)
-        card.setStyleSheet(
-            "background: #112217; border: 1px solid #1E462A; border-radius: 8px; padding: 14px;"
+        frame, layout = card()
+        layout.addWidget(
+            label(
+                "U relace nebyly zjištěny potíže"
+                if self._czech
+                else "No findings for this session",
+                size=15,
+                bold=True,
+            )
         )
-        layout = QVBoxLayout(card)
-        layout.setSpacing(8)
-
-        status_lbl = QLabel(
-            "🟢 Synchronizace funguje v pořádku"
-            if self._czech
-            else "🟢 Sync is Operating Normally",
-            card,
-        )
-        status_lbl.setStyleSheet("color: #4ADE80; font-size: 15px; font-weight: bold;")
-        layout.addWidget(status_lbl)
-
-        info_text = (
-            f"Relace <b>{html_escape(session.identity.name or session.identity.identifier)}</b> je ve stavu <b>{session.state}</b>. "
-            "Mutagen nehlásí žádné chyby, odpojené koncové body ani nevyřešené konflikty."
-            if self._czech
-            else f"Session <b>{html_escape(session.identity.name or session.identity.identifier)}</b> is currently in state <b>{session.state}</b>. "
-            "Mutagen reports no errors, disconnected endpoints, or unresolved conflicts."
-        )
-        info_lbl = QLabel(info_text, card)
-        info_lbl.setStyleSheet("color: #A3E635; font-size: 13px;")
-        info_lbl.setWordWrap(True)
-        layout.addWidget(info_lbl)
-
-        self.content_layout.addWidget(card)
-        self.content_layout.addStretch()
+        info = QLabel(f"{session.identity.name or session.identity.identifier} · {session.state}")
+        info.setTextFormat(Qt.TextFormat.PlainText)
+        info.setWordWrap(True)
+        layout.addWidget(info)
+        self.content_layout.addWidget(frame)
 
     def _render_issue_card(
         self,
         *,
-        code: str,
-        title: str,
         severity: str,
         explanation: str,
         detail: str,
         remedy: DiagnosticRemedy,
-        session: SessionSnapshot,
+        certainty: str | None = None,
     ) -> None:
-        card = QWidget(self.content_widget)
-        border_color = "#E53E3E" if severity == "error" else "#DD6B20"
-        bg_color = "#1D1619" if severity == "error" else "#1F1A14"
-        card.setStyleSheet(
-            f"background: {bg_color}; border: 1px solid {border_color}; border-radius: 8px; padding: 14px;"
-        )
-        layout = QVBoxLayout(card)
-        layout.setSpacing(10)
-
-        # Card Title Row
-        title_row = QHBoxLayout()
-        icon = "🔴 " if severity == "error" else "🟠 "
-        title_lbl = QLabel(f"{icon}{title}", card)
-        title_lbl.setStyleSheet("color: #FFFFFF; font-size: 15px; font-weight: bold;")
-        title_row.addWidget(title_lbl)
-
-        badge_text = (
-            ("Chyba" if severity == "error" else "Upozornění")
+        frame, layout = card()
+        layout.setSpacing(9)
+        severity_text = (
+            {"error": "Chyba", "warning": "Upozornění", "info": "Informace"}.get(severity, severity)
             if self._czech
             else severity.capitalize()
         )
-        badge_lbl = QLabel(badge_text, card)
-        badge_lbl.setStyleSheet(
-            f"background: {border_color}; color: #FFFFFF; font-size: 11px; font-weight: bold; border-radius: 3px; padding: 2px 6px;"
-        )
-        title_row.addWidget(badge_lbl)
-        title_row.addStretch()
-        layout.addLayout(title_row)
-
-        # Explanation
-        expl_lbl = QLabel(explanation, card)
-        expl_lbl.setStyleSheet("color: #E2E8F0; font-size: 13px; font-weight: 500;")
-        expl_lbl.setWordWrap(True)
-        layout.addWidget(expl_lbl)
-
-        # Technical Detail (if available)
-        if detail and detail.strip():
-            detail_box = QPlainTextEdit(card)
-            detail_box.setReadOnly(True)
-            detail_box.setPlainText(detail.strip())
-            detail_box.setMaximumHeight(80)
-            detail_box.setStyleSheet(
-                "font-family: Consolas, monospace; font-size: 11px; background: #0A0F17; color: #CBD5E1; border: 1px solid #2B3A4C; border-radius: 4px; padding: 4px;"
+        if certainty:
+            certainty_text = (
+                ("Potvrzeno" if certainty == "confirmed" else "Podezření")
+                if self._czech
+                else certainty.capitalize()
             )
-            layout.addWidget(detail_box)
+            severity_text += f" · {certainty_text}"
+        layout.addWidget(label(severity_text, muted=True, bold=True))
+        title = label(remedy.title, size=15, bold=True)
+        title.setWordWrap(True)
+        layout.addWidget(title)
 
-        # Step-by-Step Remediation
-        steps_header = QLabel(
-            "Doporučený postup nápravy:" if self._czech else "Recommended Solution:",
-            card,
-        )
-        steps_header.setStyleSheet(
-            "color: #63B3ED; font-size: 13px; font-weight: bold; margin-top: 4px;"
-        )
-        layout.addWidget(steps_header)
+        explanation_label = QLabel(explanation)
+        explanation_label.setTextFormat(Qt.TextFormat.PlainText)
+        explanation_label.setWordWrap(True)
+        layout.addWidget(explanation_label)
 
+        layout.addWidget(
+            label("Doporučený postup" if self._czech else "Suggested next steps", bold=True)
+        )
         for idx, step in enumerate(remedy.remedy_steps, start=1):
-            step_lbl = QLabel(f"<b>{idx}.</b> {html_escape(step)}", card)
-            step_lbl.setStyleSheet("color: #EDF2F7; font-size: 12px; margin-left: 8px;")
+            step_lbl = QLabel(f"{idx}. {step}")
+            step_lbl.setTextFormat(Qt.TextFormat.PlainText)
             step_lbl.setWordWrap(True)
             layout.addWidget(step_lbl)
 
-        # Quick command button if applicable
         if remedy.quick_command:
-            cmd_layout = QHBoxLayout()
-            cmd_layout.setContentsMargins(8, 4, 8, 4)
-            cmd_box = QLabel(remedy.quick_command, card)
-            cmd_box.setStyleSheet(
-                "font-family: Consolas, monospace; font-size: 12px; background: #0A111A; color: #68D391; border: 1px solid #2D3748; border-radius: 4px; padding: 6px 10px;"
-            )
+            cmd_box = QLabel(remedy.quick_command)
+            cmd_box.setTextFormat(Qt.TextFormat.PlainText)
+            cmd_box.setWordWrap(True)
+            cmd_box.setStyleSheet("font-family: Consolas, monospace;")
             cmd_box.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-            cmd_layout.addWidget(cmd_box, 1)
-
-            copy_cmd_btn = QPushButton("Kopírovat příkaz" if self._czech else "Copy Command", card)
-            copy_cmd_btn.setStyleSheet(
-                "background: #2B6CB0; color: #FFFFFF; font-size: 11px; font-weight: bold; padding: 6px 10px; border-radius: 4px;"
-            )
+            layout.addWidget(cmd_box)
+            copy_cmd_btn = button("Kopírovat příkaz" if self._czech else "Copy Command")
             copy_cmd_btn.clicked.connect(
                 lambda _, c=remedy.quick_command, btn=copy_cmd_btn: self._copy_command(c, btn)
             )
-            cmd_layout.addWidget(copy_cmd_btn)
-            layout.addLayout(cmd_layout)
+            layout.addWidget(copy_cmd_btn, alignment=Qt.AlignmentFlag.AlignLeft)
 
-        # Documentation URL link
+        if detail and detail.strip():
+            detail_title = "Technické podrobnosti" if self._czech else "Technical details"
+            layout.addWidget(label(detail_title, muted=True, bold=True))
+            detail_box = QPlainTextEdit()
+            detail_box.setReadOnly(True)
+            detail_box.setPlainText(detail.strip())
+            detail_box.setAccessibleName(detail_title)
+            detail_box.setTabChangesFocus(True)
+            detail_box.setFixedHeight(72)
+            detail_box.setStyleSheet("font-family: Consolas, monospace;")
+            layout.addWidget(detail_box)
+
         if remedy.article_url:
-            doc_link = QLabel(
-                f'<a href="{remedy.article_url}" style="color: #4FD1C5; text-decoration: none;">'
-                + (
-                    "📘 Nápověda a dokumentace k Mutagenu →"
-                    if self._czech
-                    else "📘 Mutagen Documentation →"
-                )
-                + "</a>",
-                card,
+            link_text = "Dokumentace k Mutagenu" if self._czech else "Mutagen Documentation"
+            parent = self.parentWidget()
+            theme = (
+                parent.window().property("mutauiResolvedTheme") if parent is not None else "light"
             )
+            color = theme_color(BLUE, theme or "dark")
+            safe_url = html_escape(remedy.article_url, quote=True)
+            doc_link = QLabel(
+                f'<a href="{safe_url}" style="color:{color};">{link_text}</a>',
+            )
+            doc_link.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
             doc_link.setOpenExternalLinks(True)
-            doc_link.setStyleSheet("font-size: 12px; margin-top: 4px;")
             layout.addWidget(doc_link)
 
-        self.content_layout.addWidget(card)
+        self.content_layout.addWidget(frame)
 
     def _copy_command(self, command: str, button: QPushButton) -> None:
         QApplication.clipboard().setText(command)
-        orig_text = button.text()
+        orig_text = "Kopírovat příkaz" if self._czech else "Copy Command"
         button.setText("Zkopírováno!" if self._czech else "Copied!")
-        QTimer.singleShot(1800, lambda: button.setText(orig_text))
+        QTimer.singleShot(1800, button, lambda: button.setText(orig_text))
 
     def _generate_diagnostic_summary(self) -> str:
         selected_id = self.session_combo.currentData()
@@ -446,9 +407,9 @@ class TroubleshooterDialog(QDialog):
         if not summary:
             return
         QApplication.clipboard().setText(summary)
-        orig_text = self.copy_btn.text()
+        orig_text = "Zkopírovat diagnostiku" if self._czech else "Copy Diagnostics"
         self.copy_btn.setText("Zkopírováno!" if self._czech else "Copied!")
-        QTimer.singleShot(1800, lambda: self.copy_btn.setText(orig_text))
+        QTimer.singleShot(1800, self.copy_btn, lambda: self.copy_btn.setText(orig_text))
 
     def _open_selected_settings(self) -> None:
         selected_id = self.session_combo.currentData()
@@ -456,15 +417,16 @@ class TroubleshooterDialog(QDialog):
             self._on_open_settings(str(selected_id))
 
     def _refresh_status(self) -> None:
-        if self._on_refresh:
+        if self._on_refresh and self.refresh_btn.isEnabled():
             self.refresh_btn.setEnabled(False)
             self.refresh_btn.setText("Probíhá…" if self._czech else "Refreshing…")
             try:
                 self._on_refresh()
             except Exception:
                 self.refresh_btn.setEnabled(True)
-                orig_text = "Zkontrolovat stav" if self._czech else "Refresh Status"
-                self.refresh_btn.setText(orig_text)
+                self.refresh_btn.setText(
+                    "Kontrola selhala. Zkusit znovu" if self._czech else "Refresh failed. Retry"
+                )
 
     def update_diagnosis(
         self, sessions: Sequence[SessionSnapshot], report: SessionDoctorReport
@@ -476,11 +438,17 @@ class TroubleshooterDialog(QDialog):
         self._populate_sessions(str(current_id) if current_id else None)
         self.session_combo.blockSignals(False)
         self._render_current_diagnosis()
-        if hasattr(self, "refresh_btn") and self.refresh_btn is not None:
+        if self._on_refresh is not None and not self.refresh_btn.isEnabled():
             self.refresh_btn.setEnabled(True)
-            self.refresh_btn.setText("Obnoveno!" if self._czech else "Refreshed!")
+            refreshed = "Obnoveno!" if self._czech else "Refreshed!"
+            self.refresh_btn.setText(refreshed)
             orig_text = "Zkontrolovat stav" if self._czech else "Refresh Status"
-            QTimer.singleShot(2000, lambda: self.refresh_btn.setText(orig_text))
+
+            def reset_refresh_label() -> None:
+                if self.refresh_btn.text() == refreshed:
+                    self.refresh_btn.setText(orig_text)
+
+            QTimer.singleShot(2000, self.refresh_btn, reset_refresh_label)
 
     def _generate_diagnostic_report(self, fmt: str = "markdown") -> str:
         selected_id = self.session_combo.currentData()

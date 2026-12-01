@@ -6,17 +6,59 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from PySide6.QtCore import QAbstractTableModel, QModelIndex, Qt
-from PySide6.QtGui import QColor, QFont
-from PySide6.QtWidgets import QWidget
+from PySide6.QtCore import QAbstractTableModel, QModelIndex, QRect, QSize, Qt
+from PySide6.QtGui import QColor, QFont, QPainter
+from PySide6.QtWidgets import (
+    QApplication,
+    QStyle,
+    QStyledItemDelegate,
+    QStyleOptionViewItem,
+    QWidget,
+)
 
 from mutaui.adapters.mutagen_client import classify, conflict_count, endpoint_text, problem_count
-from mutaui.ui.preferences import active_language, translate_text
+from mutaui.ui.preferences import active_language, theme_color, translate_text
 
 TEAL = "#61E0B9"
 BLUE = "#4E97D1"
 RED = "#FB8696"
 AMBER = "#F2BF70"
+
+
+class SessionStatusDelegate(QStyledItemDelegate):
+    """Draw a readable, textual status on the standard selectable table cell."""
+
+    def sizeHint(self, option: QStyleOptionViewItem, index: QModelIndex) -> QSize:
+        size = super().sizeHint(option, index)
+        size.setWidth(size.width() + 16)
+        return QSize(size)
+
+    def paint(self, painter: QPainter, option: QStyleOptionViewItem, index: QModelIndex) -> None:
+        cell = QStyleOptionViewItem(option)
+        self.initStyleOption(cell, index)
+        text, cell.text = cell.text, ""
+        style = cell.widget.style() if cell.widget is not None else QApplication.style()
+        style.drawControl(QStyle.ControlElement.CE_ItemViewItem, cell, painter, cell.widget)
+        if not text:
+            return
+        ink = index.data(Qt.ItemDataRole.ForegroundRole)
+        if not isinstance(ink, QColor):
+            ink = cell.palette.text().color()
+        tint = QColor(ink)
+        tint.setAlpha(31)
+        available = max(0, cell.rect.width() - 15)
+        width = min(available, cell.fontMetrics.horizontalAdvance(text) + 18)
+        badge = QRect(cell.rect.x() + 7, cell.rect.center().y() - 11, width, 23)
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(tint)
+        painter.drawRoundedRect(badge, 11, 11)
+        painter.setPen(ink)
+        painter.setFont(cell.font)
+        label = cell.fontMetrics.elidedText(text, Qt.TextElideMode.ElideRight, max(0, width - 18))
+        painter.drawText(badge.adjusted(9, 0, -9, 0), Qt.AlignmentFlag.AlignVCenter, label)
+        painter.restore()
 
 
 @dataclass(slots=True, frozen=True)
@@ -47,8 +89,20 @@ class SessionTableModel(QAbstractTableModel):
         self.sort_column = -1
         self.sort_order = Qt.SortOrder.AscendingOrder
         self.ui_language = active_language()
+        self.theme = "dark"
         self._id_to_row: dict[str, int] = {}
         self._presentation_cache: list[SessionRowPresentation] = []
+
+    def set_theme(self, theme: str) -> None:
+        if theme == self.theme:
+            return
+        self.theme = theme
+        if self.rowCount() and self.columnCount() > 1:
+            self.dataChanged.emit(
+                self.index(0, 1),
+                self.index(self.rowCount() - 1, 1),
+                [Qt.ItemDataRole.ForegroundRole],
+            )
 
     def set_ui_language(self, language: str) -> None:
         self.ui_language = language
@@ -131,7 +185,7 @@ class SessionTableModel(QAbstractTableModel):
                 "error": RED,
                 "paused": AMBER,
             }.get(pres.status)
-            return QColor(color) if color else None
+            return QColor(theme_color(color, self.theme)) if color else None
         if role == Qt.ItemDataRole.FontRole and index.column() == 0:
             font = QFont()
             font.setBold(True)

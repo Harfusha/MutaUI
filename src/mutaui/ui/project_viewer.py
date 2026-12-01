@@ -4,24 +4,23 @@ from __future__ import annotations
 
 import json
 from contextlib import suppress
+from functools import partial
 from pathlib import Path
 
 from PySide6.QtCore import QFileSystemWatcher, Qt, QThreadPool, QTimer
 from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import (
-    QCheckBox,
     QComboBox,
     QDialog,
-    QDialogButtonBox,
     QFileDialog,
     QFormLayout,
     QHBoxLayout,
+    QHeaderView,
     QInputDialog,
     QLabel,
     QLineEdit,
     QMessageBox,
     QPlainTextEdit,
-    QPushButton,
     QTableWidget,
     QTableWidgetItem,
     QTabWidget,
@@ -51,7 +50,24 @@ from mutaui.projects.project_actions import (
     project_target_id,
 )
 from mutaui.services.action_planner import ACTION_SPECS, ActionPlanner
+from mutaui.ui.localization import (
+    set_localized_accessible_name,
+    set_localized_placeholder,
+    set_localized_text,
+    set_localized_title,
+    set_localized_tooltip,
+)
+from mutaui.ui.preferences import active_language, translate_text
 from mutaui.ui.project_yaml_editor_dialog import ProjectYamlEditorDialog
+from mutaui.ui.widgets.basic import (
+    add_localized_row,
+    add_localized_tab,
+    button,
+    label,
+    localized_checkbox,
+    scroll_page,
+)
+from mutaui.ui.widgets.flow_layout import FlowLayout
 from mutaui.ui.worker import Worker
 
 
@@ -59,48 +75,59 @@ class NativeProjectCreationDialog(QDialog):
     def __init__(self, audit_path: str | Path, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.audit_path = Path(audit_path)
-        self.setWindowTitle("Create Native Mutagen Project")
-        self.resize(760, 600)
+        set_localized_title(self, "Create Native Mutagen Project")
+        available = self.screen().availableGeometry()
+        self.resize(min(760, available.width() - 48), min(600, available.height() - 72))
         self.created_path: Path | None = None
         layout = QVBoxLayout(self)
-        layout.addWidget(
-            QLabel(
-                "Create a new mutagen.yml only. Existing files are never replaced. "
-                "Hooks and project commands remain inert until a separate project action is consented to."
+        body = QWidget()
+        body.setObjectName("scrollbody")
+        fields = QVBoxLayout(body)
+        fields.setContentsMargins(0, 0, 6, 0)
+        layout.addWidget(scroll_page(body), 1)
+        fields.addWidget(
+            label(
+                "Creates a new mutagen.yml or mutagen.yaml. Project actions and hooks require separate consent.",
+                muted=True,
             )
         )
-        path_row = QHBoxLayout()
+        path_caption = label("Native file", bold=True)
+        fields.addWidget(path_caption)
         self.path = QLineEdit()
-        self.path.setPlaceholderText("Choose a directory and mutagen.yml filename")
-        browse = QPushButton("Choose file…")
+        path_caption.setBuddy(self.path)
+        set_localized_accessible_name(self.path, "Native file")
+        set_localized_placeholder(self.path, "Choose a directory and mutagen.yml filename")
+        path_row = QHBoxLayout()
+        browse = button("Choose file…", self.choose_path)
         path_row.addWidget(self.path, 1)
         path_row.addWidget(browse)
-        layout.addLayout(path_row)
+        fields.addLayout(path_row)
+        yaml_caption = label("Project YAML", bold=True)
+        fields.addWidget(yaml_caption)
         self.yaml = QPlainTextEdit()
+        yaml_caption.setBuddy(self.yaml)
+        set_localized_accessible_name(self.yaml, "Project YAML")
         self.yaml.setPlainText("sync:\n  defaults: {}\nforward:\n  defaults: {}\n")
-        layout.addWidget(self.yaml, 1)
-        self.status = QLabel("Preview required before file creation.")
+        fields.addWidget(self.yaml, 1)
+        self.status = QLabel()
         self.status.setWordWrap(True)
-        layout.addWidget(self.status)
-        controls = QHBoxLayout()
-        self.preview_button = QPushButton("Preview and validate")
-        self.create_button = QPushButton("Create new file")
-        self.create_button.setEnabled(False)
-        done_button = QPushButton("Cancel")
+        fields.addWidget(self.status)
+        controls = FlowLayout()
+        self.preview_button = button("Preview and validate", self.preview)
+        self.create_button = button("Create new file", self.create_file, kind="primary")
+        self.create_button.setAutoDefault(False)
         controls.addWidget(self.preview_button)
         controls.addWidget(self.create_button)
-        controls.addStretch(1)
-        controls.addWidget(done_button)
+        controls.addWidget(button("Cancel", self.reject))
         layout.addLayout(controls)
-        browse.clicked.connect(self.choose_path)
-        self.preview_button.clicked.connect(self.preview)
-        self.create_button.clicked.connect(self.create_file)
-        done_button.clicked.connect(self.reject)
         self.yaml.textChanged.connect(self.invalidate_preview)
         self.path.textChanged.connect(self.invalidate_preview)
+        self.invalidate_preview()
+        self.path.setFocus()
 
     def invalidate_preview(self) -> None:
         self.create_button.setEnabled(False)
+        set_localized_text(self.status, "Preview required before file creation.")
 
     def choose_path(self) -> None:
         initial = self.path.text().strip() or str(Path.home() / "mutagen.yml")
@@ -155,46 +182,67 @@ class NativeProjectActionDialog(QDialog):
         self.executor = executor
         self.audit_path = Path(audit_path)
         self.action_planner = action_planner
-        self.setWindowTitle("Preview Native Mutagen Project Action")
-        self.resize(760, 560)
+        self._running = False
+        self._preview_plan: ProjectActionPlan | None = None
+        set_localized_title(self, "Preview Native Mutagen Project Action")
+        available = self.screen().availableGeometry()
+        self.resize(min(760, available.width() - 48), min(560, available.height() - 72))
         layout = QVBoxLayout(self)
-        layout.addWidget(
-            QLabel(
-                "Project actions use Mutagen's native CLI and exact project file. "
-                "Mutagen hooks and custom project commands can run arbitrary system-shell commands."
-            )
+        body = QWidget()
+        body.setObjectName("scrollbody")
+        content = QVBoxLayout(body)
+        content.setContentsMargins(0, 0, 6, 0)
+        layout.addWidget(scroll_page(body), 1)
+        warning = label(
+            "Hooks and custom project commands can run arbitrary shell commands.", muted=True
         )
+        warning.setWordWrap(True)
+        content.addWidget(warning)
         form = QFormLayout()
+        form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
+        project_file = QLineEdit(str(snapshot.path))
+        project_file.setReadOnly(True)
+        project_file.setCursorPosition(0)
+        project_file.setToolTip(str(snapshot.path))
         self.action = QComboBox()
         self.action.addItems(PROJECT_ACTIONS)
         self.command = QComboBox()
         self.command.addItems([name for name, _ in snapshot.commands])
-        form.addRow("Project action", self.action)
-        form.addRow("Named command", self.command)
-        layout.addLayout(form)
+        for caption, field in (
+            ("Native file", project_file),
+            ("Project action", self.action),
+            ("Named command", self.command),
+        ):
+            add_localized_row(form, caption, field)
+            set_localized_accessible_name(field, caption)
+        content.addLayout(form)
+        preview_caption = label("Action preview", bold=True)
+        content.addWidget(preview_caption)
         self.preview = QPlainTextEdit()
         self.preview.setReadOnly(True)
-        layout.addWidget(self.preview, 1)
-        self.consent = QCheckBox("I authorize this exact action for the shown mutagen.yml.")
-        self.shell_consent = QCheckBox(
-            "I reviewed the listed shell commands and consent to Mutagen running them."
-        )
+        preview_caption.setBuddy(self.preview)
+        set_localized_accessible_name(self.preview, "Action preview")
+        content.addWidget(self.preview, 1)
+        self.consent = localized_checkbox("Authorize exact action")
+        self.shell_consent = localized_checkbox("Authorize listed commands")
+        set_localized_accessible_name(self.consent, "Authorize this exact action and file")
+        set_localized_accessible_name(self.shell_consent, "Authorize the listed shell commands")
         layout.addWidget(self.consent)
         layout.addWidget(self.shell_consent)
-        buttons = QDialogButtonBox()
-        execute_button = buttons.addButton(
-            "Execute previewed action", QDialogButtonBox.ButtonRole.AcceptRole
+        controls = FlowLayout()
+        self.execute_button = button(
+            "Execute previewed action", lambda: self.execute(async_execution=True), kind="primary"
         )
-        assert execute_button is not None
-        self.execute_button: QPushButton = execute_button
-        cancel_button = buttons.addButton(QDialogButtonBox.StandardButton.Cancel)
-        layout.addWidget(buttons)
+        self.execute_button.setAutoDefault(False)
+        controls.addWidget(self.execute_button)
+        controls.addWidget(button("Cancel", self.reject))
+        layout.addLayout(controls)
         self.action.currentTextChanged.connect(self.selection_changed)
         self.command.currentTextChanged.connect(self.selection_changed)
-        self.execute_button.clicked.connect(lambda: self.execute(async_execution=True))
-        cancel_button.clicked.connect(self.reject)
+        self.consent.toggled.connect(self._update_execute_enabled)
+        self.shell_consent.toggled.connect(self._update_execute_enabled)
         self.refresh_preview()
-        self._running: bool = False
+        self.action.setFocus()
 
     def closeEvent(self, event: QCloseEvent) -> None:
         if self._running:
@@ -221,21 +269,25 @@ class NativeProjectActionDialog(QDialog):
         return plan_project_action(self.snapshot, action, command_name or None)
 
     def refresh_preview(self) -> None:
+        self.command.setEnabled(self.action.currentText() == "run" and self.command.count() > 0)
         try:
             plan = self.current_plan()
         except ProjectActionError as exc:
+            self._preview_plan = None
             self.preview.setPlainText(str(exc))
-            self.execute_button.setEnabled(False)
+            self.consent.setVisible(False)
             self.shell_consent.setVisible(False)
+            self._update_execute_enabled()
             return
+        tr = partial(translate_text, language=active_language())
         lines = [
-            "Exact argv (JSON):",
+            tr("Exact argv (JSON):"),
             json.dumps(plan.argv, ensure_ascii=False, indent=2),
             "",
-            "Native file SHA-256:",
+            tr("Native file SHA-256:"),
             plan.project_sha256,
             "",
-            "Project sessions affected:",
+            tr("Project sessions affected:"),
         ]
         if not plan.read_only:
             target_id = project_target_id(plan.path)
@@ -243,40 +295,55 @@ class NativeProjectActionDialog(QDialog):
             lines.extend(
                 (
                     "",
-                    f"Risk: {spec.risk} · {spec.description}",
-                    f"Exact project target: {target_id}",
+                    tr("Risk: {risk} · {description}").format(
+                        risk=spec.risk, description=tr(spec.description)
+                    ),
+                    tr("Exact project target: {target}").format(target=target_id),
                 )
             )
             if spec.risk == "R3":
-                lines.append(f"Typed confirmation required: APPLY {target_id}")
+                lines.append(
+                    tr("Typed confirmation required: {phrase}").format(phrase=f"APPLY {target_id}")
+                )
+        missing_endpoint = tr("endpoint missing")
         if self.snapshot.sessions:
             lines.extend(
-                f"{session.kind.title()} {session.name}: "
-                f"{session.alpha_or_source or 'endpoint missing'} → "
-                f"{session.beta_or_destination or 'endpoint missing'}"
+                f"{tr(session.kind.title())} {session.name}: "
+                f"{session.alpha_or_source or missing_endpoint} → "
+                f"{session.beta_or_destination or missing_endpoint}"
                 for session in self.snapshot.sessions
             )
         else:
-            lines.append("None declared")
+            lines.append(tr("None declared"))
         if plan.action == "start":
-            lines.extend(("", "Start creates all declared sessions and may transfer files."))
+            lines.extend(("", tr("Start creates all declared sessions and may transfer files.")))
         elif plan.action == "flush":
-            lines.extend(("", "Flush triggers synchronization for project sessions."))
+            lines.extend(("", tr("Flush triggers synchronization for project sessions.")))
         elif plan.action == "reset":
-            lines.extend(("", "Reset clears synchronization history for project sessions."))
+            lines.extend(("", tr("Reset clears synchronization history for project sessions.")))
         elif plan.action == "terminate":
-            lines.extend(("", "Terminate ends project sessions and runs declared hooks."))
+            lines.extend(("", tr("Terminate ends project sessions and runs declared hooks.")))
         if plan.hooks:
-            lines.extend(("", "Hooks that Mutagen will execute:"))
+            lines.extend(("", tr("Hooks that Mutagen will execute:")))
             for name, commands in plan.hooks:
                 lines.append(name + ":")
                 lines.extend("  " + value for value in commands)
         if plan.command_text is not None:
-            lines.extend(("", "Custom shell command:", plan.command_text))
+            lines.extend(("", tr("Custom shell command:"), plan.command_text))
+        self._preview_plan = plan
         self.preview.setPlainText("\n".join(lines))
         self.consent.setVisible(not plan.read_only)
         self.shell_consent.setVisible(plan.shell_consent_required)
-        self.execute_button.setEnabled(True)
+        self._update_execute_enabled()
+
+    def _update_execute_enabled(self) -> None:
+        plan = self._preview_plan
+        self.execute_button.setEnabled(
+            not self._running
+            and plan is not None
+            and (plan.read_only or self.consent.isChecked())
+            and (not plan.shell_consent_required or self.shell_consent.isChecked())
+        )
 
     def execute(self, checked: bool = False, *, async_execution: bool = False) -> None:
         if self._running:
@@ -351,11 +418,11 @@ class NativeProjectActionDialog(QDialog):
 
         def on_error(err_str: str) -> None:
             self._running = False
-            self.execute_button.setEnabled(True)
             self.action.setEnabled(True)
-            self.command.setEnabled(True)
+            self.command.setEnabled(self.action.currentText() == "run" and self.command.count() > 0)
             self.consent.setEnabled(True)
             self.shell_consent.setEnabled(True)
+            self._update_execute_enabled()
             if action_plan is not None and self.action_planner is not None:
                 with suppress(ValueError):
                     self.action_planner.cancel(action_plan.plan_id)
@@ -395,69 +462,69 @@ class NativeProjectViewerDialog(QDialog):
         self.baseline = load_native_project(path)
         self.current = self.baseline
         self._last_seen_hash = self.current.sha256
-        self.setWindowTitle("Native Mutagen Project Inspector")
-        self.resize(980, 680)
+        set_localized_title(self, "Native Mutagen Project Inspector")
+        available = self.screen().availableGeometry()
+        self.resize(min(980, available.width() - 48), min(680, available.height() - 72))
         layout = QVBoxLayout(self)
-        warning = QLabel(
-            "Inspection never edits YAML or contacts endpoints. Project actions require a separate "
-            "preview and consent. Hooks and custom commands may run arbitrary system-shell code."
+        layout.addWidget(
+            label(
+                "Inspection reads the local file only. Project actions require separate preview and consent.",
+                muted=True,
+            )
         )
-        warning.setWordWrap(True)
-        layout.addWidget(warning)
-        self.heading = QLabel()
-        self.heading.setWordWrap(True)
-        layout.addWidget(self.heading)
-        self.tabs = QTabWidget()
-        self.summary = QPlainTextEdit()
-        self.summary.setReadOnly(True)
-        self.yaml = QPlainTextEdit()
-        self.yaml.setReadOnly(True)
-        self.diff = QPlainTextEdit()
-        self.diff.setReadOnly(True)
-        self.tabs.addTab(self.summary, "Project summary")
-        self.tabs.addTab(self.yaml, "Native YAML")
-        self.tabs.addTab(self.diff, "External change diff")
-        layout.addWidget(self.tabs, 1)
-        controls = QHBoxLayout()
-        self.open_button = QPushButton("Open another mutagen.yml…")
-        self.refresh_button = QPushButton("Check for external changes")
-        self.baseline_button = QPushButton("Use current as baseline")
-        self.reference_button = QPushButton("Add local project reference")
-        self.edit_button = QPushButton("Edit project YAML…")
-        self.edit_button.setEnabled(audit_path is not None and self.current.valid)
-        if audit_path is None:
-            self.edit_button.setToolTip(
-                "A local audit path is required before editing project YAML."
-            )
-        self.actions_button = QPushButton("Project actions…")
-        self.actions_button.setEnabled(executor is not None and self.audit_path is not None)
-        if executor is None:
-            self.actions_button.setToolTip(
-                "Select a Mutagen CLI in Settings to enable project actions."
-            )
-        elif self.audit_path is None:
-            self.actions_button.setToolTip("A local project action audit path is required.")
-        done_button = QPushButton("Done")
+        file_form = QFormLayout()
+        self.heading = QLineEdit()
+        self.heading.setReadOnly(True)
+        add_localized_row(file_form, "Native file", self.heading)
+        set_localized_accessible_name(self.heading, "Native file")
+        layout.addLayout(file_form)
+        file_controls = FlowLayout()
+        self.open_button = button("Open another file…", self.open_another)
+        self.reference_button = button("Add local project reference", self.add_reference)
+        self.refresh_button = button("Check for external changes", self.refresh_project)
+        self.baseline_button = button("Use current as baseline", self.accept_current_baseline)
         for control in (
             self.open_button,
+            self.reference_button,
             self.refresh_button,
             self.baseline_button,
-            self.reference_button,
-            self.edit_button,
-            self.actions_button,
         ):
-            controls.addWidget(control)
-        controls.addStretch(1)
-        controls.addWidget(done_button)
+            file_controls.addWidget(control)
+        layout.addLayout(file_controls)
+        self.tabs = QTabWidget()
+        self.tabs.setUsesScrollButtons(True)
+        self.summary = QPlainTextEdit()
+        self.yaml = QPlainTextEdit()
+        self.diff = QPlainTextEdit()
+        self.diff.setPlainText("No external changes detected.")
+        for page, title in (
+            (self.summary, "Project summary"),
+            (self.yaml, "Native YAML"),
+            (self.diff, "External change diff"),
+        ):
+            page.setReadOnly(True)
+            set_localized_accessible_name(page, title)
+            add_localized_tab(self.tabs, page, title)
+        layout.addWidget(self.tabs, 1)
+        controls = FlowLayout()
+        self.edit_button = button("Edit project YAML…", self.edit_yaml)
+        if audit_path is None:
+            set_localized_tooltip(
+                self.edit_button, "A local audit path is required before editing project YAML."
+            )
+        self.actions_button = button("Project actions…", self.open_actions, kind="primary")
+        if executor is None:
+            set_localized_tooltip(
+                self.actions_button, "Select a Mutagen CLI in Settings to enable project actions."
+            )
+        elif self.audit_path is None:
+            set_localized_tooltip(
+                self.actions_button, "A local project action audit path is required."
+            )
+        controls.addWidget(self.actions_button)
+        controls.addWidget(self.edit_button)
+        controls.addWidget(button("Done", self.accept))
         layout.addLayout(controls)
-        self.open_button.clicked.connect(self.open_another)
-        self.refresh_button.clicked.connect(self.refresh_project)
-        self.baseline_button.clicked.connect(self.accept_current_baseline)
-        self.reference_button.clicked.connect(self.add_reference)
-        self.edit_button.clicked.connect(self.edit_yaml)
-        self.actions_button.clicked.connect(self.open_actions)
-        done_button.clicked.connect(self.accept)
-        self.reference_button.setEnabled(reference_store is not None and self.current.valid)
         self._watcher = QFileSystemWatcher(self)
         self._watcher.fileChanged.connect(self._schedule_external_refresh)
         self._watcher.directoryChanged.connect(self._schedule_external_refresh)
@@ -467,6 +534,7 @@ class NativeProjectViewerDialog(QDialog):
         self._refresh_timer.timeout.connect(self._refresh_external_change)
         self._watch_current_project()
         self._render(self.current)
+        self.tabs.setFocus()
 
     def _watch_current_project(self) -> None:
         file_path = str(self.current.path)
@@ -493,60 +561,87 @@ class NativeProjectViewerDialog(QDialog):
         self.refresh_project()
 
     def _render(self, snapshot: NativeProjectSnapshot) -> None:
-        self.heading.setText(f"{snapshot.path}\nSHA-256: {snapshot.sha256}")
+        tr = partial(translate_text, language=active_language())
+        self.heading.setText(str(snapshot.path))
+        self.heading.setCursorPosition(0)
+        self.heading.setToolTip(str(snapshot.path))
+        self.edit_button.setEnabled(self.audit_path is not None and snapshot.valid)
+        self.reference_button.setEnabled(self.reference_store is not None and snapshot.valid)
+        self.actions_button.setEnabled(
+            self.executor is not None and self.audit_path is not None and snapshot.valid
+        )
         if not snapshot.valid:
-            self.summary.setPlainText("Invalid native project file\n\n" + snapshot.error)
+            self.summary.setPlainText(
+                f"{tr('Invalid native project file')}\n\n{snapshot.error}\n\nSHA-256: {snapshot.sha256}"
+            )
         else:
+            none_declared = tr("None declared")
+            missing_endpoint = tr("endpoint missing")
             rows = [
-                f"Project directory: {snapshot.path.parent}",
-                f"Sync sessions: {sum(item.kind == 'sync' for item in snapshot.sessions)}",
-                f"Forward sessions: {sum(item.kind == 'forward' for item in snapshot.sessions)}",
-                f"Sync defaults: {', '.join(snapshot.sync_defaults) or 'None declared'}",
-                f"Forward defaults: {', '.join(snapshot.forward_defaults) or 'None declared'}",
+                tr("Project directory: {path}").format(path=snapshot.path.parent),
+                f"SHA-256: {snapshot.sha256}",
+                tr("Sync sessions: {count}").format(
+                    count=sum(item.kind == "sync" for item in snapshot.sessions)
+                ),
+                tr("Forward sessions: {count}").format(
+                    count=sum(item.kind == "forward" for item in snapshot.sessions)
+                ),
+                tr("Hooks: {hooks} · Custom commands: {commands}").format(
+                    hooks=len(snapshot.hooks), commands=len(snapshot.commands)
+                ),
+                tr("Sync defaults: {defaults}").format(
+                    defaults=", ".join(snapshot.sync_defaults) or none_declared
+                ),
+                tr("Forward defaults: {defaults}").format(
+                    defaults=", ".join(snapshot.forward_defaults) or none_declared
+                ),
                 "",
-                "Declared sessions:",
+                tr("Declared sessions:"),
             ]
             for session in snapshot.sessions:
                 flush = (
                     " · flushOnCreate"
                     if session.flush_on_create is True
-                    else " · flushOnCreate disabled"
+                    else " · " + tr("flushOnCreate disabled")
                     if session.flush_on_create is False
                     else ""
                 )
                 rows.append(
-                    f"  {session.kind.title()}: {session.name}{flush}\n"
-                    f"    {session.alpha_or_source or 'endpoint missing'} → "
-                    f"{session.beta_or_destination or 'endpoint missing'}"
+                    f"  {tr(session.kind.title())}: {session.name}{flush}\n"
+                    f"    {session.alpha_or_source or missing_endpoint} → "
+                    f"{session.beta_or_destination or missing_endpoint}"
                 )
                 if session.effective_settings:
                     rows.extend(
-                        f"    Effective {key}: {value}" for key, value in session.effective_settings
+                        "    " + tr("Effective {key}: {value}").format(key=key, value=value)
+                        for key, value in session.effective_settings
                     )
             for label, settings in (
                 ("Sync default values", snapshot.sync_default_settings),
                 ("Forward default values", snapshot.forward_default_settings),
             ):
                 if settings:
-                    rows.extend(("", label + ":"))
+                    rows.extend(("", tr(label) + ":"))
                     rows.extend(f"  {key}: {value}" for key, value in settings)
-            rows.extend(("", "Hooks (shown, never executed):"))
+            rows.extend(("", tr("Hooks (shown, never executed):")))
             if snapshot.hooks:
                 for name, commands in snapshot.hooks:
                     rows.append(f"  {name}:")
                     rows.extend(f"    {command}" for command in commands)
             else:
-                rows.append("  None declared")
-            rows.extend(("", "Custom commands (shown, never executed):"))
+                rows.append("  " + none_declared)
+            rows.extend(("", tr("Custom commands (shown, never executed):")))
             rows.extend(f"  {name}: {command}" for name, command in snapshot.commands)
             if not snapshot.commands:
-                rows.append("  None declared")
+                rows.append("  " + none_declared)
             if snapshot.unknown_root_keys:
                 rows.extend(
-                    ("", "Other root keys retained in source:", *snapshot.unknown_root_keys)
+                    ("", tr("Other root keys retained in source:"), *snapshot.unknown_root_keys)
                 )
             if snapshot.warnings:
-                rows.extend(("", "Validation notes:", *("• " + item for item in snapshot.warnings)))
+                rows.extend(
+                    ("", tr("Validation notes:"), *("• " + item for item in snapshot.warnings))
+                )
             self.summary.setPlainText("\n".join(rows))
         self.yaml.setPlainText(snapshot.raw_text or snapshot.error)
 
@@ -564,8 +659,6 @@ class NativeProjectViewerDialog(QDialog):
         self.current = loaded
         self._last_seen_hash = loaded.sha256
         self.diff.setPlainText("No external changes detected.")
-        self.reference_button.setEnabled(self.reference_store is not None and loaded.valid)
-        self._last_seen_hash = loaded.sha256
         self._watch_current_project()
         self._render(loaded)
         self.tabs.setCurrentWidget(self.summary)
@@ -582,7 +675,6 @@ class NativeProjectViewerDialog(QDialog):
         self._render(latest)
         self._watch_current_project()
         self.tabs.setCurrentWidget(self.diff)
-        self.reference_button.setEnabled(self.reference_store is not None and latest.valid)
 
     def accept_current_baseline(self) -> None:
         self.baseline = self.current
@@ -658,58 +750,89 @@ class NativeProjectManagerDialog(QDialog):
             if audit_path is not None
             else Path(reference_path).with_name("mutagen-project-actions.jsonl")
         )
-        self.setWindowTitle("Native Mutagen Projects")
-        self.resize(850, 480)
+        set_localized_title(self, "Native Mutagen Projects")
+        available = self.screen().availableGeometry()
+        self.resize(min(850, available.width() - 48), min(480, available.height() - 72))
         layout = QVBoxLayout(self)
-        layout.addWidget(
-            QLabel(
-                "Projects stay in native mutagen.yml files. This list stores local file references; "
-                "project actions open a separate preview and consent step."
-            )
+        intro = label(
+            "This list stores local references to native Mutagen project files.", muted=True
         )
+        intro.setWordWrap(True)
+        layout.addWidget(intro)
+        file_controls = FlowLayout()
+        import_button = button("Open project file…", self.import_project)
+        file_controls.addWidget(import_button)
+        file_controls.addWidget(button("Create project file…", self.create_project))
+        layout.addLayout(file_controls)
+        self.reference_status = label("", muted=True)
+        self.reference_status.setWordWrap(True)
+        layout.addWidget(self.reference_status)
         self.table = QTableWidget(0, 3)
-        self.table.setHorizontalHeaderLabels(["Project", "Native file", "Reference ID"])
+        lang = active_language()
+        self.table.setHorizontalHeaderLabels(
+            [translate_text(title, lang) for title in ("Project", "Native file", "Reference ID")]
+        )
+        set_localized_accessible_name(self.table, "Local project references")
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
-        self.table.horizontalHeader().setStretchLastSection(True)
+        header = self.table.horizontalHeader()
+        header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        header.resizeSection(0, 150)
+        header.resizeSection(2, 130)
+        self.table.verticalHeader().hide()
+        self.table.itemSelectionChanged.connect(self._update_selection_controls)
         layout.addWidget(self.table, 1)
-        controls = QHBoxLayout()
-        import_button = QPushButton("Import native project…")
-        controls.addWidget(import_button)
-        create_button = QPushButton("Create project file…")
-        controls.addWidget(create_button)
-        self.open_button = QPushButton("Inspect selected…")
-        self.remove_button = QPushButton("Remove local reference")
-        done_button = QPushButton("Done")
+        controls = FlowLayout()
+        self.open_button = button("Inspect selected…", self.open_selected, kind="primary")
+        self.remove_button = button("Remove local reference", self.remove_selected)
         controls.addWidget(self.open_button)
         controls.addWidget(self.remove_button)
-        controls.addStretch(1)
-        controls.addWidget(done_button)
+        controls.addWidget(button("Done", self.accept))
         layout.addLayout(controls)
-        import_button.clicked.connect(self.import_project)
-        create_button.clicked.connect(self.create_project)
-        self.open_button.clicked.connect(self.open_selected)
-        self.remove_button.clicked.connect(self.remove_selected)
-        done_button.clicked.connect(self.accept)
         self.refresh()
+        (self.table if self.table.rowCount() else import_button).setFocus()
 
     def refresh(self) -> None:
         selected = self.selected_reference()
-        self.table.setRowCount(len(self.reference_store.references))
+        count = len(self.reference_store.references)
+        self.table.clearSelection()
+        self.table.setRowCount(count)
         selected_row = -1
         for row, reference in enumerate(self.reference_store.references):
             self.table.setItem(row, 0, QTableWidgetItem(reference.name))
-            self.table.setItem(row, 1, QTableWidgetItem(reference.path))
+            path_item = QTableWidgetItem(reference.path)
+            path_item.setToolTip(reference.path)
+            self.table.setItem(row, 1, path_item)
             item = QTableWidgetItem(reference.id)
             item.setData(Qt.ItemDataRole.UserRole, reference.id)
+            item.setToolTip(reference.id)
             self.table.setItem(row, 2, item)
             if selected is not None and selected.id == reference.id:
                 selected_row = row
         if selected_row >= 0:
             self.table.selectRow(selected_row)
+        if count:
+            source = "Local project references: {count}"
+            set_localized_text(
+                self.reference_status,
+                source.format(count=count),
+                czech=translate_text(source, "cs").format(count=count),
+            )
+        else:
+            set_localized_text(
+                self.reference_status, "No references yet. Open a project file to add one."
+            )
+        self._update_selection_controls()
+
+    def _update_selection_controls(self) -> None:
+        selected = self.selected_reference() is not None
+        self.open_button.setEnabled(selected)
+        self.remove_button.setEnabled(selected)
 
     def selected_reference(self) -> ProjectReference | None:
+        if not self.table.selectionModel().hasSelection():
+            return None
         row = self.table.currentRow()
         item = self.table.item(row, 2) if row >= 0 else None
         identifier = item.data(Qt.ItemDataRole.UserRole) if item is not None else None

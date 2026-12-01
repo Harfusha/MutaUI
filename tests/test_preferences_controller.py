@@ -104,5 +104,5 @@ def test_apply_ui_language_updates_main_navigation_and_endpoints(monkeypatch) ->
 
     assert window.ui_language == "cs"
     assert nav[0].text and nav[0].tooltip
-    assert window.page_name.text == nav[0].text.split("    ", maxsplit=1)[1]
+    assert window.page_name.text == nav[0].text
     assert updates == [window.snapshot]

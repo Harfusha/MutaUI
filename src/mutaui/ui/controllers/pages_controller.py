@@ -8,10 +8,11 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import Qt, QTime, QTimer
-from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtCore import QSignalBlocker, Qt, QTime, QTimer
+from PySide6.QtGui import QKeySequence, QShortcut, QTextCursor
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QBoxLayout,
     QComboBox,
     QDialog,
     QFileDialog,
@@ -32,6 +33,7 @@ from PySide6.QtWidgets import (
     QTableView,
     QTableWidget,
     QTableWidgetItem,
+    QTabWidget,
     QTimeEdit,
     QVBoxLayout,
     QWidget,
@@ -56,6 +58,7 @@ from mutaui.ui.widgets.basic import (
     add_localized_item,
     add_localized_items,
     add_localized_row,
+    add_localized_tab,
     append_plain_text_preserving_view,
     button,
     card,
@@ -63,10 +66,14 @@ from mutaui.ui.widgets.basic import (
     localized_button,
     localized_checkbox,
     localized_label,
+    scroll_page,
+    set_themed_style,
 )
+from mutaui.ui.widgets.flow_layout import FlowLayout
 from mutaui.ui.widgets.graph import Graph
 from mutaui.ui.widgets.health_ring import HealthRing
-from mutaui.ui.widgets.session_table import SessionTableModel
+from mutaui.ui.widgets.session_table import SessionStatusDelegate, SessionTableModel
+from mutaui.ui.widgets.stroke_icons import set_stroke_icon
 
 
 class PagesMixin:
@@ -80,79 +87,93 @@ class PagesMixin:
         body.setObjectName("scrollbody")
         l = QVBoxLayout(body)
         l.setContentsMargins(0, 3, 2, 12)
-        l.setSpacing(19)
+        l.setSpacing(15)
         hero, hl = card()
-        hero.setStyleSheet(
-            "QFrame#card {background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #152F35,stop:1 #13212F); border:1px solid #28665D; border-radius:16px; color:#EDF4F6;}"
-            "QFrame#card QLabel {color:#EDF4F6;}"
-            "QFrame#card QLabel#muted {color:#B9C9D0;}"
-        )
+        hero.setObjectName("overviewLead")
+        hl.setContentsMargins(21, 14, 21, 14)
         htop = QHBoxLayout()
         textblock = QVBoxLayout()
         textblock.setSpacing(6)
-        eyebrow = QHBoxLayout()
+        eyebrow = FlowLayout()
         eyebrow.setSpacing(10)
-        eyebrow.addWidget(label("MUTAGEN ENGINE  /  LIVE STATUS", size=11, bold=True))
-        self.hero_badge = label("", size=10)
-        self.hero_badge.setStyleSheet(
-            f"color:{TEAL}; font-size:10px; font-weight:700; "
-            f"background:#1A3A32; border:1px solid #2D6B5A; border-radius:5px; padding:1px 6px;"
-        )
+        eyebrow.addWidget(label("Mutagen service", size=12, bold=True))
+        self.hero_badge = label("", muted=True, size=11)
         eyebrow.addWidget(self.hero_badge)
-        eyebrow.addStretch()
         textblock.addLayout(eyebrow)
-        self.hero_title = label("Checking connection…", size=22, bold=True)
+        self.hero_title = label("Checking connection…", size=26, bold=True)
+        self.hero_title.setWordWrap(True)
         textblock.addWidget(self.hero_title)
         self.hero_sub = label("Checking daemon and active session status", muted=True)
+        self.hero_sub.setWordWrap(True)
         textblock.addWidget(self.hero_sub)
         htop.addLayout(textblock, 1)
-        daemon_btn = button("Manage Daemon  →", partial(self.set_page, 4))
+        quick_actions = FlowLayout()
+        create_sync = button("New sync", lambda: self.create_session("sync"), kind="primary")
+        set_stroke_icon(create_sync, "plus")
+        create_sync.setProperty("mutauiActionId", "overviewCreateSync")
+        create_forward = button("New forward", lambda: self.create_session("forward"))
+        set_stroke_icon(create_forward, "forwarding")
+        create_forward.setObjectName("overviewCreateForward")
+        daemon_btn = button("Manage Daemon  →", partial(self.set_page, 4), kind="quiet")
         set_localized_tooltip(daemon_btn, "Go to the Daemon page to start, stop, or register it")
-        htop.addWidget(daemon_btn)
+        quick_actions.addWidget(create_sync)
+        quick_actions.addWidget(create_forward)
+        quick_actions.addWidget(daemon_btn)
+        textblock.addLayout(quick_actions)
         self.health_ring = HealthRing(hero)
         set_localized_tooltip(self.health_ring, "Share of sessions with no reported issues")
         htop.addWidget(self.health_ring)
         hl.addLayout(htop)
         l.addWidget(hero)
+        metric_card, metric_box = card()
+        metric_box.setContentsMargins(8, 8, 8, 10)
+        metric_box.setSpacing(6)
         metrics = QHBoxLayout()
-        metrics.setSpacing(14)
+        metrics.setSpacing(0)
         self.metric_widgets = {}
-        for key, title, note, color in [
-            ("all", "Total Sessions", "Sync + forwards", TEXT),
-            ("running", "Active", "Connected / working", TEAL),
-            ("paused", "Paused", "Paused manually", AMBER),
-            ("errors", "Issues", "Needs attention", RED),
+        for key, title, color in [
+            ("all", "Total Sessions", TEXT),
+            ("running", "Active", TEAL),
+            ("paused", "Paused", AMBER),
+            ("errors", "Issues", RED),
         ]:
-            f, c = card()
-            c.addWidget(label(title, muted=True, size=11))
+            if key != "all":
+                divider = QFrame()
+                divider.setObjectName("metricDivider")
+                divider.setFixedWidth(1)
+                metrics.addWidget(divider)
+            f = QWidget()
+            c = QVBoxLayout(f)
+            c.setContentsMargins(12, 4, 12, 2)
+            c.setSpacing(0)
+            c.addWidget(label(title, muted=True, size=12, bold=True))
             val = localized_button("—")
             val.setObjectName("metricValue")
             val.setCursor(Qt.CursorShape.PointingHandCursor)
             val.setAccessibleName(f"{title}. Open matching sessions")
             set_localized_tooltip(val, "Choose Sync or Forwarding sessions")
             val.setStyleSheet(
-                f"QPushButton#metricValue {{ color:{color}; font-size:28px; font-weight:800; "
+                f"QPushButton#metricValue {{ color:{color}; font-size:30px; font-weight:700; "
                 "background:transparent; border:1px solid transparent; border-radius:7px; padding:2px 0; text-align:left; }"
-                f"QPushButton#metricValue:hover {{ background:#1A263A; border-color:{BORDER}; }}"
+                f"QPushButton#metricValue:hover {{ background:#303F56; border-color:{BORDER}; }}"
                 f"QPushButton#metricValue:focus {{ border-color:{BLUE}; }}"
             )
             val.setProperty("mutauiBaseStyleSheet", val.styleSheet())
             val.clicked.connect(lambda _checked=False, k=key: self.show_metric_menu(k))
             c.addWidget(val)
-            note_label = label(note + " · click to open", muted=True, size=10)
-            note_label.setWordWrap(True)
-            c.addWidget(note_label)
             self.metric_widgets[key] = val
             metrics.addWidget(f, 1)
-        l.addLayout(metrics)
+        metric_box.addLayout(metrics)
         self.overview_scope_label = label(
             "Scope · checking sync and forwarding freshness…",
             muted=True,
             size=11,
         )
         self.overview_scope_label.setWordWrap(True)
-        l.addWidget(self.overview_scope_label)
-        graphs = QHBoxLayout()
+        self.overview_scope_label.setContentsMargins(12, 0, 12, 0)
+        metric_box.addWidget(self.overview_scope_label)
+        l.addWidget(metric_card)
+        graphs = self.overview_charts = QBoxLayout(QBoxLayout.Direction.LeftToRight)
         graphs.setSpacing(14)
         cpu_card, self.cpu_chart, self.cpu_value = self.graph_card("CPU", "%", BLUE)
         mem_card, self.mem_chart, self.mem_value = self.graph_card("RAM", "MB", TEAL)
@@ -161,19 +182,15 @@ class PagesMixin:
         # libshiboken: Internal C++ object (Graph) already deleted on Windows.
         graphs.addWidget(cpu_card, 1)
         graphs.addWidget(mem_card, 1)
-        l.addLayout(graphs)
-        l.addWidget(
-            button("▥  Open full monitoring and graph history →", partial(self.set_page, 6))
-        )
         recent, rr = card()
         titlebar = QHBoxLayout()
         titlebar.addWidget(label("Sync Sessions", size=16, bold=True))
         titlebar.addStretch()
-        titlebar.addWidget(button("All Sync Sessions →", partial(self.set_page, 1)))
+        titlebar.addWidget(button("All Sync Sessions →", partial(self.set_page, 1), kind="quiet"))
         rr.addLayout(titlebar)
         self.dashboard_table = self.make_session_table(
             ["NAME", "STATUS", "ALPHA", "BETA"],
-            height=240,
+            height=178,
             stretch_columns=(0, 2, 3),
             dashboard=True,
         )
@@ -190,14 +207,32 @@ class PagesMixin:
                 lambda: self.dashboard_select(self.dashboard_table.currentIndex())
             )
         # Forward sessions summary row
-        fwd_row = QHBoxLayout()
+        fwd_row = FlowLayout()
         fwd_row.addWidget(label("Forwarding:", muted=True, size=11))
         self.dashboard_forward_summary = label("—", size=11)
         fwd_row.addWidget(self.dashboard_forward_summary)
-        fwd_row.addStretch()
-        fwd_row.addWidget(button("All Forwarding Sessions →", partial(self.set_page, 2)))
+        fwd_row.addWidget(
+            button("All Forwarding Sessions →", partial(self.set_page, 2), kind="quiet")
+        )
         rr.addLayout(fwd_row)
-        l.addWidget(recent)
+        overview_body = self.overview_body = QBoxLayout(QBoxLayout.Direction.TopToBottom)
+        overview_body.setSpacing(16)
+        overview_body.addWidget(recent, 2, Qt.AlignmentFlag.AlignTop)
+        resources = QWidget()
+        resource_layout = QVBoxLayout(resources)
+        resource_layout.setContentsMargins(0, 0, 0, 0)
+        resource_layout.setSpacing(8)
+        activity = QHBoxLayout()
+        activity.addWidget(label("Resource usage", size=18, bold=True))
+        activity.addStretch()
+        activity.addWidget(button("Open monitoring", partial(self.set_page, 6), kind="quiet"))
+        resource_layout.addLayout(activity)
+        resource_layout.addLayout(graphs)
+        resource_layout.addWidget(
+            label("History since launch · current value", muted=True, size=11)
+        )
+        overview_body.addWidget(resources, 1, Qt.AlignmentFlag.AlignTop)
+        l.addLayout(overview_body)
         l.addStretch()
         page.setWidget(body)
         return page
@@ -226,16 +261,21 @@ class PagesMixin:
 
     def open_metric_sessions(self: Any, kind: str, metric_key: str) -> None:
         self.set_page(1 if kind == "sync" else 2)
+        self.reset_session_filters(
+            kind, {"all": 0, "running": 3, "paused": 4, "errors": 5}[metric_key]
+        )
+
+    def reset_session_filters(self: Any, kind: str, state_index: int = 0) -> None:
         filters = self.sync_state_filter if kind == "sync" else self.forward_state_filter
         search = self.sync_search if kind == "sync" else self.forward_search
         favorites = self.sync_favorites_only if kind == "sync" else self.forward_favorites_only
         if kind == "sync":
-            self.sync_server_filter.setCurrentIndex(0)
-        search.clear()
-        favorites.setChecked(False)
-        previous = filters.blockSignals(True)
-        filters.setCurrentIndex({"all": 0, "running": 3, "paused": 4, "errors": 5}[metric_key])
-        filters.blockSignals(previous)
+            with QSignalBlocker(self.sync_server_filter):
+                self.sync_server_filter.setCurrentIndex(0)
+        with QSignalBlocker(search), QSignalBlocker(favorites), QSignalBlocker(filters):
+            search.clear()
+            favorites.setChecked(False)
+            filters.setCurrentIndex(state_index)
         self.filter_table(kind)
 
     def session_state_filter_changed(self: Any, kind: str) -> None:
@@ -243,21 +283,23 @@ class PagesMixin:
 
     def graph_card(self: Any, title: str, suffix: str, color: str) -> tuple[QFrame, Graph, QLabel]:
         f, vl = card()
+        vl.setContentsMargins(15, 11, 15, 10)
+        vl.setSpacing(0)
         top = QHBoxLayout()
-        top.addWidget(label(title + " · Mutagen procesy", muted=True, size=12))
+        graph_title = label("", muted=True, size=12)
+        set_localized_text(
+            graph_title, f"{title} · Mutagen processes", czech=f"{title} · Procesy Mutagenu"
+        )
+        graph_title.setWordWrap(True)
+        top.addWidget(graph_title, 1)
         top.addStretch()
         value = label("—", size=20, bold=True)
-        value.setStyleSheet(f"color:{color};font-size:20px;font-weight:700")
+        set_themed_style(value, f"color:{color};font-size:20px;font-weight:700")
         top.addWidget(value)
         vl.addLayout(top)
         graph = Graph(color, f, unit="percent" if suffix == "%" else "memory")
-        graph.setMinimumHeight(165)
+        graph.setMinimumHeight(116)
         vl.addWidget(graph)
-        footer = QHBoxLayout()
-        footer.addWidget(label("History since launch · current value", muted=True, size=10))
-        footer.addStretch()
-        footer.addWidget(label("▥  Monitoring →", muted=True, size=10))
-        vl.addLayout(footer)
         return f, graph, value
 
     def make_table(
@@ -278,6 +320,7 @@ class PagesMixin:
         table.verticalHeader().setDefaultSectionSize(46)
         header = table.horizontalHeader()
         header.setStretchLastSection(False)
+        header.setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
         stretch_columns = set(stretch_columns)
         for column in range(len(headers)):
@@ -311,6 +354,7 @@ class PagesMixin:
         )
         model = SessionTableModel(headers, kind, dashboard=dashboard, parent=table)
         table.setModel(model)
+        table.setItemDelegateForColumn(1, SessionStatusDelegate(table))
         table.setAlternatingRowColors(True)
         table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
@@ -320,6 +364,7 @@ class PagesMixin:
         table.verticalHeader().setDefaultSectionSize(46)
         header = table.horizontalHeader()
         header.setStretchLastSection(False)
+        header.setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
         for column in range(len(headers)):
             mode = (
@@ -345,63 +390,50 @@ class PagesMixin:
         layout.setContentsMargins(0, 3, 6, 12)
         layout.setSpacing(16)
         layout.setSizeConstraint(QLayout.SizeConstraint.SetMinimumSize)
-        top, tl = card()
+        table_frame, table_l = card()
         row = QHBoxLayout()
-        row.addWidget(label("SESSION MANAGER", muted=True, size=11))
-        row.addStretch()
+        summary_box = QVBoxLayout()
+        summary_box.setSpacing(3)
+        summary_box.addWidget(label("Current Sessions", size=19, bold=True))
+        summary = label("No sessions loaded yet", muted=True)
+        summary.setWordWrap(True)
+        summary_box.addWidget(summary)
+        row.addLayout(summary_box, 1)
         new_btn = button(
-            "+  New Sync" if kind == "sync" else "+  New Forward",
+            "New sync" if kind == "sync" else "New forward",
             partial(self.create_session, kind),
             kind="primary",
         )
+        set_stroke_icon(new_btn, "plus")
         set_localized_tooltip(new_btn, "Ctrl+N — Create a session with the wizard")
         row.addWidget(new_btn)
-        tl.addLayout(row)
-        summary = label("No sessions loaded yet", muted=True)
-        tl.addWidget(summary)
-        if kind == "forward":
-            forwarding_help = label(
-                "Forwarding carries network connections between two endpoints, for example from your "
-                "computer to a service on a server or container. It does not sync files.",
-                muted=True,
-                size=11,
-            )
-            forwarding_help.setWordWrap(True)
-            tl.addWidget(forwarding_help)
-        bulk_row = QHBoxLayout()
-        bulk_row.addWidget(label("Batch operations:", muted=True, size=11))
+        table_l.addLayout(row)
+        bulk_row = FlowLayout()
         if kind == "sync":
             sync_now_btn = button(
-                "↻ Sync now · all",
+                "Sync all now",
                 partial(self.bulk_action, "sync", "flush", "all"),
             )
             set_localized_tooltip(
                 sync_now_btn, "Starts a sync cycle for all active (unpaused) sessions"
             )
             bulk_row.addWidget(sync_now_btn)
-        pause_btn = button("⏸ Pause All", partial(self.bulk_action, kind, "pause", "all"))
+        pause_btn = button("Pause all", partial(self.bulk_action, kind, "pause", "all"))
         set_localized_tooltip(pause_btn, "Pauses all active sessions of this type")
         bulk_row.addWidget(pause_btn)
-        resume_btn = button("▶ Resume All", partial(self.bulk_action, kind, "resume", "all"))
+        resume_btn = button("Resume all", partial(self.bulk_action, kind, "resume", "all"))
         set_localized_tooltip(resume_btn, "Resumes all paused or errored sessions")
         bulk_row.addWidget(resume_btn)
-        bulk_row.addStretch()
-        tl.addLayout(bulk_row)
-        layout.addWidget(top)
-        table_frame, table_l = card()
-        header = QHBoxLayout()
-        header.addWidget(label("Current Sessions", size=16, bold=True))
-        header.addWidget(label("Select a row for details", muted=True, size=10))
-        header.addStretch()
         search = QLineEdit()
         search.setClearButtonEnabled(True)
         set_localized_placeholder(search, "Search by name / path…")
         set_localized_accessible_name(search, "Search by name / path…")
-        search.setMaximumWidth(300)
+        search.setMinimumWidth(210)
+        search.setMaximumWidth(340)
         set_localized_tooltip(search, "Filters table rows by endpoint name or path")
         search.textChanged.connect(partial(self.filter_table, kind))
-        header.addWidget(search)
-        filter_row = QHBoxLayout()
+        filter_row = FlowLayout()
+        filter_row.addWidget(search)
         if kind == "sync":
             self.sync_server_filter = QComboBox()
             add_localized_item(self.sync_server_filter, "All Servers", "__all__")
@@ -432,12 +464,10 @@ class PagesMixin:
             lambda _=None, k=kind: self.session_state_filter_changed(k)
         )
         filter_row.addWidget(states)
-        favorites_only = localized_checkbox("★ Favorites")
+        favorites_only = localized_checkbox("Favorites only")
         set_localized_tooltip(favorites_only, "Show only sessions marked as favorites")
         favorites_only.toggled.connect(lambda _checked, k=kind: self.filter_table(k))
         filter_row.addWidget(favorites_only)
-        filter_row.addStretch()
-        table_l.addLayout(header)
         table_l.addLayout(filter_row)
         if kind == "sync":
             self.sync_favorites_only = favorites_only
@@ -465,6 +495,18 @@ class PagesMixin:
         )
         table.setMinimumHeight(0)
         table.setMaximumHeight(16777215)
+        filter_feedback_row = FlowLayout()
+        filter_feedback = label("No sessions match these filters.", muted=True)
+        filter_feedback.setObjectName(f"{kind}FilterFeedback")
+        filter_feedback.hide()
+        filter_feedback_row.addWidget(filter_feedback)
+        clear_filters = button(
+            "Clear filters", partial(self.reset_session_filters, kind), kind="quiet"
+        )
+        clear_filters.setObjectName(f"{kind}ClearFilters")
+        clear_filters.hide()
+        filter_feedback_row.addWidget(clear_filters)
+        table_l.addLayout(filter_feedback_row)
         table_l.addWidget(table)
 
         empty_frame = QFrame()
@@ -534,12 +576,23 @@ class PagesMixin:
         empty_l.addLayout(empty_actions)
         empty_frame.setVisible(False)
         table_l.addWidget(empty_frame)
+        bulk_scope = label(
+            "Bulk actions can also affect sessions hidden by filters.", muted=True, size=11
+        )
+        bulk_scope.setWordWrap(True)
+        table_l.addWidget(bulk_scope)
+        table_l.addLayout(bulk_row)
 
-        layout.addWidget(table_frame)
+        workspace = QBoxLayout(QBoxLayout.Direction.TopToBottom)
+        workspace.setSpacing(14)
+        workspace.addWidget(table_frame, 3, Qt.AlignmentFlag.AlignTop)
+        layout.addLayout(workspace)
+
         detail, dl = card()
         hd = QHBoxLayout()
-        detail_title = label("Select a session", size=16, bold=True)
-        hd.addWidget(detail_title)
+        detail_title = label("Select a session", size=17, bold=True)
+        detail_title.setWordWrap(True)
+        hd.addWidget(detail_title, 1)
         hd.addStretch()
         detail_tag = label("", muted=True)
         hd.addWidget(detail_tag)
@@ -549,22 +602,22 @@ class PagesMixin:
         details.setWordWrap(True)
         details.setObjectName("muted")
         details.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        details.setMinimumHeight(85)
         details.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
-        dl.addWidget(details)
         progress = QProgressBar()
         progress.setRange(0, 100)
         progress.setTextVisible(True)
         progress.setVisible(False)
         dl.addWidget(progress)
-        utility_controls = QHBoxLayout()
+        selection_actions = QWidget()
+        selection_actions.hide()
+        actions_layout = QVBoxLayout(selection_actions)
+        actions_layout.setContentsMargins(0, 0, 0, 0)
+        actions_layout.setSpacing(9)
+        dl.addWidget(selection_actions)
+        utility_controls = FlowLayout()
         favorite_button = button("☆ Add to Favorites", partial(self.toggle_favorite, kind))
         favorite_button.setEnabled(False)
-        utility_controls.addWidget(favorite_button)
-        utility_controls.addWidget(button("Copy ID", partial(self.copy_session_id, kind)))
-        utility_controls.addWidget(button("Export JSON", partial(self.export_session_json, kind)))
-        utility_controls.addStretch()
-        dl.addLayout(utility_controls)
+        actions_layout.addLayout(utility_controls)
         if kind == "sync":
             self.sync_autostart_button = button(
                 "Start at sign-in: checking…", self.toggle_sync_startup
@@ -576,7 +629,7 @@ class PagesMixin:
             startup_line = QHBoxLayout()
             startup_line.addWidget(self.sync_autostart_button)
             startup_line.addStretch()
-            dl.addLayout(startup_line)
+            actions_layout.addLayout(startup_line)
             note = label(
                 "Automatic session start means the daemon starts at sign-in and the session is not paused. "
                 "Turning off auto-start pauses it now; no additional service is needed.",
@@ -584,23 +637,23 @@ class PagesMixin:
                 size=10,
             )
             note.setWordWrap(True)
-            dl.addWidget(note)
+            actions_layout.addWidget(note)
         controls = QGridLayout()
         controls.setHorizontalSpacing(10)
         controls.setVerticalSpacing(10)
         control_buttons = {}
         actions = (
             [
-                ("pause", "⏸  Pause"),
-                ("resume", "▶  Resume"),
-                ("flush", "↻  Sync now"),
+                ("pause", "Pause"),
+                ("resume", "Resume"),
+                ("flush", "Sync now"),
                 ("reset", "Reset History"),
                 ("terminate", "Terminate Session"),
             ]
             if kind == "sync"
             else [
-                ("pause", "⏸  Pause"),
-                ("resume", "▶  Resume"),
+                ("pause", "Pause"),
+                ("resume", "Resume"),
                 ("terminate", "Terminate Session"),
             ]
         )
@@ -613,27 +666,39 @@ class PagesMixin:
             b.setEnabled(False)
             controls.addWidget(b, pos // 3, pos % 3)
             control_buttons[action] = b
-        dl.addLayout(controls)
-        session_prefs = button("⚙ Session Settings", partial(self.open_session_preferences, kind))
-        utility_controls.insertWidget(0, session_prefs)
+        actions_layout.addLayout(controls)
+        session_prefs = button("Session settings", partial(self.open_session_preferences, kind))
+        set_stroke_icon(session_prefs, "settings")
+        utility_controls.addWidget(session_prefs)
         troubleshoot_btn = button(
             "⚠ Troubleshoot…", partial(self.open_troubleshooter_for_selected, kind), kind="accent"
         )
         troubleshoot_btn.setVisible(False)
         set_localized_tooltip(troubleshoot_btn, "Diagnose and resolve issues with this session.")
-        utility_controls.insertWidget(1, troubleshoot_btn)
-        layout.addWidget(detail)
+        utility_controls.addWidget(troubleshoot_btn)
+        utility_controls.addWidget(favorite_button)
+        utility_controls.addWidget(button("Copy ID", partial(self.copy_session_id, kind)))
+        utility_controls.addWidget(button("Export JSON", partial(self.export_session_json, kind)))
+        dl.addWidget(details)
+        workspace.addWidget(detail, 2, Qt.AlignmentFlag.AlignTop)
         layout.addStretch(1)
         if kind == "sync":
+            self.sync_workspace = workspace
+            self.sync_filter_feedback = filter_feedback
+            self.sync_clear_filters = clear_filters
             self.sync_table, self.sync_summary = table, summary
             self.sync_empty_state = empty_frame
             self.sync_details, self.sync_title, self.sync_tag = details, detail_title, detail_tag
+            self.sync_selection_actions = selection_actions
             self.sync_controls = control_buttons
             self.sync_progress = progress
             self.sync_favorite_button = favorite_button
             self.sync_preferences_button = session_prefs
             self.sync_troubleshoot_button = troubleshoot_btn
         else:
+            self.forward_workspace = workspace
+            self.forward_filter_feedback = filter_feedback
+            self.forward_clear_filters = clear_filters
             self.forward_table, self.forward_summary = table, summary
             self.forward_empty_state = empty_frame
             self.forward_details, self.forward_title, self.forward_tag = (
@@ -641,6 +706,7 @@ class PagesMixin:
                 detail_title,
                 detail_tag,
             )
+            self.forward_selection_actions = selection_actions
             self.forward_controls = control_buttons
             self.forward_progress = progress
             self.forward_favorite_button = favorite_button
@@ -655,10 +721,11 @@ class PagesMixin:
         l = QVBoxLayout(root)
         l.setContentsMargins(0, 3, 0, 0)
         l.setSpacing(12)
+        self.history_tabs = QTabWidget()
+        l.addWidget(self.history_tabs, 1)
         f, c = card()
-        row = QHBoxLayout()
-        row.addWidget(label("Live Session and Application Events", size=16, bold=True))
-        row.addStretch()
+        c.addWidget(label("Session and application events", size=19, bold=True))
+        row = FlowLayout()
         self.log_count_label = label("0 entries", muted=True, size=11)
         row.addWidget(self.log_count_label)
         export_logs_btn = button("Save .txt", self.export_logs)
@@ -669,25 +736,36 @@ class PagesMixin:
             clear_logs_btn, "Clears entries from this view (does not delete database history)"
         )
         row.addWidget(clear_logs_btn)
-        purge_logs_btn = button("Purge DB...", self.purge_database_history)
+        purge_logs_btn = button("Purge DB...", self.purge_database_history, kind="danger")
         set_localized_tooltip(
             purge_logs_btn, "Permanently delete event history from the SQLite database"
         )
         row.addWidget(purge_logs_btn)
         c.addLayout(row)
+        event_find = FlowLayout()
+        self.event_search = QLineEdit()
+        self.event_search.setMinimumWidth(200)
+        self.event_search.setClearButtonEnabled(True)
+        self.event_search.returnPressed.connect(self.find_next_event)
+        set_localized_placeholder(self.event_search, "Find text in events…")
+        set_localized_accessible_name(self.event_search, "Find text in events…")
+        event_find.addWidget(self.event_search)
+        event_find.addWidget(button("Find next", self.find_next_event, kind="quiet"))
+        c.addLayout(event_find)
         self.log_view = QPlainTextEdit()
         self.log_view.setReadOnly(True)
+        self.log_view.setMinimumHeight(155)
         self.log_view.setMaximumBlockCount(1000)
         self.log_view.setPlainText("\n".join(self.logs))
-        self.log_view.setStyleSheet(
-            f"font-family: Consolas, monospace; font-size:12px; background:#0A1421; color:{TEXT};"
+        set_themed_style(
+            self.log_view,
+            f"font-family: Consolas, monospace; font-size:12px; background:#0A1421; color:{TEXT};",
         )
-        c.addWidget(self.log_view)
-        l.addWidget(f, 1)
+        c.addWidget(self.log_view, 1)
+        add_localized_tab(self.history_tabs, f, "Events")
         logbox, contents = card()
-        row = QHBoxLayout()
-        row.addWidget(label("Live Log — File Tracking", size=16, bold=True))
-        row.addStretch()
+        contents.addWidget(label("Follow a local log file", size=19, bold=True))
+        row = FlowLayout()
         choose_btn = button("Select Log…", self.choose_tail_file, kind="primary")
         set_localized_tooltip(
             choose_btn, "Select a local log file to monitor in real time (read-only)"
@@ -703,7 +781,7 @@ class PagesMixin:
         self.tail_info = label("No log file selected.", muted=True, size=11)
         self.tail_info.setWordWrap(True)
         contents.addWidget(self.tail_info)
-        filterline = QHBoxLayout()
+        filterline = FlowLayout()
         filter_caption = label("Filter:", muted=True)
         self.tail_filter = QLineEdit()
         self.tail_filter.setClearButtonEnabled(True)
@@ -729,23 +807,28 @@ class PagesMixin:
         contents.addLayout(filterline)
         self.tail_view = QPlainTextEdit()
         self.tail_view.setReadOnly(True)
+        self.tail_view.setMinimumHeight(155)
         self.tail_view.setMaximumBlockCount(1200)
-        self.tail_view.setStyleSheet(
-            f"font-family: Consolas, monospace; font-size:12px; background:#0A1421; color:{TEXT};"
+        set_themed_style(
+            self.tail_view,
+            f"font-family: Consolas, monospace; font-size:12px; background:#0A1421; color:{TEXT};",
         )
         self.follow_tail.toggled.connect(self._set_tail_follow)
-        contents.addWidget(self.tail_view)
-        l.addWidget(logbox, 1)
-        note = label(
-            "Live events above come from status changes reported by the local Mutagen daemon. "
-            "This is not a complete internal debug log. You can optionally monitor an existing local "
-            "log file without affecting the running daemon. The application does not start any logging process on the server.",
-            muted=True,
-            size=11,
-        )
-        note.setWordWrap(True)
-        l.addWidget(note)
-        return root
+        contents.addWidget(self.tail_view, 1)
+        add_localized_tab(self.history_tabs, logbox, "Live file")
+        return scroll_page(root)
+
+    def find_next_event(self: Any) -> None:
+        query = self.event_search.text().strip()
+        if not query or self.log_view.find(query):
+            return
+        previous = self.log_view.textCursor()
+        self.log_view.moveCursor(QTextCursor.MoveOperation.Start)
+        if not self.log_view.find(query):
+            self.log_view.setTextCursor(previous)
+            self.statusBar().showMessage(
+                translate_text("No matching event", self.ui_language), 2500
+            )
 
     def choose_tail_file(self: Any) -> None:
         filename, _ = QFileDialog.getOpenFileName(
@@ -867,8 +950,9 @@ class PagesMixin:
         l.setContentsMargins(0, 3, 0, 0)
         l.setSpacing(18)
         stat, sl = card()
-        sl.addWidget(label("MUTAGEN DAEMON", muted=True, size=11))
-        self.daemon_title = label("Checking daemon status…", size=22, bold=True)
+        sl.addWidget(label("Service status", size=15, bold=True))
+        self.daemon_title = label("Checking daemon status…", size=25, bold=True)
+        self.daemon_title.setWordWrap(True)
         sl.addWidget(self.daemon_title)
         self.daemon_desc = label(
             "Status is checked through the CLI without starting the daemon automatically.",
@@ -878,10 +962,10 @@ class PagesMixin:
         sl.addWidget(self.daemon_desc)
         l.addWidget(stat)
         actions, al = card()
-        al.addWidget(label("Daemon Lifecycle", size=16, bold=True))
-        r = QHBoxLayout()
+        al.addWidget(label("Start or stop the service", size=18, bold=True))
+        r = FlowLayout()
         self.start_button = button(
-            "▶  Start Daemon", partial(self.daemon_action, "start"), kind="primary"
+            "Start Mutagen daemon", partial(self.daemon_action, "start"), kind="primary"
         )
         set_localized_tooltip(
             self.start_button,
@@ -902,7 +986,6 @@ class PagesMixin:
             "Open Diagnostics to investigate CLI errors, timeouts, or unknown daemon status",
         )
         r.addWidget(self.daemon_diagnostics_button)
-        r.addStretch()
         al.addLayout(r)
         self.daemon_action_hint = label(
             "Checking Mutagen daemon status before enabling controls.",
@@ -954,7 +1037,10 @@ class PagesMixin:
         autostart_note.setWordWrap(True)
         set_localized_text(autostart_note, autostart_en, czech=autostart_cs)
         reg.addWidget(autostart_note)
-        row = QHBoxLayout()
+        self.register_message = label("Registration: checking status…", muted=True)
+        self.register_message.setWordWrap(True)
+        reg.addWidget(self.register_message)
+        row = FlowLayout()
         reg_btn = button("Register", partial(self.daemon_action, "register"), kind="primary")
         reg_tooltips = {
             "win32": "Adds the Mutagen daemon to Windows Run so it can start automatically at sign-in.",
@@ -982,16 +1068,12 @@ class PagesMixin:
         )
         unreg_btn.setEnabled(sys.platform in {"win32", "darwin"})
         row.addWidget(unreg_btn)
-        row.addStretch()
         reg.addLayout(row)
-        self.register_message = label("Registration: checking status…", muted=True)
-        self.register_message.setWordWrap(True)
-        reg.addWidget(self.register_message)
         # card() returns (QFrame, QVBoxLayout). Only the frame is a QWidget.
         # Passing reg (the QVBoxLayout) to addWidget() crashes on real PySide6.
         l.addWidget(registry)
         l.addStretch()
-        return root
+        return scroll_page(root)
 
     def alerts_page(self: Any) -> QScrollArea:
         page = QScrollArea()
@@ -1001,7 +1083,9 @@ class PagesMixin:
         body.setObjectName("scrollbody")
         outer = QVBoxLayout(body)
         outer.setContentsMargins(0, 3, 3, 15)
-        outer.setSpacing(18)
+        outer.setSpacing(15)
+        links = FlowLayout()
+        outer.addLayout(links)
         status, sl = card()
         sl.addWidget(label("Mutagen Resource Monitoring", size=17, bold=True))
         sl.addWidget(
@@ -1012,6 +1096,7 @@ class PagesMixin:
             )
         )
         form = QFormLayout()
+        form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
         form.setVerticalSpacing(15)
         self.cpu_alert_on = localized_checkbox("Alert on Sustained High CPU")
         self.cpu_alert_on.setChecked(bool(self.conf.get("cpu_alert_on", False)))
@@ -1075,6 +1160,7 @@ class PagesMixin:
         health_desc.setWordWrap(True)
         hl.addWidget(health_desc)
         health_form = QFormLayout()
+        health_form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
         health_form.setVerticalSpacing(12)
         self.health_mode = QComboBox()
         for title, value in (
@@ -1138,6 +1224,7 @@ class PagesMixin:
         detail, dl = card()
         dl.addWidget(label("Current Values", size=16, bold=True))
         self.alert_runtime_label = label("Waiting for measurements…", muted=True)
+        self.alert_runtime_label.setWordWrap(True)
         dl.addWidget(self.alert_runtime_label)
         dl.addWidget(
             label(
@@ -1146,7 +1233,7 @@ class PagesMixin:
                 muted=True,
             )
         )
-        outer.addWidget(detail)
+        outer.insertWidget(1, detail)
         updates, ul = card()
         ul.addWidget(label("Release updates", size=16, bold=True))
         ul.addWidget(
@@ -1164,7 +1251,7 @@ class PagesMixin:
             setting_tooltip("check_updates_on_startup", self.ui_language)
         )
         ul.addWidget(self.check_updates_on_startup)
-        update_actions = QHBoxLayout()
+        update_actions = FlowLayout()
         self.update_check_button = button("Check for updates now", self.check_for_release_update)
         self.update_check_button.setEnabled(
             self.check_updates_on_startup.isChecked() and not self.demo
@@ -1177,7 +1264,6 @@ class PagesMixin:
         update_actions.addWidget(self.save_update_preference_button)
         update_actions.addWidget(self.update_check_button)
         update_actions.addWidget(self.open_release_button)
-        update_actions.addStretch()
         ul.addLayout(update_actions)
         self.update_status_label = label("Update status has not been checked.", muted=True)
         ul.addWidget(self.update_status_label)
@@ -1185,6 +1271,20 @@ class PagesMixin:
             lambda enabled: self.update_check_button.setEnabled(enabled and not self.demo)
         )
         outer.addWidget(updates)
+        for title, section in (
+            ("Resource limits", status),
+            ("Recovery policy", health),
+            ("Release checks", updates),
+        ):
+            links.addWidget(
+                button(
+                    title,
+                    lambda _checked=False, target=section: page.verticalScrollBar().setValue(
+                        target.y() - 8
+                    ),
+                    kind="quiet",
+                )
+            )
         self.refresh_release_check_status()
         outer.addStretch()
         page.setWidget(body)
@@ -1287,15 +1387,7 @@ class PagesMixin:
             return False
         self.set_page(1 if kind == "sync" else 2)
         table = self.sync_table if kind == "sync" else self.forward_table
-        search = self.sync_search if kind == "sync" else self.forward_search
-        state_filter = self.sync_state_filter if kind == "sync" else self.forward_state_filter
-        favorites_only = self.sync_favorites_only if kind == "sync" else self.forward_favorites_only
-        search.clear()
-        state_filter.setCurrentIndex(0)
-        favorites_only.setChecked(False)
-        if kind == "sync":
-            self.sync_server_filter.setCurrentIndex(0)
-        self.filter_table(kind, "")
+        self.reset_session_filters(kind)
         row = table.model().row_for_identifier(identifier)
         if row < 0:
             return False

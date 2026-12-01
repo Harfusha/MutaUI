@@ -1,0 +1,315 @@
+"""Regression checks for narrow windows and live theme changes."""
+
+import os
+from pathlib import Path
+
+import pytest
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QFontDatabase
+from PySide6.QtWidgets import (
+    QApplication,
+    QFormLayout,
+    QLabel,
+    QMessageBox,
+    QPushButton,
+    QScrollArea,
+)
+
+from app import MainWindow
+from mutaui.ui.page_shell import PAGE_ROUTES
+from mutaui.ui.preferences import active_language, set_active_language
+
+
+@pytest.fixture
+def demo_window(monkeypatch, tmp_path):
+    monkeypatch.setenv("MUTAGEN_CONTROL_CONFIG_DIR", str(tmp_path))
+    language = active_language()
+    app = QApplication.instance() or QApplication([])
+    if not QFontDatabase.families() and "WINDIR" in os.environ:
+        QFontDatabase.addApplicationFont(str(Path(os.environ["WINDIR"]) / "Fonts/segoeui.ttf"))
+    window = MainWindow(demo=True)
+    window.set_ui_mode("advanced")
+    window.apply_ui_language("cs")
+    window.resize(900, 675)
+    window.show()
+    app.processEvents()
+    window.apply_snapshot(window.snapshot)
+    try:
+        yield app, window
+    finally:
+        window._allow_exit = True
+        window.close()
+        window.history.close()
+        set_active_language(language)
+
+
+def test_czech_navigation_preserves_heading_and_buttons_in_narrow_window(demo_window):
+    app, window = demo_window
+    for index in range(len(PAGE_ROUTES)):
+        window.set_page(index)
+        app.processEvents()
+        assert window.page_name.width() >= window.page_name.fontMetrics().horizontalAdvance(
+            window.page_name.text()
+        )
+        assert window.refresh_btn.width() >= window.refresh_btn.sizeHint().width()
+    nav_viewport = window.sidebar.findChild(QScrollArea).viewport()
+    active = window.nav[-1]
+    bottom = active.mapTo(nav_viewport, active.rect().bottomLeft())
+    assert nav_viewport.rect().contains(bottom)
+
+
+def test_basic_navigation_keeps_only_the_current_advanced_route(demo_window):
+    app, window = demo_window
+    window.set_ui_mode("basic")
+    window.set_page(9)
+    app.processEvents()
+    assert window.nav[9].isVisible()
+    assert window.nav_section_labels["endpoints"].isVisible()
+
+    window.set_page(0)
+    app.processEvents()
+    assert window.nav[9].isHidden()
+    assert window.nav_section_labels["endpoints"].isHidden()
+
+
+@pytest.mark.parametrize("kind", ["sync", "forward"])
+def test_session_filter_reports_no_matches_and_can_be_cleared(demo_window, kind):
+    app, window = demo_window
+    window.set_page(1 if kind == "sync" else 2)
+    search = getattr(window, f"{kind}_search")
+    table = getattr(window, f"{kind}_table")
+    search.setText("nonexistent-session")
+    window.statusBar().clearMessage()
+    app.processEvents()
+    feedback = window.findChild(QLabel, f"{kind}FilterFeedback")
+    clear = window.findChild(QPushButton, f"{kind}ClearFilters")
+    assert feedback.isVisible()
+    assert feedback.text() == "Filtrům neodpovídá žádná relace."
+    assert table.isHidden()
+
+    clear.click()
+    app.processEvents()
+    assert search.text() == ""
+    assert feedback.isHidden()
+    assert table.isVisible()
+
+
+def test_bulk_confirmation_names_its_scope_under_a_table_filter(demo_window, monkeypatch):
+    _, window = demo_window
+    window.set_page(1)
+    window.sync_search.setText("web-project")
+    window.demo = False
+    prompts = []
+    monkeypatch.setattr(
+        QMessageBox,
+        "question",
+        lambda *args: prompts.append(args[2]) or QMessageBox.StandardButton.No,
+    )
+
+    window.bulk_action("sync", "pause")
+
+    assert "Filtry tabulky rozsah této akce nemění." in prompts[0]
+    assert "sync_demo_alpha" in prompts[0]
+    assert "sync_demo_beta" in prompts[0]
+
+
+def test_dark_onboarding_pages_use_dark_canvas(demo_window):
+    app, window = demo_window
+    window.apply_theme("dark")
+    window.open_onboarding()
+    wizard = window.onboarding_wizard
+    try:
+        for index in range(3):
+            app.processEvents()
+            image = wizard.grab().toImage()
+            assert image.pixelColor(image.width() - 30, image.height() - 90).lightness() < 90, index
+            if index < 2:
+                wizard.next()
+    finally:
+        wizard.reject()
+
+
+def test_onboarding_does_not_claim_untested_local_sync_is_ready(demo_window):
+    _, window = demo_window
+    window.open_onboarding()
+    try:
+        assert window.onboarding_test_status.text() == "Místní test zatím neproběhl."
+    finally:
+        window.onboarding_wizard.reject()
+
+
+def test_settings_appearance_labels_follow_live_language_switch(demo_window):
+    _, window = demo_window
+    window.set_page(5)
+    form = next(
+        layout
+        for layout in window.findChildren(QFormLayout)
+        if layout.labelForField(window.theme_input) is not None
+    )
+    theme_label = form.labelForField(window.theme_input)
+    language_label = form.labelForField(window.language_input)
+    assert (theme_label.text(), language_label.text()) == ("Vzhled", "Jazyk")
+
+    window.apply_ui_language("en")
+
+    assert (theme_label.text(), language_label.text()) == ("Theme", "Language")
+
+
+def test_session_status_foreground_follows_live_theme(demo_window):
+    _, window = demo_window
+    model = window.sync_table.model()
+    status = model.index(0, 1)
+    assert status.isValid()
+    window.apply_theme("dark")
+    dark = model.data(status, Qt.ItemDataRole.ForegroundRole)
+    window.apply_theme("light")
+    light = model.data(status, Qt.ItemDataRole.ForegroundRole)
+    assert dark.lightness() > 125
+    assert light.lightness() < 125
+
+
+@pytest.mark.parametrize("width", [720, 900])
+def test_primary_scroll_pages_keep_actions_in_viewport(demo_window, width):
+    app, window = demo_window
+    window.resize(width, 675)
+    app.processEvents()
+    for index in range(len(PAGE_ROUTES)):
+        window.set_page(index)
+        app.processEvents()
+        page = window.pages.currentWidget()
+        assert isinstance(page, QScrollArea)
+        assert page.horizontalScrollBar().maximum() == 0, PAGE_ROUTES[index].route_id
+
+
+@pytest.mark.parametrize("kind", ["sync", "forward"])
+def test_advanced_session_dialog_keeps_confirmation_visible(demo_window, kind):
+    from PySide6.QtWidgets import QDialogButtonBox
+
+    from mutaui.ui.session_dialog import SessionDialog
+
+    app, window = demo_window
+    dialog = SessionDialog(kind, window, ui_mode="advanced")
+    try:
+        dialog.resize(640, 500)
+        dialog.show()
+        app.processEvents()
+        buttons = dialog.findChild(QDialogButtonBox)
+        assert dialog.height() == 500
+        assert buttons.geometry().bottom() < dialog.height()
+        scroll = dialog.findChild(QScrollArea)
+        assert scroll.verticalScrollBar().maximum() > 0
+        assert scroll.horizontalScrollBar().maximum() == 0
+    finally:
+        dialog.close()
+
+
+def test_quick_navigation_accepts_unaccented_czech_and_reports_no_matches(demo_window):
+    from mutaui.ui.quick_navigator import QuickNavigator
+
+    _, window = demo_window
+    navigator = QuickNavigator(window)
+    try:
+        navigator.search.setText("presmerovani")
+        assert navigator.list.count() >= 1
+        assert navigator.list.item(0).data(Qt.ItemDataRole.UserRole) == 2
+        navigator.search.setText("nonexistent navigation result")
+        assert navigator.list.count() == 0
+        assert not navigator.no_results.isHidden()
+    finally:
+        navigator.close()
+
+
+def test_conflict_inspector_keeps_actions_in_compact_dialog(demo_window):
+    from mutaui.ui.conflict_inspector_dialog import ConflictInspectorDialog
+
+    app, window = demo_window
+    dialog = ConflictInspectorDialog([], window)
+    try:
+        dialog.resize(820, 540)
+        dialog.show()
+        app.processEvents()
+        assert dialog.width() == 820
+        assert dialog.rect().contains(dialog.compare_remote_local.geometry())
+    finally:
+        dialog.close()
+
+
+def test_troubleshooter_heading_uses_the_light_theme_and_actions_wrap(demo_window):
+    from PySide6.QtWidgets import QLabel
+
+    from mutaui.ui.troubleshooter_dialog import TroubleshooterDialog
+
+    app, window = demo_window
+    window.apply_theme("light")
+    dialog = TroubleshooterDialog(
+        [], on_refresh=lambda: None, on_open_settings=lambda _: None, parent=window
+    )
+    try:
+        dialog.resize(640, 500)
+        dialog.show()
+        app.processEvents()
+        title = next(
+            label
+            for label in dialog.findChildren(QLabel)
+            if label.text() == "Diagnostický pomocník Mutagenu"
+        )
+        assert title.palette().color(title.foregroundRole()).lightness() < 125
+        assert dialog.width() == 640
+        assert dialog.rect().contains(dialog.refresh_btn.geometry())
+    finally:
+        dialog.close()
+
+
+def test_session_actions_appear_only_after_selecting_a_session(demo_window):
+    app, window = demo_window
+    window.set_page(1)
+    app.processEvents()
+    assert window.sync_selection_actions.isHidden()
+
+    window.sync_table.selectRow(0)
+    app.processEvents()
+    assert window.sync_selection_actions.isVisible()
+    window.apply_theme("light")
+    assert "color:#17212B" in window.sync_details.text()
+    window.apply_theme("dark")
+    assert "color:#F1F6FA" in window.sync_details.text()
+
+    window.sync_table.selectionModel().clear()
+    app.processEvents()
+    assert window.sync_selection_actions.isHidden()
+
+
+def test_overview_exposes_both_creation_workflows(demo_window, monkeypatch):
+    from PySide6.QtWidgets import QPushButton
+
+    _, window = demo_window
+    requested = []
+    monkeypatch.setattr(window, "create_session", requested.append)
+    window.set_page(0)
+    next(
+        button
+        for button in window.findChildren(QPushButton)
+        if button.property("mutauiActionId") == "overviewCreateSync"
+    ).click()
+    window.findChild(QPushButton, "overviewCreateForward").click()
+    assert requested == ["sync", "forward"]
+
+
+def test_history_search_follows_selected_tab_and_finds_next_event(demo_window, monkeypatch):
+    app, window = demo_window
+    window.set_page(3)
+    app.processEvents()
+    calls = []
+    monkeypatch.setattr(window.event_search, "setFocus", lambda: calls.append("events"))
+    monkeypatch.setattr(window.tail_filter, "setFocus", lambda: calls.append("file"))
+    window.event_search.setText("marker")
+    window.log_view.setPlainText("message\nmarker first\nmarker second")
+    window.find_next_event()
+    assert window.log_view.textCursor().selectedText() == "marker"
+    first = window.log_view.textCursor().selectionStart()
+    window.find_next_event()
+    assert window.log_view.textCursor().selectionStart() > first
+    window.focus_search()
+    window.history_tabs.setCurrentIndex(1)
+    window.focus_search()
+    assert calls == ["events", "file"]

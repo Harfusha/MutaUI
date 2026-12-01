@@ -1,7 +1,7 @@
 from types import SimpleNamespace
 
 import pytest
-from PySide6.QtWidgets import QApplication, QDialog, QLabel, QTableWidget, QTableWidgetItem
+from PySide6.QtWidgets import QApplication, QDialog, QLabel, QTableWidget, QTableWidgetItem, QWidget
 
 import mutaui.ui.performance_tuning as performance_ui
 from mutaui.ui.performance_tuning import (
@@ -9,11 +9,23 @@ from mutaui.ui.performance_tuning import (
     apply_performance_assistant,
     fill_local_proposal_table,
 )
+from mutaui.ui.preferences import theme_color
+from mutaui.ui.theme_constants import BLUE
 
 
 @pytest.fixture
 def qapp():
     return QApplication.instance() or QApplication([])
+
+
+@pytest.mark.parametrize("theme", ["dark", "light"])
+def test_performance_documentation_links_follow_theme(qapp, theme):
+    parent = QWidget()
+    parent.setProperty("mutauiResolvedTheme", theme)
+    dialog = PerformanceTuningDialog({}, parent=parent)
+
+    sources = next(label for label in dialog.findChildren(QLabel) if label.openExternalLinks())
+    assert f"color:{theme_color(BLUE, theme)};" in sources.text()
 
 
 def test_performance_assistant_returns_optional_local_suggestions(qapp, tmp_path):
