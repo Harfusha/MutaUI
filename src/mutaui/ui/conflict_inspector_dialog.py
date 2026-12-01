@@ -52,7 +52,10 @@ from mutaui.services.conflict_recommendations import (
     recommend_conflict_choice,
     save_recommendation_policy,
 )
-from mutaui.services.conflict_resolver import MANUAL_RESOLUTION_ENABLED
+from mutaui.services.conflict_resolver import (
+    MANUAL_RESOLUTION_DISABLED_REASON,
+    MANUAL_RESOLUTION_ENABLED,
+)
 from mutaui.services.diff_integration import (
     DiffIntegrationError,
     copy_local_conflict_for_diff,
@@ -269,6 +272,8 @@ class ConflictInspectorDialog(QDialog):
         )
         self.resolve_selected.setToolTip(
             _text("Review the winning copy and backups before applying any changes.")
+            if MANUAL_RESOLUTION_ENABLED
+            else _text(MANUAL_RESOLUTION_DISABLED_REASON)
         )
         self.open_remote_copy.setToolTip(_text("Open the temporary read-only SSH preview."))
         close = button("Close")
@@ -450,6 +455,8 @@ class ConflictInspectorDialog(QDialog):
             ),
             _text("Snapshot: {timestamp}").format(timestamp=session.measured_at.isoformat()),
         )
+        if not MANUAL_RESOLUTION_ENABLED:
+            details += ("", _text(MANUAL_RESOLUTION_DISABLED_REASON))
         recommendation = recommend_conflict_choice(
             record, self._recommendation_policy, enabled=RECOMMENDATIONS_ENABLED
         )

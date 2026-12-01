@@ -24,6 +24,126 @@ from mutaui.adapters.mutagen_client import (
     read_registration,
 )
 from mutaui.services.action_planner import ActionPlanningError
+from mutaui.services.session_provenance import SessionProvenanceStore
+
+
+@pytest.mark.parametrize(
+    "endpoint", ["tcp4:localhost:80", "tcp6:[::1]:80", r"npipe:\\.\pipe\audit"]
+)
+def test_forward_endpoint_protocols_are_local_not_ssh(endpoint):
+    identity = mutagen_client._endpoint_identity(endpoint, "forward", native=False)
+    assert identity is not None
+    assert identity[0] == "local"
+    assert mutagen_client._endpoint_matches(
+        {"protocol": 0, "endpoint": endpoint}, endpoint, "forward"
+    )
+
+
+def test_local_endpoint_identity_normalizes_relative_unix_and_home_paths(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    relative = mutagen_client._endpoint_identity("unix:socket.sock", "forward", native=False)
+    absolute = mutagen_client._endpoint_identity(
+        f"unix:{os.path.abspath('socket.sock')}", "forward", native=False
+    )
+    assert relative == absolute
+    assert mutagen_client._endpoint_identity("~/beta", "sync", native=False) == (
+        "local",
+        mutagen_client._normalized_local_path(str(tmp_path / "beta")),
+    )
+
+
+def test_docker_endpoint_parser_keeps_at_sign_in_path_and_normalizes_windows_drive():
+    path_endpoint = "docker://container/beta@two"
+    windows_endpoint = r"docker://container/C:\beta"
+    assert mutagen_client._endpoint_identity(path_endpoint, "sync", native=False) == (
+        "docker",
+        "container",
+        "",
+        "/beta@two",
+    )
+    assert mutagen_client._endpoint_matches(
+        {"protocol": 11, "host": "container", "user": "", "path": "/beta@two"},
+        path_endpoint,
+        "sync",
+    )
+    assert mutagen_client._endpoint_identity(windows_endpoint, "sync", native=False) == (
+        "docker",
+        "container",
+        "",
+        r"C:\beta",
+    )
+    assert mutagen_client._endpoint_matches(
+        {"protocol": 11, "host": "container", "user": "", "path": r"C:\beta"},
+        windows_endpoint,
+        "sync",
+    )
+
+
+@pytest.mark.parametrize(
+    ("kind", "requested", "native"),
+    [
+        ("forward", "tcp4:localhost:80", {"protocol": 0, "endpoint": "tcp4:localhost:80"}),
+        ("forward", "tcp6:[::1]:80", {"protocol": 0, "endpoint": "tcp6:[::1]:80"}),
+        ("forward", r"npipe:\\.\pipe\audit", {"protocol": 0, "endpoint": r"npipe:\\.\pipe\audit"}),
+        (
+            "sync",
+            "docker://container/beta@two",
+            {"protocol": 11, "host": "container", "path": "/beta@two"},
+        ),
+        (
+            "sync",
+            r"docker://container/C:\beta",
+            {"protocol": 11, "host": "container", "path": r"C:\beta"},
+        ),
+        ("forward", "unix:socket.sock", None),
+        ("sync", "~/beta", None),
+    ],
+)
+def test_create_verifies_reported_endpoint_and_records_provenance(
+    tmp_path, monkeypatch, kind, requested, native
+):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    if requested == "unix:socket.sock":
+        native = {"protocol": 0, "endpoint": f"unix:{os.path.abspath('socket.sock')}"}
+    elif requested == "~/beta":
+        native = {"protocol": 0, "path": str(tmp_path / "beta")}
+
+    class CreateClient(MutagenClient):
+        def __init__(self):
+            super().__init__("")
+            self.batches = iter(([], [created]))
+            self.commands = []
+
+        def list_sessions(self, _kind):
+            return next(self.batches)
+
+        def command(self, arguments, *, timeout):
+            self.commands.append((arguments, timeout))
+            return "created"
+
+    other = "tcp:localhost:81" if kind == "forward" else str(tmp_path / "other")
+    other_native = (
+        {"protocol": 0, "endpoint": other} if kind == "forward" else {"protocol": 0, "path": other}
+    )
+    first, second = ("source", "destination") if kind == "forward" else ("alpha", "beta")
+    created = {"identifier": f"{kind}-new-exact", first: native, second: other_native}
+    client = CreateClient()
+    options = [requested, other]
+    plan = client.prepare_create_plan(kind, options)
+    plan = client.consent_action_plan(plan, consent=True)
+
+    assert (
+        client.execute(kind, "create", options=options, operator_consent=True, action_plan=plan)
+        == "created"
+    )
+    assert client.commands == [([kind, "create", *options], 120)]
+    assert client.action_planner.audit[-1].decision == "finished"
+    assert client.last_created_session == (kind, created["identifier"], (kind, "create", *options))
+    store = SessionProvenanceStore(tmp_path / "provenance.json")
+    store.record(created["identifier"], client.last_created_session[2])
+    assert store.get(created["identifier"]).create_arguments == (kind, "create", *options)
 
 
 def test_json_export_model():
@@ -419,6 +539,21 @@ def test_preflight_ignores_nested_live_telemetry_but_tracks_endpoint_configurati
     fingerprint = MutagenClient.session_preflight_fingerprint([original])
     assert MutagenClient.session_preflight_fingerprint([active]) == fingerprint
     assert MutagenClient.session_preflight_fingerprint([changed]) != fingerprint
+
+
+def test_preflight_ignores_staging_progress():
+    original = {
+        "identifier": "sync_abc",
+        "status": "staging-beta",
+        "stagingProgress": {"receivedSize": 10, "totalReceivedSize": 20},
+    }
+    active = {
+        **original,
+        "stagingProgress": {"receivedSize": 15, "totalReceivedSize": 25},
+    }
+    assert MutagenClient.session_preflight_fingerprint([active]) == (
+        MutagenClient.session_preflight_fingerprint([original])
+    )
 
 
 def test_preflight_ignores_sync_and_forward_traffic_counters():

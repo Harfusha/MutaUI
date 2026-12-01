@@ -24,15 +24,11 @@ acting on a conflict.
 - **Compare with local copy…** is available after inspecting a remote copy when
   the other endpoint is local. It launches a selected diff executable with two
   temporary copies. See [copy comparison](conflict-diff.md).
-- **Resolve selected conflict…** is available on Windows through the
-  [manual resolution](manual-conflict-resolution.md) flow. It supports one
-  regular file on each side of a non-project local/local sync, with fresh native
-  evidence, backups, and exact-session confirmation. It is unavailable on Linux
-  and macOS; remote files and directory conflicts cannot be resolved here.
+- Selected conflict details explain why [manual file writes are disabled](manual-conflict-resolution.md)
+  on every platform.
 - **Manage advice rules…** configures optional exact-path
   [recommendations](conflict-recommendations.md). Advice never applies a choice
   automatically.
 
-Remote inspection, comparison, and manual resolution are separate actions with
-different scopes. Fetching or comparing a remote copy does not enable writing it
-back to the endpoint.
+Remote inspection and comparison are read-only. Work on a separate copy before
+deciding which changes to apply to an endpoint.

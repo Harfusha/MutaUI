@@ -52,8 +52,10 @@ def check_alerts(
                 message = f"Session {title} was paused"
             elif previous == "paused":
                 message = f"Session {title} resumed"
-            elif previous == "error" and state in ("active", "busy"):
-                message = f"Session {title} recovered ({state})"
+            elif previous == "error" and state == "active":
+                message = f"Session {title} recovered"
+            elif previous == "error" and state == "busy":
+                message = f"Session {title} recovery in progress"
             elif previous == "error":
                 message = f"Session {title} status changed; verify it is healthy"
             else:
@@ -83,7 +85,9 @@ def check_alerts(
                 paused_keys.add(key)
             elif state == "active" and session_notifications:
                 healthy_keys.add(key)
-            elif state == "busy" and session_notifications:
+            elif (
+                state == "busy" or sess.get("status") == "disconnected"
+            ) and session_notifications:
                 pending_keys.add(key)
 
     explicit_terminated: set[tuple[str, str]] = getattr(window, "_terminated_session_keys", set())

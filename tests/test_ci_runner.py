@@ -8,7 +8,6 @@ from pathlib import Path
 
 import pytest
 
-from scripts.ci import validate_junit
 from scripts.ci.install_actionlint import (
     ACTIONLINT_SHA256,
     ACTIONLINT_VERSION,
@@ -147,17 +146,18 @@ def test_validate_junit_accepts_only_exact_platform_skip_set(tmp_path: Path) -> 
         parse_and_validate_junit(xml_file, expected_skipped=platform_skips("windows"))
 
 
-def test_windows_platform_skip_set_tracks_optional_mutagen(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_windows_platform_skip_set_respects_manual_write_gate(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     test = (
         "tests/test_mutagen_integration.py::"
         "test_real_native_conflict_resolution_flushes_and_verifies_exact_session"
     )
     monkeypatch.delenv("MUTAGEN_BINARY", raising=False)
-    monkeypatch.setattr(validate_junit.shutil, "which", lambda _name: None)
     assert test in platform_skips("windows")
 
     monkeypatch.setenv("MUTAGEN_BINARY", "mutagen.exe")
-    assert test not in platform_skips("windows")
+    assert test in platform_skips("windows")
 
 
 def test_validate_junit_fails_on_zero_tests(tmp_path: Path) -> None:

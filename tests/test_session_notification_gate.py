@@ -61,6 +61,18 @@ def test_recovery_survives_a_scanning_transition():
     assert event.session_keys == (key,)
 
 
+def test_recovery_survives_disconnected_state_while_session_is_present():
+    gate = SessionNotificationGate(debounce_seconds=0)
+    key = ("sync", "one")
+
+    assert gate.update({key: "One"}, now=1)[0].kind == "issue"
+    assert gate.update({}, now=2, healthy_keys=set(), pending_keys={key}) == ()
+    (event,) = gate.update({}, now=3, healthy_keys={key})
+
+    assert event.kind == "recovery"
+    assert event.session_keys == (key,)
+
+
 def test_notification_throttle_is_per_session_and_retries_after_interval():
     gate = SessionNotificationGate(debounce_seconds=10, throttle_seconds=60)
     errors = {("sync", "one"): "One"}

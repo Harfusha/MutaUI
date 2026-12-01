@@ -161,7 +161,7 @@ def generate_report(
     mutagen_ver = get_mutagen_version()
     clean = git_info["dirty"] == "false"
     in_ci = os.environ.get("GITHUB_ACTIONS") == "true"
-    expected_sha = os.environ.get("GITHUB_SHA")
+    expected_sha = os.environ.get("MUTAUI_EXPECTED_SOURCE_SHA") or os.environ.get("GITHUB_SHA")
     matches_ci_commit = bool(expected_sha and expected_sha == git_info["commit"])
     expected_skips = platform_skips(sys.platform)
     skip_policy_error = ""

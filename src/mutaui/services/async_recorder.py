@@ -16,8 +16,6 @@ from typing import Any
 
 from mutaui.services.monitoring import METRIC_COLUMNS, REMOTE_COLUMNS, HistoryStore, Sample
 
-CLEAR_EVENTS_WAIT_SECONDS = 5.0
-
 
 class AsyncRecorder:
     """A single-writer, bounded, ordered, best-effort metrics/event recorder.
@@ -143,11 +141,12 @@ class AsyncRecorder:
 
     def clear_events(self) -> bool | None:
         result: dict[str, Any] = {"done": threading.Event(), "succeeded": False}
-        if not self._submit("clear_events", result):
-            return False
-        if result["done"].wait(CLEAR_EVENTS_WAIT_SECONDS):
-            return bool(result["succeeded"])
+        if self._pending_clear_result is not None:
+            return None
         self._pending_clear_result = result
+        if not self._submit("clear_events", result):
+            self._pending_clear_result = None
+            return False
         return None
 
     def take_completed_clear_result(self) -> bool | None:

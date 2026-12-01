@@ -21,7 +21,7 @@ This is a map of current source ownership and regression coverage, not a report 
 | Ignore rules | `services/ignore_presets.py`, `ui/ignore_rules.py` | `tests/test_ignore_presets.py`, `tests/test_ignore_rules_dialog.py` | [Ignore patterns](advanced/ignore-patterns.md) |
 | Doctor and time-based health | `services/session_doctor.py`, `services/session_health_observer.py`, `services/health_tracker.py` | `tests/test_session_doctor.py`, `tests/test_session_health_observer.py`, `tests/test_health_tracker.py` | [Doctor](session-doctor.md), [health](session-health.md) |
 | Conflict inspection and comparison | `services/conflict_inspector.py`, `services/remote_inspector.py`, `services/diff_integration.py`, `ui/conflict_inspector_dialog.py` | `tests/test_conflict_inspector.py`, `tests/test_remote_inspector.py`, `tests/test_diff_integration.py` | [Inspection](conflict-inspector.md), [comparison](conflict-diff.md) |
-| Manual resolution and advice | `services/conflict_resolver.py`, `services/conflict_recommendations.py` | `tests/test_conflict_resolver.py`, `tests/test_manual_conflict_resolution_ui.py`, `tests/test_conflict_recommendations.py` | [Windows local resolution](manual-conflict-resolution.md), [recommendations](conflict-recommendations.md) |
+| Manual resolution prototype and advice | `services/conflict_resolver.py`, `services/conflict_recommendations.py` | `tests/test_conflict_resolver.py`, `tests/test_manual_conflict_resolution_ui.py`, `tests/test_conflict_recommendations.py` | [Resolver safety gate](manual-conflict-resolution.md), [recommendations](conflict-recommendations.md) |
 | Monitoring and support export | `services/monitoring.py`, `services/async_recorder.py`, `services/insights.py`, `ui/support_bundle_dialog.py` | `tests/test_monitoring.py`, `tests/test_async_recorder.py`, `tests/test_insights.py` | [Diagnostics](troubleshooting/debugging.md), [privacy](privacy.md) |
 | Notifications, tray, power events | `services/quiet_hours.py`, `services/session_notification_gate.py`, `services/power_events.py`, `ui/tray_status.py` | `tests/test_quiet_hours.py`, `tests/test_session_notification_gate.py`, `tests/test_power_events.py` | [Health](session-health.md) |
 | Instance, path, and OS launch routes | `services/command_line.py`, `services/instance_lifecycle.py`, `services/path_lookup.py`, `services/linux_file_manager_integration.py` | `tests/test_command_line.py`, `tests/test_instance_lifecycle.py`, `tests/test_linux_file_manager_integration.py` | [Launch routes](single-instance-cli.md) |
@@ -34,7 +34,7 @@ Implementation paths beginning with `ui/`, `services/`, `adapters/`, `domain/`, 
 ## Limits that affect implementation work
 
 - The presence of a test file is not proof it ran. Use the evidence associated with the candidate commit.
-- Manual local file resolution is enabled on Windows only; remote writes and automatic conflict-rule execution are not exposed.
+- Manual conflict writes are disabled on all platforms. Remote inspection and conflict recommendations are read-only.
 - Standalone replacement needs reproducible creation provenance and supported configuration. Unknown or project-owned state can make replacement ineligible.
 - Auto-safe health behavior is limited to read-only checks; it does not silently reset or recreate sessions.
 - Packaged self-tests exercise demo UI and hook-consent behavior with a non-executing test executor. Real CLI/SSH acceptance is separate.

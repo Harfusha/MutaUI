@@ -426,15 +426,16 @@ def test_m06_registration_text_platform_hints():
     reg_en_win, hint_win = format_registration_status("registered", platform_name="win32")
     assert "HKCU" in hint_win
 
-    reg_en_mac, hint_mac = format_registration_status("unsupported", platform_name="darwin")
+    reg_en_mac, hint_mac = format_registration_status("registered", platform_name="darwin")
     assert "launchd" in hint_mac
-    assert "launchd" in reg_en_mac.en
+    assert "Mutagen daemon: registered" in reg_en_mac.en
+    assert "separate from MutaUI" in reg_en_mac.en
     assert "macOS" in reg_en_mac.cs
 
     reg_en_lin, hint_lin = format_registration_status("unsupported", platform_name="linux")
     assert "systemd" in hint_lin or "XDG" in hint_lin
-    assert "systemd" in reg_en_lin.en
-    assert "Linuxu" in reg_en_lin.cs
+    assert "unsupported by upstream CLI" in reg_en_lin.en
+    assert "MutaUI login startup is separate" in reg_en_lin.en
 
 
 # ---------------------------------------------------------------------------

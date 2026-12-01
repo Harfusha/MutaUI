@@ -26,7 +26,7 @@ def enable_platform_independent_resolver_unit_tests(monkeypatch, request):
 
 
 def test_manual_resolution_gate_matches_safe_platform_support():
-    assert conflict_resolver.MANUAL_RESOLUTION_ENABLED is (os.name == "nt")
+    assert conflict_resolver.MANUAL_RESOLUTION_ENABLED is False
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows POSIX rename semantics")
@@ -74,6 +74,57 @@ def test_windows_posix_replace_keeps_existing_target_handles_valid(tmp_path):
         close_handle(target_handle)
         close_handle(temporary_handle)
     assert target.read_bytes() == b"replacement"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows POSIX rename race")
+def test_windows_prototype_overwrites_competing_posix_rename(monkeypatch, tmp_path):
+    import ctypes
+    from ctypes import wintypes
+
+    parent = tmp_path / "sync"
+    parent.mkdir()
+    target = parent / "file.txt"
+    competing = parent / "competing.txt"
+    target.write_bytes(b"before")
+    competing.write_bytes(b"concurrent edit")
+    chain = conflict_resolver._windows_directory_identities(parent)
+    original_rename = conflict_resolver._windows_rename_file
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateFileW.argtypes = [
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.LPVOID,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.HANDLE,
+    ]
+    kernel32.CreateFileW.restype = wintypes.HANDLE
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel32.CloseHandle.restype = wintypes.BOOL
+    observed = []
+
+    def competing_rename(set_info, handle, destination):
+        rival = kernel32.CreateFileW(str(competing), 0x10000, 0x1, None, 3, 0x200000, None)
+        assert rival != ctypes.c_void_p(-1).value
+        try:
+            original_rename(set_info, rival, destination)
+        finally:
+            kernel32.CloseHandle(rival)
+        observed.append(destination.read_bytes())
+        original_rename(set_info, handle, destination)
+
+    monkeypatch.setattr(conflict_resolver, "_windows_rename_file", competing_rename)
+    conflict_resolver._atomic_replace(
+        target,
+        b"resolver overwrite",
+        mode=0o600,
+        expected_existing_sha256=hashlib.sha256(b"before").hexdigest(),
+        expected_parent_identity=chain[-1],
+        expected_parent_chain=chain,
+    )
+    assert observed == [b"concurrent edit"]
+    assert target.read_bytes() == b"resolver overwrite"
 
 
 def _case(tmp_path):

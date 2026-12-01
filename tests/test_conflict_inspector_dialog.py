@@ -109,13 +109,21 @@ def test_manual_resolution_button_passes_exact_selection_when_platform_gate_is_e
     assert dialog.result() == QDialog.DialogCode.Accepted
 
 
-def test_manual_resolution_button_is_gated_off_on_windows(tmp_path, monkeypatch):
+def test_manual_resolution_button_explains_safety_gate(tmp_path, monkeypatch):
     _app()
     monkeypatch.setattr(dialog_module, "MANUAL_RESOLUTION_ENABLED", False)
-    dialog = ConflictInspectorDialog((_snapshot(tmp_path),))
+    selected = []
+    dialog = ConflictInspectorDialog(
+        (_snapshot(tmp_path),), on_manual_resolution=lambda record: selected.append(record) or True
+    )
 
     assert dialog.resolve_selected.isHidden()
     assert not dialog.resolve_selected.isEnabled()
+    dialog._show_details()
+    assert "Manual file writes are disabled" in dialog.details.toPlainText()
+    assert "inspected file" in dialog.details.toPlainText()
+    dialog._resolve_selected()
+    assert selected == []
 
 
 def test_local_conflict_open_requires_contained_existing_path(tmp_path, monkeypatch):

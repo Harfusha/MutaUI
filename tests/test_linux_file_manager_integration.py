@@ -234,19 +234,17 @@ def test_legacy_manifest_requires_explicit_migration(integration_module, tmp_pat
         integration_module, executable, data_home
     )
 
-    with pytest.raises(integration_module.IntegrationError, match="explicit migration"):
+    assert (
         integration_module.install_linux_file_manager_integration(
             executable, data_home=data_home, platform_name="linux"
         )
-    with pytest.raises(integration_module.IntegrationError, match="explicit migration"):
-        integration_module.remove_linux_file_manager_integration(
-            data_home=data_home, platform_name="linux"
-        )
+        == "already_installed"
+    )
     assert (
         integration_module.migrate_linux_file_manager_integration(
             executable, data_home=data_home, platform_name="linux"
         )
-        == "migrated"
+        == "already_current"
     )
     assert (
         integration_module.migrate_linux_file_manager_integration(
@@ -307,10 +305,52 @@ def test_explicit_migration_requires_existing_executable_and_matching_owner(
         )
     other = tmp_path / "other.AppImage"
     other.write_bytes(b"other")
-    with pytest.raises(integration_module.IntegrationError, match="recorded in the old manifest"):
+    assert (
         integration_module.migrate_linux_file_manager_integration(
             other, data_home=data_home, platform_name="linux"
         )
+        == "migrated"
+    )
+
+
+def test_migration_refuses_user_modified_owned_hook_before_writing(integration_module, tmp_path):
+    old = tmp_path / "MutaUI-9.5.AppImage"
+    old.write_bytes(b"old app")
+    current = tmp_path / "MutaUI-9.6.AppImage"
+    current.write_bytes(b"new app")
+    data_home = tmp_path / "xdg-data"
+    _write_version_three_integration(integration_module, old, data_home)
+    hook = data_home / integration_module._NAUTILUS_RELATIVE
+    hook.write_text("user customization", encoding="utf-8")
+    manifest_path = data_home / integration_module._MANIFEST_RELATIVE
+    manifest_before = manifest_path.read_bytes()
+
+    with pytest.raises(integration_module.IntegrationError, match="modified or removed"):
+        integration_module.migrate_linux_file_manager_integration(
+            current, data_home=data_home, platform_name="linux"
+        )
+
+    assert hook.read_text(encoding="utf-8") == "user customization"
+    assert manifest_path.read_bytes() == manifest_before
+
+
+def test_install_migrates_integration_after_versioned_appimage_move(integration_module, tmp_path):
+    old = tmp_path / "MutaUI-9.5.AppImage"
+    old.write_bytes(b"old app")
+    current = tmp_path / "MutaUI-9.6.AppImage"
+    current.write_bytes(b"new app")
+    data_home = tmp_path / "xdg-data"
+    _write_version_three_integration(integration_module, old, data_home)
+    old.unlink()
+
+    assert (
+        integration_module.install_linux_file_manager_integration(
+            current, data_home=data_home, platform_name="linux"
+        )
+        == "already_installed"
+    )
+    manifest = json.loads((data_home / integration_module._MANIFEST_RELATIVE).read_text())
+    assert manifest["executable"] == str(current)
 
 
 def test_version_three_upgrade_rolls_back_changed_hooks_on_manifest_failure(
@@ -519,6 +559,22 @@ def test_uninstall_refuses_modified_hook_and_preserves_all_files(integration_mod
 
     assert nautilus.read_text(encoding="utf-8") == "user edit"
     assert (data_home / "kio" / "servicemenus" / "mutaui-open-folder.desktop").is_file()
+
+
+def test_remove_verified_legacy_integration_without_old_executable(integration_module, tmp_path):
+    old = tmp_path / "MutaUI-9.5.AppImage"
+    old.write_bytes(b"old app")
+    data_home = tmp_path / "xdg-data"
+    _write_legacy_integration(integration_module, old, data_home)
+    old.unlink()
+
+    assert (
+        integration_module.remove_linux_file_manager_integration(
+            data_home=data_home, platform_name="linux"
+        )
+        == "removed"
+    )
+    assert not (data_home / integration_module._MANIFEST_RELATIVE).exists()
 
 
 def test_linux_hooks_reject_non_linux_installation(integration_module, tmp_path):

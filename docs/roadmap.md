@@ -17,7 +17,7 @@ These are validation scopes, not evidence that the corresponding implementation 
 
 ## Current product boundaries
 
-Manual conflict writes remain limited to supported local/local Windows cases. Remote inspection stays read-only. Conflict recommendations are advisory; automatic mutation is not enabled by a recommendation. Linux daemon registration is managed outside MutaUI; no Finder/Services integration is shipped. See [capabilities](capability-matrix.md) before planning new support.
+Manual conflict writes remain disabled on all platforms until concurrent replacement is proven safe. Remote inspection stays read-only and conflict recommendations are advisory. Linux daemon registration is managed outside MutaUI, and no Finder/Services integration is shipped. See [capabilities](capability-matrix.md) before planning new support.
 
 Distribution is unsigned; signing and notarization are not current release prerequisites. Release checks and package formats are defined by the current workflow and [release guide](developer/build-and-release.md). Creating documentation or a PR does not request a new release.
 

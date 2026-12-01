@@ -231,7 +231,9 @@ def test_clear_events_returns_its_database_commit_result(tmp_path):
     )
     store.close()
     recorder = AsyncRecorder(path, flush_seconds=0.01)
-    assert not recorder.clear_events()
+    assert recorder.clear_events() is None
+    assert recorder.wait_idle(timeout=2)
+    assert recorder.take_completed_clear_result() is False
     assert recorder.failed_events == 0
     assert recorder.close()
     store = HistoryStore(path)
@@ -246,8 +248,6 @@ def test_clear_events_reports_pending_then_exposes_committed_result(tmp_path, mo
     assert recorder.wait_idle()
     blocker = sqlite3.connect(path, timeout=1)
     blocker.execute("BEGIN EXCLUSIVE")
-    monkeypatch.setattr(async_recorder, "CLEAR_EVENTS_WAIT_SECONDS", 0.05)
-
     assert recorder.clear_events() is None
     blocker.rollback()
     blocker.close()

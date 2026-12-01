@@ -114,6 +114,7 @@ _SYNC_SESSION_METADATA = frozenset(
         "totalFileSize",
         "conflicts",
         "excludedConflicts",
+        "stagingProgress",
     }
 )
 _ENDPOINT_METADATA = frozenset(
@@ -134,6 +135,7 @@ _ENDPOINT_METADATA = frozenset(
         "transitionProblems",
         "problems",
         "lastError",
+        "stagingProgress",
     }
 )
 _SYNC_TOP_LEVEL_FIELDS = frozenset(

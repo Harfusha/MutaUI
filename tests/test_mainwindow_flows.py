@@ -4723,6 +4723,82 @@ def test_single_mutation_passes_confirmed_snapshot_to_planned_client(window, mon
     assert window.pending_action is False
 
 
+@pytest.mark.parametrize(
+    ("kind", "requested", "native"),
+    [
+        ("forward", "tcp4:localhost:80", {"protocol": 0, "endpoint": "tcp4:localhost:80"}),
+        ("forward", "tcp6:[::1]:80", {"protocol": 0, "endpoint": "tcp6:[::1]:80"}),
+        ("forward", r"npipe:\\.\pipe\audit", {"protocol": 0, "endpoint": r"npipe:\\.\pipe\audit"}),
+        (
+            "sync",
+            "docker://container/beta@two",
+            {"protocol": 11, "host": "container", "path": "/beta@two"},
+        ),
+        (
+            "sync",
+            r"docker://container/C:\beta",
+            {"protocol": 11, "host": "container", "path": r"C:\beta"},
+        ),
+        ("forward", "unix:socket.sock", None),
+        ("sync", "~/beta", None),
+    ],
+)
+def test_create_controller_verifies_endpoint_and_saves_provenance(
+    window, tmp_path, monkeypatch, kind, requested, native
+):
+    from mutaui.adapters.mutagen_client import MutagenClient
+    from mutaui.services.session_provenance import SessionProvenanceStore
+
+    window.demo = False
+    window.pending_action = False
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    if requested == "unix:socket.sock":
+        native = {"protocol": 0, "endpoint": f"unix:{os.path.abspath('socket.sock')}"}
+    elif requested == "~/beta":
+        native = {"protocol": 0, "path": str(tmp_path / "beta")}
+    other = "tcp:localhost:81" if kind == "forward" else str(tmp_path / "other")
+    other_native = (
+        {"protocol": 0, "endpoint": other} if kind == "forward" else {"protocol": 0, "path": other}
+    )
+    first, second = ("source", "destination") if kind == "forward" else ("alpha", "beta")
+    identifier = f"{kind}-created-exact"
+    created = {"identifier": identifier, first: native, second: other_native}
+    commands = []
+
+    class BoundaryClient(MutagenClient):
+        def __init__(self, _binary, *, action_planner=None):
+            super().__init__("", action_planner=action_planner)
+            self.batches = iter(([], [created]))
+
+        def list_sessions(self, _kind):
+            return next(self.batches)
+
+        def command(self, arguments, *, timeout):
+            commands.append((arguments, timeout))
+            return "created"
+
+    monkeypatch.setattr(command_controller_module, "MutagenClient", BoundaryClient)
+    monkeypatch.setattr(QMessageBox, "question", lambda *_args: QMessageBox.StandardButton.Yes)
+    monkeypatch.setattr(_app_QTimer, "singleShot", lambda *_args: None)
+    monkeypatch.setattr(window, "report_error", lambda message: pytest.fail(message))
+    monkeypatch.setattr(
+        window,
+        "submit",
+        lambda work, success, _error, done: (success(work()), done()),
+    )
+    window.session_provenance = SessionProvenanceStore(tmp_path / "provenance.json")
+    options = [requested, other]
+
+    window.run_command(kind, "create", options=options)
+
+    assert commands == [([kind, "create", *options], 120)]
+    saved = window.session_provenance.get(identifier)
+    assert saved is not None
+    assert saved.create_arguments == (kind, "create", *options)
+    assert not window.pending_action
+
+
 def test_create_action_uses_action_plan_and_explicit_preview(window, monkeypatch):
     from types import SimpleNamespace
 
@@ -8370,6 +8446,98 @@ def test_pick_server_row_selects_only_an_existing_exact_group(
     app_module.MainWindow.pick_server_row(fake_window, 0, 0)
 
     assert selected == expected_selection
+
+
+@pytest.mark.parametrize("reject_replacement", [False, True])
+def test_forward_controller_real_planner_and_backend_verify_or_restore(
+    tmp_path, monkeypatch, reject_replacement
+):
+    from mutaui.adapters.mutagen_client import MutagenClient
+    from mutaui.services.session_provenance import SessionProvenanceStore
+
+    identifier = "forward-original"
+    targets = {"source": "tcp:localhost:8080", "destination": "tcp:localhost:80"}
+    endpoints = {side: {"endpoint": value} for side, value in targets.items()}
+    original = {"identifier": identifier, "socket": {"permissionMode": "0600"}, **endpoints}
+    rows = {identifier: original}
+    resumed = []
+    commands = []
+    help_text = (
+        "--socket-permission-mode-source --socket-permission-mode-destination "
+        "--no-global-configuration --paused"
+    )
+
+    class BoundaryClient(MutagenClient):
+        def __init__(self, _binary="", *, action_planner=None):
+            super().__init__("", action_planner=action_planner)
+
+        def list_sessions(self, _kind):
+            return list(rows.values())
+
+        def command(self, arguments, *, timeout, readonly=False):
+            if arguments[-1] == "--help":
+                return help_text
+            commands.append(tuple(arguments))
+            if arguments[1] == "terminate":
+                del rows[arguments[2]]
+                return "terminated"
+            is_replacement = "--socket-permission-mode-source=0660" in arguments
+            new_id = "forward-new" if is_replacement else "forward-restored"
+            row = {"identifier": new_id}
+            for side, endpoint in endpoints.items():
+                prefix = f"--socket-permission-mode-{side}="
+                mode = next(arg.removeprefix(prefix) for arg in arguments if arg.startswith(prefix))
+                if is_replacement and reject_replacement and side == "source":
+                    mode = "0644"
+                row[side] = {**endpoint, "socket": {"permissionMode": mode}}
+            rows[new_id] = row
+            return "created"
+
+        def execute_many(self, _kind, _action, identifiers, *, operator_consent):
+            assert operator_consent
+            resumed.extend(identifiers)
+
+    client = BoundaryClient()
+    store = SessionProvenanceStore(tmp_path / "provenance.json")
+    store.record(identifier, ("forward", "create", *targets.values()))
+    logs = []
+    window = SimpleNamespace(
+        demo=False,
+        pending_action=False,
+        snapshot=SimpleNamespace(
+            sessions_stale=False, forward_observed_at=datetime.now(_app_UTC), forward=[original]
+        ),
+        client=client,
+        session_provenance=store,
+        conf={
+            "session_prefs": {
+                identifier: {
+                    "forward_configuration_proposal": {"source.socket.permissionMode": "0660"}
+                }
+            }
+        },
+        favorites={"sync": set(), "forward": set()},
+        add_log=logs.append,
+        report_error=lambda message: pytest.fail(message),
+        refresh=lambda **_kwargs: None,
+    )
+    window.submit = lambda work, success, _error, done: (success(work()), done())
+    monkeypatch.setattr(session_actions_controller_module, "MutagenClient", BoundaryClient)
+    monkeypatch.setattr(
+        session_actions_controller_module, "settings_path", lambda: tmp_path / "settings.json"
+    )
+    monkeypatch.setattr(session_actions_controller_module, "write_settings", lambda _data: None)
+    monkeypatch.setattr(
+        _app_QMessageBox, "question", lambda *_args: _app_QMessageBox.StandardButton.Yes
+    )
+
+    app_module.MainWindow.review_forward_replacement(window, identifier)
+
+    expected = "forward-restored" if reject_replacement else "forward-new"
+    assert list(rows) == resumed == [expected]
+    assert not window.pending_action
+    assert (store.get("forward-new") is None) is reject_replacement
+    assert len(commands) == (4 if reject_replacement else 2)
 
 
 @pytest.mark.parametrize(

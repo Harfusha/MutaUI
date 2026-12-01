@@ -270,7 +270,13 @@ def install_linux_file_manager_integration(
     manifest_path = _safe_path(root, _MANIFEST_RELATIVE)
 
     if manifest_path.exists():
-        manifest = _load_manifest(manifest_path)
+        manifest = _load_manifest(manifest_path, allow_legacy=True)
+        if manifest["version"] != _MANIFEST_VERSION:
+            _verify_owned_files(root, manifest)
+            migrate_linux_file_manager_integration(
+                binary, data_home=root, platform_name=platform_name
+            )
+            manifest = _load_manifest(manifest_path)
         _verify_owned_files(root, manifest)
         old_exe_str = str(manifest.get("executable", ""))
         if old_exe_str != str(binary):
@@ -352,7 +358,7 @@ def remove_linux_file_manager_integration(
             )
         return "not_installed"
 
-    manifest = _load_manifest(manifest_path)
+    manifest = _load_manifest(manifest_path, allow_legacy=True)
     verified = _verify_owned_files(root, manifest)
     for path, _ in verified:
         path.unlink()
@@ -379,8 +385,7 @@ def migrate_linux_file_manager_integration(
     manifest = _load_manifest(manifest_path, allow_legacy=True)
     if manifest["version"] == _MANIFEST_VERSION:
         return "already_current"
-    if manifest.get("executable") != str(binary):
-        raise IntegrationError("Migration requires the executable recorded in the old manifest.")
+    _verify_owned_files(root, manifest)
 
     contents = _hook_contents(binary)
     files = manifest["files"]

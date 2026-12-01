@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import time
+from collections import deque
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -125,10 +126,13 @@ def test_purge_keeps_history_visible_until_pending_delete_finishes(monkeypatch):
         last_error="",
     )
     view = SimpleNamespace(
-        clear_count=0, clear=lambda: setattr(view, "clear_count", view.clear_count + 1)
+        clear_count=0,
+        text="persisted row",
+        clear=lambda: setattr(view, "clear_count", view.clear_count + 1),
+        setPlainText=lambda value: setattr(view, "text", value),
     )
     host = SimpleNamespace(
-        logs=["persisted row"],
+        logs=deque(["persisted row"]),
         log_view=view,
         log_count_label=SimpleNamespace(
             text="1 entry", setText=lambda value: setattr(host.log_count_label, "text", value)
@@ -136,23 +140,32 @@ def test_purge_keeps_history_visible_until_pending_delete_finishes(monkeypatch):
         recorder=recorder,
         add_log=lambda message: host.logs.append(str(message)),
     )
+    host.add_log = lambda message: (
+        host.logs.append(str(message)),
+        host.log_count_label.setText(f"{len(host.logs)} entries"),
+    )
     host._finish_pending_history_purge = lambda: LoggingMixin._finish_pending_history_purge(host)
 
     LoggingMixin.purge_database_history(host)
-    assert host.logs == ["persisted row"]
+    assert list(host.logs) == ["persisted row"]
     assert view.clear_count == 0
     assert len(callbacks) == 1
 
+    host.logs.append("ERROR: new incident after purge request")
     LoggingMixin.purge_database_history(host)
     assert len(callbacks) == 1
     callbacks.pop()()
-    assert host.logs == ["persisted row"]
+    assert list(host.logs) == ["persisted row", "ERROR: new incident after purge request"]
     assert view.clear_count == 0
     assert len(callbacks) == 1
     callbacks.pop()()
-    assert host.logs == ["Database event history permanently purged"]
-    assert view.clear_count == 1
-    assert host.log_count_label.text == "0 entries"
+    assert list(host.logs) == [
+        "ERROR: new incident after purge request",
+        "Database event history permanently purged",
+    ]
+    assert view.clear_count == 0
+    assert "ERROR: new incident after purge request" in view.text
+    assert host.log_count_label.text == "2 entries"
 
 
 def test_failed_pending_purge_keeps_cached_history(monkeypatch):
@@ -183,6 +196,42 @@ def test_failed_pending_purge_keeps_cached_history(monkeypatch):
     callbacks.pop()()
     assert host.logs == ["persisted row"]
     assert errors
+
+
+def test_pending_purge_keeps_evicted_entries_alive_until_completion(monkeypatch):
+    import gc
+    import weakref
+
+    from PySide6.QtWidgets import QMessageBox
+
+    class LogEntry(str):
+        pass
+
+    callbacks = []
+    monkeypatch.setattr(
+        logging_controller.QTimer, "singleShot", lambda _ms, cb: callbacks.append(cb)
+    )
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
+    monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: None)
+    old = LogEntry("old")
+    old_reference = weakref.ref(old)
+    host = SimpleNamespace(
+        logs=deque([old], maxlen=1),
+        recorder=SimpleNamespace(
+            clear_events=lambda: None, take_completed_clear_result=lambda: True
+        ),
+        add_log=lambda _message: None,
+    )
+    host._finish_pending_history_purge = lambda: LoggingMixin._finish_pending_history_purge(host)
+    LoggingMixin.purge_database_history(host)
+    host.logs.append("new incident")
+    del old
+    gc.collect()
+    assert old_reference() is not None
+    callbacks.pop()()
+    assert list(host.logs) == ["new incident"]
+    gc.collect()
+    assert old_reference() is None
 
 
 def test_immediate_purge_failure_keeps_cached_history(monkeypatch):
@@ -218,6 +267,50 @@ def test_pending_purge_updates_when_optional_log_widgets_are_absent(monkeypatch)
     LoggingMixin.purge_database_history(host)
     callbacks.pop()()
     assert host.logs == ["Database event history permanently purged"]
+
+
+def test_disconnected_session_retains_recovery_until_fresh_healthy_snapshot(monkeypatch):
+    from mutaui.ui.session_alerts import check_alerts
+
+    key = ("sync", "one")
+    gate = SessionNotificationGate(debounce_seconds=0)
+    assert gate.update({key: "One"}, now=1)[0].kind == "issue"
+    messages = []
+    logs = []
+    window = SimpleNamespace(
+        previous_daemon=True,
+        previous_states={key: "error"},
+        conf={"alerts": True, "session_prefs": {}},
+        tray=SimpleNamespace(
+            isVisible=lambda: True, showMessage=lambda *args: messages.append(args)
+        ),
+        session_notification_gate=gate,
+        add_log=logs.append,
+    )
+    classify = lambda session, _kind: {
+        "error": ("error", None),
+        "disconnected": ("idle", None),
+        "scanning": ("busy", None),
+        "watching": ("active", None),
+    }[session["status"]]
+    quiet_hours = lambda *_args, **_kwargs: False
+
+    for status in ("scanning", "disconnected", "watching"):
+        check_alerts(
+            window,
+            SimpleNamespace(
+                daemon=True, sync=[{"identifier": "one", "status": status}], forward=[]
+            ),
+            classify_session=classify,
+            quiet_hours=quiet_hours,
+        )
+        if status != "watching":
+            assert not messages
+
+    assert len(messages) == 1
+    assert "Session one recovery in progress" in logs
+    assert not any("recovered (" in message for message in logs)
+    assert any("Session recovered" in message[1] for message in messages)
 
 
 # =========================================================================

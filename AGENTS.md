@@ -30,7 +30,7 @@ MutaUI (application name **Mutagen Control**) is a Python 3.12 / PySide6 desktop
 - Keep CLI/network work off the Qt event loop. Demo operations must stay isolated from real sessions.
 - Keep connection defaults and session proposals separate from applied native state. Use the existing replacement or project flow for changes that require recreation.
 - Use current persisted schemas after one-time migration. Do not reintroduce runtime legacy fallbacks or duplicate compatibility implementations. Preserve originals/backups and stale-write checks during migration and edits.
-- Respect the implemented platform and capability gates, including Windows-only manual local conflict resolution. Preserve strict SSH host-key verification and explicit remote-inspection consent.
+- Respect the implemented platform and capability gates. Manual conflict writes are disabled on all platforms until concurrent replacement is proven safe. Preserve strict SSH host-key verification and explicit remote-inspection consent.
 - Update English and Czech UI/help together when changing visible behavior. Generate `docs/settings-reference.md` from `ui/settings_registry.py`, `services/sync_configuration.py`, and `services/forward_configuration.py` under `src/mutaui/`; do not hand-edit generated content.
 
 ## Verification

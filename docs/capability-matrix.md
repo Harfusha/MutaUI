@@ -30,6 +30,7 @@ See the [package compatibility reference](reference/compatibility-matrix.md) for
 | Project hooks/commands | Shows exact native action and project commands before consent | Hooks and custom commands can execute shell code |
 | SSH Profiles | Reads local OpenSSH configuration; explicit option resolution and connection test | Does not edit SSH config or `known_hosts` |
 | Remote conflict inspection | Explicit bounded Paramiko SFTP read into a temporary local copy | Existing host-key trust and a selected key are required; no remote write or two-remote-copy diff |
+| Manual conflict resolution | Read-only conflict inspection and advisory recommendations | Manual file writes are disabled on all platforms. See the [resolver safety gate](manual-conflict-resolution.md). |
 | Recovery | Monitor-only default, assisted recommendations, and budgeted Auto-safe eligibility checks | Auto-safe has no connected recovery executor and does not run repair commands |
 | Portable data | Imports/exports profiles, ignore presets, and selected preferences | Does not back up Mutagen state/history; the UI does not apply the schema's project-reference field |
 

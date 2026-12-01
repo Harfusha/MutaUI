@@ -34,7 +34,7 @@ Generate a fresh report from current test artifacts with `python scripts/ci/gene
 | Real native session behavior | `tests/test_mutagen_integration.py`, `tests/support/mutagen_daemon.py` | Additional Mutagen versions, endpoint types, and real network failure cases |
 | SSH and SFTP boundaries | `tests/test_ssh_profiles.py`, `tests/test_remote_inspector.py`, `integration/ssh/test_host_key_acceptance.py` | Operator-owned remote topology, latency, and platform combinations |
 | Changes and recovery | `tests/test_replacement.py`, `tests/test_forward_configuration_replacement.py`, `tests/test_concurrency_and_conflict_safety.py` | Native fault scenarios outside the recorded automated fixture coverage |
-| Windows local conflict resolution | `tests/test_conflict_resolver.py`, `tests/test_manual_conflict_resolution_ui.py` | Each supported native/filesystem scenario; this does not enable other platforms or remote writes |
+| Manual conflict resolution prototype | `tests/test_conflict_resolver.py`, `tests/test_manual_conflict_resolution_ui.py` | Writes stay disabled on every platform until concurrent replacement is proven safe |
 | Packages and upgrade | `.github/workflows/ci.yml`, `.github/workflows/release.yml`, `packaging/`, `scripts/run_self_test.py` | User desktop, launcher, file-manager, and retained-data walkthroughs |
 | UI and localization | `tests/test_ui_preferences.py`, `tests/test_mainwindow_flows.py`, `scripts/capture_ui_matrix.py` | Keyboard use, assistive technology, actual scaling/monitor configurations |
 | Diagnostics and privacy | `tests/test_insights.py`, `tests/test_session_doctor.py`, `tests/test_session_health_observer.py` | Independent export review and sanitized real incident comparison |
@@ -45,3 +45,5 @@ Paths in this table are repository-relative. Their presence describes the covera
 ## Historical evidence
 
 Older E/PR/AC/F2/F3 matrices and test counts are retained in [Git history](https://github.com/Harfusha/MutaUI/blob/1dd72baff4d80a7a7205d5be80b6ed96cc7bbfc8/docs/acceptance-traceability.md) and the [historical archive](history.md). Their claims that all gates were complete, that macOS had no runner, or that signing secrets were mandatory must be read in their original context. They are not current release authorization or instructions for this checkout.
+
+The repository's `docs/superpowers/plans/2026-11-30-mutagenapp-audit-remediation.md` records the manual-write gate and its dated local evidence.

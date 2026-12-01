@@ -466,7 +466,11 @@ _TEXT_CATALOG = {
     "Confirm exact session": "Potvrdit přesnou relaci",
     "Resolve selected conflict…": "Vyřešit vybraný konflikt…",
     "Resolve selected conflict": "Vyřešit vybraný konflikt",
-    "Manual conflict resolution remains unavailable until its safety gates pass.": "Ruční řešení konfliktů zůstává vypnuté, dokud neprojde bezpečnostními kontrolami.",
+    "Manual file writes are disabled: supported filesystem APIs cannot safely replace a path "
+    "only if it still names the inspected file.": (
+        "Zápis při ručním řešení je vypnutý. Při nahrazení souboru nelze zaručit, "
+        "že na cestě je stále zkontrolovaná verze."
+    ),
     "SERVER": "SERVER",
     "SYNC": "SYNCHRONIZACE",
     "PORTS": "PORTY",

@@ -39,6 +39,8 @@ The release workflow resolves the tag to one commit, verifies that the tag, appl
 
 Build on each target OS; the workflows do not cross-compile. Linux packages are built on Ubuntu 24.04 and declare glibc 2.39 as the runtime floor. macOS DMGs are configured for Apple Silicon and Intel. The v9.6.0 release completed the four-platform matrix; the [acceptance record](../acceptance-traceability.md) links its exact commit and run. This hosted result does not replace manual checks of each supported desktop environment.
 
+The Windows CI installer check uses a disposable profile. It verifies retained settings, history, and profile data through installation, upgrade, rollback, and uninstall. Upgrade and rollback depend on an earlier stable installer being available.
+
 See [installation](../installation.md) and the [capability matrix](../capability-matrix.md). Creating a release tag or publishing is a separate release action, not part of a normal documentation or code PR.
 
 ## Česky

@@ -191,6 +191,13 @@ jobs:
           $installDir = Join-Path $env:LOCALAPPDATA 'Programs\Mutagen Control'
           $profileDir = Join-Path $env:APPDATA 'MutagenControl'
           $marker = Join-Path $profileDir 'installer-preservation-smoke.marker'
+          $historyPath = Join-Path $profileDir 'upgrade-history.sqlite3'
+          $env:MUTAGEN_CONTROL_CONFIG_DIR = $profileDir
+          $env:MUTAUI_SELF_TEST_HISTORY_PATH = $historyPath
+          function Confirm-InstallerProfile {
+            python scripts/ci/installer_profile_acceptance.py verify
+            if ($LASTEXITCODE -ne 0) { throw 'Persistent installer profile verification failed.' }
+          }
           New-Item -ItemType Directory -Force -Path $profileDir | Out-Null
           Set-Content -LiteralPath $marker -Value 'preserve user data through install, upgrade, rollback, and uninstall'
           if (-not (Test-Path -LiteralPath $setup)) { throw "Candidate installer not found: $setup" }
@@ -200,7 +207,25 @@ jobs:
             $installedExe = Join-Path $installDir 'MutagenControl.exe'
             $installedVersion = (& $installedExe --version | Out-String).Trim()
             if ($LASTEXITCODE -ne 0 -or $installedVersion -ne $env:BASELINE_RELEASE_TAG.TrimStart('v')) { throw "Installed baseline version mismatch: $installedVersion" }
-            ./scripts/run-self-test.ps1 -Executable $installedExe -Label 'Installed-Baseline'
+            $baselineSource = Join-Path $env:RUNNER_TEMP 'mutaui-baseline-source'
+            $baselineZip = "$baselineSource.zip"
+            git fetch --no-tags --depth=1 origin tag $env:BASELINE_RELEASE_TAG
+            if ($LASTEXITCODE -ne 0) { throw 'Could not fetch previous release source.' }
+            git archive --format=zip "--output=$baselineZip" FETCH_HEAD
+            if ($LASTEXITCODE -ne 0) { throw 'Could not archive previous release source.' }
+            Expand-Archive -LiteralPath $baselineZip -DestinationPath $baselineSource
+            $env:MUTAUI_INSTALLER_PROFILE_SOURCE = $baselineSource
+            try {
+              python scripts/ci/installer_profile_acceptance.py seed
+              if ($LASTEXITCODE -ne 0) { throw 'Could not seed previous release profile.' }
+              ./scripts/run-self-test.ps1 -Executable $installedExe -Label 'Installed-Baseline'
+              Confirm-InstallerProfile
+            } finally {
+              Remove-Item Env:MUTAUI_INSTALLER_PROFILE_SOURCE
+            }
+          } else {
+            python scripts/ci/installer_profile_acceptance.py seed
+            if ($LASTEXITCODE -ne 0) { throw 'Could not seed first-install profile.' }
           }
           $proc = Start-Process -FilePath (Convert-Path $setup) -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
           if ($proc.ExitCode -ne 0) { throw "Candidate installer run failed: $($proc.ExitCode)" }
@@ -209,6 +234,7 @@ jobs:
           $installedVersion = (& $installedExe --version | Out-String).Trim()
           if ($LASTEXITCODE -ne 0 -or $installedVersion -ne $env:MUTAUI_VERSION) { throw "Installed candidate version mismatch: $installedVersion" }
           ./scripts/run-self-test.ps1 -Executable $installedExe -Label 'Installed-Candidate' -RequireProjectHooks
+          Confirm-InstallerProfile
           foreach ($legalFile in @('LICENSE', 'NOTICE.md', 'licenses\LGPL-3.0.txt', 'licenses\LGPL-2.1.txt')) {
             if (-not (Test-Path -LiteralPath (Join-Path $installDir $legalFile))) { throw "Installed legal file missing: $legalFile" }
           }
@@ -217,13 +243,20 @@ jobs:
           $proc = Start-Process -FilePath $uninstaller -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
           if ($proc.ExitCode -ne 0) { throw "Uninstaller failed: $($proc.ExitCode)" }
           if (-not (Test-Path -LiteralPath $marker)) { throw 'Uninstall removed user data.' }
+          Confirm-InstallerProfile
           if ($env:BASELINE_SETUP_PATH -and (Test-Path -LiteralPath $env:BASELINE_SETUP_PATH)) {
             $proc = Start-Process -FilePath $env:BASELINE_SETUP_PATH -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
             if ($proc.ExitCode -ne 0) { throw "Rollback installer run failed: $($proc.ExitCode)" }
             if (-not (Test-Path -LiteralPath $marker)) { throw 'Rollback removed user data.' }
             $installedVersion = (& $installedExe --version | Out-String).Trim()
             if ($LASTEXITCODE -ne 0 -or $installedVersion -ne $env:BASELINE_RELEASE_TAG.TrimStart('v')) { throw "Rollback version mismatch: $installedVersion" }
-            ./scripts/run-self-test.ps1 -Executable $installedExe -Label 'Rolled-Back-Baseline'
+            $env:MUTAUI_INSTALLER_PROFILE_SOURCE = $baselineSource
+            try {
+              ./scripts/run-self-test.ps1 -Executable $installedExe -Label 'Rolled-Back-Baseline'
+              Confirm-InstallerProfile
+            } finally {
+              Remove-Item Env:MUTAUI_INSTALLER_PROFILE_SOURCE
+            }
           }
       - name: Patch macOS Info.plist metadata
         if: runner.os == 'macOS'

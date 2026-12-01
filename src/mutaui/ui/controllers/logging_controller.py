@@ -64,6 +64,7 @@ class LoggingMixin:
             result = self.recorder.clear_events()
             if result is None:
                 self._history_purge_pending = True
+                self._history_purge_log_entries = tuple(self.logs)
                 QMessageBox.information(
                     self,
                     translate_text("Delete Pending", active_language()),
@@ -106,6 +107,8 @@ class LoggingMixin:
             QTimer.singleShot(100, self._finish_pending_history_purge)
             return
         self._history_purge_pending = False
+        purge_entries: tuple[str, ...] = getattr(self, "_history_purge_log_entries", ())
+        self._history_purge_log_entries = ()
         if not result:
             QMessageBox.critical(
                 self,
@@ -115,11 +118,12 @@ class LoggingMixin:
                 ),
             )
             return
+        purge_log_ids = {id(entry) for entry in purge_entries}
+        remaining_logs = [entry for entry in self.logs if id(entry) not in purge_log_ids]
         self.logs.clear()
+        self.logs.extend(remaining_logs)
         if getattr(self, "log_view", None) is not None:
-            self.log_view.clear()
-        if hasattr(self, "log_count_label"):
-            self.log_count_label.setText("0 entries")
+            self.log_view.setPlainText("\n".join(self.logs))
         self.add_log("Database event history permanently purged")
 
     def export_logs(self: Any) -> None:
