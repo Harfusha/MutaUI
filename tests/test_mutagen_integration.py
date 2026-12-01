@@ -420,6 +420,663 @@ def test_frozen_real_mutagen_refresh_does_not_spawn_process_storm(
 
 
 @pytest.mark.skipif(not _mutagen_binary(), reason="Mutagen CLI is not installed")
+def test_paused_local_session_stays_paused_after_daemon_restart(
+    tmp_path, monkeypatch, short_daemon_data_dir
+):
+    alpha, beta = tmp_path / "alpha", tmp_path / "beta"
+    alpha.mkdir()
+    beta.mkdir()
+    marker = alpha / "paused-crash.txt"
+    marker.write_text("preserve this file", encoding="utf-8")
+    monkeypatch.setenv("MUTAGEN_DATA_DIRECTORY", str(short_daemon_data_dir))
+    monkeypatch.setenv("MUTAGEN_DISABLE_AUTOSTART", "0")
+    client = MutagenClient(_mutagen_binary())
+    name = "mutaui-pause-" + uuid.uuid4().hex[:12]
+    try:
+        _start_daemon_ready(client)
+        client.command(
+            [
+                "sync",
+                "create",
+                "--no-global-configuration",
+                f"--name={name}",
+                str(alpha),
+                str(beta),
+            ],
+            timeout=45,
+        )
+        before = client.list_sessions_checked("sync")
+        matches = [row for row in before.sessions if row.get("name") == name]
+        assert not before.incomplete and len(matches) == 1
+        assert matches[0].get("paused") is False
+        identifier = matches[0]["identifier"]
+        client.command(["sync", "flush", identifier], timeout=45)
+        assert (beta / marker.name).read_text(encoding="utf-8") == "preserve this file"
+        client.execute(
+            "sync",
+            "pause",
+            identifier,
+            operator_consent=True,
+            expected_preflight_fingerprint=client.session_preflight_fingerprint(matches),
+        )
+        paused = client.list_sessions_checked("sync")
+        matches = [row for row in paused.sessions if row.get("identifier") == identifier]
+        assert not paused.incomplete and len(matches) == 1 and matches[0].get("paused") is True
+
+        quarantine = tmp_path / "quarantined-original"
+        crashed = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                "import os,sys; os.rename(sys.argv[1], sys.argv[2]); os._exit(37)",
+                str(marker),
+                str(quarantine),
+            ],
+            check=False,
+        )
+        assert crashed.returncode == 37
+        assert (
+            not marker.exists() and quarantine.read_text(encoding="utf-8") == "preserve this file"
+        )
+
+        client.command(["daemon", "stop"], timeout=20)
+        _start_daemon_ready(client)
+        after = client.list_sessions_checked("sync")
+        matches = [row for row in after.sessions if row.get("identifier") == identifier]
+        assert not after.incomplete and len(matches) == 1
+        assert matches[0].get("paused") is True
+        assert (beta / marker.name).read_text(encoding="utf-8") == "preserve this file"
+        assert quarantine.read_text(encoding="utf-8") == "preserve this file"
+    finally:
+        with suppress(Exception):
+            client.command(["daemon", "stop"], timeout=20)
+
+
+@pytest.mark.skipif(not _mutagen_binary(), reason="Mutagen CLI is not installed")
+def test_real_conflict_pause_guard_uses_exact_session(tmp_path, monkeypatch, short_daemon_data_dir):
+    from mutaui.services.conflict_session_guard import with_paused_conflict_session
+
+    alpha, beta = tmp_path / "alpha", tmp_path / "beta"
+    alpha.mkdir()
+    beta.mkdir()
+    monkeypatch.setenv("MUTAGEN_DATA_DIRECTORY", str(short_daemon_data_dir))
+    monkeypatch.setenv("MUTAGEN_DISABLE_AUTOSTART", "0")
+    client = MutagenClient(_mutagen_binary())
+    name = "mutaui-guard-" + uuid.uuid4().hex[:12]
+    try:
+        _start_daemon_ready(client)
+        client.command(
+            [
+                "sync",
+                "create",
+                "--no-global-configuration",
+                f"--name={name}",
+                str(alpha),
+                str(beta),
+            ],
+            timeout=45,
+        )
+        listing = client.list_sessions_checked("sync")
+        matches = [row for row in listing.sessions if row.get("name") == name]
+        assert not listing.incomplete and len(matches) == 1
+        identifier = matches[0]["identifier"]
+        fingerprint = client.session_preflight_fingerprint(matches)
+        checks = []
+
+        def exact_scope(current):
+            assert not current.incomplete
+            assert [row["identifier"] for row in current.sessions] == [identifier]
+            checks.append(True)
+
+        def operation(_require_paused):
+            current = client.list_sessions_checked("sync")
+            assert len(current.sessions) == 1 and current.sessions[0].get("paused") is True
+            return "observed"
+
+        assert (
+            with_paused_conflict_session(
+                client,
+                identifier,
+                f"APPLY {identifier}",
+                True,
+                exact_scope,
+                operation,
+                expected_fingerprint=fingerprint,
+            )
+            == "observed"
+        )
+        assert len(checks) == 3
+        after = client.list_sessions_checked("sync")
+        assert not after.incomplete and len(after.sessions) == 1
+        assert after.sessions[0].get("paused") is True
+    finally:
+        with suppress(Exception):
+            client.command(["daemon", "stop"], timeout=20)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows NTFS journaled installation")
+@pytest.mark.skipif(not _mutagen_binary(), reason="Mutagen CLI is not installed")
+@pytest.mark.parametrize(
+    "crash_after_move",
+    [
+        0,
+        1,
+        2,
+        "external_resume",
+        "external_observer",
+        "external_resume_before_install",
+        "external_observer_before_install",
+        "external_resume_during_install",
+        "external_resume_after_quarantine",
+        "external_observer_after_quarantine",
+    ],
+)
+def test_real_paused_session_survives_windows_journaled_install(
+    tmp_path, monkeypatch, short_daemon_data_dir, crash_after_move
+):
+    import hashlib
+
+    from mutaui.services.conflict_recovery_journal import (
+        RecoveryJournalError,
+        list_recovery_records,
+        restore_journaled_original,
+    )
+    from mutaui.services.conflict_recovery_windows import (
+        hold_windows_conflict_source,
+        install_windows_conflict,
+    )
+    from mutaui.services.conflict_resolver import (
+        _file_evidence,
+        ensure_conflict_observer_isolation,
+    )
+    from mutaui.services.conflict_session_guard import (
+        PausedConflictError,
+        with_paused_conflict_session,
+    )
+
+    alpha, beta, backup = (tmp_path / name for name in ("alpha", "beta", "backup"))
+    for path in (alpha, beta, backup):
+        path.mkdir()
+    target, peer = alpha / "item.txt", beta / "item.txt"
+    target.write_bytes(b"old")
+    monkeypatch.setenv("MUTAGEN_DATA_DIRECTORY", str(short_daemon_data_dir))
+    monkeypatch.setenv("MUTAGEN_DISABLE_AUTOSTART", "0")
+    client = MutagenClient(_mutagen_binary())
+    name = "mutaui-journal-" + uuid.uuid4().hex[:12]
+    try:
+        _start_daemon_ready(client)
+        client.command(
+            [
+                "sync",
+                "create",
+                "--no-global-configuration",
+                "--sync-mode=two-way-safe",
+                f"--name={name}",
+                str(alpha),
+                str(beta),
+            ],
+            timeout=45,
+        )
+        listing = client.list_sessions_checked("sync")
+        selected = [row for row in listing.sessions if row.get("name") == name]
+        assert not listing.incomplete and len(selected) == 1
+        identifier = selected[0]["identifier"]
+        client.command(["sync", "flush", identifier], timeout=45)
+        assert peer.read_bytes() == b"old"
+        listing = client.list_sessions_checked("sync")
+        selected = [row for row in listing.sessions if row.get("identifier") == identifier]
+        assert not listing.incomplete and len(selected) == 1
+        client.execute(
+            "sync",
+            "pause",
+            identifier,
+            operator_consent=True,
+            expected_preflight_fingerprint=client.session_preflight_fingerprint(selected),
+        )
+        target.write_bytes(b"loser")
+        peer.write_bytes(b"winner")
+        listing = client.list_sessions_checked("sync")
+        paused = [row for row in listing.sessions if row.get("identifier") == identifier]
+        assert not listing.incomplete and len(paused) == 1 and paused[0].get("paused") is True
+        client.execute(
+            "sync",
+            "resume",
+            identifier,
+            operator_consent=True,
+            expected_preflight_fingerprint=client.session_preflight_fingerprint(paused),
+        )
+        deadline = time.monotonic() + 30
+        conflict = None
+        while time.monotonic() < deadline:
+            listing = client.list_sessions_checked("sync")
+            selected = [row for row in listing.sessions if row.get("identifier") == identifier]
+            assert not listing.incomplete and len(selected) == 1
+            snapshot = from_session_dict("sync", selected[0], measured_at=datetime.now(UTC))
+            conflict = next(
+                (
+                    item
+                    for item in conflicts_for_snapshot(snapshot)
+                    if item.relative_path == "item.txt"
+                ),
+                None,
+            )
+            if conflict is not None:
+                break
+            time.sleep(0.2)
+        assert conflict is not None and conflict.native_digest
+        if crash_after_move in (
+            0,
+            "external_resume",
+            "external_observer",
+            "external_resume_before_install",
+            "external_observer_before_install",
+            "external_resume_during_install",
+            "external_resume_after_quarantine",
+            "external_observer_after_quarantine",
+        ):
+            from mutaui.services import conflict_resolver as resolver
+            from mutaui.services import manual_resolution_windows as candidate
+            from mutaui.services.manual_resolution_windows import install_paused_windows_plan
+
+            monkeypatch.setattr(resolver, "MANUAL_RESOLUTION_ENABLED", True)
+            preview = manual_resolution_fingerprint(
+                conflict,
+                alpha_root=str(alpha),
+                beta_root=str(beta),
+                native_digest=conflict.native_digest,
+            )
+            plan = prepare_manual_resolution(
+                ActionPlanner(now=time.monotonic),
+                conflict,
+                alpha_root=str(alpha),
+                beta_root=str(beta),
+                winner="beta",
+                backup_parent=backup,
+                native_digest=conflict.native_digest,
+                current_fingerprint=preview,
+                typed_confirmation=f"APPLY {identifier}",
+            )
+
+            def start_observer():
+                client.command(
+                    [
+                        "sync",
+                        "create",
+                        "--no-global-configuration",
+                        "--sync-mode=two-way-safe",
+                        f"--name={name}-observer",
+                        str(alpha),
+                        str(beta),
+                    ],
+                    timeout=45,
+                )
+
+            if crash_after_move in ("external_resume", "external_observer"):
+                original_create = candidate.create_windows_recovery_record
+
+                def external_resume(*args):
+                    result = original_create(*args)
+                    if crash_after_move == "external_resume":
+                        client.command(["sync", "resume", identifier], timeout=45)
+                    else:
+                        start_observer()
+                    return result
+
+                monkeypatch.setattr(candidate, "create_windows_recovery_record", external_resume)
+            if crash_after_move in (
+                "external_resume_before_install",
+                "external_observer_before_install",
+            ):
+                original_flush = candidate._flush_windows_directory
+
+                def resume_after_proposal(path):
+                    original_flush(path)
+                    if path.parent == backup and list(path.glob(".mutaui-*.tmp")):
+                        if crash_after_move == "external_resume_before_install":
+                            client.command(["sync", "resume", identifier], timeout=45)
+                        else:
+                            start_observer()
+
+                monkeypatch.setattr(candidate, "_flush_windows_directory", resume_after_proposal)
+            if crash_after_move == "external_resume_during_install":
+                original_install = resolver._windows_quarantine_install
+
+                def resume_under_file_locks(*install_args, **install_kwargs):
+                    client.command(["sync", "resume", identifier], timeout=45)
+                    return original_install(*install_args, **install_kwargs)
+
+                monkeypatch.setattr(
+                    resolver, "_windows_quarantine_install", resume_under_file_locks
+                )
+            if crash_after_move in (
+                "external_resume_after_quarantine",
+                "external_observer_after_quarantine",
+            ):
+                original_rename = resolver._windows_rename_file
+                gap_state = {}
+                original_conflict_install = candidate.install_windows_conflict
+
+                def track_install_check(root, record, winner, *, check_before_install):
+                    def check():
+                        gap_state["checked_before_install"] = True
+                        check_before_install()
+
+                    return original_conflict_install(
+                        root,
+                        record,
+                        winner,
+                        check_before_install=check,
+                    )
+
+                monkeypatch.setattr(candidate, "install_windows_conflict", track_install_check)
+
+                def resume_in_missing_name_window(set_info, handle, destination):
+                    original_rename(set_info, handle, destination)
+                    if destination.name == "original":
+                        gap_state["target_missing_at_quarantine"] = not target.exists()
+                        if crash_after_move == "external_resume_after_quarantine":
+                            client.command(["sync", "resume", identifier], timeout=45)
+                        else:
+                            start_observer()
+                            listing = client.list_sessions_checked("sync")
+                            observers = [
+                                row
+                                for row in listing.sessions
+                                if row.get("name") == f"{name}-observer"
+                            ]
+                            assert not listing.incomplete and len(observers) == 1
+                            gap_state["observer_active"] = observers[0].get("paused") is False
+                            gap_state["observer_identifier"] = observers[0]["identifier"]
+                        gap_state["peer_at_quarantine"] = (
+                            peer.read_bytes() if peer.exists() else None
+                        )
+
+                monkeypatch.setattr(resolver, "_windows_rename_file", resume_in_missing_name_window)
+            args = dict(
+                consent=True,
+                typed_confirmation=f"APPLY {identifier}",
+                expected_session_fingerprint=client.session_preflight_fingerprint(selected),
+            )
+            if crash_after_move in (
+                "external_resume",
+                "external_observer",
+                "external_resume_before_install",
+                "external_observer_before_install",
+            ):
+                with pytest.raises(PausedConflictError):
+                    install_paused_windows_plan(plan, client, tmp_path / "journal", **args)
+                assert target.read_bytes() == b"loser"
+                assert peer.read_bytes() == b"winner"
+                records = list_recovery_records(tmp_path / "journal")
+                assert len(records) == 1
+                assert next(iter(records.values()))["proposal_inode"] == "0"
+                proposals = list(backup.glob("*/.mutaui-*.tmp"))
+                assert len(proposals) == (
+                    1 if str(crash_after_move).endswith("before_install") else 0
+                )
+                return
+            if crash_after_move == "external_resume_during_install":
+                with pytest.raises(PausedConflictError):
+                    install_paused_windows_plan(plan, client, tmp_path / "journal", **args)
+                assert target.read_bytes() == peer.read_bytes() == b"winner"
+                rows = [
+                    row
+                    for row in client.list_sessions_checked("sync").sessions
+                    if row.get("identifier") == identifier
+                ]
+                assert len(rows) == 1 and rows[0].get("paused") is False
+                client.command(["sync", "flush", identifier], timeout=45)
+                assert target.read_bytes() == peer.read_bytes() == b"winner"
+                return
+            if crash_after_move in (
+                "external_resume_after_quarantine",
+                "external_observer_after_quarantine",
+            ):
+                with pytest.raises(PausedConflictError):
+                    install_paused_windows_plan(plan, client, tmp_path / "journal", **args)
+                assert gap_state["checked_before_install"] is True
+                backup_dirs = list(backup.glob("mutaui-conflict-*"))
+                assert len(backup_dirs) == 1
+                backup_dir = backup_dirs[0]
+                assert (backup_dir / "alpha.backup").read_bytes() == b"loser"
+                assert (backup_dir / "beta.backup").read_bytes() == b"winner"
+                assert (backup_dir / "original").read_bytes() == b"loser"
+                assert gap_state["target_missing_at_quarantine"] is True
+                files = [
+                    (backup_dir / "alpha.backup").read_bytes(),
+                    (backup_dir / "beta.backup").read_bytes(),
+                    (backup_dir / "original").read_bytes(),
+                ]
+                files.extend(path.read_bytes() for path in (target, peer) if path.exists())
+                assert b"loser" in files and b"winner" in files
+                records = list_recovery_records(tmp_path / "journal")
+                assert len(records) == 1
+                recovery = next(iter(records.values()))
+                assert recovery["proposal_inode"] != "0"
+                proposal = Path(recovery["proposal"])
+                assert proposal.exists()
+                assert proposal.read_bytes() == b"winner"
+                if crash_after_move == "external_resume_after_quarantine":
+                    assert gap_state["peer_at_quarantine"] == b"winner", gap_state
+                    client.command(["sync", "flush", identifier], timeout=45)
+                else:
+                    assert gap_state["observer_active"] is True, gap_state
+                    assert gap_state["peer_at_quarantine"] == b"winner", gap_state
+                    client.command(["sync", "flush", gap_state["observer_identifier"]], timeout=45)
+                    listing = client.list_sessions_checked("sync")
+                    sessions = {row.get("name"): row for row in listing.sessions}
+                    assert not listing.incomplete
+                    assert sessions[name].get("paused") is True
+                    assert sessions[f"{name}-observer"].get("paused") is False
+                assert target.read_bytes() == peer.read_bytes() == b"winner"
+                return
+            result = install_paused_windows_plan(
+                plan,
+                client,
+                tmp_path / "journal",
+                **args,
+            )
+            assert (result.backup_directory / "alpha.backup").read_bytes() == b"loser"
+            assert (result.backup_directory / "beta.backup").read_bytes() == b"winner"
+            assert result.quarantine.read_bytes() == b"loser"
+            assert result.journal_name in list_recovery_records(tmp_path / "journal")
+            assert target.read_bytes() == peer.read_bytes() == b"winner"
+            paused = client.list_sessions_checked("sync")
+            rows = [row for row in paused.sessions if row.get("identifier") == identifier]
+            assert not paused.incomplete and len(rows) == 1 and rows[0].get("paused") is True
+            client.execute(
+                "sync",
+                "resume",
+                identifier,
+                operator_consent=True,
+                expected_preflight_fingerprint=client.session_preflight_fingerprint(rows),
+            )
+            client.command(["sync", "flush", identifier], timeout=45)
+            after = client.list_sessions_checked("sync")
+            rows = [row for row in after.sessions if row.get("identifier") == identifier]
+            assert not after.incomplete and len(rows) == 1
+            snapshot = from_session_dict("sync", rows[0], measured_at=datetime.now(UTC))
+            assert not any(
+                item.relative_path == "item.txt" for item in conflicts_for_snapshot(snapshot)
+            )
+            assert target.read_bytes() == peer.read_bytes() == b"winner"
+            return
+        winning_source = _file_evidence(str(beta), "item.txt")
+        fingerprint = client.session_preflight_fingerprint(selected)
+        proposal, quarantine = alpha / ".proposal", tmp_path / "held"
+        original, target_dir, held_dir = target.stat(), alpha.stat(), tmp_path.stat()
+        record = {
+            "session": identifier,
+            "target": str(target),
+            "proposal": str(proposal),
+            "quarantine": str(quarantine),
+            "backup": str(backup),
+            "original_device": str(original.st_dev),
+            "original_inode": str(original.st_ino),
+            "original_sha256": hashlib.sha256(b"loser").hexdigest(),
+            "proposal_device": "0",
+            "proposal_inode": "0",
+            "proposal_sha256": winning_source.sha256,
+            "native_digest": conflict.native_digest,
+            "target_directory_device": str(target_dir.st_dev),
+            "target_directory_inode": str(target_dir.st_ino),
+            "quarantine_directory_device": str(held_dir.st_dev),
+            "quarantine_directory_inode": str(held_dir.st_ino),
+        }
+        journal = tmp_path / "journal"
+        preview_fingerprint = manual_resolution_fingerprint(
+            conflict,
+            alpha_root=str(alpha),
+            beta_root=str(beta),
+            native_digest=conflict.native_digest,
+        )
+        phase = {"started": False}
+
+        def exact_scope(current):
+            assert not current.incomplete
+            snapshots = [
+                from_session_dict("sync", row, measured_at=datetime.now(UTC))
+                for row in current.sessions
+            ]
+            ensure_conflict_observer_isolation(
+                snapshots, identifier, target, peer, backup, alpha, beta
+            )
+            selected_snapshot = next(
+                item for item in snapshots if item.identity.identifier == identifier
+            )
+            current_conflicts = [
+                item
+                for item in conflicts_for_snapshot(selected_snapshot)
+                if item.relative_path == "item.txt"
+            ]
+            selected_row = next(row for row in current.sessions if row["identifier"] == identifier)
+            if selected_row.get("paused") is False or current_conflicts:
+                assert len(current_conflicts) == 1
+                assert current_conflicts[0].native_digest == record["native_digest"]
+            if not phase["started"]:
+                assert (
+                    manual_resolution_fingerprint(
+                        conflict,
+                        alpha_root=str(alpha),
+                        beta_root=str(beta),
+                        native_digest=conflict.native_digest,
+                    )
+                    == preview_fingerprint
+                )
+
+        def install_from_source(winner_content):
+            proposal.write_bytes(winner_content)
+            proposal_info = proposal.stat()
+            record["proposal_device"] = str(proposal_info.st_dev)
+            record["proposal_inode"] = str(proposal_info.st_ino)
+            if crash_after_move:
+                script = """
+import json, os, sys
+from pathlib import Path
+from mutaui.services import conflict_resolver as resolver
+from mutaui.services.conflict_recovery_windows import journaled_windows_quarantine_install
+record = json.loads(sys.argv[2])
+rename = resolver._windows_rename_file
+calls = 0
+def exit_after_rename(*args, **kwargs):
+    global calls
+    rename(*args, **kwargs)
+    if str(args[2]) not in (record['target'], record['quarantine']):
+        return
+    calls += 1
+    if calls == int(sys.argv[3]):
+        os._exit(23)
+resolver._windows_rename_file = exit_after_rename
+journaled_windows_quarantine_install(Path(sys.argv[1]), record)
+"""
+                env = {**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src")}
+                result = subprocess.run(
+                    [
+                        sys.executable,
+                        "-c",
+                        script,
+                        str(journal),
+                        json.dumps(record),
+                        str(crash_after_move),
+                    ],
+                    env=env,
+                    check=False,
+                    timeout=30,
+                )
+                assert result.returncode == 23
+                raise PausedConflictError("Journaled installation was interrupted.")
+            return install_windows_conflict(journal, record, winning_source)
+
+        def install(_require_paused):
+            phase["started"] = True
+            with hold_windows_conflict_source(winning_source) as winner_content:
+                assert winner_content == b"winner"
+                return install_from_source(winner_content)
+
+        guard_args = (client, identifier, f"APPLY {identifier}", True, exact_scope, install)
+        if crash_after_move:
+            with pytest.raises(PausedConflictError):
+                with_paused_conflict_session(*guard_args, expected_fingerprint=fingerprint)
+            records = list_recovery_records(journal)
+            assert list(records.values()) == [record]
+            assert quarantine.read_bytes() == b"loser"
+            if crash_after_move == 1:
+                assert not target.exists()
+                assert proposal.read_bytes() == b"winner"
+            else:
+                assert target.read_bytes() == b"winner"
+                assert not proposal.exists()
+            assert peer.read_bytes() == b"winner"
+            client.command(["daemon", "stop"], timeout=20)
+            _start_daemon_ready(client)
+            after_restart = client.list_sessions_checked("sync")
+            rows = [row for row in after_restart.sessions if row.get("identifier") == identifier]
+            assert not after_restart.incomplete and len(rows) == 1 and rows[0].get("paused") is True
+            if crash_after_move == 1:
+                restore_journaled_original(journal, next(iter(records)))
+                assert target.read_bytes() == b"loser"
+                assert proposal.read_bytes() == b"winner"
+            else:
+                with pytest.raises(RecoveryJournalError):
+                    restore_journaled_original(journal, next(iter(records)))
+                assert target.read_bytes() == b"winner"
+            assert quarantine.read_bytes() == b"loser"
+            still_paused = client.list_sessions_checked("sync")
+            rows = [row for row in still_paused.sessions if row.get("identifier") == identifier]
+            assert not still_paused.incomplete and len(rows) == 1 and rows[0].get("paused") is True
+            return
+        journal_name = with_paused_conflict_session(*guard_args, expected_fingerprint=fingerprint)
+        assert list_recovery_records(journal) == {journal_name: record}
+        assert target.read_bytes() == b"winner"
+        assert quarantine.read_bytes() == b"loser"
+        assert peer.read_bytes() == b"winner"
+        paused = client.list_sessions_checked("sync")
+        rows = [row for row in paused.sessions if row.get("identifier") == identifier]
+        assert not paused.incomplete and len(rows) == 1 and rows[0].get("paused") is True
+        client.execute(
+            "sync",
+            "resume",
+            identifier,
+            operator_consent=True,
+            expected_preflight_fingerprint=client.session_preflight_fingerprint(rows),
+        )
+        client.command(["sync", "flush", identifier], timeout=45)
+        assert peer.read_bytes() == b"winner"
+        assert target.read_bytes() == b"winner"
+        assert quarantine.read_bytes() == b"loser"
+        after = client.list_sessions_checked("sync")
+        selected = [row for row in after.sessions if row.get("identifier") == identifier]
+        assert not after.incomplete and len(selected) == 1
+        snapshot = from_session_dict("sync", selected[0], measured_at=datetime.now(UTC))
+        assert not any(
+            item.relative_path == "item.txt" for item in conflicts_for_snapshot(snapshot)
+        )
+    finally:
+        with suppress(Exception):
+            client.command(["daemon", "stop"], timeout=20)
+
+
+@pytest.mark.skipif(not _mutagen_binary(), reason="Mutagen CLI is not installed")
 def test_gui_exit_tray_exit_and_restart_leave_isolated_daemon_running(
     tmp_path, monkeypatch, short_daemon_data_dir
 ):

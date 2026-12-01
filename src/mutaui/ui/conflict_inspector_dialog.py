@@ -14,6 +14,7 @@ from PySide6.QtCore import (
     QProcess,
     QRunnable,
     QSignalBlocker,
+    Qt,
     QThreadPool,
     QUrl,
     Signal,
@@ -52,6 +53,7 @@ from mutaui.services.conflict_recommendations import (
     recommend_conflict_choice,
     save_recommendation_policy,
 )
+from mutaui.services.conflict_recovery_journal import list_recovery_records
 from mutaui.services.conflict_resolver import (
     MANUAL_RESOLUTION_DISABLED_REASON,
     MANUAL_RESOLUTION_ENABLED,
@@ -99,6 +101,26 @@ class _InspectionTask(QRunnable):
             signals.completed.emit(result, None)
 
 
+class _RecoveryTask(QRunnable):
+    def __init__(self, path: Path) -> None:
+        super().__init__()
+        self.path = path
+        self.signals = _InspectionSignals()
+
+    def run(self) -> None:
+        try:
+            try:
+                self.path.lstat()
+            except FileNotFoundError:
+                records = {}
+            else:
+                records = list_recovery_records(self.path)
+        except Exception as exc:
+            self.signals.completed.emit(None, exc)
+        else:
+            self.signals.completed.emit(records, None)
+
+
 def _changes_text(changes: tuple[ConflictChange, ...]) -> str:
     if not changes:
         return _text("No change details reported")
@@ -117,6 +139,7 @@ class ConflictInspectorDialog(QDialog):
         recommendation_path: str | Path | None = None,
         recommendation_policy: ConflictRecommendationPolicy | None = None,
         on_manual_resolution: Callable[[ConflictRecord], bool] | None = None,
+        recovery_path: str | Path | None = None,
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle(_text("Conflict Inspector"))
@@ -154,10 +177,23 @@ class ConflictInspectorDialog(QDialog):
         self._diff_process: QProcess | None = None
         self._inspection_pool = QThreadPool(self)
         self._inspection_pool.setMaxThreadCount(2)
+        self._recovery_task: _RecoveryTask | None = None
+        self._recovery_path = Path(recovery_path) if recovery_path is not None else None
+        self._recovery_connection: QMetaObject.Connection | None = None
+        self._recovery_records: dict[str, dict[str, str]] = {}
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(20, 16, 20, 16)
         layout.setSpacing(8)
+        self.recovery_status = QLabel()
+        self.recovery_status.setTextFormat(Qt.TextFormat.PlainText)
+        self.recovery_status.setWordWrap(True)
+        self.recovery_status.hide()
+        self.recovery_button = QPushButton(_text("Review interrupted operations…"))
+        self.recovery_button.hide()
+        self.recovery_button.clicked.connect(self._show_recovery_records)
+        layout.addWidget(self.recovery_status)
+        layout.addWidget(self.recovery_button)
         sync_snapshots = [snapshot for snapshot in snapshots if snapshot.identity.kind == "sync"]
         current_snapshots = [snapshot for snapshot in sync_snapshots if not snapshot.stale_reason]
         excluded = sum(
@@ -319,6 +355,77 @@ class ConflictInspectorDialog(QDialog):
         self.table.itemSelectionChanged.connect(self._show_details)
         self._refresh()
         self.search.setFocus()
+        if self._recovery_path is not None:
+            task = _RecoveryTask(self._recovery_path)
+            self._recovery_task = task
+            self._recovery_connection = task.signals.completed.connect(self._recovery_completed)
+            self._inspection_pool.start(task)
+
+    def _recovery_completed(self, records: object, error: object) -> None:
+        task = self._recovery_task
+        self._recovery_task = None
+        if self._recovery_connection is not None:
+            with suppress(RuntimeError, TypeError):
+                QObject.disconnect(self._recovery_connection)
+            self._recovery_connection = None
+        if task is not None:
+            task.signals.deleteLater()
+        if self._close_pending:
+            self.close()
+            return
+        if error is not None or not isinstance(records, dict):
+            self.recovery_status.setText(
+                _text("Recovery records could not be read; inspect them before resuming sync.")
+                + "\n"
+                + str(self._recovery_path)
+            )
+            self.recovery_status.show()
+            return
+        self._recovery_records = records
+        if records:
+            self.recovery_status.setText(
+                _text("Interrupted operations need review before affected sessions resume.")
+            )
+            self.recovery_status.show()
+            self.recovery_button.show()
+
+    def _show_recovery_records(self) -> None:
+        lines = [
+            _text(
+                "Preserve current files and keep affected sessions paused while reviewing these records."
+            )
+        ]
+        for name, record in self._recovery_records.items():
+            if record.get("proposal_device") == "0" or record.get("proposal_inode") == "0":
+                lines.append(
+                    _text("Preparation interrupted before the proposed file was identified.")
+                )
+            lines.append(
+                "\n"
+                + "\n".join(
+                    (
+                        f"{_text('Record')}: {name}",
+                        f"{_text('Session')}: {record['session']}",
+                        f"{_text('Target')}: {record['target']}",
+                        f"{_text('Quarantine')}: {record['quarantine']}",
+                        f"{_text('Proposed file')}: {record['proposal']}",
+                        f"{_text('Backup folder')}: {record['backup']}",
+                    )
+                )
+            )
+        dialog = QDialog(self)
+        dialog.setWindowTitle(_text("Interrupted operations"))
+        dialog.resize(700, 450)
+        layout = QVBoxLayout(dialog)
+        details = QPlainTextEdit(dialog)
+        details.setReadOnly(True)
+        details.setAccessibleName(_text("Interrupted operations"))
+        details.setPlainText("\n".join(lines))
+        layout.addWidget(details)
+        close = QPushButton(_text("Close"), dialog)
+        close.clicked.connect(dialog.accept)
+        layout.addWidget(close)
+        dialog.exec()
 
     def event(self, event: QEvent) -> bool:
         handled = bool(super().event(event))
@@ -456,7 +563,7 @@ class ConflictInspectorDialog(QDialog):
             _text("Snapshot: {timestamp}").format(timestamp=session.measured_at.isoformat()),
         )
         if not MANUAL_RESOLUTION_ENABLED:
-            details += ("", _text(MANUAL_RESOLUTION_DISABLED_REASON))
+            details = (_text(MANUAL_RESOLUTION_DISABLED_REASON), "", *details)
         recommendation = recommend_conflict_choice(
             record, self._recommendation_policy, enabled=RECOMMENDATIONS_ENABLED
         )
@@ -718,9 +825,13 @@ class ConflictInspectorDialog(QDialog):
                 self.close()
 
     def closeEvent(self, event: QCloseEvent) -> None:
-        if self._inspection_task is not None or (
-            self._diff_process is not None
-            and self._diff_process.state() != QProcess.ProcessState.NotRunning
+        if (
+            self._recovery_task is not None
+            or self._inspection_task is not None
+            or (
+                self._diff_process is not None
+                and self._diff_process.state() != QProcess.ProcessState.NotRunning
+            )
         ):
             self._close_pending = True
             event.ignore()

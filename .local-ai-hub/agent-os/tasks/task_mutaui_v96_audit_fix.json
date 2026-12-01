@@ -1,0 +1,43 @@
+{
+  "evidence": [],
+  "id": "task_mutaui_v96_audit_fix",
+  "kind": "task",
+  "payload": {
+    "checkpoint": {
+      "affected_paths": [
+        ".github/workflows",
+        "docs",
+        "scripts/ci",
+        "src/mutaui",
+        "tests"
+      ],
+      "blockers": [
+        "Manual conflict writes stay disabled: no proven conditional Windows replacement or native race receipt.",
+        "Live endpoint, macOS hardware, and physical install/soak evidence were not run.",
+        "Semantic Hub review ended outcome_unknown after local model timeout."
+      ],
+      "next_action": "Re-enable conflict writes only after a conditional replacement protocol and native Windows race test; obtain external runtime evidence before broader release acceptance.",
+      "phase": "docker-validation-complete"
+    },
+    "contract": {
+      "acceptance_criteria": [
+        "Každá lokálně opravitelná chyba má regresní test a ověřený cílený test.",
+        "Nevydávat Windows nativní závod, živé endpointy nebo fyzické důkazy za ověřené bez jejich skutečného runtime důkazu.",
+        "Původní nepatřící .local-ai-hub stav zůstane nedotčen."
+      ],
+      "constraints": [],
+      "description": "",
+      "goal": "Opravit a ověřit lokálně řešitelné nálezy auditu MutaUI v9.6.0 na HEAD 1dd72baff4d80a7a7205d5be80b6ed96cc7bbfc8.",
+      "non_goals": [],
+      "risk_profile": "normal"
+    },
+    "status": "planned",
+    "task_id": "task_mutaui_v96_audit_fix"
+  },
+  "project_id": "c698f66f-dabc-5dda-912d-abf3fb65e069",
+  "provenance": {
+    "origin_kind": "model"
+  },
+  "relations": [],
+  "schema_version": 1
+}

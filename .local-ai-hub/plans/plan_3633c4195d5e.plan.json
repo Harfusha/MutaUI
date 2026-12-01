@@ -169,14 +169,14 @@
         "Session Doctor findings are compared against one real, sanitized incident; synthetic fixtures are not represented as real evidence.",
         "Each finding has fresh focused regression evidence; full required suite and static CI checks reported with limitations."
       ],
-      "blocker": "Repository audit fixes and regression gates are complete. GitHub Checks run #157 (46427866785) passed all Windows, Ubuntu, dependency/workflow/YAML/secret steps on exact SHA 2c627e836791a5ab3e9fb5321a30f8b4cbb67f12. Current Hub security audit scanned 257 files and reported 0 findings (119 skipped), but is not an independent Support Bundle privacy review. Source-level review found no actionable issue; local_ai_task second_opinion and review both timed out after 300 seconds. No real sanitized Session Doctor incident was supplied.",
+      "blocker": "External acceptance still needs an independent Support Bundle privacy review and one real sanitized Session Doctor incident. Manual writes remain disabled until all overlapping Mutagen clients can be excluded transactionally. Local Windows and POSIX full coverage gates also remain below threshold.",
       "clarifications": [],
       "depends_on": [],
       "description": "Dokončit repo audit z původního master 799ff1d a všechna repo-level doplnění; oddělené platformní a release brány zůstávají u vlastních úloh.",
       "kind": "code",
-      "next_action": "Obtain an independent Support Bundle source review and one real sanitized Session Doctor incident; compare observed evidence, certainty, and recommendations. Do not substitute synthetic fixtures or live user data.",
+      "next_action": "Reconcile coverage scope with platform-specific implementations without lowering thresholds or masking failures. Use separate native coverage receipts for Windows and POSIX; exclude only genuinely opposite-platform-only paths, preserve shared paths, and prove each config against current full suite reports before updating CI.",
       "title": "Repo audit and complete acceptance crosswalk",
-      "work_status": "blocked"
+      "work_status": "in_progress"
     },
     "task_f3_windows_acceptance": {
       "acceptance_criteria": [

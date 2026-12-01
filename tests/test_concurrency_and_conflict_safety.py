@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -185,6 +186,9 @@ def test_manual_resolution_receipt_recovery_guide(tmp_path: Path) -> None:
     assert "alpha.backup" in guide
     assert "beta.backup" in guide
     assert "manifest.json" in guide
+    assert "may be incomplete" in guide
+    assert "Do not overwrite" in guide
+    assert "newer" in guide
 
 
 def test_manual_resolution_receipt_recovery_guide_no_backups() -> None:
@@ -289,6 +293,88 @@ def test_safe_append_audit_record_and_rotation(tmp_path: Path) -> None:
     status2 = audit_file_status(audit_file)
     assert status2["backups"] == 1
     assert (tmp_path / "test.audit.jsonl.1").exists()
+
+
+def test_audit_short_write_fails_closed(tmp_path: Path, monkeypatch) -> None:
+    import mutaui.services.audit_retention as audit_retention
+
+    original_write = audit_retention.os.write
+
+    def short_write(descriptor, payload):
+        return original_write(descriptor, payload[:1])
+
+    monkeypatch.setattr(audit_retention.os, "write", short_write)
+    with pytest.raises(AuditRetentionError, match="incomplete"):
+        safe_append_audit_record(tmp_path / "audit.jsonl", {"event": "prepared"})
+
+
+def test_audit_refuses_append_after_interrupted_record(tmp_path: Path) -> None:
+    audit_file = tmp_path / "audit.jsonl"
+    audit_file.write_bytes(b'{"event":"interrupted"')
+
+    with pytest.raises(AuditRetentionError, match="incomplete"):
+        safe_append_audit_record(audit_file, {"event": "next"})
+
+    assert audit_file.read_bytes() == b'{"event":"interrupted"'
+
+
+def test_audit_does_not_rotate_an_incomplete_record(tmp_path: Path) -> None:
+    audit_file = tmp_path / "audit.jsonl"
+    audit_file.write_bytes(b'{"event":"interrupted"')
+
+    with pytest.raises(AuditRetentionError, match="incomplete"):
+        safe_append_audit_record(audit_file, {"event": "next"}, max_bytes=1)
+
+    assert audit_file.read_bytes() == b'{"event":"interrupted"'
+    assert not audit_file.with_name("audit.jsonl.1").exists()
+
+
+def test_audit_refuses_replaced_file_before_append(tmp_path: Path, monkeypatch) -> None:
+    audit_file = tmp_path / "audit.jsonl"
+    original = tmp_path / "original.jsonl"
+    rival = tmp_path / "rival.jsonl"
+    audit_file.write_bytes(b'{"event":"original"}\n')
+    rival.write_bytes(b'{"event":"rival"}\n')
+    real_open = os.open
+
+    def swap_then_open(path, flags, *args, **kwargs):
+        if Path(path) == audit_file and flags & os.O_WRONLY:
+            audit_file.rename(original)
+            rival.replace(audit_file)
+        return real_open(path, flags, *args, **kwargs)
+
+    monkeypatch.setattr(os, "open", swap_then_open)
+    with pytest.raises(AuditRetentionError, match="changed"):
+        safe_append_audit_record(audit_file, {"event": "next"})
+    assert audit_file.read_bytes() == b'{"event":"rival"}\n'
+    assert original.read_bytes() == b'{"event":"original"}\n'
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX no-follow audit open")
+@pytest.mark.parametrize("swap_at", ["read", "append"])
+def test_audit_refuses_symlink_swapped_before_open(tmp_path: Path, monkeypatch, swap_at) -> None:
+    audit_file = tmp_path / "audit.jsonl"
+    original = tmp_path / "original.jsonl"
+    outside = tmp_path / "outside.jsonl"
+    audit_file.write_bytes(b'{"event":"original"}\n')
+    outside.write_bytes(b'{"event":"outside"}\n')
+    real_open = os.open
+    open_count = 0
+
+    def swap_then_open(path, flags, *args, **kwargs):
+        nonlocal open_count
+        if Path(path) == audit_file:
+            open_count += 1
+            if open_count == (1 if swap_at == "read" else 2):
+                audit_file.rename(original)
+                audit_file.symlink_to(outside)
+        return real_open(path, flags, *args, **kwargs)
+
+    monkeypatch.setattr(os, "open", swap_then_open)
+    with pytest.raises(OSError):
+        safe_append_audit_record(audit_file, {"event": "next"})
+    assert outside.read_bytes() == b'{"event":"outside"}\n'
+    assert original.read_bytes() == b'{"event":"original"}\n'
 
 
 def test_rotate_audit_file_bounded(tmp_path: Path) -> None:

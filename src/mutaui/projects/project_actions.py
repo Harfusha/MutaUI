@@ -10,7 +10,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from mutaui.adapters.cli_executor import CommandExecutor, CommandResult
-from mutaui.adapters.mutagen_client import parse_sessions
+from mutaui.adapters.mutagen_client import parse_sessions_checked
 from mutaui.services.action_planner import ActionPlan, ActionPlanner, ActionRequest
 
 from .native_project import NativeProjectSnapshot, load_native_project
@@ -248,7 +248,10 @@ def execute_project_action(
                     timeout_seconds=30,
                     readonly=True,
                 )
-                sessions = parse_sessions(postcheck.stdout)
+                parsed = parse_sessions_checked(postcheck.stdout)
+                if parsed.incomplete:
+                    raise ProjectActionError("Native session list is incomplete; refresh first.")
+                sessions = parsed.sessions
                 remaining_sessions.extend(
                     name
                     for name in plan.session_names

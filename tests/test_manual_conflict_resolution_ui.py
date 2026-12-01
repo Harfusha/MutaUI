@@ -6,6 +6,7 @@ from PySide6.QtWidgets import QFileDialog, QInputDialog, QMessageBox
 
 import mutaui.ui.controllers.diagnostics_controller as controller
 from mutaui.adapters.mutagen_snapshot import from_session_dict
+from mutaui.services.action_planner import ActionPlanner
 from mutaui.services.conflict_inspector import conflicts_for_snapshot
 
 
@@ -32,6 +33,146 @@ def _record(row):
 
 def _host():
     return SimpleNamespace(client=SimpleNamespace(binary="mutagen", action_planner=object()))
+
+
+def test_manual_resolution_rechecks_file_changed_while_user_confirms(tmp_path, monkeypatch):
+    monkeypatch.setattr(controller, "MANUAL_RESOLUTION_ENABLED", True)
+    row = _row(tmp_path)
+    for side, contents in (("alpha", "original"), ("beta", "other")):
+        directory = tmp_path / side / "src"
+        directory.mkdir()
+        (directory / "main.py").write_text(contents, encoding="utf-8")
+    backup = tmp_path / "backups"
+    backup.mkdir()
+    record = _record(row)
+
+    class FakeClient:
+        def __init__(self, _binary, *, action_planner):
+            self.action_planner = action_planner
+
+        def list_sessions_checked(self, _kind):
+            return SimpleNamespace(incomplete=False, sessions=[row])
+
+    monkeypatch.setattr(controller, "MutagenClient", FakeClient)
+    monkeypatch.setattr(QInputDialog, "getItem", lambda *_args, **_kwargs: ("ALPHA", True))
+    monkeypatch.setattr(
+        QInputDialog, "getText", lambda *_args, **_kwargs: ("APPLY sync-exact-123", True)
+    )
+    monkeypatch.setattr(QFileDialog, "getExistingDirectory", lambda *_args, **_kwargs: str(backup))
+
+    def confirm_after_edit(*_args, **_kwargs):
+        (tmp_path / "alpha" / "src" / "main.py").write_text("newer", encoding="utf-8")
+        return QMessageBox.StandardButton.Yes
+
+    monkeypatch.setattr(QMessageBox, "question", confirm_after_edit)
+    warnings = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *_args: warnings.append(_args[-1]))
+    applied = []
+    monkeypatch.setattr(
+        controller, "apply_manual_resolution", lambda *_args, **_kwargs: applied.append(True)
+    )
+    host = _host()
+    host.client.action_planner = ActionPlanner(now=lambda: 1.0)
+
+    assert not controller.DiagnosticsMixin.resolve_manual_conflict(host, record)
+    assert not applied
+    assert any("fingerprint changed" in warning for warning in warnings)
+    assert (tmp_path / "beta" / "src" / "main.py").read_text(encoding="utf-8") == "other"
+
+
+def test_manual_resolution_refuses_new_overlapping_session(tmp_path, monkeypatch):
+    monkeypatch.setattr(controller, "MANUAL_RESOLUTION_ENABLED", True)
+    row = _row(tmp_path)
+    for side, contents in (("alpha", "original"), ("beta", "other")):
+        directory = tmp_path / side / "src"
+        directory.mkdir()
+        (directory / "main.py").write_text(contents, encoding="utf-8")
+    backup = tmp_path / "backups"
+    backup.mkdir()
+    record = _record(row)
+    second = dict(row, identifier="sync-other", name="Other session")
+
+    class FakeClient:
+        def __init__(self, _binary, *, action_planner):
+            self.action_planner = action_planner
+            self.calls = 0
+
+        def list_sessions_checked(self, _kind):
+            self.calls += 1
+            return SimpleNamespace(
+                incomplete=False, sessions=[row] if self.calls == 1 else [row, second]
+            )
+
+    monkeypatch.setattr(controller, "MutagenClient", FakeClient)
+    monkeypatch.setattr(QInputDialog, "getItem", lambda *_args, **_kwargs: ("ALPHA", True))
+    monkeypatch.setattr(
+        QInputDialog, "getText", lambda *_args, **_kwargs: ("APPLY sync-exact-123", True)
+    )
+    monkeypatch.setattr(QFileDialog, "getExistingDirectory", lambda *_args, **_kwargs: str(backup))
+    monkeypatch.setattr(
+        QMessageBox, "question", lambda *_args, **_kwargs: QMessageBox.StandardButton.Yes
+    )
+    warnings = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *_args: warnings.append(_args[-1]))
+    applied = []
+    monkeypatch.setattr(
+        controller, "apply_manual_resolution", lambda *_args, **_kwargs: applied.append(True)
+    )
+    host = _host()
+    host.client.action_planner = ActionPlanner(now=lambda: 1.0)
+
+    assert not controller.DiagnosticsMixin.resolve_manual_conflict(host, record)
+    assert not applied
+    assert any("another session" in warning for warning in warnings)
+    assert (tmp_path / "beta" / "src" / "main.py").read_text(encoding="utf-8") == "other"
+
+
+def test_manual_resolution_rechecks_observers_before_backup(tmp_path, monkeypatch):
+    import mutaui.services.conflict_resolver as resolver
+
+    monkeypatch.setattr(controller, "MANUAL_RESOLUTION_ENABLED", True)
+    monkeypatch.setattr(resolver, "MANUAL_RESOLUTION_ENABLED", True)
+    row = _row(tmp_path)
+    for side, contents in (("alpha", "original"), ("beta", "other")):
+        directory = tmp_path / side / "src"
+        directory.mkdir()
+        (directory / "main.py").write_text(contents, encoding="utf-8")
+    backup = tmp_path / "backups"
+    backup.mkdir()
+    record = _record(row)
+    second = dict(row, identifier="sync-other", name="Other session")
+
+    class FakeClient:
+        def __init__(self, _binary, *, action_planner):
+            self.action_planner = action_planner
+            self.calls = 0
+
+        def list_sessions_checked(self, _kind):
+            self.calls += 1
+            return SimpleNamespace(
+                incomplete=False, sessions=[row] if self.calls < 3 else [row, second]
+            )
+
+    monkeypatch.setattr(controller, "MutagenClient", FakeClient)
+    monkeypatch.setattr(controller, "settings_path", lambda: tmp_path / "settings.json")
+    monkeypatch.setattr(QInputDialog, "getItem", lambda *_args, **_kwargs: ("ALPHA", True))
+    monkeypatch.setattr(
+        QInputDialog, "getText", lambda *_args, **_kwargs: ("APPLY sync-exact-123", True)
+    )
+    monkeypatch.setattr(QFileDialog, "getExistingDirectory", lambda *_args, **_kwargs: str(backup))
+    monkeypatch.setattr(
+        QMessageBox, "question", lambda *_args, **_kwargs: QMessageBox.StandardButton.Yes
+    )
+    warnings = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *_args: warnings.append(_args[-1]))
+    host = _host()
+    host.client.action_planner = ActionPlanner(now=lambda: 1.0)
+
+    assert not controller.DiagnosticsMixin.resolve_manual_conflict(host, record)
+    assert any("changed after preview" in warning for warning in warnings)
+    assert not tuple(backup.iterdir())
+    assert (tmp_path / "alpha" / "src" / "main.py").read_text(encoding="utf-8") == "original"
+    assert (tmp_path / "beta" / "src" / "main.py").read_text(encoding="utf-8") == "other"
 
 
 def test_manual_resolution_ui_uses_fresh_exact_session_and_flushes_only_it(tmp_path, monkeypatch):
@@ -80,6 +221,10 @@ def test_manual_resolution_ui_uses_fresh_exact_session_and_flushes_only_it(tmp_p
                 current.pop("conflicts", None)
             if self.listing_mode == "flush_paused":
                 current["paused"] = True
+            if self.listing_mode == "flush_invalid_paused":
+                current["paused"] = "true"
+            if self.listing_mode == "flush_invalid_excluded":
+                current["excludedConflicts"] = False
             if self.listing_mode == "flush_error":
                 current["lastError"] = "injected failure"
             if self.listing_mode == "flush_disconnected":
@@ -94,6 +239,12 @@ def test_manual_resolution_ui_uses_fresh_exact_session_and_flushes_only_it(tmp_p
                 True,
             )
             type(self).flushed = True
+
+    def check_scope(*_args):
+        if FakeClient.listing_mode == "flush_overlap":
+            raise controller.ConflictResolutionError("New overlapping session")
+
+    monkeypatch.setattr(controller, "ensure_conflict_observer_isolation", check_scope)
 
     record = _record(row)
     calls = []
@@ -125,8 +276,11 @@ def test_manual_resolution_ui_uses_fresh_exact_session_and_flushes_only_it(tmp_p
             "flush_truncated_conflicts",
             "flush_malformed_conflict",
             "flush_paused",
+            "flush_invalid_paused",
+            "flush_invalid_excluded",
             "flush_error",
             "flush_disconnected",
+            "flush_overlap",
         ):
             FakeClient.listing_mode = mode
             assert not kwargs["flush_and_verify"]("sync-exact-123")
@@ -266,6 +420,7 @@ def test_support_bundle_routes_only_the_selected_export(monkeypatch, mode):
 def test_manual_resolution_user_cancellation_keeps_files_untouched(
     tmp_path, monkeypatch, cancel_at
 ):
+    monkeypatch.setattr(controller, "MANUAL_RESOLUTION_ENABLED", True)
     row = _row(tmp_path)
     record = _record(row)
 
@@ -278,6 +433,12 @@ def test_manual_resolution_user_cancellation_keeps_files_untouched(
             return SimpleNamespace(incomplete=False, sessions=[row])
 
     applied = []
+    prompts = []
+
+    def observe(step, result):
+        prompts.append(step)
+        return result
+
     monkeypatch.setattr(controller, "MutagenClient", FakeClient)
     monkeypatch.setattr(controller, "manual_resolution_fingerprint", lambda *_a, **_k: "fp")
     monkeypatch.setattr(controller, "prepare_manual_resolution", lambda *_a, **_k: "plan")
@@ -287,27 +448,32 @@ def test_manual_resolution_user_cancellation_keeps_files_untouched(
     monkeypatch.setattr(
         QInputDialog,
         "getItem",
-        lambda *_a, **_k: ("ALPHA", cancel_at != "winner"),
+        lambda *_a, **_k: observe("winner", ("ALPHA", cancel_at != "winner")),
     )
     monkeypatch.setattr(
         QFileDialog,
         "getExistingDirectory",
-        lambda *_a, **_k: "" if cancel_at == "backup" else str(tmp_path),
+        lambda *_a, **_k: observe("backup", "" if cancel_at == "backup" else str(tmp_path)),
     )
     monkeypatch.setattr(
         QMessageBox,
         "question",
-        lambda *_a, **_k: (
+        lambda *_a, **_k: observe(
+            "review",
             QMessageBox.StandardButton.No
             if cancel_at == "review"
-            else QMessageBox.StandardButton.Yes
+            else QMessageBox.StandardButton.Yes,
         ),
     )
     monkeypatch.setattr(
         QInputDialog,
         "getText",
-        lambda *_a, **_k: ("", False) if cancel_at == "typed" else ("APPLY sync-exact-123", True),
+        lambda *_a, **_k: observe(
+            "typed", ("", False) if cancel_at == "typed" else ("APPLY sync-exact-123", True)
+        ),
     )
 
     assert not controller.DiagnosticsMixin.resolve_manual_conflict(_host(), record)
     assert applied == []
+    steps = ["winner", "backup", "review", "typed"]
+    assert prompts == steps[: steps.index(cancel_at) + 1]

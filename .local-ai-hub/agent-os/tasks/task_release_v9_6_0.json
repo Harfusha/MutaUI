@@ -1,0 +1,36 @@
+{
+  "evidence": [],
+  "id": "task_release_v9_6_0",
+  "kind": "task",
+  "payload": {
+    "checkpoint": {
+      "affected_paths": [],
+      "blockers": [
+        "Agent OS verify_completion not passed: no trusted Hub receipt for host-native Docker test command. `record_native_receipt` rejected the actual exec session ID as untrusted; do not fabricate or waive."
+      ],
+      "next_action": "Task-level closure requires a trusted command_id minted by the host; local_ai_coord rejected the caller-supplied Docker session ID, and verify_completion reports no receipts. Release is already published and independently verified.",
+      "phase": "release-delivered-receipt-gate-open"
+    },
+    "contract": {
+      "acceptance_criteria": [
+        "Version sources, changelog, tag, and release assets consistently identify v9.6.0.",
+        "Release-source security, exact-candidate CI, packaging, and release workflow checks pass.",
+        "Tag v9.6.0 points to the exact validated master commit and GitHub release assets/checksums are verified.",
+        "Any required acceptance gate that remains unmet is explicitly reported and prevents unsupported completion claims."
+      ],
+      "constraints": [],
+      "description": "",
+      "goal": "Prepare, validate, commit, push, and publish MutaUI v9.6.0 from current master with exact candidate-bound evidence; do not claim blocked gates passed.",
+      "non_goals": [],
+      "risk_profile": "normal"
+    },
+    "status": "planned",
+    "task_id": "task_release_v9_6_0"
+  },
+  "project_id": "c698f66f-dabc-5dda-912d-abf3fb65e069",
+  "provenance": {
+    "origin_kind": "model"
+  },
+  "relations": [],
+  "schema_version": 1
+}

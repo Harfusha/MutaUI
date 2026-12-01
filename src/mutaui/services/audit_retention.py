@@ -32,14 +32,47 @@ def safe_append_audit_record(
         raise AuditRetentionError("Audit path must be a regular file.")
     audit_path.parent.mkdir(parents=True, exist_ok=True)
 
+    # shortcut: parent paths and concurrent appends are not locked; do not use this as a journal.
+    expected_identity: tuple[int, int] | None = None
+    if audit_path.exists():
+        read_flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+        read_descriptor = os.open(audit_path, read_flags)
+        with os.fdopen(read_descriptor, "rb") as stream:
+            opened = os.fstat(stream.fileno())
+            if not stat.S_ISREG(opened.st_mode):
+                raise AuditRetentionError("Audit path must be a regular file.")
+            expected_identity = (opened.st_dev, opened.st_ino)
+            stream.seek(0, os.SEEK_END)
+            if stream.tell():
+                stream.seek(-1, os.SEEK_END)
+                if stream.read(1) != b"\n":
+                    raise AuditRetentionError("Audit file ends with an incomplete record.")
+
     if audit_path.exists() and audit_path.stat().st_size >= max_bytes:
         rotate_audit_file(audit_path, max_backups=max_backups)
+        if audit_path.exists():
+            raise AuditRetentionError("Audit rotation did not remove the original path.")
+        expected_identity = None
 
     payload = (json.dumps(record, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
-    flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND
+    flags = (
+        os.O_WRONLY
+        | os.O_CREAT
+        | os.O_APPEND
+        | getattr(os, "O_NOFOLLOW", 0)
+        | getattr(os, "O_NONBLOCK", 0)
+    )
+    if expected_identity is None:
+        flags |= os.O_EXCL
     descriptor = os.open(audit_path, flags, 0o600)
     try:
-        os.write(descriptor, payload)
+        opened = os.fstat(descriptor)
+        if not stat.S_ISREG(opened.st_mode):
+            raise AuditRetentionError("Audit path must be a regular file.")
+        if expected_identity is not None and (opened.st_dev, opened.st_ino) != expected_identity:
+            raise AuditRetentionError("Audit file changed before append.")
+        if os.write(descriptor, payload) != len(payload):
+            raise AuditRetentionError("Audit record write was incomplete.")
         os.fsync(descriptor)
     finally:
         os.close(descriptor)

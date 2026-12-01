@@ -2,12 +2,15 @@ import errno
 import hashlib
 import json
 import os
+import sys
 from dataclasses import replace
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
+from mutaui.domain.models import Endpoint, SessionIdentity, SessionSnapshot
 from mutaui.services import conflict_resolver
 from mutaui.services.action_planner import ActionPlanner
 from mutaui.services.conflict_inspector import ConflictRecord
@@ -27,6 +30,1393 @@ def enable_platform_independent_resolver_unit_tests(monkeypatch, request):
 
 def test_manual_resolution_gate_matches_safe_platform_support():
     assert conflict_resolver.MANUAL_RESOLUTION_ENABLED is False
+
+
+def _observer(identifier, alpha, beta, *, stale=None):
+    return SessionSnapshot(
+        identity=SessionIdentity("sync", identifier, identifier),
+        native_config={},
+        alpha_or_source=alpha,
+        beta_or_destination=beta,
+        state="watching",
+        conflicts=(),
+        problems=(),
+        counters={},
+        measured_at=datetime.now(UTC),
+        stale_reason=stale,
+    )
+
+
+def _local_endpoint(path):
+    return Endpoint("local", str(path), path=str(path))
+
+
+def test_observer_check_accepts_disjoint_local_sessions(tmp_path):
+    alpha, beta, backup, other = (tmp_path / name for name in ("alpha", "beta", "backup", "other"))
+    for path in (alpha, beta, backup, other):
+        path.mkdir()
+    first, second = alpha / "file", beta / "file"
+    first.write_bytes(b"a")
+    second.write_bytes(b"b")
+    sessions = [
+        _observer("selected", _local_endpoint(alpha), _local_endpoint(beta)),
+        _observer("other", _local_endpoint(other), _local_endpoint(other)),
+    ]
+    conflict_resolver.ensure_conflict_observer_isolation(
+        sessions, "selected", first, second, backup, alpha, beta
+    )
+
+
+@pytest.mark.parametrize("missing_side", ["alpha", "beta"])
+def test_observer_check_allows_one_quarantined_conflict_name(tmp_path, missing_side):
+    alpha, beta, backup = (tmp_path / name for name in ("alpha", "beta", "backup"))
+    for path in (alpha, beta, backup):
+        path.mkdir()
+    first, second = alpha / "file", beta / "file"
+    first.write_bytes(b"a")
+    second.write_bytes(b"b")
+    if missing_side == "alpha":
+        first.unlink()
+    else:
+        second.unlink()
+    sessions = [_observer("selected", _local_endpoint(alpha), _local_endpoint(beta))]
+
+    conflict_resolver.ensure_conflict_observer_isolation(
+        sessions,
+        "selected",
+        first,
+        second,
+        backup,
+        alpha,
+        beta,
+        allow_missing_files=True,
+    )
+    with pytest.raises(ConflictResolutionError):
+        conflict_resolver.ensure_conflict_observer_isolation(
+            sessions, "selected", first, second, backup, alpha, beta
+        )
+
+
+@pytest.mark.parametrize("overlap", ["alpha", "beta", "backup", "inside_backup"])
+def test_observer_check_rejects_overlapping_session(tmp_path, overlap):
+    alpha, beta, backup = (tmp_path / name for name in ("alpha", "beta", "backup"))
+    for path in (alpha, beta, backup):
+        path.mkdir()
+    first, second = alpha / "file", beta / "file"
+    first.write_bytes(b"a")
+    second.write_bytes(b"b")
+    nested = backup / "nested"
+    nested.mkdir()
+    other_root = {"alpha": alpha, "beta": beta, "backup": backup, "inside_backup": nested}[overlap]
+    sessions = [
+        _observer("selected", _local_endpoint(alpha), _local_endpoint(beta)),
+        _observer("other", _local_endpoint(other_root), _local_endpoint(other_root)),
+    ]
+    with pytest.raises(ConflictResolutionError, match="another session"):
+        conflict_resolver.ensure_conflict_observer_isolation(
+            sessions, "selected", first, second, backup, alpha, beta
+        )
+
+
+def test_observer_check_rejects_hardlinked_file_endpoint(tmp_path):
+    alpha, beta, backup, other = (tmp_path / name for name in ("alpha", "beta", "backup", "other"))
+    for path in (alpha, beta, backup, other):
+        path.mkdir()
+    first, second = alpha / "file", beta / "file"
+    first.write_bytes(b"a")
+    second.write_bytes(b"b")
+    alias = other / "alias"
+    os.link(first, alias)
+    sessions = [
+        _observer("selected", _local_endpoint(alpha), _local_endpoint(beta)),
+        _observer("other", _local_endpoint(alias), _local_endpoint(other)),
+    ]
+    with pytest.raises(ConflictResolutionError, match="another session"):
+        conflict_resolver.ensure_conflict_observer_isolation(
+            sessions, "selected", first, second, backup, alpha, beta
+        )
+
+
+def test_observer_check_rejects_file_outside_selected_endpoint(tmp_path):
+    alpha, beta, backup, outside = (
+        tmp_path / name for name in ("alpha", "beta", "backup", "outside")
+    )
+    for path in (alpha, beta, backup, outside):
+        path.mkdir()
+    first, second = outside / "file", beta / "file"
+    first.write_bytes(b"a")
+    second.write_bytes(b"b")
+    sessions = [_observer("selected", _local_endpoint(alpha), _local_endpoint(beta))]
+    with pytest.raises(ConflictResolutionError, match="selected session"):
+        conflict_resolver.ensure_conflict_observer_isolation(
+            sessions, "selected", first, second, backup, alpha, beta
+        )
+
+
+@pytest.mark.parametrize(
+    "condition", ["stale", "remote", "missing", "duplicate", "absent", "selected_changed"]
+)
+def test_observer_check_refuses_unknown_scope(tmp_path, condition):
+    alpha, beta, backup, other = (tmp_path / name for name in ("alpha", "beta", "backup", "other"))
+    for path in (alpha, beta, backup, other):
+        path.mkdir()
+    first, second = alpha / "file", beta / "file"
+    first.write_bytes(b"a")
+    second.write_bytes(b"b")
+    selected = _observer(
+        "selected",
+        _local_endpoint(other if condition == "selected_changed" else alpha),
+        _local_endpoint(beta),
+    )
+    endpoint = (
+        Endpoint("ssh", "remote", host="remote", path="/data")
+        if condition == "remote"
+        else None
+        if condition == "missing"
+        else _local_endpoint(other)
+    )
+    extra = _observer(
+        "selected" if condition == "duplicate" else "other",
+        endpoint,
+        _local_endpoint(other),
+        stale="stale" if condition == "stale" else None,
+    )
+    sessions = [extra] if condition == "absent" else [selected, extra]
+    with pytest.raises(ConflictResolutionError):
+        conflict_resolver.ensure_conflict_observer_isolation(
+            sessions, "selected", first, second, backup, alpha, beta
+        )
+
+
+@pytest.mark.parametrize("side", ["source", "target"])
+@pytest.mark.parametrize("name", ["", ".", "..", "nested/file", "bad\0name"])
+def test_posix_no_replace_rejects_unsafe_path_components(name, side):
+    source, target = (name, "target") if side == "source" else ("source", name)
+    with pytest.raises(ConflictResolutionError, match="single safe path component"):
+        conflict_resolver._posix_rename_no_replace(-1, source, -1, target)
+
+
+def test_posix_no_replace_refuses_unsupported_platform(monkeypatch):
+    monkeypatch.setattr(conflict_resolver.sys, "platform", "unsupported")
+    with pytest.raises(OSError) as exc:
+        conflict_resolver._posix_rename_no_replace(-1, "source", -1, "target")
+    assert exc.value.errno == errno.ENOTSUP
+
+
+def test_posix_inspection_refuses_missing_nofollow_support(tmp_path, monkeypatch):
+    with monkeypatch.context() as patch:
+        patch.delattr(conflict_resolver.os, "O_NOFOLLOW", raising=False)
+        with pytest.raises(ConflictResolutionError, match="inspection is unsupported"):
+            conflict_resolver._file_evidence_posix(tmp_path / "file")
+
+
+def test_posix_no_replace_selects_macos_exclusive_rename(monkeypatch):
+    import ctypes
+
+    calls = []
+
+    def rename(*args):
+        calls.append(args)
+        return 0
+
+    with monkeypatch.context() as patch:
+        patch.setattr(conflict_resolver.sys, "platform", "darwin")
+        patch.setattr(
+            ctypes, "CDLL", lambda *_args, **_kwargs: SimpleNamespace(renameatx_np=rename)
+        )
+        conflict_resolver._posix_rename_no_replace(11, "source", 22, "target")
+
+    assert calls == [(11, b"source", 22, b"target", 4)]
+
+
+@pytest.mark.parametrize("platform", ["linux", "darwin"])
+def test_posix_no_replace_refuses_missing_native_api(monkeypatch, platform):
+    import ctypes
+
+    with monkeypatch.context() as patch:
+        patch.setattr(conflict_resolver.sys, "platform", platform)
+        patch.setattr(ctypes, "CDLL", lambda *_args, **_kwargs: SimpleNamespace())
+        with pytest.raises(OSError) as exc:
+            conflict_resolver._posix_rename_no_replace(0, "source", 0, "target")
+
+    assert exc.value.errno == errno.ENOTSUP
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX no-replace rename semantics")
+def test_posix_rename_no_replace_preserves_occupied_destination(tmp_path):
+    source, occupied, vacant = tmp_path / "source", tmp_path / "occupied", tmp_path / "vacant"
+    source.write_bytes(b"source")
+    occupied.write_bytes(b"existing")
+    directory = os.open(tmp_path, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+    try:
+        with pytest.raises(OSError) as exc:
+            conflict_resolver._posix_rename_no_replace(directory, "source", directory, "occupied")
+        assert exc.value.errno == errno.EEXIST
+        assert source.read_bytes() == b"source"
+        assert occupied.read_bytes() == b"existing"
+        conflict_resolver._posix_rename_no_replace(directory, "source", directory, "vacant")
+    finally:
+        os.close(directory)
+    assert not source.exists()
+    assert vacant.read_bytes() == b"source"
+    assert occupied.read_bytes() == b"existing"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX no-replace rename semantics")
+def test_posix_quarantine_preserves_concurrent_process_writes(tmp_path):
+    import subprocess
+    import sys
+
+    target, held, replacement = tmp_path / "target", tmp_path / "held", tmp_path / "replacement"
+    target.write_bytes(b"old-data")
+    replacement.write_bytes(b"new-data")
+    child = """
+import os, sys
+fd = os.open(sys.argv[1], os.O_WRONLY)
+print('ready', flush=True)
+sys.stdin.readline()
+os.write(fd, b'EDIT')
+os.fsync(fd)
+os.close(fd)
+with open(sys.argv[1], 'xb') as stream:
+    stream.write(b'concurrent-entry')
+"""
+    process = subprocess.Popen(
+        [sys.executable, "-c", child, str(target)],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    directory = os.open(tmp_path, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+    try:
+        assert process.stdout is not None
+        assert process.stdout.readline().strip() == "ready"
+        conflict_resolver._posix_rename_no_replace(directory, "target", directory, "held")
+        _, error = process.communicate(input="continue\n", timeout=10)
+        assert process.returncode == 0, error
+        with pytest.raises(OSError) as exc:
+            conflict_resolver._posix_rename_no_replace(
+                directory, "replacement", directory, "target"
+            )
+        assert exc.value.errno == errno.EEXIST
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait()
+        os.close(directory)
+    assert held.read_bytes() == b"EDITdata"
+    assert target.read_bytes() == b"concurrent-entry"
+    assert replacement.read_bytes() == b"new-data"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX no-replace rename semantics")
+def test_posix_quarantine_must_recheck_source_identity(tmp_path):
+    target, rival, held = tmp_path / "target", tmp_path / "rival", tmp_path / "held"
+    target.write_bytes(b"inspected")
+    rival.write_bytes(b"concurrent")
+    directory = os.open(tmp_path, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+    original = os.open(target, os.O_RDONLY)
+    try:
+        os.replace(rival, target)
+        conflict_resolver._posix_rename_no_replace(directory, "target", directory, "held")
+        inspected_identity = (os.fstat(original).st_dev, os.fstat(original).st_ino)
+        moved_identity = (held.stat().st_dev, held.stat().st_ino)
+        assert inspected_identity != moved_identity
+        assert os.read(original, 100) == b"inspected"
+        assert held.read_bytes() == b"concurrent"
+    finally:
+        os.close(original)
+        os.close(directory)
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux descriptor-bound recovery")
+@pytest.mark.parametrize("occupied", [False, True])
+def test_linux_recovery_never_overwrites_new_target(tmp_path, occupied):
+    original, target = tmp_path / "original", tmp_path / "target"
+    original.write_bytes(b"old")
+    if occupied:
+        target.write_bytes(b"newer")
+    directory = os.open(tmp_path, os.O_RDONLY | os.O_DIRECTORY)
+    descriptor = os.open(original, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        if occupied:
+            with pytest.raises(ConflictResolutionError, match="Recovery"):
+                conflict_resolver._linux_restore_quarantined(
+                    directory, "original", descriptor, directory, "target"
+                )
+        else:
+            conflict_resolver._linux_restore_quarantined(
+                directory, "original", descriptor, directory, "target"
+            )
+    finally:
+        os.close(descriptor)
+        os.close(directory)
+    assert target.read_bytes() == (b"newer" if occupied else b"old")
+    assert original.read_bytes() == b"old"
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux descriptor-bound recovery")
+def test_linux_recovery_uses_open_original_if_quarantine_swapped(tmp_path, monkeypatch):
+    original, target, saved = (tmp_path / name for name in ("original", "target", "saved"))
+    original.write_bytes(b"old")
+    directory = os.open(tmp_path, os.O_RDONLY | os.O_DIRECTORY)
+    descriptor = os.open(original, os.O_RDONLY | os.O_NOFOLLOW)
+    link = conflict_resolver._linux_link_open_file
+
+    def swap_then_link(descriptor, target_dir, destination):
+        original.rename(saved)
+        original.write_bytes(b"rival")
+        link(descriptor, target_dir, destination)
+
+    monkeypatch.setattr(conflict_resolver, "_linux_link_open_file", swap_then_link)
+    try:
+        conflict_resolver._linux_restore_quarantined(
+            directory, "original", descriptor, directory, "target"
+        )
+    finally:
+        os.close(descriptor)
+        os.close(directory)
+    assert saved.read_bytes() == b"old"
+    assert target.read_bytes() == b"old"
+    assert original.read_bytes() == b"rival"
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux descriptor-bound recovery")
+def test_linux_recovery_refuses_concurrent_target_creation(tmp_path, monkeypatch):
+    import subprocess
+
+    original, target = tmp_path / "original", tmp_path / "target"
+    original.write_bytes(b"old")
+    directory = os.open(tmp_path, os.O_RDONLY | os.O_DIRECTORY)
+    descriptor = os.open(original, os.O_RDONLY | os.O_NOFOLLOW)
+    link = conflict_resolver._linux_link_open_file
+
+    def create_target_then_link(original_fd, target_dir, destination):
+        process = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                "import pathlib,sys; pathlib.Path(sys.argv[1]).write_bytes(b'rival')",
+                str(target),
+            ],
+            capture_output=True,
+            timeout=10,
+            check=False,
+        )
+        assert process.returncode == 0, process.stderr
+        link(original_fd, target_dir, destination)
+
+    monkeypatch.setattr(conflict_resolver, "_linux_link_open_file", create_target_then_link)
+    try:
+        with pytest.raises(ConflictResolutionError, match="Recovery"):
+            conflict_resolver._linux_restore_quarantined(
+                directory, "original", descriptor, directory, "target"
+            )
+    finally:
+        os.close(descriptor)
+        os.close(directory)
+    assert original.read_bytes() == b"old"
+    assert target.read_bytes() == b"rival"
+
+
+def test_linux_recovery_refuses_missing_linkat(monkeypatch):
+    import ctypes
+
+    with monkeypatch.context() as patch:
+        patch.setattr(conflict_resolver.sys, "platform", "linux")
+        patch.setattr(ctypes, "CDLL", lambda *_args, **_kwargs: SimpleNamespace())
+        with pytest.raises(OSError) as exc:
+            conflict_resolver._linux_link_open_file(12, 13, "target")
+
+    assert exc.value.errno == errno.ENOTSUP
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX no-replace quarantine semantics")
+@pytest.mark.parametrize("race", ["none", "competing", "source_swapped", "replacement_swapped"])
+def test_posix_quarantine_install_preserves_races(tmp_path, monkeypatch, race):
+    import subprocess
+    import sys
+
+    target, replacement, quarantine = (tmp_path / name for name in ("target", "new", "original"))
+    target.write_bytes(b"old")
+    replacement.write_bytes(b"chosen")
+    directory = os.open(tmp_path, os.O_RDONLY | os.O_DIRECTORY)
+    original = os.open(target, os.O_RDONLY)
+    proposed = os.open(replacement, os.O_RDONLY)
+    rename = conflict_resolver._posix_rename_no_replace
+
+    def create_rival_after_quarantine(source_dir, source, dest_dir, dest):
+        if race == "source_swapped" and source == target.name:
+            target.rename(tmp_path / "held-original")
+            target.write_bytes(b"rival")
+        if race == "replacement_swapped" and source == replacement.name:
+            replacement.rename(tmp_path / "held-proposal")
+            replacement.write_bytes(b"rival")
+        rename(source_dir, source, dest_dir, dest)
+        if race == "competing" and dest == quarantine.name:
+            child = subprocess.run(
+                [
+                    sys.executable,
+                    "-c",
+                    "import pathlib,sys; pathlib.Path(sys.argv[1]).write_bytes(b'rival')",
+                    str(target),
+                ],
+                capture_output=True,
+                timeout=15,
+                check=False,
+            )
+            assert child.returncode == 0, child.stderr
+
+    monkeypatch.setattr(
+        conflict_resolver, "_posix_rename_no_replace", create_rival_after_quarantine
+    )
+    try:
+        if race == "none":
+            conflict_resolver._posix_quarantine_install(
+                directory,
+                target.name,
+                original,
+                directory,
+                quarantine.name,
+                replacement.name,
+                proposed,
+            )
+        else:
+            with pytest.raises(ConflictResolutionError, match="recovery"):
+                conflict_resolver._posix_quarantine_install(
+                    directory,
+                    target.name,
+                    original,
+                    directory,
+                    quarantine.name,
+                    replacement.name,
+                    proposed,
+                )
+    finally:
+        os.close(original)
+        os.close(proposed)
+        os.close(directory)
+
+    if race == "source_swapped":
+        assert not target.exists()
+        assert (tmp_path / "held-original").read_bytes() == b"old"
+        assert quarantine.read_bytes() == b"rival"
+    elif race == "replacement_swapped":
+        assert quarantine.read_bytes() == b"old"
+        assert target.read_bytes() == b"rival"
+        assert (tmp_path / "held-proposal").read_bytes() == b"chosen"
+    else:
+        assert quarantine.read_bytes() == b"old"
+        assert target.read_bytes() == (b"rival" if race == "competing" else b"chosen")
+    assert replacement.exists() == (race in {"competing", "source_swapped"})
+    if race in {"competing", "source_swapped"}:
+        assert replacement.read_bytes() == b"chosen"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX concurrent open writer")
+@pytest.mark.parametrize("restore_mtime", [False, True])
+def test_posix_quarantine_detects_writer_after_original_moves(tmp_path, monkeypatch, restore_mtime):
+    import select
+    import subprocess
+    import sys
+
+    target, proposal, quarantine = (tmp_path / name for name in ("target", "new", "original"))
+    target.write_bytes(b"old")
+    proposal.write_bytes(b"chosen")
+    child = """
+import os, sys
+fd = os.open(sys.argv[1], os.O_WRONLY)
+before = os.fstat(fd)
+print('ready', flush=True)
+sys.stdin.readline()
+os.write(fd, b'new' if sys.argv[2] == 'restore' else b'newer edit')
+os.fsync(fd)
+if sys.argv[2] == 'restore':
+    os.utime(fd, ns=(before.st_atime_ns, before.st_mtime_ns))
+os.close(fd)
+"""
+    process = subprocess.Popen(
+        [sys.executable, "-c", child, str(target), "restore" if restore_mtime else "normal"],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    directory = os.open(tmp_path, os.O_RDONLY | os.O_DIRECTORY)
+    original = os.open(target, os.O_RDONLY)
+    proposed = os.open(proposal, os.O_RDONLY)
+    rename = conflict_resolver._posix_rename_no_replace
+
+    def finish_writer_after_quarantine(source_dir, source, dest_dir, dest):
+        rename(source_dir, source, dest_dir, dest)
+        if dest == quarantine.name:
+            _, error = process.communicate(input="continue\n", timeout=10)
+            assert process.returncode == 0, error
+
+    monkeypatch.setattr(
+        conflict_resolver, "_posix_rename_no_replace", finish_writer_after_quarantine
+    )
+    try:
+        assert process.stdout is not None
+        assert select.select([process.stdout], [], [], 10)[0]
+        assert process.stdout.readline().strip() == "ready"
+        with pytest.raises(ConflictResolutionError, match="recovery"):
+            conflict_resolver._posix_quarantine_install(
+                directory, "target", original, directory, "original", "new", proposed
+            )
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait(timeout=10)
+        os.close(original)
+        os.close(proposed)
+        os.close(directory)
+    assert not target.exists()
+    assert quarantine.read_bytes() == (b"new" if restore_mtime else b"newer edit")
+    assert proposal.read_bytes() == b"chosen"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX no-replace quarantine semantics")
+def test_posix_quarantine_rejects_bad_replacement_name_before_moving_original(tmp_path):
+    target = tmp_path / "target"
+    target.write_bytes(b"old")
+    directory = os.open(tmp_path, os.O_RDONLY | os.O_DIRECTORY)
+    original = os.open(target, os.O_RDONLY)
+    try:
+        with pytest.raises(ConflictResolutionError, match="single safe path component"):
+            conflict_resolver._posix_quarantine_install(
+                directory, "target", original, directory, "original", "../bad", original
+            )
+    finally:
+        os.close(original)
+        os.close(directory)
+    assert target.read_bytes() == b"old"
+    assert not (tmp_path / "original").exists()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX no-replace quarantine semantics")
+def test_posix_quarantine_rejects_closed_proposal_before_moving_original(tmp_path):
+    target = tmp_path / "target"
+    target.write_bytes(b"old")
+    directory = os.open(tmp_path, os.O_RDONLY | os.O_DIRECTORY)
+    original = os.open(target, os.O_RDONLY)
+    closed = os.dup(original)
+    os.close(closed)
+    try:
+        with pytest.raises(ConflictResolutionError, match="before moving"):
+            conflict_resolver._posix_quarantine_install(
+                directory, "target", original, directory, "original", "new", closed
+            )
+    finally:
+        os.close(original)
+        os.close(directory)
+    assert target.read_bytes() == b"old"
+    assert not (tmp_path / "original").exists()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX no-replace quarantine semantics")
+def test_posix_quarantine_rejects_hardlinked_original_before_moving(tmp_path):
+    target, proposal = tmp_path / "target", tmp_path / "new"
+    target.write_bytes(b"old")
+    proposal.write_bytes(b"chosen")
+    os.link(target, tmp_path / "alias")
+    directory = os.open(tmp_path, os.O_RDONLY | os.O_DIRECTORY)
+    original = os.open(target, os.O_RDONLY)
+    proposed = os.open(proposal, os.O_RDONLY)
+    try:
+        with pytest.raises(ConflictResolutionError, match="before moving"):
+            conflict_resolver._posix_quarantine_install(
+                directory, "target", original, directory, "original", "new", proposed
+            )
+    finally:
+        os.close(original)
+        os.close(proposed)
+        os.close(directory)
+    assert target.read_bytes() == b"old"
+    assert (tmp_path / "alias").read_bytes() == b"old"
+    assert not (tmp_path / "original").exists()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX permission semantics")
+def test_posix_quarantine_refuses_permission_change_before_moving_original(tmp_path):
+    target, proposal = tmp_path / "target", tmp_path / "new"
+    target.write_bytes(b"old")
+    proposal.write_bytes(b"chosen")
+    target.chmod(0o600)
+    proposal.chmod(0o644)
+    directory = os.open(tmp_path, os.O_RDONLY | os.O_DIRECTORY)
+    original = os.open(target, os.O_RDONLY)
+    proposed = os.open(proposal, os.O_RDONLY)
+    try:
+        with pytest.raises(ConflictResolutionError, match="before moving"):
+            conflict_resolver._posix_quarantine_install(
+                directory, "target", original, directory, "original", "new", proposed
+            )
+    finally:
+        os.close(original)
+        os.close(proposed)
+        os.close(directory)
+    assert target.read_bytes() == b"old"
+    assert target.stat().st_mode & 0o777 == 0o600
+    assert not (tmp_path / "original").exists()
+
+
+@pytest.mark.skipif(not hasattr(os, "setxattr"), reason="Extended attributes unavailable")
+def test_posix_quarantine_refuses_lost_extended_attributes_before_moving(tmp_path):
+    target, proposal = tmp_path / "target", tmp_path / "new"
+    target.write_bytes(b"old")
+    proposal.write_bytes(b"chosen")
+    os.setxattr(target, "user.mutaui-test", b"private")
+    directory = os.open(tmp_path, os.O_RDONLY | os.O_DIRECTORY)
+    original = os.open(target, os.O_RDONLY)
+    proposed = os.open(proposal, os.O_RDONLY)
+    try:
+        with pytest.raises(ConflictResolutionError, match="before moving"):
+            conflict_resolver._posix_quarantine_install(
+                directory, "target", original, directory, "original", "new", proposed
+            )
+    finally:
+        os.close(original)
+        os.close(proposed)
+        os.close(directory)
+    assert target.read_bytes() == b"old"
+    assert os.getxattr(target, "user.mutaui-test") == b"private"
+    assert not (tmp_path / "original").exists()
+
+
+@pytest.mark.skipif(not hasattr(os, "setxattr"), reason="Extended attributes unavailable")
+def test_posix_quarantine_preserves_matching_extended_attributes(tmp_path):
+    target, proposal = tmp_path / "target", tmp_path / "new"
+    target.write_bytes(b"old")
+    proposal.write_bytes(b"chosen")
+    os.setxattr(target, "user.mutaui-test", b"private")
+    os.setxattr(proposal, "user.mutaui-test", b"private")
+    directory = os.open(tmp_path, os.O_RDONLY | os.O_DIRECTORY)
+    original = os.open(target, os.O_RDONLY)
+    proposed = os.open(proposal, os.O_RDONLY)
+    try:
+        conflict_resolver._posix_quarantine_install(
+            directory, "target", original, directory, "original", "new", proposed
+        )
+    finally:
+        os.close(original)
+        os.close(proposed)
+        os.close(directory)
+    assert target.read_bytes() == b"chosen"
+    assert os.getxattr(target, "user.mutaui-test") == b"private"
+    assert os.getxattr(tmp_path / "original", "user.mutaui-test") == b"private"
+
+
+@pytest.mark.skipif(not hasattr(os, "setxattr"), reason="Extended attributes unavailable")
+def test_posix_quarantine_detects_attribute_change_during_preflight(tmp_path, monkeypatch):
+    target, proposal = tmp_path / "target", tmp_path / "new"
+    target.write_bytes(b"old")
+    proposal.write_bytes(b"chosen")
+    os.setxattr(target, "user.mutaui-test", b"before")
+    os.setxattr(proposal, "user.mutaui-test", b"before")
+    directory = os.open(tmp_path, os.O_RDONLY | os.O_DIRECTORY)
+    original = os.open(target, os.O_RDONLY)
+    proposed = os.open(proposal, os.O_RDONLY)
+    read_attributes = conflict_resolver._posix_extended_attributes
+
+    def update_after_read(descriptor):
+        attributes = read_attributes(descriptor)
+        if descriptor == original:
+            os.setxattr(target, "user.mutaui-test", b"newer")
+        return attributes
+
+    monkeypatch.setattr(conflict_resolver, "_posix_extended_attributes", update_after_read)
+    try:
+        with pytest.raises(ConflictResolutionError, match="before moving"):
+            conflict_resolver._posix_quarantine_install(
+                directory, "target", original, directory, "original", "new", proposed
+            )
+    finally:
+        os.close(original)
+        os.close(proposed)
+        os.close(directory)
+    assert target.read_bytes() == b"old"
+    assert os.getxattr(target, "user.mutaui-test") == b"newer"
+    assert not (tmp_path / "original").exists()
+
+
+def test_posix_xattrs_refuses_missing_linux_api(monkeypatch):
+    with monkeypatch.context() as patch:
+        patch.setattr(conflict_resolver.sys, "platform", "linux")
+        patch.delattr(conflict_resolver.os, "listxattr", raising=False)
+        with pytest.raises(ConflictResolutionError, match="inspection is unavailable"):
+            conflict_resolver._posix_extended_attributes(-1)
+
+
+def test_darwin_xattrs_reads_named_values_from_open_file(monkeypatch):
+    import ctypes
+
+    calls = []
+
+    class NativeCall:
+        def __init__(self, listing):
+            self.listing = listing
+
+        def __call__(self, descriptor, *args):
+            calls.append((self.listing, descriptor, args[-1]))
+            if self.listing:
+                buffer, size = args[0], args[1]
+                data = b"user.example\0"
+            else:
+                assert args[0] == b"user.example"
+                buffer, size = args[1], args[2]
+                data = b"value"
+            if buffer is None:
+                return len(data)
+            assert size == len(data)
+            ctypes.memmove(buffer, data, len(data))
+            return len(data)
+
+    native = SimpleNamespace(flistxattr=NativeCall(True), fgetxattr=NativeCall(False))
+    with monkeypatch.context() as patch:
+        patch.setattr(conflict_resolver.sys, "platform", "darwin")
+        patch.setattr(ctypes, "CDLL", lambda *_args, **_kwargs: native)
+        attributes = conflict_resolver._posix_extended_attributes(23)
+
+    assert attributes == {b"user.example": b"value"}
+    assert all(descriptor == 23 and options == 0 for _, descriptor, options in calls)
+    assert len(calls) == 6
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX symlink quarantine semantics")
+@pytest.mark.parametrize("side", ["original", "proposal"])
+def test_posix_quarantine_refuses_symlink_before_moving_original(tmp_path, side):
+    target, proposal = tmp_path / "target", tmp_path / "new"
+    target.write_bytes(b"old")
+    proposal.write_bytes(b"chosen")
+    directory = os.open(tmp_path, os.O_RDONLY | os.O_DIRECTORY)
+    original = os.open(target, os.O_RDONLY)
+    proposed = os.open(proposal, os.O_RDONLY)
+    chosen = target if side == "original" else proposal
+    held = tmp_path / "held"
+    chosen.rename(held)
+    chosen.symlink_to(held.name)
+    try:
+        with pytest.raises(ConflictResolutionError, match="before moving"):
+            conflict_resolver._posix_quarantine_install(
+                directory, "target", original, directory, "original", "new", proposed
+            )
+    finally:
+        os.close(original)
+        os.close(proposed)
+        os.close(directory)
+    assert held.read_bytes() == (b"old" if side == "original" else b"chosen")
+    assert chosen.is_symlink()
+    assert not (tmp_path / "original").exists()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX symlink race")
+def test_posix_conflict_inspection_refuses_symlink_swapped_at_open(tmp_path, monkeypatch):
+    root = tmp_path / "sync"
+    root.mkdir()
+    target, held, outside = root / "target", root / "held", tmp_path / "outside"
+    target.write_bytes(b"inspected")
+    outside.write_bytes(b"outside-secret")
+    path_open, os_open = Path.open, os.open
+
+    def swapped(operation):
+        os.replace(target, held)
+        target.symlink_to(outside)
+        try:
+            return operation()
+        finally:
+            target.unlink()
+            os.replace(held, target)
+
+    def racing_path_open(path, *args, **kwargs):
+        if path == target:
+            return swapped(lambda: path_open(path, *args, **kwargs))
+        return path_open(path, *args, **kwargs)
+
+    def racing_os_open(path, flags, *args, **kwargs):
+        if os.fspath(path) in (str(target), target.name) and (
+            os.fspath(path) == str(target) or kwargs.get("dir_fd") is not None
+        ):
+            return swapped(lambda: os_open(path, flags, *args, **kwargs))
+        return os_open(path, flags, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", racing_path_open)
+    monkeypatch.setattr(os, "open", racing_os_open)
+    with pytest.raises(ConflictResolutionError):
+        conflict_resolver._file_evidence(str(root), "target")
+    monkeypatch.undo()
+    assert target.read_bytes() == b"inspected"
+    assert outside.read_bytes() == b"outside-secret"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX directory symlink race")
+def test_posix_conflict_inspection_refuses_parent_swapped_at_open(tmp_path, monkeypatch):
+    root = tmp_path / "sync"
+    parent, held, outside = root / "nested", root / "held", tmp_path / "outside"
+    parent.mkdir(parents=True)
+    outside.mkdir()
+    (parent / "target").write_bytes(b"inspected")
+    (outside / "target").write_bytes(b"outside-secret")
+    original_open = os.open
+
+    def racing_open(path, flags, *args, **kwargs):
+        if os.fspath(path) == "nested" and kwargs.get("dir_fd") is not None:
+            os.replace(parent, held)
+            parent.symlink_to(outside, target_is_directory=True)
+            try:
+                return original_open(path, flags, *args, **kwargs)
+            finally:
+                parent.unlink()
+                os.replace(held, parent)
+        return original_open(path, flags, *args, **kwargs)
+
+    monkeypatch.setattr(os, "open", racing_open)
+    with pytest.raises(ConflictResolutionError):
+        conflict_resolver._file_evidence(str(root), "nested/target")
+    monkeypatch.undo()
+    assert (parent / "target").read_bytes() == b"inspected"
+    assert (outside / "target").read_bytes() == b"outside-secret"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX directory rename race")
+def test_posix_conflict_inspection_refuses_parent_moved_during_read(tmp_path, monkeypatch):
+    root = tmp_path / "sync"
+    parent, moved = root / "nested", tmp_path / "moved"
+    parent.mkdir(parents=True)
+    target = parent / "target"
+    target.write_bytes(b"inspected")
+    inode = target.stat().st_ino
+    original_read = os.read
+    moved_once = False
+
+    def move_parent_during_read(descriptor, size):
+        nonlocal moved_once
+        chunk = original_read(descriptor, size)
+        if chunk and not moved_once and os.fstat(descriptor).st_ino == inode:
+            moved_once = True
+            os.replace(parent, moved)
+            parent.mkdir()
+            target.write_bytes(b"replacement")
+        return chunk
+
+    monkeypatch.setattr(os, "read", move_parent_during_read)
+    try:
+        with pytest.raises(ConflictResolutionError):
+            conflict_resolver._file_evidence(str(root), "nested/target")
+        assert moved_once
+    finally:
+        monkeypatch.undo()
+        if moved_once:
+            target.unlink()
+            parent.rmdir()
+            os.replace(moved, parent)
+    assert target.read_bytes() == b"inspected"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows inspection race")
+def test_windows_conflict_inspection_refuses_file_swapped_at_open(tmp_path, monkeypatch):
+    root = tmp_path / "sync"
+    root.mkdir()
+    target, held, outside = root / "target", root / "held", tmp_path / "outside"
+    target.write_bytes(b"inspected")
+    outside.write_bytes(b"outside-secret")
+    path_open = Path.open
+    native_open = getattr(conflict_resolver, "_open_windows_inspection_fd", None)
+
+    def install_rival():
+        os.replace(target, held)
+        os.link(outside, target)
+
+    def restore():
+        target.unlink()
+        os.replace(held, target)
+
+    def racing_path_open(path, *args, **kwargs):
+        if path != target:
+            return path_open(path, *args, **kwargs)
+        install_rival()
+        stream = path_open(path, *args, **kwargs)
+
+        class RestoreOnClose:
+            def __enter__(self):
+                return stream
+
+            def __exit__(self, *_args):
+                stream.close()
+                restore()
+
+        return RestoreOnClose()
+
+    def racing_native_open(path):
+        install_rival()
+        try:
+            return native_open(path)
+        finally:
+            restore()
+
+    monkeypatch.setattr(Path, "open", racing_path_open)
+    if native_open is not None:
+        monkeypatch.setattr(conflict_resolver, "_open_windows_inspection_fd", racing_native_open)
+    with pytest.raises(ConflictResolutionError):
+        conflict_resolver._file_evidence(str(root), "target")
+    monkeypatch.undo()
+    assert target.read_bytes() == b"inspected"
+    assert outside.read_bytes() == b"outside-secret"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows handle rename semantics")
+def test_windows_handle_rename_defaults_to_no_replace(tmp_path):
+    import ctypes
+    from ctypes import wintypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    create_file = kernel32.CreateFileW
+    create_file.argtypes = [
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.LPVOID,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.HANDLE,
+    ]
+    create_file.restype = wintypes.HANDLE
+    close_handle = kernel32.CloseHandle
+    close_handle.argtypes = [wintypes.HANDLE]
+    close_handle.restype = wintypes.BOOL
+    source, occupied, vacant = tmp_path / "source", tmp_path / "occupied", tmp_path / "vacant"
+    source.write_bytes(b"source")
+    occupied.write_bytes(b"existing")
+    handle = create_file(str(source), 0x10000, 1, None, 3, 0x200000, None)
+    assert handle != ctypes.c_void_p(-1).value
+    try:
+        with pytest.raises(OSError):
+            conflict_resolver._windows_rename_file(
+                kernel32.SetFileInformationByHandle, handle, occupied
+            )
+        assert occupied.read_bytes() == b"existing"
+        conflict_resolver._windows_rename_file(kernel32.SetFileInformationByHandle, handle, vacant)
+    finally:
+        close_handle(handle)
+    assert not source.exists()
+    assert vacant.read_bytes() == b"source"
+    assert occupied.read_bytes() == b"existing"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows handle-bound recovery")
+@pytest.mark.parametrize("occupied", [False, True])
+def test_windows_recovery_never_overwrites_new_target(tmp_path, occupied):
+    import ctypes
+    from ctypes import wintypes
+
+    original, target = tmp_path / "original", tmp_path / "target"
+    original.write_bytes(b"old")
+    if occupied:
+        target.write_bytes(b"rival")
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateFileW.argtypes = [
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.LPVOID,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.HANDLE,
+    ]
+    kernel32.CreateFileW.restype = wintypes.HANDLE
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    handle = kernel32.CreateFileW(str(original), 0x80000000 | 0x10000, 1, None, 3, 0x200000, None)
+    assert handle != ctypes.c_void_p(-1).value
+    try:
+        if occupied:
+            with pytest.raises(OSError):
+                conflict_resolver._windows_link_open_file(handle, target)
+        else:
+            conflict_resolver._windows_link_open_file(handle, target)
+    finally:
+        kernel32.CloseHandle(handle)
+
+    assert original.read_bytes() == b"old"
+    assert target.read_bytes() == (b"rival" if occupied else b"old")
+    assert os.path.samefile(original, target) is (not occupied)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows handle-bound recovery")
+def test_windows_recovery_refuses_concurrent_target_creation(tmp_path):
+    import ctypes
+    import subprocess
+    from ctypes import wintypes
+
+    original, target = tmp_path / "original", tmp_path / "target"
+    original.write_bytes(b"old")
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateFileW.argtypes = [
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.LPVOID,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.HANDLE,
+    ]
+    kernel32.CreateFileW.restype = wintypes.HANDLE
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    handle = kernel32.CreateFileW(str(original), 0x80000000 | 0x10000, 1, None, 3, 0x200000, None)
+    assert handle != ctypes.c_void_p(-1).value
+    try:
+        rival = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                "import pathlib,sys; pathlib.Path(sys.argv[1]).write_bytes(b'rival')",
+                str(target),
+            ],
+            capture_output=True,
+            timeout=10,
+            check=False,
+        )
+        assert rival.returncode == 0, rival.stderr
+        with pytest.raises(OSError):
+            conflict_resolver._windows_link_open_file(handle, target)
+    finally:
+        kernel32.CloseHandle(handle)
+
+    assert original.read_bytes() == b"old"
+    assert target.read_bytes() == b"rival"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows handle-bound recovery")
+@pytest.mark.parametrize("name", ["../escape", "file:stream", "nul\0name"])
+def test_windows_recovery_rejects_unsafe_target_names(tmp_path, name):
+    with pytest.raises(ConflictResolutionError, match="target"):
+        conflict_resolver._windows_link_open_file(0, tmp_path / name)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows handle quarantine semantics")
+@pytest.mark.parametrize("compete", [False, True])
+def test_windows_quarantine_install_preserves_competing_creation(tmp_path, monkeypatch, compete):
+    import ctypes
+    import subprocess
+    import sys
+    from ctypes import wintypes
+
+    target, replacement, quarantine = (tmp_path / name for name in ("target", "new", "original"))
+    target.write_bytes(b"old")
+    replacement.write_bytes(b"chosen")
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateFileW.argtypes = [
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.LPVOID,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.HANDLE,
+    ]
+    kernel32.CreateFileW.restype = wintypes.HANDLE
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel32.SetFileInformationByHandle.argtypes = [
+        wintypes.HANDLE,
+        wintypes.DWORD,
+        wintypes.LPVOID,
+        wintypes.DWORD,
+    ]
+    original = kernel32.CreateFileW(str(target), 0x80000000 | 0x10000, 1, None, 3, 0x200000, None)
+    proposed = kernel32.CreateFileW(
+        str(replacement), 0x80000000 | 0x10000, 1, None, 3, 0x200000, None
+    )
+    invalid = ctypes.c_void_p(-1).value
+    assert original != invalid and proposed != invalid
+    rename = conflict_resolver._windows_rename_file
+
+    def create_rival_after_quarantine(set_info, handle, destination, **kwargs):
+        rename(set_info, handle, destination, **kwargs)
+        if compete and destination == quarantine:
+            child = subprocess.run(
+                [
+                    sys.executable,
+                    "-c",
+                    "import pathlib,sys; pathlib.Path(sys.argv[1]).write_bytes(b'rival')",
+                    str(target),
+                ],
+                capture_output=True,
+                timeout=15,
+                check=False,
+            )
+            assert child.returncode == 0, child.stderr
+
+    monkeypatch.setattr(conflict_resolver, "_windows_rename_file", create_rival_after_quarantine)
+    try:
+        if compete:
+            with pytest.raises(ConflictResolutionError, match="Original retained"):
+                conflict_resolver._windows_quarantine_install(
+                    kernel32.SetFileInformationByHandle, original, proposed, target, quarantine
+                )
+        else:
+            conflict_resolver._windows_quarantine_install(
+                kernel32.SetFileInformationByHandle, original, proposed, target, quarantine
+            )
+    finally:
+        kernel32.CloseHandle(original)
+        kernel32.CloseHandle(proposed)
+
+    assert quarantine.read_bytes() == b"old"
+    assert target.read_bytes() == (b"rival" if compete else b"chosen")
+    if compete:
+        assert replacement.read_bytes() == b"chosen"
+    else:
+        assert not replacement.exists()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows handle quarantine semantics")
+def test_windows_quarantine_rejects_invalid_handle_before_moving_original(tmp_path):
+    import ctypes
+    from ctypes import wintypes
+
+    target, quarantine = tmp_path / "target", tmp_path / "original"
+    target.write_bytes(b"old")
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateFileW.argtypes = [
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.LPVOID,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.HANDLE,
+    ]
+    kernel32.CreateFileW.restype = wintypes.HANDLE
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel32.SetFileInformationByHandle.argtypes = [
+        wintypes.HANDLE,
+        wintypes.DWORD,
+        wintypes.LPVOID,
+        wintypes.DWORD,
+    ]
+    original = kernel32.CreateFileW(str(target), 0x80000000 | 0x10000, 1, None, 3, 0x200000, None)
+    assert original != ctypes.c_void_p(-1).value
+    try:
+        with pytest.raises(ConflictResolutionError, match="before moving"):
+            conflict_resolver._windows_quarantine_install(
+                kernel32.SetFileInformationByHandle, original, 0, target, quarantine
+            )
+        with pytest.raises(ConflictResolutionError, match="before moving"):
+            conflict_resolver._windows_quarantine_install(
+                kernel32.SetFileInformationByHandle, original, original, target, quarantine
+            )
+    finally:
+        kernel32.CloseHandle(original)
+    assert target.read_bytes() == b"old"
+    assert not quarantine.exists()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows security descriptor semantics")
+def test_windows_quarantine_refuses_different_security_before_move(tmp_path):
+    import ctypes
+    import subprocess
+    from ctypes import wintypes
+
+    target, replacement, quarantine = (tmp_path / name for name in ("target", "new", "original"))
+    target.write_bytes(b"old")
+    replacement.write_bytes(b"chosen")
+    result = subprocess.run(
+        [
+            str(Path(os.environ["SYSTEMROOT"]) / "System32" / "icacls.exe"),
+            str(replacement),
+            "/inheritance:d",
+        ],
+        capture_output=True,
+        timeout=10,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateFileW.argtypes = [
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.LPVOID,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.HANDLE,
+    ]
+    kernel32.CreateFileW.restype = wintypes.HANDLE
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel32.SetFileInformationByHandle.argtypes = [
+        wintypes.HANDLE,
+        wintypes.DWORD,
+        wintypes.LPVOID,
+        wintypes.DWORD,
+    ]
+    original = kernel32.CreateFileW(str(target), 0x80000000 | 0x10000, 1, None, 3, 0x200000, None)
+    proposed = kernel32.CreateFileW(
+        str(replacement), 0x80000000 | 0x10000, 1, None, 3, 0x200000, None
+    )
+    invalid = ctypes.c_void_p(-1).value
+    assert original != invalid and proposed != invalid
+    try:
+        with pytest.raises(ConflictResolutionError, match="security"):
+            conflict_resolver._windows_quarantine_install(
+                kernel32.SetFileInformationByHandle, original, proposed, target, quarantine
+            )
+    finally:
+        kernel32.CloseHandle(original)
+        kernel32.CloseHandle(proposed)
+    assert target.read_bytes() == b"old"
+    assert replacement.read_bytes() == b"chosen"
+    assert not quarantine.exists()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows security descriptor semantics")
+def test_windows_quarantine_refuses_unreadable_security_before_move(tmp_path):
+    import ctypes
+    from ctypes import wintypes
+
+    target, replacement, quarantine = (tmp_path / name for name in ("target", "new", "original"))
+    target.write_bytes(b"old")
+    replacement.write_bytes(b"chosen")
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateFileW.argtypes = [
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.LPVOID,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.HANDLE,
+    ]
+    kernel32.CreateFileW.restype = wintypes.HANDLE
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    original = kernel32.CreateFileW(str(target), 0x80000000 | 0x10000, 1, None, 3, 0x200000, None)
+    proposed = kernel32.CreateFileW(str(replacement), 0x10000, 1, None, 3, 0x200000, None)
+    invalid = ctypes.c_void_p(-1).value
+    assert original != invalid and proposed != invalid
+    try:
+        with pytest.raises(ConflictResolutionError, match="security"):
+            conflict_resolver._windows_quarantine_install(
+                kernel32.SetFileInformationByHandle, original, proposed, target, quarantine
+            )
+    finally:
+        kernel32.CloseHandle(original)
+        kernel32.CloseHandle(proposed)
+    assert target.read_bytes() == b"old"
+    assert replacement.read_bytes() == b"chosen"
+    assert not quarantine.exists()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows alternate stream semantics")
+@pytest.mark.parametrize("side", ["original", "replacement"])
+def test_windows_quarantine_refuses_alternate_stream_before_move(tmp_path, side):
+    import ctypes
+    from ctypes import wintypes
+
+    target, replacement, quarantine = (tmp_path / name for name in ("target", "new", "original"))
+    target.write_bytes(b"old")
+    replacement.write_bytes(b"chosen")
+    stream_path = str(target if side == "original" else replacement) + ":private"
+    with open(stream_path, "wb") as stream:
+        stream.write(b"private data")
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateFileW.argtypes = [
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.LPVOID,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.HANDLE,
+    ]
+    kernel32.CreateFileW.restype = wintypes.HANDLE
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    original = kernel32.CreateFileW(str(target), 0x80000000 | 0x10000, 1, None, 3, 0x200000, None)
+    proposed = kernel32.CreateFileW(
+        str(replacement), 0x80000000 | 0x10000, 1, None, 3, 0x200000, None
+    )
+    invalid = ctypes.c_void_p(-1).value
+    assert original != invalid and proposed != invalid
+    try:
+        with pytest.raises(ConflictResolutionError, match="stream"):
+            conflict_resolver._windows_quarantine_install(
+                kernel32.SetFileInformationByHandle, original, proposed, target, quarantine
+            )
+    finally:
+        kernel32.CloseHandle(original)
+        kernel32.CloseHandle(proposed)
+    assert target.read_bytes() == b"old"
+    with open(stream_path, "rb") as stream:
+        assert stream.read() == b"private data"
+    assert replacement.read_bytes() == b"chosen"
+    assert not quarantine.exists()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows handle sharing semantics")
+def test_windows_exclusive_target_denies_competing_process_posix_replace(tmp_path):
+    import ctypes
+    import subprocess
+    import sys
+    from ctypes import wintypes
+
+    target, rival = tmp_path / "target", tmp_path / "rival"
+    target.write_bytes(b"old-data")
+    rival.write_bytes(b"rival-data")
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateFileW.argtypes = [
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.LPVOID,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.HANDLE,
+    ]
+    kernel32.CreateFileW.restype = wintypes.HANDLE
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel32.CloseHandle.restype = wintypes.BOOL
+    handle = kernel32.CreateFileW(str(target), 0x80000000 | 0x10000, 1, None, 3, 0x200000, None)
+    assert handle != ctypes.c_void_p(-1).value
+    child = r"""
+import ctypes, sys
+from ctypes import wintypes
+from pathlib import Path
+from mutaui.services.conflict_resolver import _windows_rename_file
+k = ctypes.WinDLL('kernel32', use_last_error=True)
+k.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD,
+                          wintypes.LPVOID, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+k.CreateFileW.restype = wintypes.HANDLE
+k.CloseHandle.argtypes = [wintypes.HANDLE]
+k.SetFileInformationByHandle.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD]
+root = Path(sys.argv[1])
+h = k.CreateFileW(str(root / 'rival'), 0x10000, 1, None, 3, 0x200000, None)
+if h == ctypes.c_void_p(-1).value:
+    raise OSError(ctypes.get_last_error(), 'rival open failed')
+try:
+    try:
+        _windows_rename_file(k.SetFileInformationByHandle, h, root / 'target', replace_existing=True)
+    except OSError as exc:
+        if exc.winerror != 32:
+            raise
+    else:
+        raise AssertionError('competing replacement succeeded')
+finally:
+    k.CloseHandle(h)
+"""
+    env = os.environ.copy()
+    env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1] / "src")
+    try:
+        result = subprocess.run(
+            [sys.executable, "-c", child, str(tmp_path)],
+            capture_output=True,
+            text=True,
+            env=env,
+            timeout=15,
+            check=False,
+        )
+        assert result.returncode == 0, result.stderr
+    finally:
+        kernel32.CloseHandle(handle)
+    assert target.read_bytes() == b"old-data"
+    assert rival.read_bytes() == b"rival-data"
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows POSIX rename semantics")
@@ -68,7 +1458,7 @@ def test_windows_posix_replace_keeps_existing_target_handles_valid(tmp_path):
 
     try:
         conflict_resolver._windows_rename_file(
-            kernel32.SetFileInformationByHandle, temporary_handle, target
+            kernel32.SetFileInformationByHandle, temporary_handle, target, replace_existing=True
         )
     finally:
         close_handle(target_handle)
@@ -104,15 +1494,15 @@ def test_windows_prototype_overwrites_competing_posix_rename(monkeypatch, tmp_pa
     kernel32.CloseHandle.restype = wintypes.BOOL
     observed = []
 
-    def competing_rename(set_info, handle, destination):
+    def competing_rename(set_info, handle, destination, *, replace_existing):
         rival = kernel32.CreateFileW(str(competing), 0x10000, 0x1, None, 3, 0x200000, None)
         assert rival != ctypes.c_void_p(-1).value
         try:
-            original_rename(set_info, rival, destination)
+            original_rename(set_info, rival, destination, replace_existing=True)
         finally:
             kernel32.CloseHandle(rival)
         observed.append(destination.read_bytes())
-        original_rename(set_info, handle, destination)
+        original_rename(set_info, handle, destination, replace_existing=replace_existing)
 
     monkeypatch.setattr(conflict_resolver, "_windows_rename_file", competing_rename)
     conflict_resolver._atomic_replace(
@@ -190,9 +1580,9 @@ def _prepare_again(plan, *, planner=None, **overrides):
         "winner": plan.winner,
         "backup_parent": plan.backup_parent,
         "native_digest": plan.native_digest,
-        "current_fingerprint": hashlib.sha256(
-            f"{plan.native_digest}\0{plan.alpha.sha256}\0{plan.beta.sha256}".encode()
-        ).hexdigest(),
+        "current_fingerprint": conflict_resolver._resolution_fingerprint(
+            plan.native_digest, plan.alpha, plan.beta
+        ),
         "typed_confirmation": plan.typed_confirmation,
     }
     values.update(overrides)
@@ -412,7 +1802,7 @@ def test_atomic_replace_failure_cleans_temporary_file_and_keeps_sources(
     def fail_rename(*_args, **_kwargs):
         raise OSError("injected rename failure")
 
-    def fail_windows_operation(*_args):
+    def fail_windows_operation(*_args, **_kwargs):
         raise OSError("injected Windows replacement failure")
 
     if os.name == "nt" and failure_stage == "temporary-fsync":
@@ -667,6 +2057,62 @@ def test_atomic_replace_refuses_parent_replaced_after_preflight(tmp_path):
     assert (parent / "file.txt").read_bytes() == b"before"
 
 
+@pytest.mark.skipif(os.name == "nt", reason="POSIX directory symlink race")
+def test_posix_replace_refuses_symlinked_ancestor_after_preview(tmp_path):
+    root = tmp_path / "sync"
+    parent = root / "nested"
+    parent.mkdir(parents=True)
+    target = parent / "file.txt"
+    target.write_bytes(b"before")
+    evidence = conflict_resolver._file_evidence_posix(target)
+    moved = tmp_path / "moved-sync"
+    root.rename(moved)
+    root.symlink_to(moved, target_is_directory=True)
+
+    with pytest.raises(ConflictResolutionError, match="directory changed"):
+        conflict_resolver._atomic_replace(
+            target,
+            b"after",
+            mode=evidence.mode,
+            expected_existing_sha256=evidence.sha256,
+            expected_parent_identity=(evidence.parent_device, evidence.parent_inode),
+            expected_parent_chain=evidence.parent_chain_identities,
+        )
+
+    assert (moved / "nested" / "file.txt").read_bytes() == b"before"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX directory rename race")
+def test_posix_replace_refuses_ancestor_moved_during_write(tmp_path, monkeypatch):
+    root = tmp_path / "sync"
+    parent = root / "nested"
+    parent.mkdir(parents=True)
+    target = parent / "file.txt"
+    target.write_bytes(b"before")
+    evidence = conflict_resolver._file_evidence_posix(target)
+    moved = tmp_path / "moved-sync"
+    original_fsync = os.fsync
+
+    def move_parent(descriptor):
+        original_fsync(descriptor)
+        root.rename(moved)
+        root.symlink_to(moved, target_is_directory=True)
+
+    monkeypatch.setattr(os, "fsync", move_parent)
+    with pytest.raises(ConflictResolutionError, match="directory changed"):
+        conflict_resolver._atomic_replace(
+            target,
+            b"after",
+            mode=evidence.mode,
+            expected_existing_sha256=evidence.sha256,
+            expected_parent_identity=(evidence.parent_device, evidence.parent_inode),
+            expected_parent_chain=evidence.parent_chain_identities,
+        )
+
+    assert (moved / "nested" / "file.txt").read_bytes() == b"before"
+    assert list((moved / "nested").iterdir()) == [moved / "nested" / "file.txt"]
+
+
 @pytest.mark.skipif(os.name == "nt", reason="POSIX file modes")
 def test_atomic_replace_preserves_exact_mode_under_restrictive_umask(tmp_path):
     parent = tmp_path / "sync"
@@ -706,7 +2152,7 @@ def test_windows_atomic_replace_pins_ancestors_during_rename(monkeypatch, tmp_pa
     blocked = []
     blocked_temporary = []
 
-    def race_ancestor_move(set_info, handle, destination):
+    def race_ancestor_move(set_info, handle, destination, *, replace_existing):
         try:
             root.rename(tmp_path / "moved-sync")
         except OSError:
@@ -720,7 +2166,7 @@ def test_windows_atomic_replace_pins_ancestors_during_rename(monkeypatch, tmp_pa
             blocked_temporary.append(True)
         else:
             raise AssertionError("Open Windows temporary file was renamed during replacement.")
-        return original_rename(set_info, handle, destination)
+        return original_rename(set_info, handle, destination, replace_existing=replace_existing)
 
     monkeypatch.setattr(conflict_resolver, "_windows_rename_file", race_ancestor_move)
     conflict_resolver._atomic_replace(
@@ -777,14 +2223,14 @@ def test_windows_atomic_replace_blocks_writers_until_rename(monkeypatch, tmp_pat
     original_rename = conflict_resolver._windows_rename_file
     writer_blocked = []
 
-    def race_writer_during_rename(set_info, handle, destination):
+    def race_writer_during_rename(set_info, handle, destination, *, replace_existing):
         try:
             target.write_bytes(b"concurrent user edit")
         except OSError:
             writer_blocked.append(True)
         else:
             writer_blocked.append(False)
-        return original_rename(set_info, handle, destination)
+        return original_rename(set_info, handle, destination, replace_existing=replace_existing)
 
     monkeypatch.setattr(conflict_resolver, "_windows_rename_file", race_writer_during_rename)
     conflict_resolver._atomic_replace(
@@ -812,14 +2258,14 @@ def test_windows_atomic_replace_blocks_rename_based_writer_until_rename(monkeypa
     original_rename = conflict_resolver._windows_rename_file
     rename_blocked = []
 
-    def race_replacing_writer(set_info, handle, destination):
+    def race_replacing_writer(set_info, handle, destination, *, replace_existing):
         try:
             replacement.replace(target)
         except OSError:
             rename_blocked.append(True)
         else:
             rename_blocked.append(False)
-        return original_rename(set_info, handle, destination)
+        return original_rename(set_info, handle, destination, replace_existing=replace_existing)
 
     monkeypatch.setattr(conflict_resolver, "_windows_rename_file", race_replacing_writer)
     conflict_resolver._atomic_replace(
@@ -899,6 +2345,7 @@ def test_file_evidence_rejects_missing_nonregular_symlink_oversize_and_race(tmp_
             actual = original_lstat(path)
             if calls == 1:
                 return SimpleNamespace(
+                    st_dev=actual.st_dev,
                     st_size=4,
                     st_mtime_ns=actual.st_mtime_ns,
                     st_ino=actual.st_ino,
@@ -907,7 +2354,29 @@ def test_file_evidence_rejects_missing_nonregular_symlink_oversize_and_race(tmp_
         return original_lstat(path)
 
     target.write_bytes(b"more-than-limit")
-    monkeypatch.setattr(Path, "lstat", smaller_initial_stat)
+    if os.name == "nt":
+        monkeypatch.setattr(Path, "lstat", smaller_initial_stat)
+    else:
+        original_fstat = os.fstat
+        target_inode = target.stat().st_ino
+
+        def smaller_initial_fstat(descriptor):
+            nonlocal calls
+            actual = original_fstat(descriptor)
+            if actual.st_ino == target_inode:
+                calls += 1
+                if calls == 1:
+                    return SimpleNamespace(
+                        st_dev=actual.st_dev,
+                        st_ino=actual.st_ino,
+                        st_size=4,
+                        st_mtime_ns=actual.st_mtime_ns,
+                        st_ctime_ns=actual.st_ctime_ns,
+                        st_mode=actual.st_mode,
+                    )
+            return actual
+
+        monkeypatch.setattr(os, "fstat", smaller_initial_fstat)
     with pytest.raises(ConflictResolutionError, match="exceeds the size limit"):
         conflict_resolver._file_evidence(str(tmp_path), "regular.txt")
 
@@ -925,6 +2394,7 @@ def test_file_evidence_rejects_file_changed_during_inspection(tmp_path, monkeypa
             actual = original_lstat(path)
             if calls == 2:
                 return SimpleNamespace(
+                    st_dev=actual.st_dev,
                     st_size=actual.st_size,
                     st_mtime_ns=actual.st_mtime_ns + 1,
                     st_ino=actual.st_ino,
@@ -934,7 +2404,23 @@ def test_file_evidence_rejects_file_changed_during_inspection(tmp_path, monkeypa
 
     monkeypatch.setattr(conflict_resolver, "safe_local_conflict_path", lambda *_args: target)
     monkeypatch.setattr(Path, "is_symlink", lambda _self: False)
-    monkeypatch.setattr(Path, "lstat", changed_second_stat)
+    if os.name == "nt":
+        monkeypatch.setattr(Path, "lstat", changed_second_stat)
+    else:
+        original_read = os.read
+        target_inode = target.stat().st_ino
+        original_time = target.stat().st_mtime_ns
+
+        def change_during_read(descriptor, size):
+            nonlocal calls
+            chunk = original_read(descriptor, size)
+            if chunk and not calls and os.fstat(descriptor).st_ino == target_inode:
+                calls += 1
+                target.write_bytes(b"changed")
+                os.utime(target, ns=(original_time, original_time + 1_000_000_000))
+            return chunk
+
+        monkeypatch.setattr(os, "read", change_during_read)
     with pytest.raises(ConflictResolutionError, match="changed while it was inspected"):
         conflict_resolver._file_evidence(str(tmp_path), "same.txt")
 
@@ -988,6 +2474,50 @@ def test_initial_audit_failure_stops_before_backup_or_file_changes(tmp_path, mon
     assert (beta / "same.txt").read_bytes() == b"BETA!"
 
 
+def test_short_audit_write_stops_before_backup_or_file_changes(tmp_path, monkeypatch):
+    alpha, beta, backups, plan = _case(tmp_path)
+    write = os.write
+
+    def short_write(descriptor, payload):
+        return write(descriptor, payload[:1])
+
+    monkeypatch.setattr(os, "write", short_write)
+    with pytest.raises(ConflictResolutionError, match="audit could not be persisted"):
+        apply_manual_resolution(
+            plan,
+            consent=True,
+            typed_confirmation=plan.typed_confirmation,
+            audit_path=tmp_path / "audit.jsonl",
+            current_native_digest=lambda *_: "native-conflict-1",
+            flush_and_verify=lambda *_: True,
+        )
+
+    assert not tuple(backups.iterdir())
+    assert (alpha / "same.txt").read_bytes() == b"ALPHA"
+    assert (beta / "same.txt").read_bytes() == b"BETA!"
+
+
+def test_incomplete_audit_stops_before_backup_or_file_changes(tmp_path):
+    alpha, beta, backups, plan = _case(tmp_path)
+    audit = tmp_path / "audit.jsonl"
+    audit.write_bytes(b'{"event":"interrupted"')
+
+    with pytest.raises(ConflictResolutionError, match="audit could not be persisted"):
+        apply_manual_resolution(
+            plan,
+            consent=True,
+            typed_confirmation=plan.typed_confirmation,
+            audit_path=audit,
+            current_native_digest=lambda *_: "native-conflict-1",
+            flush_and_verify=lambda *_: True,
+        )
+
+    assert audit.read_bytes() == b'{"event":"interrupted"'
+    assert not tuple(backups.iterdir())
+    assert (alpha / "same.txt").read_bytes() == b"ALPHA"
+    assert (beta / "same.txt").read_bytes() == b"BETA!"
+
+
 def test_alpha_change_after_preview_blocks_before_backup(tmp_path):
     alpha, beta, backups, plan = _case(tmp_path)
     (alpha / "same.txt").write_bytes(b"changed alpha")
@@ -1006,16 +2536,76 @@ def test_alpha_change_after_preview_blocks_before_backup(tmp_path):
     assert (beta / "same.txt").read_bytes() == b"BETA!"
 
 
-def test_file_change_during_backup_stops_before_replacement(tmp_path, monkeypatch):
+@pytest.mark.parametrize("side", ["alpha", "beta"])
+def test_identical_replacement_after_preview_blocks_before_backup(tmp_path, side):
+    alpha, beta, backups, plan = _case(tmp_path)
+    target = (alpha if side == "alpha" else beta) / "same.txt"
+    replacement = target.with_name("replacement.txt")
+    replacement.write_bytes(target.read_bytes())
+    replacement.replace(target)
+
+    with pytest.raises(ConflictResolutionError, match=f"{side.upper()} file changed after preview"):
+        apply_manual_resolution(
+            plan,
+            consent=True,
+            typed_confirmation=plan.typed_confirmation,
+            audit_path=tmp_path / "audit.jsonl",
+            current_native_digest=lambda *_: "native-conflict-1",
+            flush_and_verify=lambda *_: True,
+        )
+
+    assert not tuple(backups.iterdir())
+    assert (alpha / "same.txt").read_bytes() == b"ALPHA"
+    assert (beta / "same.txt").read_bytes() == b"BETA!"
+
+
+def test_identical_replacement_invalidates_preview_fingerprint(tmp_path):
+    alpha, _beta, _backups, plan = _case(tmp_path)
+    target = alpha / "same.txt"
+    replacement = target.with_name("replacement.txt")
+    replacement.write_bytes(target.read_bytes())
+    replacement.replace(target)
+
+    with pytest.raises(ConflictResolutionError, match="fingerprint changed"):
+        _prepare_again(plan)
+
+
+def test_replaced_backup_directory_is_refused(tmp_path):
+    alpha, beta, backups, plan = _case(tmp_path)
+    moved = tmp_path / "previous-backups"
+    backups.rename(moved)
+    backups.mkdir()
+
+    with pytest.raises(ConflictResolutionError, match="Backup directory changed"):
+        apply_manual_resolution(
+            plan,
+            consent=True,
+            typed_confirmation=plan.typed_confirmation,
+            audit_path=tmp_path / "audit.jsonl",
+            current_native_digest=lambda *_: "native-conflict-1",
+            flush_and_verify=lambda *_: True,
+        )
+
+    assert not tuple(backups.iterdir())
+    assert not tuple(moved.iterdir())
+    assert (alpha / "same.txt").read_bytes() == b"ALPHA"
+    assert (beta / "same.txt").read_bytes() == b"BETA!"
+
+
+def test_identical_file_swap_before_backup_is_refused(tmp_path, monkeypatch):
     alpha, beta, _backups, plan = _case(tmp_path)
-    original_read_bytes = Path.read_bytes
+    original_evidence = conflict_resolver._file_evidence
 
-    def changed_alpha_read(path):
-        if path == plan.alpha.path:
-            return original_read_bytes(path) + b"changed during backup"
-        return original_read_bytes(path)
+    def replace_alpha_after_beta_read(root, relative_path, **kwargs):
+        evidence = original_evidence(root, relative_path, **kwargs)
+        if root == plan.beta_root:
+            target = alpha / "same.txt"
+            replacement = alpha / "replacement.txt"
+            replacement.write_bytes(target.read_bytes())
+            replacement.replace(target)
+        return evidence
 
-    monkeypatch.setattr(Path, "read_bytes", changed_alpha_read)
+    monkeypatch.setattr(conflict_resolver, "_file_evidence", replace_alpha_after_beta_read)
     receipt = apply_manual_resolution(
         plan,
         consent=True,
@@ -1027,7 +2617,32 @@ def test_file_change_during_backup_stops_before_replacement(tmp_path, monkeypatc
 
     assert not receipt.verified
     assert receipt.message == "File changed during backup."
-    assert (alpha / "same.txt").read_bytes() == b"ALPHAchanged during backup"
+    assert (beta / "same.txt").read_bytes() == b"BETA!"
+
+
+def test_file_change_during_backup_stops_before_replacement(tmp_path, monkeypatch):
+    alpha, beta, _backups, plan = _case(tmp_path)
+    original_evidence = conflict_resolver._file_evidence
+
+    def change_alpha_after_beta_read(root, relative_path, **kwargs):
+        evidence = original_evidence(root, relative_path, **kwargs)
+        if root == plan.beta_root:
+            (alpha / "same.txt").write_bytes(b"changed during backup")
+        return evidence
+
+    monkeypatch.setattr(conflict_resolver, "_file_evidence", change_alpha_after_beta_read)
+    receipt = apply_manual_resolution(
+        plan,
+        consent=True,
+        typed_confirmation=plan.typed_confirmation,
+        audit_path=tmp_path / "audit.jsonl",
+        current_native_digest=lambda *_: "native-conflict-1",
+        flush_and_verify=lambda *_: True,
+    )
+
+    assert not receipt.verified
+    assert receipt.message == "File changed during backup."
+    assert (alpha / "same.txt").read_bytes() == b"changed during backup"
     assert (beta / "same.txt").read_bytes() == b"BETA!"
 
 
@@ -1041,7 +2656,7 @@ def test_losing_side_changed_after_backup_stops_without_replacement(tmp_path, mo
         nonlocal beta_reads
         if self == beta / "same.txt":
             beta_reads += 1
-            if beta_reads == 2:
+            if beta_reads == 1:
                 return b"BETA changed after backup"
         return original_read_bytes(self)
 
@@ -1057,7 +2672,7 @@ def test_losing_side_changed_after_backup_stops_without_replacement(tmp_path, mo
 
     assert not receipt.verified
     assert "stopped before replacement" in receipt.message
-    assert beta_reads >= 2
+    assert beta_reads >= 1
     assert original_read_bytes(alpha / "same.txt") == b"ALPHA"
     assert original_read_bytes(beta / "same.txt") == b"BETA!"
 

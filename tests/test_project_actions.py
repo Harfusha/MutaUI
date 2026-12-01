@@ -414,25 +414,20 @@ def test_project_action_records_mutation_failure_but_keeps_list_read_only(tmp_pa
         assert [event["phase"] for event in events] == ["prepared", "failed"]
 
 
-def test_project_terminate_reports_sessions_that_remain(tmp_path, monkeypatch):
-    import mutaui.projects.project_actions as project_actions
-
+def test_project_terminate_reports_sessions_that_remain(tmp_path):
     path = tmp_path / "mutagen.yml"
     path.write_text(PROJECT_TEXT, encoding="utf-8")
     plan = plan_project_action(load_native_project(path), "terminate")
-    monkeypatch.setattr(
-        project_actions,
-        "parse_sessions",
-        lambda output: [{"name": "app"}] if output == "sync" else [],
-    )
 
     class RemainingSession(FakeExecutor):
         def run(self, argv, *, timeout_seconds, readonly=False):
             self.calls.append((tuple(argv), timeout_seconds, readonly))
             if tuple(argv[:2]) == ("sync", "list"):
-                return CommandResult(tuple(argv), 0, "sync", "", 0.01)
+                return CommandResult(
+                    tuple(argv), 0, json.dumps([{"identifier": "sync-1", "name": "app"}]), "", 0.01
+                )
             if tuple(argv[:2]) == ("forward", "list"):
-                return CommandResult(tuple(argv), 0, "forward", "", 0.01)
+                return CommandResult(tuple(argv), 0, "[]", "", 0.01)
             return CommandResult(tuple(argv), 0, "terminated", "", 0.01)
 
     receipt = execute_project_action(
@@ -444,3 +439,22 @@ def test_project_terminate_reports_sessions_that_remain(tmp_path, monkeypatch):
 
     assert not receipt.verified
     assert "app" in receipt.postcheck_error
+
+
+def test_project_terminate_does_not_verify_incomplete_session_listing(tmp_path):
+    path = tmp_path / "mutagen.yml"
+    path.write_text(PROJECT_TEXT, encoding="utf-8")
+    plan = plan_project_action(load_native_project(path), "terminate")
+
+    class IncompleteSessionList(FakeExecutor):
+        def run(self, argv, *, timeout_seconds, readonly=False):
+            if tuple(argv[:2]) == ("sync", "list"):
+                payload = [{"identifier": "other"}, {"name": "app"}]
+                return CommandResult(tuple(argv), 0, json.dumps(payload), "", 0.01)
+            return super().run(argv, timeout_seconds=timeout_seconds, readonly=readonly)
+
+    receipt = execute_project_action(
+        plan, IncompleteSessionList(), consent=True, audit_path=tmp_path / "audit.jsonl"
+    )
+    assert not receipt.verified
+    assert "incomplete" in receipt.postcheck_error

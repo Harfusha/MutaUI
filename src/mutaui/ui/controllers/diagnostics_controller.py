@@ -36,6 +36,7 @@ from mutaui.services.conflict_resolver import (
     MANUAL_RESOLUTION_ENABLED,
     ConflictResolutionError,
     apply_manual_resolution,
+    ensure_conflict_observer_isolation,
     manual_resolution_fingerprint,
     prepare_manual_resolution,
 )
@@ -174,6 +175,9 @@ class DiagnosticsMixin:
             audit_path=settings_path().with_name("mutagen-remote-inspection.jsonl"),
             recommendation_path=settings_path().with_name("conflict-recommendations.json"),
             on_manual_resolution=getattr(self, "resolve_manual_conflict", None),
+            recovery_path=settings_path().with_name("conflict-recovery")
+            if sys.platform in {"linux", "win32"}
+            else None,
         ).exec()
 
     def resolve_manual_conflict(self: Any, record: ConflictRecord) -> bool:
@@ -221,6 +225,12 @@ class DiagnosticsMixin:
                     "Manual resolution supports local/local sessions only."
                 )
 
+            fingerprint = manual_resolution_fingerprint(
+                fresh_record,
+                alpha_root=alpha.path,
+                beta_root=beta.path,
+                native_digest=fresh_record.native_digest or "",
+            )
             winner_text, accepted = QInputDialog.getItem(
                 self,
                 translate_text("Resolve conflict", active_language()),
@@ -265,12 +275,31 @@ class DiagnosticsMixin:
             )
             if not accepted:
                 return False
-            fingerprint = manual_resolution_fingerprint(
-                fresh_record,
-                alpha_root=alpha.path,
-                beta_root=beta.path,
-                native_digest=fresh_record.native_digest or "",
-            )
+            protected_alpha = Path(alpha.path) / fresh_record.relative_path
+            protected_beta = Path(beta.path) / fresh_record.relative_path
+            selected_alpha_root = Path(alpha.path)
+            selected_beta_root = Path(beta.path)
+
+            def ensure_scope(listing: Any) -> None:
+                if listing.incomplete:
+                    raise ConflictResolutionError(
+                        "The current sync list is incomplete; refresh first."
+                    )
+                snapshots = [
+                    from_session_dict("sync", item, measured_at=datetime.now(UTC))
+                    for item in listing.sessions
+                ]
+                ensure_conflict_observer_isolation(
+                    snapshots,
+                    record.session_identifier,
+                    protected_alpha,
+                    protected_beta,
+                    Path(backup_parent),
+                    selected_alpha_root,
+                    selected_beta_root,
+                )
+
+            ensure_scope(client.list_sessions_checked("sync"))
             plan = prepare_manual_resolution(
                 client.action_planner,
                 fresh_record,
@@ -286,6 +315,10 @@ class DiagnosticsMixin:
             def current_digest(identifier: str, path: str) -> str | None:
                 listing = client.list_sessions_checked("sync")
                 if listing.incomplete:
+                    return None
+                try:
+                    ensure_scope(listing)
+                except ConflictResolutionError:
                     return None
                 current_rows = [
                     row for row in listing.sessions if row.get("identifier") == identifier
@@ -310,6 +343,10 @@ class DiagnosticsMixin:
                 listing = flush_client.list_sessions_checked("sync")
                 if listing.incomplete:
                     return False
+                try:
+                    ensure_scope(listing)
+                except ConflictResolutionError:
+                    return False
                 current_rows = [
                     row for row in listing.sessions if row.get("identifier") == identifier
                 ]
@@ -317,11 +354,13 @@ class DiagnosticsMixin:
                     return False
                 current = current_rows[0]
                 endpoints = (current.get("alpha"), current.get("beta"))
+                excluded = current.get("excludedConflicts", 0)
                 if (
                     current.get("status") != "watching"
-                    or current.get("paused") is True
+                    or current.get("paused", False) is not False
                     or current.get("lastError")
-                    or current.get("excludedConflicts", 0) != 0
+                    or type(excluded) is not int
+                    or excluded != 0
                     or any(
                         not isinstance(endpoint, dict) or endpoint.get("connected") is not True
                         for endpoint in endpoints

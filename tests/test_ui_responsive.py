@@ -55,7 +55,9 @@ def test_czech_navigation_preserves_heading_and_buttons_in_narrow_window(demo_wi
     nav_viewport = window.sidebar.findChild(QScrollArea).viewport()
     active = window.nav[-1]
     bottom = active.mapTo(nav_viewport, active.rect().bottomLeft())
-    assert nav_viewport.rect().contains(bottom)
+    assert 0 <= bottom.y() < nav_viewport.height()
+    active_bounds = active.rect().translated(active.mapTo(nav_viewport, active.rect().topLeft()))
+    assert nav_viewport.rect().intersects(active_bounds)
 
 
 def test_basic_navigation_keeps_only_the_current_advanced_route(demo_window):
@@ -313,3 +315,169 @@ def test_history_search_follows_selected_tab_and_finds_next_event(demo_window, m
     window.history_tabs.setCurrentIndex(1)
     window.focus_search()
     assert calls == ["events", "file"]
+
+
+def test_flow_layout_wraps_visible_controls_and_allows_removal():
+    from PySide6.QtCore import QRect
+    from PySide6.QtWidgets import QWidget
+
+    from mutaui.ui.widgets.flow_layout import FlowLayout
+
+    app = QApplication.instance() or QApplication([])
+    parent = QWidget()
+    layout = FlowLayout()
+    parent.setLayout(layout)
+    first, second = QPushButton("First action"), QPushButton("Second action")
+    layout.addWidget(first)
+    layout.addWidget(second)
+    parent.show()
+    app.processEvents()
+
+    width = max(first.sizeHint().width(), second.sizeHint().width())
+    layout.setGeometry(QRect(0, 0, width, 200))
+    assert second.y() >= first.y() + first.height()
+    assert layout.heightForWidth(width) >= first.height() + second.height()
+    assert layout.minimumSize().width() >= max(first.minimumSizeHint().width(), 0)
+    assert layout.itemAt(-1) is None
+    assert layout.takeAt(2) is None
+    removed = layout.takeAt(1)
+    assert removed is not None and removed.widget() is second
+    assert layout.count() == 1
+    parent.close()
+
+
+def test_quick_navigator_handles_empty_results_and_arrow_boundaries():
+    from PySide6.QtTest import QTest
+
+    from mutaui.ui.quick_navigator import QuickNavigator
+
+    app = QApplication.instance() or QApplication([])
+    navigator = QuickNavigator(None)
+    navigator.show()
+    app.processEvents()
+    navigator.list.setCurrentRow(0)
+    QTest.keyClick(navigator.search, Qt.Key.Key_Up)
+    assert navigator.list.currentRow() == 0
+    last = navigator.list.count() - 1
+    navigator.list.setCurrentRow(last)
+    QTest.keyClick(navigator.search, Qt.Key.Key_Down)
+    assert navigator.list.currentRow() == last
+    navigator.search.setText("no matching route 987654321")
+    assert navigator.list.count() == 0
+    QTest.keyClick(navigator.search, Qt.Key.Key_Down)
+    QTest.keyClick(navigator.search, Qt.Key.Key_Up)
+    navigator.choose()
+    assert navigator.isVisible()
+    navigator.close()
+
+
+def test_flow_layout_ignores_hidden_controls_and_measures_wrapped_text():
+    from mutaui.ui.widgets.flow_layout import FlowLayout
+
+    app = QApplication.instance() or QApplication([])
+    parent = QLabel()
+    layout = FlowLayout()
+    parent.setLayout(layout)
+    wrapped = QLabel("A long explanation that must wrap in a narrow layout")
+    wrapped.setWordWrap(True)
+    hidden = QPushButton("Hidden action")
+    layout.addWidget(wrapped)
+    layout.addWidget(hidden)
+    parent.show()
+    hidden.hide()
+    app.processEvents()
+
+    width = 90
+    assert wrapped.hasHeightForWidth()
+    assert layout.heightForWidth(width) == wrapped.heightForWidth(width)
+    assert layout.minimumSize() == wrapped.minimumSizeHint()
+    assert layout.sizeHint() == wrapped.sizeHint()
+    parent.close()
+
+
+@pytest.mark.parametrize(
+    ("czech", "retry_label"),
+    [(False, "Refresh failed. Retry"), (True, "Kontrola selhala. Zkusit znovu")],
+)
+def test_troubleshooter_refresh_failure_allows_retry(demo_window, czech, retry_label):
+    from mutaui.ui.troubleshooter_dialog import TroubleshooterDialog
+
+    _, window = demo_window
+    calls = []
+
+    def fail_refresh():
+        calls.append("refresh")
+        raise RuntimeError("Refresh failed")
+
+    dialog = TroubleshooterDialog([], on_refresh=fail_refresh, parent=window)
+    dialog._czech = czech
+    dialog._refresh_status()
+    assert calls == ["refresh"]
+    assert dialog.refresh_btn.isEnabled()
+    assert dialog.refresh_btn.text() == retry_label
+    dialog._refresh_status()
+    assert calls == ["refresh", "refresh"]
+    dialog.refresh_btn.setEnabled(False)
+    dialog._refresh_status()
+    assert calls == ["refresh", "refresh"]
+    dialog.close()
+
+
+def test_troubleshooter_summary_includes_details_and_optional_remedy_commands(
+    demo_window, monkeypatch
+):
+    from types import SimpleNamespace
+
+    from mutaui.ui.troubleshooter_dialog import TroubleshooterDialog
+
+    _, window = demo_window
+    dialog = TroubleshooterDialog([], parent=window)
+    identity = SimpleNamespace(identifier="session-1", name="Important sync")
+    dialog._sessions = [SimpleNamespace(identity=identity, state="watching")]
+    dialog.session_combo.clear()
+    dialog.session_combo.addItem("Important sync", "session-1")
+    issues = [
+        SimpleNamespace(
+            severity="error",
+            code="inotify_limit",
+            explanation="Watch limit reached",
+            technical_detail="  backend detail  ",
+        ),
+        SimpleNamespace(
+            severity="warning",
+            code="unknown_code",
+            explanation="Other issue",
+            technical_detail="",
+        ),
+    ]
+    monkeypatch.setattr(dialog, "_issues_for_session", lambda _identifier: issues)
+
+    summary = dialog._generate_diagnostic_summary()
+    assert "Important sync" in summary
+    assert "Detail: backend detail" in summary
+    assert "Command: sudo sysctl -w fs.inotify.max_user_watches=524288" in summary
+    assert "Other issue" in summary
+    assert summary.count("Command:") == 1
+    dialog.close()
+
+
+@pytest.mark.parametrize(
+    ("kind", "source", "destination"),
+    [
+        ("sync", "C:/source", "user@host:/target"),
+        ("forward", "tcp:127.0.0.1:8080", "tcp:localhost:9000"),
+    ],
+)
+def test_safe_session_creation_does_not_prompt_for_risky_modes(
+    demo_window, monkeypatch, kind, source, destination
+):
+    from mutaui.ui.session_dialog import SessionDialog
+
+    _, window = demo_window
+    monkeypatch.setattr(QMessageBox, "warning", lambda *_args: pytest.fail("Unexpected warning"))
+    dialog = SessionDialog(kind, window, ui_mode="advanced", executable="mutagen.exe")
+    dialog.a.setText(source)
+    dialog.b.setText(destination)
+    dialog.validate()
+    assert dialog.result() == dialog.DialogCode.Accepted
+    dialog.close()

@@ -5,7 +5,15 @@ from tempfile import TemporaryDirectory
 import pytest
 from PySide6.QtCore import QProcess
 from PySide6.QtGui import QCloseEvent
-from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QLabel, QMessageBox
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import (
+    QApplication,
+    QDialog,
+    QFileDialog,
+    QLabel,
+    QMessageBox,
+    QPlainTextEdit,
+)
 
 import mutaui.ui.conflict_inspector_dialog as dialog_module
 from mutaui.domain.models import Endpoint, SessionIdentity, SessionSnapshot
@@ -47,6 +55,96 @@ def _snapshot(
 def _dialog(tmp_path: Path, **kwargs):
     _app()
     return ConflictInspectorDialog((_snapshot(tmp_path, **kwargs),))
+
+
+def test_interrupted_recovery_is_visible_with_paths(tmp_path, monkeypatch):
+    _app()
+    journal = tmp_path / "journal"
+    journal.mkdir()
+    record = {
+        "session": "sync-id",
+        "target": "/tmp/target",
+        "quarantine": "/tmp/held",
+        "proposal": "/tmp/proposal",
+        "backup": "/tmp/backup",
+        "proposal_device": "0",
+        "proposal_inode": "0",
+    }
+    monkeypatch.setattr(
+        dialog_module, "list_recovery_records", lambda _path: {"entry.json": record}
+    )
+    messages = []
+    monkeypatch.setattr(
+        QDialog,
+        "exec",
+        lambda instance: messages.append(instance.findChild(QPlainTextEdit).toPlainText()),
+    )
+    dialog = ConflictInspectorDialog((_snapshot(tmp_path),), recovery_path=journal)
+    for _ in range(100):
+        if dialog._recovery_task is None:
+            break
+        QTest.qWait(10)
+    assert dialog._recovery_task is None
+    assert not dialog.recovery_button.isHidden()
+    dialog.recovery_button.click()
+    assert "sync-id" in messages[0]
+    assert "/tmp/target" in messages[0]
+    assert "/tmp/held" in messages[0]
+    assert "/tmp/backup" in messages[0]
+    assert "Preparation interrupted before the proposed file was identified." in messages[0]
+
+
+def test_unreadable_recovery_journal_shows_warning(tmp_path, monkeypatch):
+    _app()
+    journal = tmp_path / "journal"
+    journal.mkdir()
+
+    def fail(_path):
+        raise OSError("read failed")
+
+    monkeypatch.setattr(dialog_module, "list_recovery_records", fail)
+    dialog = ConflictInspectorDialog((_snapshot(tmp_path),), recovery_path=journal)
+    for _ in range(100):
+        if dialog._recovery_task is None:
+            break
+        QTest.qWait(10)
+    assert dialog._recovery_task is None
+    assert not dialog.recovery_status.isHidden()
+    assert str(journal) in dialog.recovery_status.text()
+    assert dialog.recovery_button.isHidden()
+
+
+def test_closing_waits_for_recovery_scan(tmp_path, monkeypatch):
+    import threading
+
+    _app()
+    journal = tmp_path / "journal"
+    journal.mkdir()
+    started, release = threading.Event(), threading.Event()
+    main_thread = threading.get_ident()
+    worker_threads = []
+
+    def scan(_path):
+        worker_threads.append(threading.get_ident())
+        started.set()
+        assert release.wait(5)
+        return {}
+
+    monkeypatch.setattr(dialog_module, "list_recovery_records", scan)
+    dialog = ConflictInspectorDialog((_snapshot(tmp_path),), recovery_path=journal)
+    dialog.show()
+    try:
+        assert started.wait(2)
+        assert not dialog.close()
+    finally:
+        release.set()
+    for _ in range(100):
+        if dialog._recovery_task is None:
+            break
+        QTest.qWait(10)
+    assert dialog._recovery_task is None
+    assert worker_threads and worker_threads[0] != main_thread
+    assert not dialog.isVisible()
 
 
 def test_empty_conflict_dialog_and_recommendation_status_paths(tmp_path):
@@ -122,6 +220,8 @@ def test_manual_resolution_button_explains_safety_gate(tmp_path, monkeypatch):
     dialog._show_details()
     assert "Manual file writes are disabled" in dialog.details.toPlainText()
     assert "inspected file" in dialog.details.toPlainText()
+    assert "recovery" in dialog.details.toPlainText()
+    assert dialog.details.toPlainText().startswith("Manual file writes are disabled")
     dialog._resolve_selected()
     assert selected == []
 

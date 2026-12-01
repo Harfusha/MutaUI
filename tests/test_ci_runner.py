@@ -484,3 +484,14 @@ def test_run_tests_respects_custom_pytest_basetemp(
     assert [arg for arg in commands[0] if arg.startswith("--basetemp=")] == [
         f"--basetemp={selected}"
     ]
+
+
+def test_windows_quarantine_race_cases_are_skipped_only_on_posix() -> None:
+    cases = {
+        "tests/test_mutagen_integration.py::test_real_paused_session_survives_windows_journaled_install[external_resume_after_quarantine]",
+        "tests/test_mutagen_integration.py::test_real_paused_session_survives_windows_journaled_install[external_observer_after_quarantine]",
+    }
+
+    assert cases <= platform_skips("linux")
+    assert cases <= platform_skips("darwin")
+    assert cases.isdisjoint(platform_skips("windows"))

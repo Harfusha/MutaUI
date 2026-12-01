@@ -811,6 +811,8 @@ class MutagenClient:
             raise MutagenError("An explicit operator confirmation is required for this action.")
         current = self.list_sessions(area)
         by_id = {str(item.get("identifier") or ""): item for item in current}
+        if len(by_id) != len(current):
+            raise MutagenError("Native session list contains duplicate identifiers; refresh first.")
         selected = [by_id[target] for target in target_ids if target in by_id]
         if len(selected) != len(target_ids):
             raise MutagenError(
@@ -840,6 +842,8 @@ class MutagenClient:
             output = self.command(arguments, timeout=timeout)
             after = self.list_sessions(area)
             after_by_id = {str(item.get("identifier") or ""): item for item in after}
+            if len(after_by_id) != len(after):
+                raise MutagenError("Native post-check contains duplicate session identifiers.")
             after_ids = set(after_by_id)
             if action == "terminate":
                 still_present = [target for target in target_ids if target in after_ids]
@@ -854,11 +858,11 @@ class MutagenClient:
                         f"Native post-check could not find paused session(s): {', '.join(missing)}"
                     )
                 not_paused = [
-                    target for target in target_ids if after_by_id[target].get("paused") is False
+                    target for target in target_ids if after_by_id[target].get("paused") is not True
                 ]
                 if not_paused:
                     raise MutagenError(
-                        f"Native post-check found session(s) not paused: {', '.join(not_paused)}"
+                        f"Native post-check did not confirm session(s) paused: {', '.join(not_paused)}"
                     )
             elif action == "resume":
                 missing = [target for target in target_ids if target not in after_ids]
@@ -867,11 +871,13 @@ class MutagenClient:
                         f"Native post-check could not find resumed session(s): {', '.join(missing)}"
                     )
                 still_paused = [
-                    target for target in target_ids if after_by_id[target].get("paused") is True
+                    target
+                    for target in target_ids
+                    if after_by_id[target].get("paused") is not False
                 ]
                 if still_paused:
                     raise MutagenError(
-                        f"Native post-check found session(s) still paused: {', '.join(still_paused)}"
+                        f"Native post-check did not confirm session(s) resumed: {', '.join(still_paused)}"
                     )
             elif any(target not in after_ids for target in target_ids):
                 raise MutagenError("Native post-check could not find every selected session.")
@@ -1170,7 +1176,10 @@ class MutagenClient:
         )
 
     def list_sessions(self, kind: str) -> list[dict[str, Any]]:
-        return self.list_sessions_checked(kind).sessions
+        result = self.list_sessions_checked(kind)
+        if result.incomplete:
+            raise MutagenError("Native session list is incomplete; refresh before retrying.")
+        return result.sessions
 
     def execute(
         self,

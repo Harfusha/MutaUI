@@ -466,10 +466,21 @@ _TEXT_CATALOG = {
     "Confirm exact session": "Potvrdit přesnou relaci",
     "Resolve selected conflict…": "Vyřešit vybraný konflikt…",
     "Resolve selected conflict": "Vyřešit vybraný konflikt",
-    "Manual file writes are disabled: supported filesystem APIs cannot safely replace a path "
-    "only if it still names the inspected file.": (
-        "Zápis při ručním řešení je vypnutý. Při nahrazení souboru nelze zaručit, "
-        "že na cestě je stále zkontrolovaná verze."
+    "Review interrupted operations…": "Zkontrolovat přerušené operace…",
+    "Recovery records could not be read; inspect them before resuming sync.": "Záznamy obnovy nelze přečíst; před obnovením synchronizace je zkontrolujte.",
+    "Interrupted operations need review before affected sessions resume.": "Před obnovením dotčených relací je nutné zkontrolovat přerušené operace.",
+    "Preserve current files and keep affected sessions paused while reviewing these records.": "Při kontrole záznamů zachovejte současné soubory a dotčené relace ponechte pozastavené.",
+    "Interrupted operations": "Přerušené operace",
+    "Preparation interrupted before the proposed file was identified.": "Příprava byla přerušena před zjištěním identity navrženého souboru.",
+    "Record": "Záznam",
+    "Target": "Cíl",
+    "Quarantine": "Karanténa",
+    "Proposed file": "Navržený soubor",
+    "Backup folder": "Složka záloh",
+    "Manual file writes are disabled until safe replacement of the inspected file "
+    "and recovery after interruption are verified.": (
+        "Zápis při ručním řešení je vypnutý, dokud nebude ověřeno bezpečné nahrazení "
+        "zkontrolovaného souboru a obnova po přerušení."
     ),
     "SERVER": "SERVER",
     "SYNC": "SYNCHRONIZACE",

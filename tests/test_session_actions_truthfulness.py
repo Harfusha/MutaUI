@@ -230,7 +230,7 @@ def test_m08_pause_rejects_if_session_remains_unpaused(monkeypatch):
     monkeypatch.setattr(client, "list_sessions", mock_list)
     monkeypatch.setattr(client, "command", mock_command)
 
-    with pytest.raises(MutagenError, match="found session\\(s\\) not paused"):
+    with pytest.raises(MutagenError, match="did not confirm session\\(s\\) paused"):
         client.execute("sync", "pause", target="sync_1", operator_consent=True)
 
 
@@ -274,8 +274,57 @@ def test_m08_resume_rejects_if_session_remains_paused(monkeypatch):
     monkeypatch.setattr(client, "list_sessions", mock_list)
     monkeypatch.setattr(client, "command", mock_command)
 
-    with pytest.raises(MutagenError, match="found session\\(s\\) still paused"):
+    with pytest.raises(MutagenError, match="did not confirm session\\(s\\) resumed"):
         client.execute("sync", "resume", target="sync_1", operator_consent=True)
+
+
+@pytest.mark.parametrize("action", ["pause", "resume"])
+@pytest.mark.parametrize("observed", [None, "true", 0, 1])
+def test_pause_resume_reject_unverified_postcheck_state(monkeypatch, action, observed):
+    client = MutagenClient("dummy_mutagen", action_planner=ActionPlanner(now=time.monotonic))
+    before = {"identifier": "sync_1", "paused": action == "resume"}
+    after = {"identifier": "sync_1"}
+    if observed is not None:
+        after["paused"] = observed
+    snapshots = iter([[before], [after]])
+    monkeypatch.setattr(client, "list_sessions", lambda _area: next(snapshots))
+    monkeypatch.setattr(client, "command", lambda *_args, **_kwargs: "accepted")
+
+    with pytest.raises(MutagenError, match="post-check"):
+        client.execute("sync", action, target="sync_1", operator_consent=True)
+
+
+@pytest.mark.parametrize("action", ["pause", "resume", "flush", "reset"])
+def test_session_action_does_not_report_success_when_session_disappears(monkeypatch, action):
+    planner = ActionPlanner(now=time.monotonic)
+    client = MutagenClient("dummy_mutagen", action_planner=planner)
+    before = {"identifier": "sync_1", "paused": action == "resume"}
+    snapshots = iter([[before], []])
+    calls = []
+    monkeypatch.setattr(client, "list_sessions", lambda _area: next(snapshots))
+    monkeypatch.setattr(client, "command", lambda args, **_kwargs: calls.append(args) or "accepted")
+
+    with pytest.raises(MutagenError, match="post-check"):
+        client.execute("sync", action, target="sync_1", operator_consent=True)
+
+    assert len(calls) == 1 and "sync_1" in calls[0]
+    assert planner.audit[-1].decision == "stale"
+    assert planner.audit[-1].reason == "post-check target mismatch"
+
+
+@pytest.mark.parametrize("phase", ["before", "after"])
+def test_pause_rejects_duplicate_session_identifiers(monkeypatch, phase):
+    client = MutagenClient("dummy_mutagen", action_planner=ActionPlanner(now=time.monotonic))
+    before = {"identifier": "sync_1", "paused": False}
+    after = {"identifier": "sync_1", "paused": True}
+    snapshots = iter([[before, before] if phase == "before" else [before], [after, after]])
+    calls = []
+    monkeypatch.setattr(client, "list_sessions", lambda _area: next(snapshots))
+    monkeypatch.setattr(client, "command", lambda *_args, **_kwargs: calls.append(True))
+
+    with pytest.raises(MutagenError, match="duplicate"):
+        client.execute("sync", "pause", target="sync_1", operator_consent=True)
+    assert len(calls) == (0 if phase == "before" else 1)
 
 
 def test_m08_flush_records_honest_requested_cycle_outcome(monkeypatch):
@@ -299,6 +348,17 @@ def test_m08_flush_records_honest_requested_cycle_outcome(monkeypatch):
     audit_events = planner.audit
     assert len(audit_events) >= 1
     assert any("flush cycle requested" in event.reason for event in audit_events)
+
+
+def test_reset_records_command_execution_without_claiming_convergence(monkeypatch):
+    planner = ActionPlanner(now=time.monotonic)
+    client = MutagenClient("dummy_mutagen", action_planner=planner)
+    session = {"identifier": "sync_1", "paused": False}
+    monkeypatch.setattr(client, "list_sessions", lambda _area: [session])
+    monkeypatch.setattr(client, "command", lambda *_args, **_kwargs: "accepted")
+
+    assert client.execute("sync", "reset", target="sync_1", operator_consent=True) == "accepted"
+    assert planner.audit[-1].reason == "native reset command executed; session state present"
 
 
 # ---------------------------------------------------------------------------

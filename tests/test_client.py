@@ -27,6 +27,20 @@ from mutaui.services.action_planner import ActionPlanningError
 from mutaui.services.session_provenance import SessionProvenanceStore
 
 
+def test_list_sessions_rejects_an_incomplete_native_listing(monkeypatch):
+    client = MutagenClient("dummy_mutagen")
+    partial = mutagen_client.SessionListParseResult(
+        sessions=[{"identifier": "sync_1", "paused": True}],
+        rejected_count=1,
+        rejected_reasons=("non_object",),
+        incomplete=True,
+    )
+    monkeypatch.setattr(client, "list_sessions_checked", lambda _kind: partial)
+
+    with pytest.raises(MutagenError, match="incomplete"):
+        client.list_sessions("sync")
+
+
 @pytest.mark.parametrize(
     "endpoint", ["tcp4:localhost:80", "tcp6:[::1]:80", r"npipe:\\.\pipe\audit"]
 )
@@ -432,8 +446,13 @@ def test_execute_uses_exact_target_no_shell(monkeypatch, tmp_path):
         lambda command, **kw: commands.append(command) or Completed(),
     )
     client = MutagenClient(str(exe))
-    native_row = {"identifier": "sync_abc", "configuration": {"mode": "two-way-safe"}}
-    client.list_sessions = lambda _area: [native_row]
+    native_row = {
+        "identifier": "sync_abc",
+        "configuration": {"mode": "two-way-safe"},
+        "paused": False,
+    }
+    snapshots = iter([[native_row], [{**native_row, "paused": True}]])
+    client.list_sessions = lambda _area: next(snapshots)
     fingerprint = client.session_preflight_fingerprint([native_row])
     assert (
         client.execute(
