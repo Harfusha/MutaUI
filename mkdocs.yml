@@ -4,6 +4,10 @@ docs_dir: docs
 site_dir: site
 strict: true
 
+validation:
+  links:
+    anchors: warn
+
 theme:
   name: material
   language: en
@@ -34,7 +38,7 @@ nav:
   - SSH profiles: ssh-profiles.md
   - User guide:
       - Overview: user/index.md
-      - Dashboard: user/dashboard.md
+      - Overview page: user/dashboard.md
       - Connections: user/connections.md
       - Sync wizard: user/sync-wizard.md
       - Forwarding: user/forwarding.md
@@ -76,24 +80,14 @@ nav:
       - Testing: developer/testing.md
       - Runtime and integration testing: TESTING.md
       - Acceptance traceability: acceptance-traceability.md
-      - Coverage audit (2026-11-14): reports/coverage-2026-11-14.md
-      - Coverage audit (2026-11-13 baseline): reports/coverage-2026-11-13.md
       - Build and release: developer/build-and-release.md
       - Performance: developer/performance.md
       - UI visual QA: ui-visual-qa.md
       - Action planner: action-planner.md
       - Reconfiguration preview: reconfiguration-preview.md
       - Single instance and CLI: single-instance-cli.md
-      - Implementation status: implementation-inventory.md
+      - Implementation map: implementation-inventory.md
       - Roadmap: roadmap.md
-      - Phase 0 baseline: reports/phase-0.md
-      - Phase 1 UX & configuration: reports/phase-1.md
-      - Phase 2 profiles & projects: reports/phase-2.md
-      - Phase 3 conflicts & reconfiguration: reports/phase-3.md
-      - Phase 4 platform & release: reports/phase-4.md
-      - Release candidate audit: reports/release-candidate.md
-      - Release candidate audit (2026-11-15): reports/release-candidate-2026-11-15.md
-      - Historical acceptance snapshot: reports/acceptance-latest.md
   - Capabilities: capability-matrix.md
   - Profiles and projects:
       - Native projects: project-yaml-editing.md
@@ -113,7 +107,14 @@ nav:
       - Threat model: security/threat-model.md
       - Static analysis: security/static-analysis.md
       - Remote inspection: security/remote-inspection.md
+      - Secret baseline review: security/secrets-baseline.md
+  - Historical archive: history.md
+
+not_in_nav: |
+  reports/**
+  audits/**
+  MutaUI-audit-fixes-2026-11-24.md
+  security/secret-triage-2026-11-15.md
 
 exclude_docs: |
   superpowers/**
-

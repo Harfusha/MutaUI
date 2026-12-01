@@ -2,20 +2,24 @@
 
 ## English
 
-1. Download the Windows x64 installer or portable ZIP from the project’s GitHub Releases page. Verify the release signature when present and compare the artifact with `SHA256SUMS.txt`.
-2. Run the per-user installer (default: `%LOCALAPPDATA%\Programs\Mutagen Control`) or extract the portable ZIP to a new folder and run `MutagenControl.exe`. Do not merge folders from different releases. The installer does not require administrator rights; uninstall preserves user settings and history.
-3. Install the Mutagen CLI separately using the [official guide](https://mutagen.io/documentation/introduction/installation). In PowerShell, run `mutagen version`; restart MutaUI if you changed `PATH`.
-4. Launch MutaUI. Onboarding checks the local CLI version and sync/forward help, but does not connect to endpoints automatically.
-5. Follow [First sync](first-sync.md) using disposable local folders before valuable data.
+1. Download the Windows x64 installer, portable ZIP or single EXE from [GitHub Releases](https://github.com/Harfusha/MutaUI/releases). Compare the download with that release's `SHA256SUMS.txt`. The release workflow produces unsigned binaries, so Windows may show an unknown-publisher warning.
+2. Run the per-user installer (default: `%LOCALAPPDATA%\Programs\Mutagen Control`) or extract the portable ZIP to a new folder and run `MutagenControl.exe`. Keep the whole portable folder; do not merge different releases. The installer needs no administrator rights and uninstall preserves settings/history.
+3. Install the Mutagen CLI separately using the [official guide](https://mutagen.io/documentation/introduction/installation). Run `mutagen version` in PowerShell, and restart MutaUI after changing `PATH`. Packaged MutaUI does not require a separate Python installation.
+4. Launch MutaUI. Onboarding checks the local CLI and sync/forward help, without automatically connecting to endpoints.
+5. Follow [First sync](first-sync.md) using disposable local folders.
 
-See [Troubleshooting](../troubleshooting.md), the [capability matrix](../capability-matrix.md), and the full [installation guide](../installation.md). Windows release packages are built in CI; manual acceptance on every Windows version remains an open release gate.
+The installer optionally adds a per-user Explorer **Send To** shortcut; see [launch commands and file-manager integration](../single-instance-cli.md). Source users need Python 3.12 and the [development environment](../developer/build-and-release.md). `start.cmd` installs runtime dependencies; the test and build tools need the additional development groups.
+
+See [Troubleshooting](../troubleshooting.md), the [capability matrix](../capability-matrix.md), and [installation/upgrade](../installation.md). Automated installer checks and their evidence are distinct from a manual walkthrough of every Windows version.
 
 ## Česky
 
-1. Ze stránky GitHub Releases projektu stáhněte instalátor pro Windows x64 nebo přenosný ZIP. Je-li podpis k dispozici, ověřte jej a porovnejte soubor s `SHA256SUMS.txt`.
-2. Spusťte instalátor pro aktuálního uživatele (výchozí umístění: `%LOCALAPPDATA%\Programs\Mutagen Control`) nebo rozbalte přenosný ZIP do nové složky a spusťte `MutagenControl.exe`. Složky různých vydání neslučujte. Instalátor nepotřebuje práva správce; odinstalace zachová uživatelská nastavení a historii.
-3. Samostatně nainstalujte Mutagen CLI podle [oficiálního návodu](https://mutagen.io/documentation/introduction/installation). V PowerShellu spusťte `mutagen version`; pokud jste změnili `PATH`, MutaUI restartujte.
-4. Spusťte MutaUI. Průvodce ověří verzi místního CLI a nápovědu k sync/forward, ale automaticky se nepřipojuje k endpointům.
-5. Nejdříve proveďte [první synchronizaci](first-sync.md) nad dočasnými místními složkami.
+1. Z [GitHub Releases](https://github.com/Harfusha/MutaUI/releases) stáhněte Windows x64 instalátor, přenosný ZIP nebo samostatné EXE. Ověřte soubor proti `SHA256SUMS.txt`. Release workflow vytváří nepodepsané soubory, proto Windows může zobrazit upozornění na neznámého vydavatele.
+2. Spusťte instalátor pro aktuálního uživatele (výchozí složka `%LOCALAPPDATA%\Programs\Mutagen Control`) nebo rozbalte přenosný ZIP do nové složky a spusťte `MutagenControl.exe`. Ponechte celý obsah přenosné složky a neslučujte různá vydání. Instalátor nepotřebuje správce a odinstalace zachová nastavení i historii.
+3. Mutagen CLI nainstalujte zvlášť podle [oficiálního návodu](https://mutagen.io/documentation/introduction/installation). V PowerShellu spusťte `mutagen version`; po změně `PATH` MutaUI restartujte. Zabalená aplikace nevyžaduje samostatný Python.
+4. Spusťte MutaUI. Průvodce ověří místní CLI a nápovědu sync/forward, ale automaticky se nepřipojí k endpointům.
+5. Proveďte [první synchronizaci](first-sync.md) nad dočasnými místními složkami.
 
-Viz [řešení potíží](../troubleshooting.md), [matici schopností](../capability-matrix.md) a úplný [instalační návod](../installation.md). Windows balíčky vznikají v CI; ruční akceptace na každé verzi Windows zůstává otevřenou branou vydání.
+Instalátor může přidat zástupce do nabídky Exploreru **Odeslat**; viz [spouštěcí příkazy a integrace správce souborů](../single-instance-cli.md). Spuštění ze zdrojů potřebuje Python 3.12 a [vývojové prostředí](../developer/build-and-release.md). `start.cmd` instaluje běhové závislosti; testy a build potřebují i vývojové skupiny.
+
+Viz [řešení potíží](../troubleshooting.md), [matici schopností](../capability-matrix.md) a [instalaci/aktualizaci](../installation.md). Automatické testy instalátoru nenahrazují ruční průchod každé verze Windows.

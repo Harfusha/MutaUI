@@ -21,14 +21,16 @@ errors, and intentional pause/manual mode. High CPU is only a suspected finding
 when a recent process measurement is available. A short in-memory trend compares
 complete snapshots while the app is open; it is not persisted across launches.
 
-Live acceptance against installed Mutagen versions and real remote endpoints
-remains pending. The offline rule tests use the checked-in sync and forwarding
-fixtures.
+The offline rule tests use checked-in sync and forwarding fixtures. Live CLI
+and endpoint acceptance are separate from rule coverage; see the current
+[acceptance evidence](acceptance-traceability.md) and [runtime tests](TESTING.md).
+Open **Diagnostics → Troubleshoot…** for the guided explanation of findings;
+its refresh and session-settings links remain explicit user actions.
 
 ## Support Bundle
 
-The **Support Bundle** menu offers a **Safe JSON Report**, a **Full JSON
-Snapshot**, a **Local Session Log Snapshot**, and a **Local application
+The **Diagnostics → Support Bundle** dialog offers **Safe diagnostics report**,
+**Full session snapshot**, **Local session log snapshot**, and **Local application
 self-check**. Saving always uses a user-selected local file; MutaUI never
 uploads the report.
 
@@ -37,17 +39,17 @@ integrity, and Python, Qt, and Mutagen CLI versions. The CLI version query
 disables daemon autostart. The check performs no remote writes and does not
 create an export file.
 
-The Safe JSON Report uses a fixed allowlist. It includes application, OS,
+The safe diagnostics report uses a fixed allowlist. It includes application, OS,
 Python, Qt and Mutagen versions; daemon and session summaries; observation
 ages; safe Doctor problem codes; a numeric CI run ID when present; and counts
 of recent events and resource samples. It never exports event text, endpoint
 identifiers, names, paths, hostnames, usernames, or raw errors.
 
-The Full JSON Snapshot previews the selected snapshot before the save dialog
+The full session snapshot previews the selected snapshot before the save dialog
 and asks for confirmation. It can contain local paths, SSH hosts, usernames,
 session names, and raw error details.
 
-The Local Session Log Snapshot is bounded to 500 recent application events and
+The local session log snapshot is bounded to 500 recent application events and
 the 1,200 lines retained from a user-selected local log file. Both raw event
 messages and monitored log lines are omitted by default. Each has a separate
 opt-in control; selecting either requires confirmation because its text may

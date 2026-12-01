@@ -1,7 +1,7 @@
-"""Render offline demonstration pages into PNG for visual QA on Windows.
+"""Render visible offline demo pages into PNG for visual QA.
 
 No Mutagen CLI commands are executed: the window uses demo=True.
-Run via gui_preview.cmd after installing the Qt dependencies.
+Use --mode advanced for all pages and --scale for explicit DPI scaling.
 """
 
 from __future__ import annotations

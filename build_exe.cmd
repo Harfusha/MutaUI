@@ -1,11 +1,11 @@
 @echo off
 setlocal EnableExtensions
 cd /d "%~dp0"
-title Mutagen Control 9.1 - EXE builder
+title Mutagen Control - EXE builder
 set "PYTHONUTF8=1"
 
 echo ========================================================
-echo   MUTAGEN CONTROL 9.1 - Standalone Windows EXE (one-file)
+echo   MUTAGEN CONTROL - Standalone Windows EXE (one-file)
 echo ========================================================
 echo.
 echo NOTE: For the fastest application startup, use build_fast.cmd.
@@ -70,6 +70,6 @@ exit /b 0
 set "QT_QPA_PLATFORM="
 echo.
 echo [ERROR] Build failed. Check the output above.
-echo Requirements: Windows 10/11, Python 3.11–3.13, and internet access for pip.
+echo Requirements: Windows 10/11, Python 3.12, and internet access for pip.
 pause
 exit /b 1

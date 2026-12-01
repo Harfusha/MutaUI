@@ -2,12 +2,49 @@
 
 ## English
 
-Basic and Advanced are views over the same Mutagen backend and stored session state. Switching views does not rewrite Mutagen configuration. Basic presents a smaller set of pages and safer sync choices; Advanced exposes native options, resolved/replica modes, and higher-risk operations with explicit confirmations. Some settings depend on installed Mutagen version, endpoint type, and platform; MutaUI shows unsupported or unknown values instead of inventing behavior.
+The selector at the top of the window changes navigation and the options shown
+in new-session dialogs. Both modes use the same Mutagen backend, session state,
+and action checks. Changing the mode does not save settings or modify sessions;
+the application starts in Basic on its next run.
 
-Review the exact command and impact preview before applying a change. Replica mode and other high-risk actions require stronger confirmation. Creation profiles apply to new sessions; changing a profile does not modify an existing session. See the [settings reference](../settings-reference.md), [capability matrix](../capability-matrix.md), and [conflict recovery](../manual-conflict-resolution.md).
+| Area | Basic | Advanced |
+| --- | --- | --- |
+| Sidebar | Overview, Sync, Forwarding, Settings, Diagnostics | Also Action History, Daemon, Monitoring, Alerts, Endpoints, Servers |
+| New Sync | `two-way-safe`, `one-way-safe` | Also `two-way-resolved`, `one-way-replica` |
+| New Forward | Endpoint and basic creation options | Also source/destination socket options |
+| Sync Session Settings | Native values and proposal editing | Also Performance Tuning Assistant |
+
+The selector is not an access-control boundary. Quick navigation (**Ctrl+K**),
+shortcuts, and related-tool buttons can open pages omitted from the Basic
+sidebar. If you switch back to Basic while an Advanced-only page is open, the
+view returns to Overview.
+
+Review endpoint direction and the exact command before creating a session.
+Resolved mode prefers ALPHA during conflicts; replica mode can delete BETA-only
+content and requires a recoverable destination backup acknowledgment plus typed
+confirmation. Profiles apply to new sessions. Existing sessions need the
+separate [replacement workflow](../controlled-replacement.md).
 
 ## Česky
 
-Základní a pokročilý režim jsou pohledy nad stejným backendem Mutagenu a stejným uloženým stavem relací. Přepnutí nepřepisuje konfiguraci Mutagenu. Základní režim nabízí méně stránek a bezpečnější volby synchronizace; pokročilý zpřístupňuje nativní volby, režimy resolved/replica a rizikovější operace s výslovným potvrzením. Některá nastavení závisí na nainstalované verzi Mutagenu, endpointu a platformě; MutaUI neznámé nebo nepodporované hodnoty zobrazí, místo aby odhadovalo jejich chování.
+Přepínač v horní části okna mění navigaci a volby v průvodcích novou relací. Oba
+režimy používají stejný backend Mutagenu, stav relací a kontroly akcí. Přepnutí
+neukládá nastavení ani nemění relace; při příštím spuštění aplikace začíná v
+základním režimu.
 
-Před změnou zkontrolujte přesný příkaz a náhled dopadu. Režim replica a další rizikové operace vyžadují přísnější potvrzení. Profily pro vytvoření platí pro nové relace; jejich změna nepřepisuje existující relaci. Viz [přehled nastavení](../settings-reference.md), [matice schopností](../capability-matrix.md) a [obnova po konfliktu](../manual-conflict-resolution.md).
+| Oblast | Základní | Pokročilý |
+| --- | --- | --- |
+| Postranní nabídka | Přehled, Synchronizace, Přesměrování, Nastavení, Diagnostika | Navíc Historie akcí, Služba Mutagen, Monitorování, Upozornění, Koncové body, Servery |
+| Nová synchronizace | `two-way-safe`, `one-way-safe` | Navíc `two-way-resolved`, `one-way-replica` |
+| Nové přesměrování | Endpointy a základní volby vytvoření | Navíc volby socketů zdroje a cíle |
+| Nastavení synchronizační relace | Nativní hodnoty a úpravy návrhu | Navíc asistent ladění výkonu |
+
+Přepínač neomezuje oprávnění. Rychlá navigace (**Ctrl+K**), zkratky a odkazy na
+související nástroje otevřou i stránky skryté v základní nabídce. Přepnutí na
+základní režim při otevřené stránce pouze pro pokročilé vrátí zobrazení na Přehled.
+
+Před vytvořením zkontrolujte směr endpointů a přesný příkaz. Režim resolved při
+konfliktu upřednostňuje ALPHA. Replica může smazat obsah pouze na BETA a vyžaduje
+potvrzení dostupné obnovitelné zálohy cíle i textovou potvrzovací frázi. Profily
+platí pro nové relace; existující relace vyžaduje samostatné
+[řízené nahrazení](../controlled-replacement.md).

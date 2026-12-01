@@ -1,17 +1,23 @@
 # UI screenshot and visual QA
 
-`scripts/gui_capture.py` renders the offline demo and does not connect to or modify a Mutagen daemon. One run captures the pages that are visible in the chosen navigation mode.
+`scripts/gui_capture.py` renders the offline demo without executing Mutagen CLI commands. It captures the navigation pages visible in the requested Basic/Advanced mode. Use the [locked development environment](developer/build-and-release.md).
 
-Capture one page set with explicit presentation settings:
+## Capture one page set
 
-```powershell
-python scripts/gui_capture.py ui-preview/light-cs-advanced-1_25x --theme light --language cs --mode advanced --scale 1.25
+```sh
+uv run --locked python scripts/gui_capture.py ui-preview/light-cs-advanced-1_25x --theme light --language cs --mode advanced --scale 1.25
 ```
 
-Capture the 16-case pairwise matrix:
+Theme, language, mode and scale are explicit CLI options. Supported scales are 1, 1.25, 1.5, 2 and 3.2; `--window-width` and `--window-height` set logical dimensions. The script sets `QT_SCALE_FACTOR` from `--scale`, so an environment-only scale override is not sufficient. On Windows, `gui_preview.cmd` passes explicit scales of 1, 1.5, and 2 with Advanced mode to capture all navigation pages.
 
-```powershell
-python scripts/capture_ui_matrix.py ui-preview/matrix
+## Capture the matrix
+
+```sh
+uv run --locked python scripts/capture_ui_matrix.py ui-preview/matrix
 ```
 
-The matrix covers every pair of values across dark/light theme, English/Czech, Basic/Advanced mode, and 100/125/150/200% scale. Review the resulting PNGs for clipping, overlap, and unreadable text; generation alone is not a visual or accessibility pass. The Czech interface is still incomplete, so these captures are currently diagnostic and are not approved release screenshots.
+The current matrix has **20 cases**, covering every pair of dark/light theme, English/Czech, Basic/Advanced mode and 100/125/150/200/320% scale. The 320% cases use a 1200 × 675 logical viewport, representing 3840 × 2160 physical pixels. This is pairwise coverage, not all 40 possible combinations.
+
+Inspect the resulting PNGs for clipped text, overlapping controls, scroll behavior, long English/Czech labels, keyboard focus and readability. Captures alone do not establish visual or accessibility acceptance; verify keyboard and native desktop behavior interactively as well. Record the platform, commit and inspected cases with any UI PR.
+
+Use actual application captures for the [screenshot gallery](screenshots.md); synthetic mockups do not show the implemented UI. Keep temporary matrices out of the repository unless specific reviewed images are being adopted as documentation assets.

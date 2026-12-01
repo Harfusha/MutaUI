@@ -4,30 +4,49 @@
 
 ### Development environment
 
-Use Python 3.12 and install uv with `python -m pip install uv==0.13.8`. Run `uv sync --locked --group build --group test --group quality` to create the environment from the committed cross-platform `uv.lock`. The `requirements*.txt` files are pinned compatibility exports for pip-based setup. The application requires the Mutagen CLI separately; verify its version and executable path before exercising live sessions. Keep local settings and credentials out of the repository.
+Use Python 3.12 and uv 0.13.8. From the repository root:
 
-### Local checks
+```sh
+python -m pip install uv==0.13.8
+uv sync --locked --group build --group test --group quality
+uv run --locked python app.py --demo
+```
 
-The CI workflow is the source of truth for static checks and automated tests. From the repository root, run the configured Ruff lint and format checks, strict mypy, generated-settings reference validation, Markdown and MkDocs checks, source verification, and the pytest suite with the same coverage and zero-skip requirements as CI. Run them through `uv run python ...` so the locked environment is used. Use the Windows self-test script for a packaged Windows smoke check. These checks do not replace hosted CI on Windows, macOS, and Linux, live Mutagen acceptance, accessibility review, or manual installation and upgrade checks.
+`uv.lock` pins the cross-platform environment; `requirements*.txt` are generated pip exports. The application uses an independently installed Mutagen CLI for real sessions. For source use on Linux, install Qt's system libraries from `.github/workflows/ci.yml`. Source use still requires Python 3.12 even on a distribution whose default Python has another version.
 
-### Build and release
+### Checks and local Windows builds
 
-Release builds run from versioned `v*` tags. The current release workflow checks that the tag matches the application version, builds unsigned Windows and Linux artifacts, publishes checksums and a Linux CycloneDX SBOM, and does not create signatures, notarization, or provenance. macOS workflow configuration is reviewed statically; no macOS runner or macOS artifact is part of this release scope. Review the acceptance traceability report and release checklist before release; do not infer that an untested platform passed its gate. A local build is for development and is not a release artifact.
+Run `uv run --locked python scripts/ci/run_static_checks.py` and follow the [testing guide](testing.md) for `scripts/ci/run_tests.py`. Build scripts run source checks, tests, offscreen GUI smoke tests, PyInstaller and the resulting executable's self-test. They stop on failure; an older executable in an output directory is not evidence of a successful new build.
 
-Only a maintainer may create and push a release tag after all applicable manual and hosted gates pass. This guide does not grant release authorization.
+| Windows script | Output | Distribution unit |
+| --- | --- | --- |
+| `build_fast.cmd` | `dist-fast/MutagenControl/MutagenControl.exe` | The entire `MutagenControl` directory |
+| `build_portable_folder.cmd` | Same as `build_fast.cmd` | The entire directory; this is a wrapper |
+| `build_exe.cmd` | `dist/MutagenControl.exe` | Single executable |
+| `build_debug.cmd` | `dist-debug/MutagenControl-Debug/MutagenControl-Debug.exe` | Entire directory, with a console for diagnostics |
+
+`build_debug.cmd` expects an existing `.venv`; the fast and single-file builders can create it. All builders require build/test dependencies, not just `start.cmd`'s runtime environment. The application version is declared in `pyproject.toml` and `src/mutaui/__init__.py`; Windows file metadata lives in `assets/version_info.txt`.
+
+### Workflow responsibilities
+
+| Workflow | Trigger and targets | Outputs and checks |
+| --- | --- | --- |
+| `.github/workflows/ci.yml` | PRs and pushes to `master`; Windows and Ubuntu 24.04 | Static/tests, evidence reports, synthetic performance, packaged smoke checks, Windows installer lifecycle, Linux packages and loopback OpenSSH acceptance |
+| `.github/workflows/release.yml` | `v*` tag pushes, or manual dispatch selecting an existing version tag; Windows, Ubuntu 24.04, `macos-15`, `macos-15-intel` | Checks the resolved tag commit, builds Windows installer/portable ZIP/EXE, Linux AppImage/deb and macOS DMGs, then publishes packages, SBOMs and SHA-256 checksums |
+| `.github/workflows/windows-build.yml` | Manual dispatch; Windows | Both EXE layouts, installer, packaged/crash-recovery checks and workflow artifacts; tag-scoped attestations and optional signing when signing credentials are available |
+
+The release workflow resolves the tag to one commit, verifies that the tag, application and project versions agree, and rechecks the tag before publishing. It produces CycloneDX SBOMs for all three OS families. It does **not** sign or notarize release packages or attach release attestations. The separate Windows workflow's conditional signing/attestation steps do not attest packages from the release workflow.
+
+Build on each target OS; the workflows do not cross-compile. Linux packages are built on Ubuntu 24.04 and declare glibc 2.39 as the runtime floor. macOS DMGs are configured for Apple Silicon and Intel. The v9.6.0 release completed the four-platform matrix; the [acceptance record](../acceptance-traceability.md) links its exact commit and run. This hosted result does not replace manual checks of each supported desktop environment.
+
+See [installation](../installation.md) and the [capability matrix](../capability-matrix.md). Creating a release tag or publishing is a separate release action, not part of a normal documentation or code PR.
 
 ## Česky
 
-### Vývojové prostředí
+Použijte Python 3.12 a uv 0.13.8. Příkazy výše vytvoří prostředí z `uv.lock`; soubory `requirements*.txt` jsou generované exporty pro pip. Živé relace vyžadují samostatně nainstalované Mutagen CLI. Spuštění ze zdrojů na Linuxu vyžaduje systémové knihovny Qt a Python 3.12, nikoli libovolný výchozí Python distribuce.
 
-Použij Python 3.12 a nainstaluj uv příkazem `python -m pip install uv==0.13.8`. Příkaz `uv sync --locked --group build --group test --group quality` vytvoří prostředí z verzovaného multiplatformního `uv.lock`. Soubory `requirements*.txt` jsou přesně připnuté kompatibilní exporty pro pip. Mutagen CLI je samostatná závislost aplikace; před živým ověřením zkontroluj jeho verzi a cestu k programu. Místní nastavení a přihlašovací údaje neukládej do repozitáře.
+Windows skripty vytvářejí přenosnou složku, samostatné EXE nebo diagnostickou složku s konzolí podle tabulky. Před sestavením kontrolují zdroje a testy, po sestavení spouštějí self-test balíčku. Starý soubor v `dist*` nedokládá úspěch nového buildu. `build_debug.cmd` potřebuje již vytvořené `.venv`.
 
-### Místní kontroly
+Běžné PR workflow běží na Windows a Ubuntu 24.04. Release workflow přidává macOS Apple Silicon a Intel, ověří konkrétní commit tagu i shodu verzí a publikuje Windows instalátor/ZIP/EXE, Linux AppImage/deb, macOS DMG, SBOM pro všechny tři rodiny OS a SHA-256 kontrolní součty. Release balíčky nepodepisuje ani nenotarizuje a nevytváří k nim attestations. Samostatný ruční Windows workflow má podmíněné kroky pro podpis a attestations; ty se nevztahují na balíčky jiného workflow.
 
-Workflow CI určuje závazné statické kontroly a automatické testy. V kořeni repozitáře spusť nakonfigurovaný Ruff, přísný mypy, kontrolu odkazů na generované nastavení, kontroly Markdownu a MkDocs, ověření zdrojů a pytest se stejným požadavkem na pokrytí a nulový počet přeskočených testů jako CI. Příkazy spusť přes `uv run python ...`, aby používaly uzamčené verze. Pro zabalenou verzi Windows použij self-test skript. Tyto kontroly nenahrazují CI na Windows, macOS a Linuxu, živé ověření Mutagen, kontrolu přístupnosti ani ruční instalaci a upgrade.
-
-### Build a vydání
-
-Vydávací workflow se spouští z verzovaných tagů `v*`. Ověří shodu tagu s verzí aplikace, sestaví nepodepsané balíčky pro Windows a Linux a vytvoří kontrolní součty a Linux CycloneDX SBOM; podpisy, notarizaci ani provenance nevytváří. Konfiguraci macOS kontrolujeme staticky; v tomto rozsahu se nespouští macOS runner ani nevzniká macOS balíček. Před vydáním zkontroluj přehled akceptace a vydávací checklist. Neověřenou platformu nepovažuj za splněnou bránu. Místní build slouží vývoji, není vydávacím artefaktem.
-
-Vydávací tag smí vytvořit a odeslat pouze maintainer po splnění příslušných ručních a hostovaných bran. Tento návod nedává oprávnění vydat produkt.
+Každá platforma se sestavuje na vlastním OS. Linux balíčky mají minimum glibc 2.39. Vydání v9.6.0 dokončilo matici všech čtyř platforem; [přehled akceptace](../acceptance-traceability.md) odkazuje na konkrétní commit a běh. Tento výsledek nenahrazuje ruční testování všech desktopových prostředí. Viz [instalace](../installation.md) a [matice schopností](../capability-matrix.md). Vytvoření release tagu či publikování je samostatný krok, nikoli součást běžného PR.

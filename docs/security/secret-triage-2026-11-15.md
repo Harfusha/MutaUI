@@ -1,4 +1,11 @@
+---
+search:
+  exclude: true
+---
+
 # Secret scanner triage — 2026-11-15
+
+**Historical record — not current instructions.** This document preserves the scope, evidence, and plans recorded at the time. Its commands, completion claims, and agent handoff steps may be superseded. Use the [current guides and archive index](../history.md) before acting on it.
 
 Hosted CI [run 43710608113](https://github.com/Harfusha/MutaUI/actions/runs/43710608113) reported **14** high-entropy hex matches. Review confirmed 13 as public non-credential identifiers: three Git commit IDs in the two `.local-ai-hub/plans` JSON files, six public binary/commit/fingerprint values in the two checked-in benchmark result JSON files, and four public SHA-256 digests in packaging/CI scripts and tests. The remaining finding pointed to `packaging/linux/build-packages.sh:52`, which loads the manifest and contains no digest; the actual appimagetool digest is in `supply-chain.json`. Both POSIX and Windows baseline path records for that stale finding were removed.
 

@@ -9,8 +9,9 @@ rejected.
 Every mutating plan requires exact target identifiers, an argument preview, a
 current preflight fingerprint, stable preconditions, and a bounded target lock.
 Broad `--all` targeting is rejected. Consent rechecks the captured fingerprint;
-R3 additionally requires the exact `APPLY <target IDs>` phrase and the same
-backup choice shown in the preview. A changed fingerprint, expiry, cancellation,
+R3 additionally requires the exact `APPLY <target IDs>` phrase. Actions marked
+as requiring a backup, such as replica creation and manual conflict resolution,
+also require the same backup choice shown in the preview. A changed fingerprint, expiry, cancellation,
 or post-check target mismatch closes the plan and releases its locks.
 
 The planner records planned, consented, cancelled, stale, rejected, and finished
@@ -40,7 +41,9 @@ post-checks that declared project session names are absent. The project YAML
 dialog still shows native hooks and requires separate shell-consent for them.
 
 The GUI action confirmation is the operator consent. The planner's argument
-preview is retained in its in-memory audit. Project-native changes still need
-migration through the shared boundary; controlled replacement
-uses its own consented R2 plan. This document does not claim universal
-enforcement or durable audit storage.
+preview is retained in its in-memory audit. Project actions use this shared planner; project-file editing separately
+validates the source hash, explicit consent, backup, and local audit. Controlled
+sync and forwarding replacement uses a consented R2 plan through the same
+planner and a dedicated execution/recovery coordinator. The planner audit itself
+is in memory; durable project, replacement, and conflict records are written by
+their respective callers.

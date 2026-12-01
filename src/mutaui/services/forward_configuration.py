@@ -1,4 +1,4 @@
-"""Proposal-only metadata for native forwarding session configuration."""
+"""Forward configuration metadata, local proposals, and replacement arguments."""
 
 from __future__ import annotations
 

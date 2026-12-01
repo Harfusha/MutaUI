@@ -1,4 +1,11 @@
+---
+search:
+  exclude: true
+---
+
 # Phase 4 progress — platform, performance, and release quality
+
+**Historical record — not current instructions.** This document preserves the scope, evidence, and plans recorded at the time. Its commands, completion claims, and agent handoff steps may be superseded. Use the [current guides and archive index](../history.md) before acting on it.
 
 Date: 2026-11-14. Baseline: repository `master`, commit `9b5718a5f4dec6fe8f3a93d3f5f2426941e56c25` (v8.2). Environment: Python 3.12.10, PySide6 6.8.3, pytest 9.2.0, Coverage.py 7.17.3, checksum-verified Mutagen CLI 0.18.1.
 

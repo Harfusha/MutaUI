@@ -1,53 +1,64 @@
 # Controlled session replacement
 
-PR-027 adds a narrow replacement coordinator for non-project sync sessions.
-The coordinator requires a consented R2 `sync_reconfigure` plan, one locked
-session ID, a fresh native fingerprint, lossless JSON snapshot validation,
-known configuration fields, and the exact original `sync create` argv captured
-by the preview. Project-owned sessions and broad `--all` targeting are refused.
+MutaUI can apply saved configuration proposals to eligible **sync and forwarding
+sessions** by recreating one exact session. This is a separate action from saving
+a draft. The old session ID is retired, and a verified replacement receives a new
+native ID.
 
-All Mutagen interaction is behind an injected backend. The coordinator checks
-the fingerprint and exact session immediately before termination, creates the
-replacement, and verifies the returned session against the proposed settings.
-The production `MutagenReplacementBackend` uses `MutagenClient` with argument
-arrays, exact-ID termination, a source fingerprint identical to native snapshot
-validation, and post-create lookup by the exact returned ID or unique requested
-name. If creation or verification fails, an identified unverified session is
-terminated by exact ID before the captured old command is replayed. The receipt
-reports whether restoration verified. The caller must persist emitted audit
-events; the coordinator does not claim durable audit.
+## Review and apply a saved proposal
 
-`replace_non_project_mutagen_session` binds the coordinator to the production
-adapter. MutaUI captures verified create arguments by exact native ID in a
-private, local-only provenance file after successful creation. The file is not
-included in portable exports; external sessions and interrupted creates have no
-trusted provenance and remain ineligible. A capability-checked renderer now
-overlays a bounded set of fields only when the installed `sync create --help`
-advertises the required flags. The GUI requires local exact-ID provenance, a
-current loaded session, a complete known configuration, non-project ownership,
-an explicit command and data-effects review, and R2 consent. Execution runs off
-the UI thread, rechecks the native fingerprint before termination, persists
-exact-ID phase audit events, and migrates local note/favorite links after
-verified replacement. Unsupported fields and unknown flags stay blocked.
-Unit tests use fake backends. On Windows, pinned Mutagen 0.18.1 passed an
-isolated-daemon integration that synchronized a local marker, replaced the
-session through the production backend, forced a create failure, and verified
-best-effort restoration. The CLI archive was checked against Mutagen's official
-SHA-256 manifest. Interactive GUI acceptance and other-platform CLI acceptance
-remain open. PR-028 provides the separate project-owned workflow.
-PR-030/031 and the G3 fault/platform gates remain open before conflict-file
-mutation is enabled. Cross-platform and real-CLI acceptance remain open.
+1. Open the selected session's **Session Settings**, edit **Proposed value**, and
+   save the draft. Current native values stay read-only.
+2. Reopen the settings and choose **Review saved replacement proposal…** for sync
+   or **Review saved forwarding replacement…** for forwarding.
+3. Review the current/proposed diff, exact session ID, native command, and impact.
+   Sync replacement clears history and rescans; forwarding replacement
+   interrupts the listener.
+4. Confirm the reviewed replacement. Execution runs off the UI thread and checks
+   the source fingerprint again before terminating the old exact ID.
 
-## Proposal and Configuration Lifecycle (M11)
+## Eligibility and limits
 
-The configuration editor establishes three distinct lifecycle states:
+- The native snapshot must be current, complete, and reproducible. Unknown
+  configuration fields and flags absent from the installed CLI help block the
+  action.
+- MutaUI needs verified local creation provenance for that exact session ID in
+  `session-provenance.json`. Sessions created externally, interrupted creates,
+  and sessions whose provenance could not be saved cannot be replaced through
+  this flow. Provenance is excluded from portable exports.
+- Sessions carrying `io.mutagen.project` belong to their native project. Use the
+  [project YAML editor and project actions](project-yaml-editing.md) instead.
+- Sync proposals use the supported field registry and CLI renderer. The
+  replacement flow refuses `one-way-replica`; creating a replica has its own
+  higher-risk confirmation.
+- Forwarding proposals cover source/destination socket overwrite mode, owner,
+  group, and permissions. CLI flag checks are not proof that a remote endpoint or
+  filesystem supports the resulting socket configuration.
 
-1. **Native Value (`nativní hodnota`)**: Read-only snapshot of current settings actively enforced by the local Mutagen daemon.
-2. **Saved Local Proposal Draft (`uložený místní návrh`)**: Stored in local application preferences (`session_prefs`). Saving drafts does not mutate running sessions or files.
-3. **Verified Applied (`ověřeně použito`)**: Attained only after explicit R2 review, preflight fingerprint validation, termination of the old exact session, creation of the new session, and post-check verification of native configuration.
+## Verification and recovery
 
-### Eligibility and Alternative Workflows
+The coordinator requires a consented R2 `sync_reconfigure` or
+`forward_reconfigure` action plan for one locked session ID. It preserves the
+observed settings in reviewed restore arguments, disables changed global
+configuration through `--no-global-configuration`, and creates the replacement
+with `--paused`. It checks the new native configuration before resuming a
+previously running session; a previously paused session stays paused.
 
-- **Sessions without Provenance**: External sessions or sessions created outside MutaUI lack verified creation flags; controlled replacement is disabled and users are directed to native Mutagen CLI commands.
-- **Project-Owned Sessions**: Sessions labeled with `io.mutagen.project` must be reconfigured through their native project files (`mutagen.yml`/`mutagen.yaml`) in the project viewer.
-- **Failure Recovery**: On replacement failure, best-effort restoration replays the original command. The receipt explicitly distinguishes the original ID, replacement ID, and restored ID, preventing phantom duplicate tracking.
+If creation or verification fails, an identified replacement is terminated by
+its exact ID before a best-effort restore. An unknown creation outcome or
+uncertain cleanup prevents blind replay that could produce another active
+session. A restored session has a new ID; restoration does not restore the old
+sync history or undo file changes already propagated by Mutagen.
+
+The receipt distinguishes the original, replacement, and restored IDs, verified
+success, restore attempts, and uncertain recovery. The GUI writes phase events
+to `session-replacement-audit.jsonl`. After verified replacement it records new
+provenance and moves local preferences/favorites to the new ID. An audit or
+local-preference write failure is reported separately from native success.
+
+The implementation is in `mutaui.services.replacement`,
+`mutaui.services.replacement_command`,
+`mutaui.services.forward_configuration`, and the session actions controller.
+See [runtime testing](TESTING.md) and [acceptance evidence](acceptance-traceability.md)
+for available tests and platform receipts; a source implementation alone does
+not establish acceptance for every CLI/endpoint combination.

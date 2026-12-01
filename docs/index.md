@@ -1,28 +1,28 @@
-# Mutagen Control
+# Mutagen Control documentation
 
-Mutagen Control is a desktop interface for the existing Mutagen CLI. It provides session visibility, guided configuration, diagnostics, and guarded actions while Mutagen remains the source of truth for synchronization.
+MutaUI is a desktop interface for the native Mutagen CLI. Mutagen owns synchronization and forwarding; MutaUI provides configuration, session controls, diagnostics, and optional desktop integrations.
 
-## Start here
+## Choose a starting point
 
-- [Install, upgrade, and verify](installation.md)
-- [Windows setup](getting-started/windows.md), [macOS setup](getting-started/macos.md), [Linux setup](getting-started/linux.md)
-- [First sync](getting-started/first-sync.md) and [Basic vs Advanced](getting-started/basic-vs-advanced.md)
-- [SSH profiles](ssh-profiles.md)
-- [Troubleshooting and recovery](troubleshooting.md)
-- [User guide](user/index.md)
-- [Advanced configuration](advanced/index.md)
-- [Reference](reference/index.md)
-- [Developer guide](developer/index.md)
-- [Settings reference](settings-reference.md)
-- [Capability and verification status](capability-matrix.md)
-- [Session Doctor](session-doctor.md)
+| Goal | Guide |
+| --- | --- |
+| Install or upgrade | [Installation](installation.md), [Windows](getting-started/windows.md), [macOS](getting-started/macos.md), [Linux](getting-started/linux.md) |
+| Create a first session | [First sync](getting-started/first-sync.md), [Basic and Advanced](getting-started/basic-vs-advanced.md) |
+| Use sessions, profiles, and projects | [User guide](user/index.md) |
+| Configure native Mutagen behavior | [Advanced configuration](advanced/index.md), [settings reference](settings-reference.md) |
+| Investigate a failure | [Session Doctor](user/session-doctor.md), [troubleshooting](troubleshooting.md), [backup and recovery](troubleshooting/backup-and-recovery.md) |
+| Understand supported behavior | [Capabilities](capability-matrix.md), [compatibility](reference/compatibility-matrix.md), [privacy](privacy.md) |
+| Develop MutaUI | [Developer guide](developer/index.md), [implementation map](implementation-inventory.md) |
+| Assess a release | [Verification evidence](acceptance-traceability.md), [build and release](developer/build-and-release.md) |
 
-## Use the application
+## Configuration and conflict boundaries
 
-- Inspect native [Mutagen projects](project-yaml-editing.md) and [remote conflicts](security/remote-inspection.md).
-- Review [conflicts](conflict-inspector.md), compare copies, and follow the documented [manual resolution](manual-conflict-resolution.md) limits.
-- Read the [security notes](security/static-analysis.md) before enabling project hooks or commands.
+Application preferences, native global YAML, project YAML, and running session state are separate. A new connection profile does not rewrite an existing session. Supported standalone changes use [controlled replacement](controlled-replacement.md); project changes use the [project editor and actions](project-yaml-editing.md).
 
-## Project status
+[Conflict inspection](conflict-inspector.md) is read-only until a separately reviewed operation is selected. Optional [remote inspection](security/remote-inspection.md) opens a consented SSH/SFTP connection. [Manual resolution](manual-conflict-resolution.md) is limited to the supported local/local Windows path.
 
-This documentation describes implemented source features separately from platform and live Mutagen acceptance. Check the [roadmap](roadmap.md) and [capability matrix](capability-matrix.md) before relying on a feature in a production workflow.
+## Current guides and historical evidence
+
+The guides describe the implementation in this checkout. [Acceptance traceability](acceptance-traceability.md) records specific commits and workflow runs; a successful older run does not verify a newer change. [Roadmap](roadmap.md) describes remaining validation areas without treating every implemented feature as accepted on every platform.
+
+Past plans and reports remain available in the [historical archive](history.md). Their old commands, status tables, and agent handoff instructions are not current setup instructions. The [screenshot gallery](screenshots.md) records the source revision and capture settings for its images.

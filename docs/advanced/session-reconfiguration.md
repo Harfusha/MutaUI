@@ -2,12 +2,45 @@
 
 ## English
 
-Opening an existing session shows native values as read-only. Proposed values remain separate until the user asks for a replacement preview. Replacement validates every proposed field and option against the installed CLI and current endpoint capabilities; unknown fields, unsupported flags, or stale preflight state block execution. Review the affected exact session ID, command, backup choice, and recovery plan before confirming.
+**Session Settings** separates the read-only native configuration from proposed
+values stored in MutaUI. Save the proposal, then use the separate review action
+for sync or forwarding to apply it through controlled replacement.
 
-See [reconfiguration preview](../reconfiguration-preview.md), [controlled replacement](../controlled-replacement.md), and [settings reference](../settings-reference.md).
+Replacement requires a fresh native snapshot, verified exact-ID creation
+provenance, non-project ownership, known fields, and flags supported by the
+installed CLI help. Runtime endpoint support still matters; a CLI capability
+check is not a remote filesystem test. Review the diff, exact session ID,
+command, interruption, and recovery behavior before confirming. The R2
+replacement dialog does not create a file backup: keep any data backup you need
+independently.
+
+Eligible replacements are created paused, verified, and resumed only if the old
+session was running. Unknown creation or cleanup outcomes remain explicit rather
+than causing a blind retry. Project-owned sessions use their native project
+files and project actions.
+
+See [reconfiguration preview](../reconfiguration-preview.md),
+[controlled replacement](../controlled-replacement.md), and
+[settings reference](../settings-reference.md).
 
 ## Česky
 
-Otevřená existující relace zobrazuje nativní hodnoty pouze pro čtení. Návrhy zůstávají oddělené až do výslovného požadavku na náhled nahrazení. Před spuštěním se každé pole i volba ověří proti nainstalovanému CLI a schopnostem endpointu; neznámá pole, nepodporované volby nebo zastaralý předběžný stav akci zablokují. Před potvrzením zkontrolujte přesné ID relace, příkaz, zálohu a plán obnovy.
+**Nastavení relace** odděluje nativní konfiguraci pouze pro čtení od navržených
+hodnot uložených v MutaUI. Návrh uložte a poté jej použijte samostatnou kontrolou
+nahrazení synchronizační nebo přesměrovací relace.
 
-Viz [náhled změny](../reconfiguration-preview.md), [řízené nahrazení](../controlled-replacement.md) a [přehled nastavení](../settings-reference.md).
+Nahrazení vyžaduje čerstvý nativní snímek, ověřený záznam vytvoření pro přesné ID,
+relaci mimo správu projektu, známá pole a volby podporované nápovědou instalovaného
+CLI. Podpora na endpointu je stále nutná; kontrola schopností CLI není testem
+vzdáleného souborového systému. Před potvrzením zkontrolujte diff, přesné ID,
+příkaz, přerušení a chování obnovy. Dialog nahrazení R2 nevytváří zálohu souborů;
+potřebné zálohy dat si uchovejte samostatně.
+
+Náhrada se vytvoří pozastavená, ověří se a obnoví pouze v případě, že původní
+relace běžela. Neznámý výsledek vytvoření nebo úklidu se zobrazí místo slepého
+opakování. Relace spravované projektem používají nativní soubory projektu a jeho
+akce.
+
+Viz [náhled změny](../reconfiguration-preview.md),
+[řízené nahrazení](../controlled-replacement.md) a
+[přehled nastavení](../settings-reference.md).

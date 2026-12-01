@@ -20,15 +20,16 @@ on one exact session. Mutagen-changing actions such as pause, resume, flush,
 reset, terminate, and daemon stop are rejected. Every decision records the
 target, action, incident, result, and reason in a bounded in-memory audit. Stable preconditions,
 three confirmed failures, the elapsed threshold, a 60 second cooldown, at most
-two attempts in the configured window (30 minutes by default), and an open
-circuit breaker are required. No recovery executor is connected, so the gate
+two attempts in the configured window (30 minutes by default), and a circuit
+breaker that has not tripped are required. No recovery executor is connected, so the gate
 cannot run commands or mutate sessions or files. The app's status refresh lists
 all sync and forward sessions; it is not an exact-session backend and cannot
 serve as per-session Auto-safe execution. No recovery runs on opening a page.
-Defaults and thresholds are configurable under Settings
-→ Alerts / Health: failure count, elapsed duration, cooldown, attempt limit and
-window, and sleep/network grace.
+Defaults and thresholds are configurable on **Alerts → Session Health and
+Recovery Policy**: failure count, elapsed duration, cooldown, attempt limit and
+window, and sleep/network grace. Switch to Advanced or use **Ctrl+9** to open
+Alerts, then choose **Save Health Policy** to persist changes.
 
-PR-022 rules are unit-tested with injected monotonic times and no sleeps.
-Physical sleep/resume and OS network-backend behavior remain unverified on the
-supported platform matrix.
+Health-policy tests use injected monotonic times and no sleeps. They do not
+replace physical sleep/resume or OS network-backend checks; see the current
+[acceptance evidence](acceptance-traceability.md).

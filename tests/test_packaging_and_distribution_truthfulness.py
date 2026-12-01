@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import plistlib
+import re
 import subprocess
 import tomllib
 from pathlib import Path
@@ -17,7 +18,11 @@ from mutaui.services.linux_file_manager_integration import (
     is_transient_extraction_path,
 )
 from mutaui.ui.preferences import translate_text
-from scripts.ci.audit_native_libraries import audit_directory, scan_glibc_symbols
+from scripts.ci.audit_native_libraries import (
+    MAX_GLIBC_VERSION,
+    audit_directory,
+    scan_glibc_symbols,
+)
 from scripts.ci.audit_native_libraries import main as audit_native_libraries_main
 from scripts.ci.patch_macos_plist import patch_plist
 
@@ -298,28 +303,27 @@ def test_appimage_apprun_reexecs_in_extract_mode_by_default(tmp_path: Path) -> N
     assert result.stdout == "extract=1 arg=--self-test\n"
 
 
-def test_documentation_truthfulness_and_notarization_accuracy() -> None:
-    """M48, M52, M86, M91: Verify truthful documentation of signing, GLIBC, and AppImage."""
+def test_installation_guides_match_distribution_constraints() -> None:
+    """Keep package constraints documented without freezing release acceptance status."""
     install_doc = Path("docs/installation.md").read_text(encoding="utf-8")
+    windows_doc = Path("docs/getting-started/windows.md").read_text(encoding="utf-8")
     macos_doc = Path("docs/getting-started/macos.md").read_text(encoding="utf-8")
+    linux_doc = Path("docs/getting-started/linux.md").read_text(encoding="utf-8")
     compat_doc = Path("docs/reference/compatibility-matrix.md").read_text(encoding="utf-8")
 
-    # M86: Must not falsely claim notarized DMG
-    assert "notarized DMG" not in macos_doc
-    assert "notarizovaný DMG" not in macos_doc
+    # Signing limits are independent of whether a particular hosted build passed.
+    assert "unsigned" in windows_doc.lower()
     assert "unsigned and unnotarized" in macos_doc.lower()
-    assert "not yet verified" in compat_doc.lower()
+    assert "unsigned" in install_doc.lower()
+    assert re.search(r"\b(?:not|no|without)\b[^.]*\battestations?\b", install_doc.lower())
 
-    # M48: Must explain unsigned Authenticode and SmartScreen
-    assert "Authenticode NotSigned" in install_doc
-    assert "SmartScreen" in install_doc
-    assert "does not sign or attest release packages" in install_doc
-    assert "current hosted candidate has not been verified" in install_doc
+    # Match the enforced native-library baseline, independent of Markdown typography.
+    glibc_floor = ".".join(str(part) for part in MAX_GLIBC_VERSION)
+    for document in (install_doc, compat_doc, linux_doc):
+        assert re.search(rf"\bglibc\s+(?:>=\s*)?{re.escape(glibc_floor)}\b", document, re.I)
 
-    # M76 & M77: Must state the GLIBC floor produced by Ubuntu 24.04 builds.
-    assert "GLIBC >= 2.39" in install_doc
-    assert "GLIBC >= 2.39" in compat_doc
-
-    # M91: Must document non-FUSE per-user TMPDIR AppImage isolation
-    assert "APPIMAGE_EXTRACT_AND_RUN=1" in install_doc
-    assert "TMPDIR" in install_doc
+    # Detailed extraction instructions belong in the linked Linux setup guide.
+    assert "getting-started/linux.md" in install_doc
+    assert "APPIMAGE_EXTRACT_AND_RUN=1" in linux_doc
+    assert "TMPDIR" in linux_doc
+    assert "mktemp -d" in linux_doc

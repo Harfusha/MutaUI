@@ -1,5 +1,5 @@
 # ADR-0001: Retain PySide6
 
-Status: accepted for incremental migration.
+Status: accepted.
 
-Keep the existing PySide6 Essentials desktop application and Windows packaging while modularizing `app.py` in small steps. This preserves the working interface and avoids a risky framework rewrite. Reconsider only with measured release and accessibility evidence.
+Keep PySide6 Essentials as the desktop framework. Application implementation is organized under `src/mutaui`; `app.py` handles launch, migration, and self-test startup. Native packaging covers Windows, Linux, and macOS as described in the [release guide](../developer/build-and-release.md). Reconsider the framework only with measured runtime, maintenance, and accessibility evidence.

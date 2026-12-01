@@ -1,4 +1,4 @@
-"""Mutagen Control 8.2 — Windows desktop companion for Mutagen CLI.
+"""Mutagen Control — desktop companion for the native Mutagen CLI.
 
 Start with: python app.py
 Preview (offline demo, actions disabled): python app.py --demo

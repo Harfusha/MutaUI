@@ -1,3 +1,11 @@
+# Unreleased
+
+## Documentation
+
+- Synchronize README, setup/build/test instructions, architecture, feature guides, data schemas, and platform limits with the current implementation.
+- Add concise contributor/agent guidance, distinguish current guides from historical task records, and tie release evidence to the published v9.6.0 commit.
+- Refresh the actual demo screenshot gallery, fix explicit scale/mode arguments in the Windows preview helper, and extend recursive documentation checks to root instructions and link anchors.
+
 # Mutagen Control v9.6.0 — Conflict Safety & Diagnostics
 
 ## [9.6.0] — 2026-11-30

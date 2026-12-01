@@ -1,4 +1,11 @@
+---
+search:
+  exclude: true
+---
+
 # MutagenApp 2026-11-30 Audit Remediation Plan
+
+**Historical record — not current instructions.** This document preserves the scope, evidence, and plans recorded at the time. Its commands, completion claims, and agent handoff steps may be superseded. Use the [current guides and archive index](../../history.md) before acting on it.
 
 > Execution plan for the audit remediation specification. Main agent owns all edits and integration.
 

@@ -1,21 +1,15 @@
-## Change
+## Why
 
-<!-- What changed and why? Link the source requirement and AC/E/PR IDs. -->
+<!-- Explain the concrete problem. Link a relevant issue or current requirement when one exists. -->
+
+## Changes
+
+<!-- Describe the resulting behavior and any migration or platform impact. -->
 
 ## Verification
 
-- [ ] Commands and results recorded; distinguish local, hosted, runtime, and manual OS evidence.
-- [ ] Relevant tests and static checks pass.
-- [ ] Unsupported platforms or remaining acceptance gaps are stated.
+<!-- List commands actually run and their outcomes. Identify the tested commit/artifact where relevant; distinguish local tests, hosted CI, and manual OS checks. State any meaningful gaps. -->
 
-## Safety and compatibility
+## Documentation
 
-- [ ] Mutagen remains the source of truth; existing sessions are not silently rewritten.
-- [ ] Mutating operations retain exact-ID targeting, preview, confirmation, cancellation, and recovery behavior as applicable.
-- [ ] No secrets, private keys, personal data, generated binaries, or unrelated workspace changes included.
-
-## User experience and documentation
-
-- [ ] English and Czech copy/help updated where needed.
-- [ ] Screenshots regenerated from the real demo UI and manually inspected for visible changes.
-- [ ] README, docs, changelog, and architecture/ADR updated when applicable.
+<!-- Link updated guides/instructions. For UI changes, include actual application captures and the visual review performed. Update EN/CS copy and generated settings help where affected. For documentation-only changes, record Markdown/MkDocs/reference checks. -->

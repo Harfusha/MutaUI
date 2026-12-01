@@ -10,7 +10,7 @@ Open the session or wizard details and inspect the endpoint paths, mode, directi
 
 ## SSH connection fails
 
-Check that the local OpenSSH client can resolve the alias and connect independently. Review `~/.ssh/config`, key permissions, network access, and the remote account. MutaUI requires strict host-key checking. For an unknown or changed host key, verify its fingerprint with the host administrator over a trusted channel; do not disable checking or remove a warning to force a connection. See [SSH transport](https://mutagen.io/documentation/transports/ssh) and [remote inspection](remote-inspection.md).
+Check that the local OpenSSH client can resolve the alias and connect independently. Review `~/.ssh/config`, key permissions, network access, and the remote account. The SSH-profile connection test forces strict host-key checking. Native session authentication follows Mutagen and OpenSSH configuration; separate remote inspection also rejects unknown host keys. For an unknown or changed host key, verify its fingerprint with the host administrator over a trusted channel; do not disable checking or remove a warning to force a connection. See [SSH transport](https://mutagen.io/documentation/transports/ssh) and [remote inspection](remote-inspection.md).
 
 ## A file is missing or has unexpected contents
 
@@ -18,7 +18,7 @@ Pause before making further changes. Do not reset, replace, or terminate the ses
 
 ## The application does not open or behaves differently after an upgrade
 
-Record the OS version and architecture, MutaUI release, Mutagen version, and the exact error. Verify the release checksum and use an artifact for the matching OS and architecture. On Linux, support evidence currently covers Ubuntu CI; other distributions remain unverified. See the [installation guide](installation.md) and [acceptance traceability](acceptance-traceability.md).
+Record the OS version and architecture, MutaUI release, Mutagen version, and the exact error. Verify the release checksum and use an artifact for the matching OS and architecture. Check the current capability and acceptance pages for the tested platform and package combinations. See the [installation guide](installation.md) and [acceptance traceability](acceptance-traceability.md).
 
 ## Share diagnostics safely
 
@@ -34,7 +34,7 @@ Otevřete podrobnosti relace nebo průvodce a zkontrolujte cesty endpointů, re�
 
 ## SSH spojení selže
 
-Ověřte samostatně, že místní OpenSSH klient zná alias a naváže spojení. Zkontrolujte `~/.ssh/config`, oprávnění klíče, síť a vzdálený účet. MutaUI vyžaduje striktní kontrolu host klíče. U neznámého nebo změněného klíče ověřte fingerprint se správcem hostitele důvěryhodným kanálem; nevypínejte kontrolu ani neobcházejte varování. Viz [SSH transport](https://mutagen.io/documentation/transports/ssh) a [vzdálená inspekce](remote-inspection.md).
+Ověřte samostatně, že místní OpenSSH klient zná alias a naváže spojení. Zkontrolujte `~/.ssh/config`, oprávnění klíče, síť a vzdálený účet. Test spojení v SSH profilech vynucuje striktní kontrolu host klíče. Ověřování nativních relací se řídí konfigurací Mutagenu a OpenSSH; samostatná vzdálená inspekce také odmítá neznámé host klíče. U neznámého nebo změněného klíče ověřte fingerprint se správcem hostitele důvěryhodným kanálem; nevypínejte kontrolu ani neobcházejte varování. Viz [SSH transport](https://mutagen.io/documentation/transports/ssh) a [vzdálená inspekce](remote-inspection.md).
 
 ## Soubor chybí nebo má neočekávaný obsah
 
@@ -42,7 +42,7 @@ Než provedete další změny, pozastavte práci. Nepoužívejte reset, nahrazen
 
 ## Aplikace se neotevře nebo se po aktualizaci chová jinak
 
-Zaznamenejte verzi a architekturu OS, vydání MutaUI, verzi Mutagenu a přesnou chybu. Ověřte kontrolní součet vydání a použijte balíček pro odpovídající OS a architekturu. Důkazy pro Linux nyní pokrývají CI na Ubuntu; ostatní distribuce zatím ověřeny nejsou. Viz [instalace](installation.md) a [přehled akceptace](acceptance-traceability.md).
+Zaznamenejte verzi a architekturu OS, vydání MutaUI, verzi Mutagenu a přesnou chybu. Ověřte kontrolní součet vydání a použijte balíček pro odpovídající OS a architekturu. Ověřené kombinace platforem a balíčků uvádí aktuální přehled schopností a akceptace. Viz [instalace](installation.md) a [přehled akceptace](acceptance-traceability.md).
 
 ## Bezpečné sdílení diagnostiky
 
