@@ -281,7 +281,7 @@ class MainWindow(
         self.tail_timer = QTimer(self)
         self.tail_timer.timeout.connect(self.poll_tail)
         # Do not wake up the UI every 900 ms until a log file is selected.
-        QTimer.singleShot(200, self._start_initial_refresh)
+        QTimer.singleShot(200, self, self._start_initial_refresh)
         QTimer.singleShot(300, self.refresh_resources)
         has_existing_profile = bool(self.conf.get("binary") or self.conf.get("mutagen_path"))
         if not demo and not self.conf.get("onboarding_completed", False):
@@ -479,7 +479,7 @@ class MainWindow(
         nav_content = QWidget()
         nav_content.setObjectName("navcontent")
         nav_layout = QVBoxLayout(nav_content)
-        nav_layout.setContentsMargins(0, 0, 2, 0)
+        nav_layout.setContentsMargins(0, 0, 0, 0)
         nav_layout.setSpacing(2)
         self.nav = []
         self.nav_section_labels = {}

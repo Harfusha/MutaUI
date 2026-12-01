@@ -7269,7 +7269,10 @@ def test_portable_import_aborts_when_existing_settings_backup_fails(tmp_path, wi
     assert warnings and "no files were changed" in warnings[0]
 
 
-def test_portable_import_stops_if_profiles_change_after_preview(tmp_path, window, monkeypatch):
+@pytest.mark.parametrize("invalid", [False, True])
+def test_portable_import_stops_if_profiles_change_after_preview(
+    tmp_path, window, monkeypatch, invalid
+):
     from mutaui.services.connection_profiles import ConnectionProfileStore
     from mutaui.services.portable_bundle import build_bundle
 
@@ -7280,6 +7283,7 @@ def test_portable_import_stops_if_profiles_change_after_preview(tmp_path, window
     )
     profile_path = _app_settings_path().with_name("connection-profiles.json")
     warnings = []
+    concurrent = []
 
     class Preview:
         def exec(self):
@@ -7304,9 +7308,13 @@ def test_portable_import_stops_if_profiles_change_after_preview(tmp_path, window
     )
 
     def change_profiles_then_confirm(*_args, **_kwargs):
-        ConnectionProfileStore(profile_path).create(
-            "Concurrent profile", "./source", "host:/destination", kind="sync"
-        )
+        if invalid:
+            profile_path.write_text("{ invalid", encoding="utf-8")
+        else:
+            ConnectionProfileStore(profile_path).create(
+                "Concurrent profile", "./source", "host:/destination", kind="sync"
+            )
+        concurrent.append(profile_path.read_bytes())
         return QMessageBox.StandardButton.Yes
 
     monkeypatch.setattr(QMessageBox, "question", change_profiles_then_confirm)
@@ -7316,6 +7324,59 @@ def test_portable_import_stops_if_profiles_change_after_preview(tmp_path, window
 
     assert len(warnings) == 1
     assert "profiles changed after preview" in warnings[0]
+    assert profile_path.read_bytes() == concurrent[0]
+
+
+@pytest.mark.parametrize("invalid", [False, True])
+def test_portable_import_preserves_ignore_presets_changed_after_preview(
+    tmp_path, window, monkeypatch, invalid
+):
+    from mutaui.services.ignore_presets import IgnorePresetStore
+    from mutaui.services.portable_bundle import build_bundle
+
+    bundle_path = tmp_path / "valid.json"
+    bundle_path.write_text(
+        build_bundle([], {"theme": "dark"}, app_version="8.2").text, encoding="utf-8"
+    )
+    ignore_path = _app_settings_path().with_name("ignore-presets.json")
+    warnings = []
+    concurrent = []
+
+    class Preview:
+        def exec(self):
+            return _app_QDialog.DialogCode.Accepted
+
+        def selected_preferences(self):
+            return {"theme"}
+
+        def ignore_choices(self):
+            return {}
+
+        def profile_choices(self):
+            return {}
+
+    monkeypatch.setattr(
+        _app_QFileDialog, "getOpenFileName", lambda *_args: (str(bundle_path), "JSON (*.json)")
+    )
+    monkeypatch.setattr(
+        settings_bundle_controller_module, "PortableImportPreviewDialog", lambda *_args: Preview()
+    )
+
+    def change_presets_then_confirm(*_args, **_kwargs):
+        if invalid:
+            ignore_path.write_text("{ invalid", encoding="utf-8")
+        else:
+            IgnorePresetStore(ignore_path).create("Concurrent preset", ("*.tmp",))
+        concurrent.append(ignore_path.read_bytes())
+        return QMessageBox.StandardButton.Yes
+
+    monkeypatch.setattr(QMessageBox, "question", change_presets_then_confirm)
+    monkeypatch.setattr(QMessageBox, "warning", lambda *args: warnings.append(args[2]))
+    window.import_portable_bundle()
+
+    assert len(warnings) == 1
+    assert "ignore presets changed after preview" in warnings[0]
+    assert ignore_path.read_bytes() == concurrent[0]
 
 
 def test_portable_export_does_not_replace_existing_file_without_confirmation(
