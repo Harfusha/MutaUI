@@ -184,10 +184,9 @@ class PagesMixin:
         graphs.addWidget(mem_card, 1)
         recent, rr = card()
         titlebar = QHBoxLayout()
-        sync_title = label("Sync Sessions", size=16, bold=True)
-        sync_title.setWordWrap(True)
-        titlebar.addWidget(sync_title)
-        titlebar.addStretch()
+        recent_title = label("Sync Sessions", size=16, bold=True)
+        recent_title.setWordWrap(True)
+        titlebar.addWidget(recent_title, 1)
         titlebar.addWidget(button("All Sync Sessions →", partial(self.set_page, 1), kind="quiet"))
         rr.addLayout(titlebar)
         self.dashboard_table = self.make_session_table(

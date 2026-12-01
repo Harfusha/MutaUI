@@ -51,7 +51,7 @@ QPushButton#primary:disabled, QPushButton#danger:disabled {{
 QPushButton#danger {{ background: #3B2537; border-color: #734050; color: #FFACB8; }}
 QPushButton#danger:hover {{ background: #513044; }}
 QPushButton#nav {{ text-align: left; background: transparent; border: 1px solid transparent;
-                  color: {MUTED}; border-radius: 8px; padding: 6px 9px; font-size: 13px; }}
+                  color: {MUTED}; border-radius: 8px; padding: 6px; font-size: 13px; }}
 QPushButton#nav:hover {{ background: #303F56; color: {TEXT}; }}
 QPushButton#nav:checked {{ background: #2B3F63; color: {TEXT}; font-weight: 700; }}
 QPushButton#nav:focus {{ border-color: {BLUE}; }}
