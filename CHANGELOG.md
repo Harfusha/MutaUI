@@ -1,10 +1,25 @@
-# Unreleased
+# Mutagen Control v9.7.0 — Desktop Redesign & Safer Workflows
+
+## [9.7.0] — 2026-12-01
+
+### Desktop experience
+
+- Redesigned all 11 main screens, onboarding, and session, project, and diagnostics dialogs in both languages and themes.
+- Added direct session creation, side-by-side session details on wide windows, persistent filter feedback, and separate app event search and local log following.
+- Clarified bulk action scope, support export contents, endpoint comparisons, and settings navigation.
+
+### Safety and reliability
+
+- Disabled in-app manual conflict writes on all platforms until replacement can be proven safe under concurrent edits. Read-only inspection and comparison remain available.
+- Hardened session replacement, stale-state handling, event logging, and profile preservation checks for Windows installer lifecycle tests.
 
 ## Documentation
 
 - Synchronize README, setup/build/test instructions, architecture, feature guides, data schemas, and platform limits with the current implementation.
 - Add concise contributor/agent guidance, distinguish current guides from historical task records, and tie release evidence to the published v9.6.0 commit.
 - Refresh the actual demo screenshot gallery, fix explicit scale/mode arguments in the Windows preview helper, and extend recursive documentation checks to root instructions and link anchors.
+
+---
 
 # Mutagen Control v9.6.0 — Conflict Safety & Diagnostics
 

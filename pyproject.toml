@@ -1,6 +1,6 @@
 [project]
 name = "mutagen-control"
-version = "9.6.0"
+version = "9.7.0"
 license = "MIT"
 description = "Desktop management for Mutagen synchronization and forwarding sessions"
 readme = "README.md"
