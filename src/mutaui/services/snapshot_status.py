@@ -141,36 +141,58 @@ def compute_daemon_controls(snap: Any, *, demo: bool, pending_action: bool) -> D
 def format_registration_status(
     registration: str, *, platform_name: str
 ) -> tuple[LocalizedPair, str]:
-    """Return platform-accurate autostart description and default tooltip hint."""
+    """Format Mutagen daemon registration separately from MutaUI login startup."""
     if platform_name != "win32":
         if platform_name == "darwin":
+            state = {
+                "registered": "Mutagen daemon: registered for this CLI",
+                "unregistered": "Mutagen daemon: not registered",
+                "other": "Mutagen daemon: LaunchAgent targets another CLI",
+                "unknown": "Mutagen daemon registration: status unknown",
+                "unsupported": "Mutagen daemon registration: unsupported",
+            }.get(registration, "Mutagen daemon registration: status unknown")
+            czech = {
+                "registered": "Démon Mutagenu: registrován pro toto CLI",
+                "unregistered": "Démon Mutagenu: není registrován",
+                "other": "Démon Mutagenu: LaunchAgent odkazuje na jiné CLI",
+                "unknown": "Registrace démona Mutagenu: stav není známý",
+                "unsupported": "Registrace démona Mutagenu: nepodporována",
+            }.get(registration, "Registrace démona Mutagenu: stav není známý")
             return (
                 LocalizedPair(
-                    "MutaUI auto-start: managed via launchd (~/Library/LaunchAgents); upstream Mutagen daemon registration is Windows-only",
-                    "Automatické spuštění MutaUI na macOS: spravuje launchd (~/Library/LaunchAgents); registrace démona Mutagenu v upstream CLI je jen pro Windows",
+                    state + "; separate from MutaUI login startup",
+                    czech + "; na macOS oddělené od automatického spuštění MutaUI při přihlášení",
                 ),
-                "launchd user agent in ~/Library/LaunchAgents",
+                "Mutagen daemon launchd user agent in ~/Library/LaunchAgents; MutaUI login startup is separate",
             )
+        state = {
+            "unsupported": "Mutagen daemon registration: unsupported by upstream CLI",
+            "unknown": "Mutagen daemon registration: status unknown",
+        }.get(registration, "Mutagen daemon registration: status unknown")
+        czech = {
+            "unsupported": "Registrace démona Mutagenu: upstream CLI ji nepodporuje",
+            "unknown": "Registrace démona Mutagenu: stav není známý",
+        }.get(registration, "Registrace démona Mutagenu: stav není známý")
         return (
             LocalizedPair(
-                "MutaUI auto-start: managed via systemd --user or XDG autostart; upstream Mutagen daemon registration is Windows-only",
-                "Automatické spuštění MutaUI na Linuxu: spravuje systemd --user nebo XDG autostart; registrace démona Mutagenu v upstream CLI je jen pro Windows",
+                state + "; MutaUI login startup is separate",
+                czech + "; automatické spuštění MutaUI je samostatné",
             ),
-            "systemd --user or XDG autostart",
+            "MutaUI login startup may use systemd --user or XDG autostart; Mutagen daemon registration is separate",
         )
     en_map = {
-        "registered": "Auto-start: registered for this installation",
-        "unregistered": "Auto-start: not registered",
-        "other": "Auto-start: entry points to another installation/command",
-        "unknown": "Auto-start: status unknown",
-        "unsupported": "Auto-start: detection is available on Windows only",
+        "registered": "Mutagen daemon: registered for this CLI",
+        "unregistered": "Mutagen daemon: not registered",
+        "other": "Mutagen daemon: entry points to another CLI",
+        "unknown": "Mutagen daemon registration: status unknown",
+        "unsupported": "Mutagen daemon registration: detection unsupported",
     }
     cs_map = {
-        "registered": "Automatické spuštění: registrováno pro tuto instalaci",
-        "unregistered": "Automatické spuštění: není registrováno",
-        "other": "Automatické spuštění: položka odkazuje na jinou instalaci nebo příkaz",
-        "unknown": "Automatické spuštění: stav není známý",
-        "unsupported": "Automatické spuštění: zjištění je dostupné pouze ve Windows",
+        "registered": "Démon Mutagenu: registrován pro toto CLI",
+        "unregistered": "Démon Mutagenu: není registrován",
+        "other": "Démon Mutagenu: položka odkazuje na jiné CLI",
+        "unknown": "Registrace démona Mutagenu: stav není známý",
+        "unsupported": "Registrace démona Mutagenu: zjištění není podporováno",
     }
     return (
         LocalizedPair(

@@ -13,6 +13,7 @@ import uuid
 from contextlib import suppress
 from datetime import UTC, datetime
 from pathlib import Path
+from threading import Event, Lock
 
 import pytest
 
@@ -34,7 +35,12 @@ from mutaui.services.conflict_resolver import (
     manual_resolution_fingerprint,
     prepare_manual_resolution,
 )
-from mutaui.services.forward_configuration import forward_configuration_rows
+from mutaui.services.forward_configuration import (
+    extract_forward_configuration,
+    forward_configuration_rows,
+    forward_replacement_values,
+    render_forward_replacement_arguments,
+)
 from mutaui.services.ignore_presets import path_aware_ignore_rule
 from mutaui.services.reconfiguration import (
     build_reconfiguration_preview,
@@ -47,6 +53,7 @@ from mutaui.services.replacement import (
     replace_non_project_session,
 )
 from mutaui.services.replacement_command import render_sync_replacement_arguments
+from mutaui.services.session_provenance import SessionProvenanceStore
 from mutaui.ui.onboarding import detect_binary_architectures
 
 
@@ -341,30 +348,50 @@ def test_frozen_real_mutagen_refresh_does_not_spawn_process_storm(
                     event_loop.quit()
 
         request_timer.timeout.connect(request_refresh)
-        process_timer = QTimer()
-        process_timer.setInterval(200)
+        observed_cli = Event()
+        process_lock = Lock()
+        launched_processes = []
+        original_popen = subprocess.Popen
 
-        def observe_cli_processes():
+        def track_cli_process(*args, **kwargs):
             nonlocal peak_cli_processes
-            live = (binary_process_ids() - before_daemon) - {daemon_pid}
-            peak_cli_processes = max(peak_cli_processes, len(live))
+            argv = args[0] if args else kwargs.get("args")
+            environment = kwargs.get("env") or {}
+            is_isolated_cli = (
+                isinstance(argv, (list, tuple))
+                and bool(argv)
+                and os.path.normcase(os.path.realpath(argv[0]))
+                == os.path.normcase(os.path.realpath(binary))
+                and environment.get("MUTAGEN_DATA_DIRECTORY") == str(daemon_data)
+            )
+            if is_isolated_cli:
+                with process_lock:
+                    process = original_popen(*args, **kwargs)
+                    launched_processes[:] = [p for p in launched_processes if p.poll() is None]
+                    launched_processes.append(process)
+                    peak_cli_processes = max(peak_cli_processes, len(launched_processes))
+                    observed_cli.set()
+                    return process
+            return original_popen(*args, **kwargs)
 
-        process_timer.timeout.connect(observe_cli_processes)
+        monkeypatch.setattr(mutagen_client_module.subprocess, "Popen", track_cli_process)
+
         stop_timer = QTimer()
         stop_timer.setSingleShot(True)
         stop_timer.timeout.connect(event_loop.quit)
 
         daemon.suspend()
         window.refresh()
-        pulse_timer.start()
-        request_timer.start()
-        process_timer.start()
-        stop_timer.start(10000)
-        event_loop.exec()
-        pulse_timer.stop()
-        request_timer.stop()
-        process_timer.stop()
-        observe_cli_processes()
+        try:
+            assert observed_cli.wait(30), "Isolated Mutagen CLI was not observed."
+            pulse_timer.start()
+            request_timer.start()
+            stop_timer.start(10000)
+            event_loop.exec()
+        finally:
+            pulse_timer.stop()
+            request_timer.stop()
+            stop_timer.stop()
 
         assert refresh_requests >= 15
         assert len(pulse_times) >= 40
@@ -970,6 +997,156 @@ def test_mutagen_forward_inherits_global_socket_defaults(
 
 
 @pytest.mark.skipif(not _mutagen_binary(), reason="Mutagen CLI is not installed")
+@pytest.mark.parametrize("reject_replacement", [False, True])
+def test_real_forward_replacement_preserves_shared_socket_defaults(
+    tmp_path, monkeypatch, short_daemon_data_dir, reject_replacement
+):
+    user_home = tmp_path / "isolated-home"
+    user_home.mkdir()
+    (user_home / ".mutagen.yml").write_text(
+        "forward:\n  defaults:\n    socket:\n      permissionMode: '0600'\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("HOME", str(user_home))
+    monkeypatch.setenv("USERPROFILE", str(user_home))
+    monkeypatch.setenv("MUTAGEN_DATA_DIRECTORY", str(short_daemon_data_dir))
+    monkeypatch.setenv("MUTAGEN_DISABLE_AUTOSTART", "0")
+    client = MutagenClient(_mutagen_binary())
+    planner = client.action_planner
+    session_name = "mutaui-forward-replace-" + uuid.uuid4().hex[:12]
+    original_args = (
+        "forward",
+        "create",
+        f"--name={session_name}",
+        "tcp4:127.0.0.1:0",
+        "tcp:127.0.0.1:1",
+    )
+    try:
+        _start_daemon_ready(client)
+        options = list(original_args[2:])
+        create_plan = client.prepare_create_plan("forward", options)
+        create_plan = client.consent_action_plan(create_plan, consent=True)
+        client.execute(
+            "forward", "create", options=options, operator_consent=True, action_plan=create_plan
+        )
+        _, identifier, _ = client.last_created_session
+        original = next(
+            row for row in client.list_sessions("forward") if row["identifier"] == identifier
+        )
+        assert original["socket"]["permissionMode"] == "0600"
+        old_config = extract_forward_configuration(original)
+        new_config = json.loads(json.dumps(old_config))
+        new_config.setdefault("source", {}).setdefault("socket", {})["permissionMode"] = "0660"
+        values = forward_replacement_values(original)
+        help_text = client.command(["forward", "create", "--help"], timeout=12, readonly=True)
+        old_args = render_forward_replacement_arguments(original_args, values, help_text)
+        new_args = render_forward_replacement_arguments(
+            original_args, {**values, "source.socket.permissionMode": "0660"}, help_text
+        )
+        snapshot = from_session_dict("forward", original, measured_at=datetime.now(UTC))
+        preview = build_reconfiguration_preview(
+            snapshot, new_config, command_arguments=old_args, command_target_identifier=identifier
+        )
+        plan = planner.prepare(
+            ActionRequest(
+                action="forward_reconfigure",
+                target_ids=(identifier,),
+                argv=new_args,
+                preflight_fingerprint=preview.source_sha256,
+                capabilities=("forward_reconfigure",),
+            )
+        )
+        plan = planner.consent(
+            plan.plan_id, consent=True, current_preflight_fingerprint=preview.source_sha256
+        )
+
+        class FailFirstVerification(MutagenReplacementBackend):
+            def __init__(self):
+                super().__init__(client, kind="forward")
+                self.calls = 0
+
+            def verify(self, session_identifier, expected_configuration):
+                verified = super().verify(session_identifier, expected_configuration)
+                self.calls += 1
+                if self.calls == 1 and reject_replacement:
+                    assert verified
+                    return False
+                return verified
+
+        receipt = replace_non_project_session(
+            ReplacementRequest(
+                plan,
+                identifier,
+                preview.source_sha256,
+                old_args,
+                new_args,
+                old_config,
+                new_config,
+                preview.validation,
+                kind="forward",
+            ),
+            FailFirstVerification(),
+            consent=True,
+            audit=lambda _event: None,
+        )
+        assert receipt.verified is not reject_replacement
+        assert receipt.restore_attempted is reject_replacement
+        assert not receipt.recovery_uncertain, receipt.error
+        expected_id = (
+            receipt.restored_session_identifier
+            if reject_replacement
+            else receipt.new_session_identifier
+        )
+        assert expected_id
+        replacement = next(
+            row for row in client.list_sessions("forward") if row["identifier"] == expected_id
+        )
+        assert replacement["source"]["socket"]["permissionMode"] == (
+            "0600" if reject_replacement else "0660"
+        )
+        assert replacement["destination"]["socket"]["permissionMode"] == "0600"
+        assert replacement["paused"] is False
+    finally:
+        with suppress(Exception):
+            client.command(["daemon", "stop"], timeout=20)
+
+
+@pytest.mark.skipif(not _mutagen_binary(), reason="Mutagen CLI is not installed")
+def test_real_forward_endpoint_protocols_preserve_creation_provenance(
+    tmp_path, monkeypatch, short_daemon_data_dir
+):
+    user_home = tmp_path / "isolated-home"
+    user_home.mkdir()
+    monkeypatch.setenv("HOME", str(user_home))
+    monkeypatch.setenv("USERPROFILE", str(user_home))
+    monkeypatch.setenv("MUTAGEN_DATA_DIRECTORY", str(short_daemon_data_dir))
+    monkeypatch.setenv("MUTAGEN_DISABLE_AUTOSTART", "0")
+    monkeypatch.setenv("MUTAGEN_CONTROL_CONFIG_DIR", str(tmp_path / "config"))
+    client = MutagenClient(_mutagen_binary())
+    store = SessionProvenanceStore(tmp_path / "provenance.json")
+    endpoints = ["tcp4:127.0.0.1:0", "tcp6:[::1]:0"]
+    if os.name == "nt":
+        endpoints.append(r"npipe:\\.\pipe\mutaui-audit-" + uuid.uuid4().hex)
+
+    try:
+        _start_daemon_ready(client)
+        for endpoint in endpoints:
+            options = ["--paused", "--no-global-configuration", endpoint, "tcp:127.0.0.1:1"]
+            plan = client.prepare_create_plan("forward", options)
+            plan = client.consent_action_plan(plan, consent=True)
+            client.execute(
+                "forward", "create", options=options, operator_consent=True, action_plan=plan
+            )
+            kind, identifier, argv = client.last_created_session
+            assert kind == "forward"
+            store.record(identifier, argv)
+            assert store.get(identifier).create_arguments == tuple(argv)
+    finally:
+        with suppress(Exception):
+            client.command(["daemon", "stop"], timeout=20)
+
+
+@pytest.mark.skipif(not _mutagen_binary(), reason="Mutagen CLI is not installed")
 def test_mutagen_forward_reports_source_port_conflict(tmp_path, monkeypatch, short_daemon_data_dir):
     binary = _mutagen_binary()
     daemon_data = short_daemon_data_dir
@@ -1252,7 +1429,7 @@ def test_native_project_start_and_terminate_against_isolated_mutagen(
 @pytest.mark.skipif(not _mutagen_binary(), reason="Mutagen CLI is not installed")
 @pytest.mark.skipif(
     not MANUAL_RESOLUTION_ENABLED,
-    reason="Race-safe manual conflict replacement is available only on Windows",
+    reason="Manual conflict writes are disabled until concurrent replacement is safe",
 )
 def test_real_native_conflict_resolution_flushes_and_verifies_exact_session(
     tmp_path, monkeypatch, short_daemon_data_dir

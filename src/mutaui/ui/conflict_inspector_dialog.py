@@ -40,7 +40,10 @@ from mutaui.services.conflict_recommendations import (
     recommend_conflict_choice,
     save_recommendation_policy,
 )
-from mutaui.services.conflict_resolver import MANUAL_RESOLUTION_ENABLED
+from mutaui.services.conflict_resolver import (
+    MANUAL_RESOLUTION_DISABLED_REASON,
+    MANUAL_RESOLUTION_ENABLED,
+)
 from mutaui.services.diff_integration import (
     DiffIntegrationError,
     copy_local_conflict_for_diff,
@@ -220,9 +223,7 @@ class ConflictInspectorDialog(QDialog):
         )
         self.resolve_selected.setEnabled(False)
         if not self.resolve_selected.isVisible():
-            self.resolve_selected.setToolTip(
-                _text("Manual conflict resolution remains unavailable until its safety gates pass.")
-            )
+            self.resolve_selected.setToolTip(_text(MANUAL_RESOLUTION_DISABLED_REASON))
         self.inspect_alpha.setEnabled(False)
         self.inspect_beta.setEnabled(False)
         if self._audit_path is None:
@@ -318,7 +319,8 @@ class ConflictInspectorDialog(QDialog):
     def _resolve_selected(self) -> None:
         record = self._selected()
         if (
-            record is not None
+            MANUAL_RESOLUTION_ENABLED
+            and record is not None
             and self._on_manual_resolution is not None
             and self._on_manual_resolution(record)
         ):
@@ -340,6 +342,8 @@ class ConflictInspectorDialog(QDialog):
             f"Staging metadata: {record.staging_metadata or 'Not reported'}\n"
             f"Snapshot: {session.measured_at.isoformat()}"
         )
+        if not MANUAL_RESOLUTION_ENABLED:
+            details += f"\n\n{_text(MANUAL_RESOLUTION_DISABLED_REASON)}"
         recommendation = recommend_conflict_choice(
             record, self._recommendation_policy, enabled=RECOMMENDATIONS_ENABLED
         )

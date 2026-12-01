@@ -57,9 +57,9 @@ def create_evidence_manifest(junit_path: Path, coverage_path: Path) -> Path:
     commit = verified_git_sha()
     dirty = working_tree_is_dirty()
     if os.environ.get("GITHUB_ACTIONS") == "true":
-        expected = os.environ.get("GITHUB_SHA")
+        expected = os.environ.get("MUTAUI_EXPECTED_SOURCE_SHA") or os.environ.get("GITHUB_SHA")
         if not expected or commit != expected:
-            raise ValueError("CI checkout does not match GITHUB_SHA")
+            raise ValueError("CI checkout does not match the expected source SHA")
         if dirty:
             raise ValueError("CI checkout is dirty")
         if not os.environ.get("GITHUB_RUN_ID"):

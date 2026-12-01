@@ -31,6 +31,7 @@ RUNTIME_SESSION_FIELDS = frozenset(
         "lastSuccessfulTransfer",
         "successfulCycles",
         "lastSuccessfulCycle",
+        "stagingProgress",
         "alphaFiles",
         "betaFiles",
     }

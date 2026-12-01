@@ -142,6 +142,8 @@ def test_ci_report_uses_platform_branch_coverage_threshold(
     tmp_path: Path, monkeypatch, platform: str, passes: bool
 ):
     monkeypatch.setattr(sys, "platform", platform)
+    monkeypatch.delenv("MUTAGEN_BINARY", raising=False)
+    monkeypatch.setattr("scripts.ci.generate_acceptance_report.shutil.which", lambda _name: None)
     expected = platform_skips(platform)
     _, junit, coverage = _ci_report_inputs(tmp_path, monkeypatch, expected)
     coverage.write_text('<coverage branches-covered="9487" branches-valid="10000"/>')
@@ -154,6 +156,18 @@ def test_ci_report_uses_platform_branch_coverage_threshold(
     assert expected_status in report
     expected_threshold = "94.80%" if platform != "win32" else "95.00%"
     assert f">= {expected_threshold}" in report
+
+
+def test_ci_report_accepts_explicit_source_sha_for_manual_tag_checkout(tmp_path, monkeypatch):
+    _module, junit, coverage = _ci_report_inputs(
+        tmp_path, monkeypatch, platform_skips(sys.platform)
+    )
+    monkeypatch.setenv("GITHUB_SHA", "workflow-dispatch-ref")
+    monkeypatch.setenv("MUTAUI_EXPECTED_SOURCE_SHA", "candidate")
+
+    report = generate_report(junit, coverage, tmp_path / "acceptance.md")
+
+    assert "**Status:** **CI TESTS PASSED (NOT RELEASE CERTIFIED)**" in report
 
 
 def test_dirty_tree_does_not_claim_release_pass(tmp_path: Path, monkeypatch):
@@ -298,7 +312,8 @@ def test_ci_evidence_rejects_tampered_junit_and_wrong_run(tmp_path: Path, monkey
     monkeypatch.setattr("scripts.ci.evidence_manifest.verified_git_sha", lambda: "expected-commit")
     monkeypatch.setattr("scripts.ci.evidence_manifest.working_tree_is_dirty", lambda: False)
     monkeypatch.setenv("GITHUB_ACTIONS", "true")
-    monkeypatch.setenv("GITHUB_SHA", "expected-commit")
+    monkeypatch.setenv("GITHUB_SHA", "workflow-dispatch-ref")
+    monkeypatch.setenv("MUTAUI_EXPECTED_SOURCE_SHA", "expected-commit")
     monkeypatch.setenv("GITHUB_RUN_ID", "12345")
     create_evidence_manifest(junit, coverage)
     assert verify_evidence_manifest(

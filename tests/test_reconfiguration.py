@@ -20,7 +20,11 @@ def _snapshot(configuration: object, *, stale_reason: str | None = None) -> Sess
             "name": "source name",
             "labels": {"owner": "editor"},
             "configuration": configuration,
-            "alpha": {"protocol": 0, "path": "C:/alpha"},
+            "alpha": {
+                "protocol": 0,
+                "path": "C:/alpha",
+                "stagingProgress": {"receivedSize": 12},
+            },
             "beta": {"protocol": 0, "path": "C:/beta"},
         },
         alpha_or_source=None,
@@ -72,7 +76,13 @@ def test_native_config_fingerprint_ignores_runtime_counters_only():
         "identifier": "sync-exact-123",
         "name": "source name",
         "configuration": {"mode": "two-way-safe"},
-        "alpha": {"protocol": 0, "path": "/alpha", "connected": True, "files": 1},
+        "alpha": {
+            "protocol": 0,
+            "path": "/alpha",
+            "connected": True,
+            "files": 1,
+            "stagingProgress": {"receivedSize": 10},
+        },
         "beta": {"protocol": 0, "path": "/beta"},
         "source": {
             "openConnections": 1,
@@ -82,11 +92,13 @@ def test_native_config_fingerprint_ignores_runtime_counters_only():
         },
         "status": "watching",
         "successfulCycles": 1,
+        "stagingProgress": {"receivedSize": 10},
     }
     active = {
         **session,
         "status": "scanning",
         "successfulCycles": 2,
+        "stagingProgress": {"receivedSize": 20},
         "directories": 10,
         "totalFileSize": 900,
         "alpha": {
@@ -96,6 +108,7 @@ def test_native_config_fingerprint_ignores_runtime_counters_only():
             "files": 4,
             "directories": 5,
             "totalFileSize": 500,
+            "stagingProgress": {"receivedSize": 20},
         },
         "source": {
             "openConnections": 3,

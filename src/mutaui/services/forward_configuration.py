@@ -291,6 +291,25 @@ def extract_forward_configuration(session: Mapping[str, Any]) -> dict[str, Any]:
     return result
 
 
+def normalize_forward_configuration(configuration: Mapping[str, Any]) -> dict[str, Any]:
+    """Expand shared socket values so snapshots compare by endpoint-effective values."""
+    result = copy.deepcopy(dict(configuration))
+    shared = result.pop("socket", {})
+    if not isinstance(shared, Mapping):
+        shared = {}
+    for endpoint_name in ("source", "destination"):
+        endpoint = result.get(endpoint_name)
+        normalized = copy.deepcopy(dict(endpoint)) if isinstance(endpoint, Mapping) else {}
+        endpoint_socket = normalized.get("socket", {})
+        if not isinstance(endpoint_socket, Mapping):
+            endpoint_socket = {}
+        effective = {**shared, **endpoint_socket}
+        if effective:
+            normalized["socket"] = effective
+        result[endpoint_name] = normalized
+    return result
+
+
 def forward_configuration_rows(
     session: Mapping[str, Any], proposals: Mapping[str, Any] | None = None
 ) -> tuple[ForwardConfigRow, ...]:

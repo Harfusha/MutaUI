@@ -72,7 +72,7 @@ Status definition:
 | **PR-028** | Project-owned config edit flow | `src/mutaui/projects/project_editor.py`, `ui/project_yaml_editor_dialog.py` | `tests/test_project_editor.py`, `tests/test_native_project_dialog.py` | G3 | `verified` |
 | **PR-029** | Opt-in read-only remote inspector | `src/mutaui/services/remote_inspector.py` | `tests/test_remote_inspector.py` (36 tests; 100% branch coverage) | G3 | `verified` |
 | **PR-030** | Diff integration and artifact lifecycle | `src/mutaui/services/diff_integration.py` | `tests/test_diff_integration.py` (12 tests) | G3 | `verified` |
-| **PR-031** | Manual per-file conflict resolver | `src/mutaui/services/conflict_resolver.py` | `tests/test_conflict_resolver.py` (35 tests; 100% branch coverage) | G3 | `verified` |
+| **PR-031** | Manual per-file conflict resolver (prototype; writes disabled pending safe identity-conditional replacement) | `src/mutaui/services/conflict_resolver.py` | `tests/test_conflict_resolver.py` (prototype-path coverage only) | G3 | `gated` |
 | **PR-032** | Scoped conflict recommendations | `src/mutaui/services/conflict_recommendations.py`, `ui/conflict_recommendations_dialog.py` | `tests/test_conflict_recommendations.py`, `test_conflict_recommendations_dialog.py` | G3 | `verified` |
 | **PR-033** | Single instance, power events, tray fallback | `src/mutaui/services/instance_lifecycle.py`, `power_events.py`, `tray_status.py`, `quiet_hours.py` | `tests/test_instance_lifecycle.py`, `test_power_events.py`, `test_quiet_hours.py` | G4 | `verified` |
 | **PR-034** | Path lookup, command palette, file manager hooks | `src/mutaui/services/path_lookup.py`, `linux_file_manager_integration.py` | `tests/test_path_lookup.py`, `tests/test_linux_file_manager_integration.py` | G4 | `verified` |
@@ -89,5 +89,5 @@ Status definition:
 - **G0 (Baseline & Foundations):** Verified. Python 3.12 locked, 100% critical branch coverage, 95.06% aggregate branch coverage (3,346 / 3,520).
 - **G1 (UX & Configuration):** Verified. Basic/Advanced modes, lossless round-trip YAML, read-only session configuration, wizards with exact command preview.
 - **G2 (Profiles, Projects, Doctor):** Verified. Versioned profiles, read-only SSH config reader, native project lifecycle, deterministic Doctor, Auto-safe read-only gate.
-- **G3 (Conflicts & Reconfiguration):** Verified. Read-only conflict inspector, ActionPlanner risk tiers, controlled replacement, remote inspection with path containment, manual conflict resolver with full rollback.
+- **G3 (Conflicts & Reconfiguration):** Partial. Read-only conflict inspector, ActionPlanner risk tiers, controlled replacement and remote inspection with path containment. Manual conflict writes remain disabled until concurrent replacement is proven safe.
 - **G4 (Production Quality):** Verified locally. 1,385 tests passing with zero skips, clean security/dependency audits, rebuilt executables verified, complete bilingual documentation. Hosted CI trigger and code signing secrets remain external release prerequisites.

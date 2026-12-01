@@ -1,5 +1,6 @@
 from dataclasses import replace
 from datetime import UTC, datetime
+from types import SimpleNamespace
 
 import pytest
 
@@ -19,6 +20,27 @@ from mutaui.services.replacement import (
     replace_non_project_mutagen_session,
     replace_non_project_session,
 )
+
+
+def test_forward_replacement_verifies_shared_socket_values_after_cli_expands_them():
+    actual = {
+        "identifier": "forward-exact-123",
+        "source": {
+            "endpoint": "tcp:localhost:8080",
+            "socket": {"permissionMode": "0600"},
+        },
+        "destination": {
+            "endpoint": "tcp:remote:80",
+            "socket": {"permissionMode": "0600"},
+        },
+    }
+    client = SimpleNamespace(list_sessions=lambda _kind: [actual])
+    backend = MutagenReplacementBackend(client, kind="forward")
+
+    assert backend.verify(
+        "forward-exact-123",
+        {"socket": {"permissionMode": "0600"}},
+    )
 
 
 class FakeBackend:

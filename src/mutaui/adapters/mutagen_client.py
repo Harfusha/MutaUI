@@ -82,7 +82,11 @@ def _endpoint_identity(endpoint: Any, kind: str, *, native: bool) -> tuple[Any, 
         host, user = str(endpoint.get("host", "")), str(endpoint.get("user", ""))
         port = endpoint.get("port", 0)
         if protocol == 0:
-            return ("local", _normalized_local_path(path)) if kind == "sync" else ("local", path)
+            return (
+                ("local", _normalized_local_path(path))
+                if kind == "sync"
+                else ("local", _normalized_unix_endpoint(path))
+            )
         if protocol == 1:
             try:
                 port_value = int(port or 22)
@@ -99,23 +103,31 @@ def _endpoint_identity(endpoint: Any, kind: str, *, native: bool) -> tuple[Any, 
         return None
     value = endpoint.strip()
     if value.startswith("docker://"):
-        user, at, host_path = value.removeprefix("docker://").partition("@")
+        authority_path = value.removeprefix("docker://")
+        authority, separator, path = authority_path.partition("/")
+        if not separator:
+            authority, separator, path = authority_path.partition(":")
+        if not separator:
+            return None
+        user, at, host = authority.partition("@")
         if not at:
-            user, host_path = "", value.removeprefix("docker://")
+            user, host = "", authority
         if kind == "forward":
-            host, separator, path = host_path.partition(":")
-            if not separator or not host or not path:
+            if not host or not path:
                 return None
         else:
-            host, separator, path = host_path.partition("/")
-            if not separator or not host:
+            if not host:
                 return None
             path = f"/{path}"
             if path.startswith("/~"):
                 path = path[1:]
+            if re.match(r"^/[A-Za-z]:[\\/]", path):
+                path = path[1:]
         return ("docker", host, user, path)
-    if value.startswith(("tcp:", "unix:")):
+    if value.startswith(("tcp:", "tcp4:", "tcp6:", "npipe:")):
         return ("local", value)
+    if value.startswith("unix:"):
+        return ("local", _normalized_unix_endpoint(value))
     if kind == "sync" and os.path.isabs(value):
         return ("local", _normalized_local_path(value))
     ssh_match = re.fullmatch(
@@ -137,7 +149,13 @@ def _endpoint_identity(endpoint: Any, kind: str, *, native: bool) -> tuple[Any, 
 
 
 def _normalized_local_path(path: str) -> str:
-    return os.path.normcase(os.path.normpath(os.path.abspath(path)))
+    return os.path.normcase(os.path.normpath(os.path.abspath(os.path.expanduser(path))))
+
+
+def _normalized_unix_endpoint(value: str) -> str:
+    if not value.startswith("unix:"):
+        return value
+    return f"unix:{_normalized_local_path(value.removeprefix('unix:'))}"
 
 
 def _create_action_key(area: str, options: list[str]) -> str:

@@ -17,7 +17,10 @@ from mutaui.adapters.mutagen_client import (
     _endpoint_matches,
 )
 from mutaui.services.action_planner import ActionPlan
-from mutaui.services.forward_configuration import extract_forward_configuration
+from mutaui.services.forward_configuration import (
+    extract_forward_configuration,
+    normalize_forward_configuration,
+)
 from mutaui.services.reconfiguration import (
     NativeCommandSnapshotValidation,
     _canonical_json,
@@ -185,6 +188,9 @@ class MutagenReplacementBackend:
         expected: object = expected_configuration.get("configuration", expected_configuration)
         if not isinstance(actual, Mapping) or not isinstance(expected, Mapping):
             return False
+        if self._kind == "forward":
+            actual = normalize_forward_configuration(actual)
+            expected = normalize_forward_configuration(expected)
         try:
             return bool(_canonical_json(actual) == _canonical_json(expected))
         except (TypeError, ValueError, OverflowError):

@@ -24,8 +24,12 @@ from mutaui.services.action_planner import (
 from mutaui.services.conflict_inspector import ConflictRecord, safe_local_conflict_path
 
 Winner = Literal["alpha", "beta"]
-# Windows supports race-safe replacement; POSIX still lacks a conditional rename here.
-MANUAL_RESOLUTION_ENABLED = os.name == "nt"
+# No supported platform has a proven identity-conditional atomic replacement here.
+MANUAL_RESOLUTION_ENABLED = False
+MANUAL_RESOLUTION_DISABLED_REASON = (
+    "Manual file writes are disabled: supported filesystem APIs cannot safely replace a path "
+    "only if it still names the inspected file."
+)
 MAX_CONFLICT_BYTES = 16 * 1024 * 1024
 
 
@@ -664,7 +668,7 @@ def _apply_manual_resolution(
 ) -> ManualResolutionReceipt:
     """Back up both local copies, recheck freshness, replace one file, verify or restore."""
     if not MANUAL_RESOLUTION_ENABLED:
-        raise ConflictResolutionError("Manual conflict resolution is disabled by its safety gate.")
+        raise ConflictResolutionError(MANUAL_RESOLUTION_DISABLED_REASON)
     if not consent or plan.action_plan.state != "consented":
         raise ConflictResolutionError("A consented R3 ActionPlan is required.")
     if typed_confirmation != plan.typed_confirmation:

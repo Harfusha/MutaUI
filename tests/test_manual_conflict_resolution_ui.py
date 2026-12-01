@@ -18,8 +18,10 @@ def _row(tmp_path, *, labels=None, beta=None, conflicts=None):
         "identifier": "sync-exact-123",
         "name": "Build tree",
         **({"labels": labels} if labels is not None else {}),
-        "alpha": {"protocol": 0, "path": str(alpha)},
-        "beta": {"protocol": 0, "path": str(beta_root)} if beta is None else beta,
+        "alpha": {"protocol": 0, "path": str(alpha), "connected": True},
+        "beta": {"protocol": 0, "path": str(beta_root), "connected": True}
+        if beta is None
+        else beta,
         "conflicts": [{"root": "src/main.py"}] if conflicts is None else conflicts,
     }
 
@@ -68,6 +70,12 @@ def test_manual_resolution_ui_uses_fresh_exact_session_and_flushes_only_it(tmp_p
                 current["conflicts"] = None
             if self.listing_mode == "flush_conflict_remains":
                 current["conflicts"] = row["conflicts"]
+            if self.listing_mode == "flush_other_conflict":
+                current["conflicts"] = [{"root": "other.txt"}]
+            if self.listing_mode == "flush_truncated_conflicts":
+                current["excludedConflicts"] = 1
+            if self.listing_mode == "flush_malformed_conflict":
+                current["conflicts"] = [{"root": None}]
             if self.listing_mode == "flush_omitted_conflicts":
                 current.pop("conflicts", None)
             if self.listing_mode == "flush_paused":
@@ -114,12 +122,16 @@ def test_manual_resolution_ui_uses_fresh_exact_session_and_flushes_only_it(tmp_p
             "flush_duplicate",
             "flush_unknown_conflicts",
             "flush_conflict_remains",
+            "flush_truncated_conflicts",
+            "flush_malformed_conflict",
             "flush_paused",
             "flush_error",
             "flush_disconnected",
         ):
             FakeClient.listing_mode = mode
             assert not kwargs["flush_and_verify"]("sync-exact-123")
+        FakeClient.listing_mode = "flush_other_conflict"
+        assert kwargs["flush_and_verify"]("sync-exact-123")
         FakeClient.listing_mode = "normal"
         FakeClient.flushed = False
         assert kwargs["current_native_digest"]("sync-exact-123", "src/main.py") == (
@@ -154,6 +166,10 @@ def test_manual_resolution_ui_uses_fresh_exact_session_and_flushes_only_it(tmp_p
     assert calls[0][2]["winner"] == "beta"
     assert calls[0][2]["typed_confirmation"] == "APPLY sync-exact-123"
     assert refreshes == [True]
+    del host.refresh
+    FakeClient.flushed = False
+    FakeClient.listing_mode = "normal"
+    assert controller.DiagnosticsMixin.resolve_manual_conflict(host, record)
 
 
 @pytest.mark.parametrize(
