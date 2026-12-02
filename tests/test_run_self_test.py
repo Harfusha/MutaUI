@@ -3,7 +3,7 @@ from pathlib import Path
 from scripts import run_self_test
 
 
-def test_packaged_runner_waits_for_success_marker_and_stops_window(monkeypatch, tmp_path: Path):
+def test_packaged_runner_requires_success_marker_and_clean_shutdown(monkeypatch, tmp_path: Path):
     log_path = tmp_path / "self-test.log"
 
     class FakeProcess:
@@ -13,7 +13,7 @@ def test_packaged_runner_waits_for_success_marker_and_stops_window(monkeypatch, 
             Path(env["MUTAUI_SELF_TEST_LOG"]).write_text(
                 run_self_test.SUCCESS_MARKER, encoding="utf-8"
             )
-            self.exit_code = None
+            self.exit_code = 0
             self.terminated = False
 
         def poll(self):
@@ -60,7 +60,7 @@ def test_candidate_runner_accepts_project_hook_marker(monkeypatch, tmp_path: Pat
                 run_self_test.SUCCESS_MARKER + " " + run_self_test.PROJECT_HOOKS_MARKER,
                 encoding="utf-8",
             )
-            self.exit_code = None
+            self.exit_code = 0
 
         def poll(self):
             return self.exit_code
@@ -92,3 +92,45 @@ def test_packaged_runner_reports_early_exit(monkeypatch, tmp_path: Path, capsys)
 
     assert run_self_test.run_self_test(tmp_path / "MutagenControl") == 7
     assert "exit code 7" in capsys.readouterr().err
+
+
+def test_success_marker_does_not_hide_native_shutdown_crash(monkeypatch, tmp_path, capsys):
+    log_path = tmp_path / "self-test.log"
+
+    class CrashedProcess:
+        def __init__(self, _argv, *, env, **_kwargs):
+            Path(env["MUTAUI_SELF_TEST_LOG"]).write_text(run_self_test.SUCCESS_MARKER)
+
+        def poll(self):
+            return 139
+
+    monkeypatch.setattr(run_self_test, "_log_path", lambda: log_path)
+    monkeypatch.setattr(run_self_test.subprocess, "Popen", CrashedProcess)
+    assert run_self_test.run_self_test(tmp_path / "MutagenControl") == 139
+    assert "exit code 139" in capsys.readouterr().err
+
+
+def test_success_marker_does_not_hide_stuck_process(monkeypatch, tmp_path):
+    log_path = tmp_path / "self-test.log"
+    events = []
+
+    class StuckProcess:
+        def __init__(self, _argv, *, env, **_kwargs):
+            Path(env["MUTAUI_SELF_TEST_LOG"]).write_text(run_self_test.SUCCESS_MARKER)
+
+        def poll(self):
+            return None
+
+        def kill(self):
+            events.append("kill")
+
+        def wait(self):
+            events.append("wait")
+
+    clock = iter((0.0, 0.1, 2.0))
+    monkeypatch.setattr(run_self_test, "_log_path", lambda: log_path)
+    monkeypatch.setattr(run_self_test.subprocess, "Popen", StuckProcess)
+    monkeypatch.setattr(run_self_test.time, "monotonic", lambda: next(clock))
+    monkeypatch.setattr(run_self_test.time, "sleep", lambda _: None)
+    assert run_self_test.run_self_test(tmp_path / "MutagenControl", timeout_seconds=1) == 124
+    assert events == ["kill", "wait"]

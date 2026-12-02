@@ -16,8 +16,10 @@ from PySide6.QtWidgets import (
 from mutaui import __version__
 from mutaui.adapters.cli_executor import MutagenCliExecutor
 from mutaui.adapters.mutagen_client import MutagenClient
+from mutaui.adapters.private_files import FileSizeLimitError, read_private_bytes
 from mutaui.adapters.settings import load_settings
 from mutaui.adapters.settings import write_settings as save_settings_file
+from mutaui.projects.native_project import ProjectReferenceStore, load_project_references
 from mutaui.services.connection_profiles import (
     ConnectionProfileStore,
     load_profile_store,
@@ -36,6 +38,8 @@ from mutaui.services.portable_bundle import (
     load_bundle,
     selected_preferences,
 )
+from mutaui.services.portable_import import staged_portable_import
+from mutaui.services.portable_projects import apply_project_import, project_reference_record
 from mutaui.ui.connection_profiles_dialog import ConnectionProfilesDialog
 from mutaui.ui.formatters import get_settings_path as settings_path
 from mutaui.ui.formatters import write_settings
@@ -70,7 +74,7 @@ class SettingsBundleMixin:
             self,
             translate_text("Include machine-specific paths?", active_language()),
             translate_text(
-                "Include absolute local endpoint paths? They may identify this computer or user. Choose No for the redacted portable export.",
+                "Include absolute local endpoint and project paths? They may identify this computer or user. Choose No for the redacted portable export.",
                 active_language(),
             ),
             QMessageBox.StandardButton.Yes
@@ -89,12 +93,25 @@ class SettingsBundleMixin:
                 + "\n".join(ignore_store.warnings),
             )
             return
+        project_refs = load_project_references(settings_path().with_name("mutagen-projects.json"))
+        if not project_refs.valid:
+            QMessageBox.warning(
+                self,
+                translate_text("Portable Export Unavailable", active_language()),
+                translate_text(
+                    "Local project references are invalid; no data was exported.", active_language()
+                )
+                + "\n\n"
+                + "\n".join(project_refs.warnings),
+            )
+            return
         result = build_bundle(
             list(loaded.profiles),
             load_settings(settings_path()).values,
             app_version=__version__,
             include_local_paths=answer == QMessageBox.StandardButton.Yes,
             ignore_presets=[preset_to_record(preset) for preset in ignore_store.presets],
+            project_references=[project_reference_record(item) for item in project_refs.references],
         )
         if not result.valid:
             QMessageBox.warning(
@@ -161,9 +178,13 @@ class SettingsBundleMixin:
             return
         source_path = Path(source)
         try:
-            if source_path.stat().st_size > 5 * 1024 * 1024:
-                raise PortableBundleError("Portable bundle exceeds the 5 MiB size limit.")
-            bundle = load_bundle(source_path.read_bytes())
+            try:
+                raw = read_private_bytes(source_path, limit=5 * 1024 * 1024)
+            except FileSizeLimitError as exc:
+                raise PortableBundleError("Portable bundle exceeds the 5 MiB size limit.") from exc
+            if raw is None:
+                raise PortableBundleError("Portable bundle does not exist.")
+            bundle = load_bundle(raw)
         except (OSError, PortableBundleError) as exc:
             QMessageBox.warning(
                 self,
@@ -200,12 +221,29 @@ class SettingsBundleMixin:
             )
             return
         ignore_store = IgnorePresetStore(ignore_path)
-        preview = PortableImportPreviewDialog(self, bundle, store.profiles, ignore_store.presets)
+        project_path = settings_path().with_name("mutagen-projects.json")
+        current_projects = load_project_references(project_path)
+        if not current_projects.valid:
+            QMessageBox.warning(
+                self,
+                translate_text("Portable Import Unavailable", active_language()),
+                translate_text(
+                    "Local project references are invalid; no data was imported.", active_language()
+                )
+                + "\n\n"
+                + "\n".join(current_projects.warnings),
+            )
+            return
+        preview = PortableImportPreviewDialog(
+            self, bundle, store.profiles, ignore_store.presets, current_projects.references
+        )
         if preview.exec() != QDialog.DialogCode.Accepted:
             return
         prefs = bundle.data["items"]["preferences"]
         selected = preview.selected_preferences()
         ignore_choices = preview.ignore_choices()
+        project_choices = preview.project_choices()
+        project_paths = preview.project_paths()
         try:
             merged_settings = selected_preferences(
                 load_settings(settings_path()).values, prefs, selected
@@ -220,6 +258,7 @@ class SettingsBundleMixin:
             not selected
             and all(value == "skip" for value in choices.values())
             and all(value == "skip" for value in ignore_choices.values())
+            and all(value == "skip" for value in project_choices.values())
         ):
             QMessageBox.information(
                 self,
@@ -231,7 +270,7 @@ class SettingsBundleMixin:
             self,
             translate_text("Apply Portable Import", active_language()),
             translate_text(
-                "Apply selected local profiles, ignore presets, and preferences? Existing files get backups. Mutagen sessions, notes, history, and SSH files remain untouched.",
+                "Apply selected local profiles, ignore presets, project references, and preferences? Existing files get backups. Project file contents and hooks are not changed or executed.",
                 active_language(),
             ),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
@@ -243,80 +282,86 @@ class SettingsBundleMixin:
         ignore_path = ignore_store.path
         settings_file_path = settings_path()
 
-        # Capture file snapshots for atomic rollback if any step fails (M29)
-        backups: dict[Path, bytes | None] = {}
-        for p in (profile_path, ignore_path, settings_file_path):
-            try:
-                backups[p] = p.read_bytes() if p.exists() else None
-            except OSError as exc:
-                QMessageBox.warning(
-                    self,
-                    translate_text("Portable Import", active_language()),
-                    f"Could not back up {p.name}; no files were changed: {exc}",
-                )
-                return
-
-        completed_steps: list[str] = []
         try:
-            fresh_profiles = load_profile_store(profile_path)
-            fresh_ignores = load_ignore_presets(ignore_path)
-            if not fresh_profiles.valid or list(fresh_profiles.profiles) != store.profiles:
-                raise PortableBundleError(
-                    "Local connection profiles changed after preview; reload and review again."
+            with staged_portable_import(settings_file_path) as stage:
+                fresh_profiles = load_profile_store(stage / profile_path.name)
+                fresh_ignores = load_ignore_presets(stage / ignore_path.name)
+                if not fresh_profiles.valid or list(fresh_profiles.profiles) != store.profiles:
+                    raise PortableBundleError(
+                        "Local connection profiles changed after preview; reload and review again."
+                    )
+                if not fresh_ignores.valid or list(fresh_ignores.presets) != ignore_store.presets:
+                    raise PortableBundleError(
+                        "Local ignore presets changed after preview; reload and review again."
+                    )
+                fresh_projects = load_project_references(stage / project_path.name)
+                if (
+                    not fresh_projects.valid
+                    or fresh_projects.references != current_projects.references
+                ):
+                    raise PortableBundleError(
+                        "Project references changed after preview; reload and review again."
+                    )
+                staged_profiles = ConnectionProfileStore(stage / profile_path.name)
+                staged_ignores = IgnorePresetStore(stage / ignore_path.name)
+                merged_settings = selected_preferences(
+                    load_settings(stage / settings_file_path.name).values, prefs, selected
                 )
-            if not fresh_ignores.valid or list(fresh_ignores.presets) != ignore_store.presets:
-                raise PortableBundleError(
-                    "Local ignore presets changed after preview; reload and review again."
+                if any(value != "skip" for value in ignore_choices.values()):
+                    apply_preset_import(
+                        staged_ignores, bundle.data["items"]["ignore_presets"], ignore_choices
+                    )
+                outcomes = apply_profile_import(staged_profiles, bundle, choices)
+                project_outcomes = apply_project_import(
+                    ProjectReferenceStore(stage / project_path.name),
+                    bundle.data["items"]["project_references"],
+                    project_choices,
+                    project_paths,
                 )
-            merged_settings = selected_preferences(
-                load_settings(settings_file_path).values, prefs, selected
-            )
-            if any(value != "skip" for value in ignore_choices.values()):
-                apply_preset_import(
-                    ignore_store, bundle.data["items"]["ignore_presets"], ignore_choices
-                )
-                completed_steps.append("ignore presets")
-            outcomes = apply_profile_import(store, bundle, choices)
-            completed_steps.append("connection profiles")
-            if selected:
-                save_settings_file(settings_file_path, merged_settings)
-                self.conf.update(merged_settings)
-                self._sync_imported_preferences(merged_settings, selected)
-                completed_steps.append("preferences")
-            QMessageBox.information(
-                self,
-                translate_text("Portable Import", active_language()),
-                f"Profiles: {outcomes.count('create')} created, {outcomes.count('merge')} merged, {outcomes.count('skip')} skipped.\n"
-                f"Ignore presets: {sum(value == 'create' for value in ignore_choices.values())} selected for create/replace.\n"
-                + (
-                    f"Imported preferences: {', '.join(sorted(selected))}. Restart the app to apply theme/language changes."
-                    if selected
-                    else "No application preferences changed."
-                ),
-            )
+                if selected:
+                    staged_settings = stage / settings_file_path.name
+                    save_settings_file(staged_settings, merged_settings)
+                    # Settings and its recovery sidecar belong to the same generation.
+                    payload = staged_settings.read_bytes()
+                    sidecar = staged_settings.with_name(staged_settings.name + ".last-valid.bak")
+                    if read_private_bytes(sidecar) != payload:
+                        raise PortableBundleError("Could not stage the settings recovery backup.")
         except (OSError, ValueError) as exc:
-            # Perform atomic rollback of all modified files
-            rollback_errors: list[str] = []
-            for target_path, original_bytes in backups.items():
-                try:
-                    if original_bytes is None:
-                        if target_path.exists():
-                            target_path.unlink()
-                    else:
-                        target_path.write_bytes(original_bytes)
-                except OSError as rollback_exc:
-                    rollback_errors.append(f"{target_path.name}: {rollback_exc}")
-            rollback_status = (
-                "All local changes were rolled back to their original state."
-                if not rollback_errors
-                else f"Rollback failed for: {'; '.join(rollback_errors)}."
-            )
-            failed_stage = completed_steps[-1] if completed_steps else "validation"
             QMessageBox.warning(
                 self,
                 translate_text("Portable Import", active_language()),
-                f"Import stopped with an error at stage '{failed_stage}': {exc}\n{rollback_status}",
+                translate_text(
+                    "Portable import stopped; review the error before retrying.", active_language()
+                )
+                + "\n\n"
+                + str(exc),
             )
+            return
+
+        # Publish in-memory state only after the durable transaction commits.
+        if selected:
+            self.conf.update(merged_settings)
+            self._sync_imported_preferences(merged_settings, selected)
+        QMessageBox.information(
+            self,
+            translate_text("Portable Import", active_language()),
+            f"Profiles: {outcomes.count('create')} created, {outcomes.count('merge')} merged, {outcomes.count('skip')} skipped.\n"
+            f"Ignore presets: {sum(value == 'create' for value in ignore_choices.values())} selected for create/replace.\n"
+            + translate_text(
+                "Project references: {created} created, {merged} replaced, {skipped} skipped.",
+                active_language(),
+            ).format(
+                created=project_outcomes.count("create"),
+                merged=project_outcomes.count("merge"),
+                skipped=project_outcomes.count("skip"),
+            )
+            + "\n"
+            + (
+                f"Imported preferences: {', '.join(sorted(selected))}. Restart the app to apply theme/language changes."
+                if selected
+                else "No application preferences changed."
+            ),
+        )
 
     def _sync_imported_preferences(self: Any, values: dict[str, Any], selected: set[str]) -> None:
         controls = {
@@ -367,7 +412,7 @@ class SettingsBundleMixin:
 
     def save_settings(self: Any) -> None:
         binary = self.binary_edit.text().strip()
-        client = MutagenClient(binary)
+        client = MutagenClient(binary, action_planner=self.action_planner)
         if binary and not client.binary:
             QMessageBox.warning(
                 self,

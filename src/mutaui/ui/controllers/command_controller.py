@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import sys
+from collections.abc import Callable
+from contextlib import suppress
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -13,13 +16,42 @@ from PySide6.QtWidgets import (
     QMessageBox,
 )
 
-from mutaui.adapters.mutagen_client import MutagenClient, session_preflight_fingerprint
+from mutaui.adapters.mutagen_client import (
+    MutagenClient,
+    create_plan_fingerprint,
+    session_preflight_fingerprint,
+)
 from mutaui.adapters.settings import settings_path
-from mutaui.services.action_planner import ACTION_SPECS
+from mutaui.services.action_planner import ACTION_SPECS, ActionPlan, ActionPlanner, ActionRequest
 from mutaui.services.connection_profiles import load_profile_store
 from mutaui.services.session_provenance import ProvenanceStoreError
 from mutaui.ui.preferences import active_language, translate_text
 from mutaui.ui.session_dialog import SessionDialog
+
+
+@dataclass(frozen=True, slots=True)
+class _CommandPreflight:
+    create: ActionRequest | None = None
+    daemon: ActionRequest | None = None
+    registration: ActionRequest | None = None
+
+
+@dataclass(slots=True)
+class _CommandPlanReservation:
+    planner: ActionPlanner
+    plan_ids: list[str] = field(default_factory=list)
+    submitted: bool = False
+
+    def prepare(self, request: ActionRequest) -> ActionPlan:
+        plan = self.planner.prepare(request)
+        self.plan_ids.append(plan.plan_id)
+        return plan
+
+    def cancel(self) -> None:
+        pending, self.plan_ids = self.plan_ids, []
+        for plan_id in reversed(pending):
+            with suppress(ValueError):
+                self.planner.cancel(plan_id)
 
 
 class CommandExecutionMixin:
@@ -88,24 +120,247 @@ class CommandExecutionMixin:
     ) -> None:
         if self.demo or self.pending_action:
             return
+        source_client = self.client
+        source_binary = source_client.binary
+        source_planner = self.action_planner
+        source_options = tuple(options or ())
+
+        def context_current() -> bool:
+            return bool(
+                self.client is source_client
+                and self.client.binary == source_binary
+                and self.action_planner is source_planner
+                and tuple(options or ()) == source_options
+            )
+
         client = MutagenClient(self.client.binary, action_planner=self.action_planner)
+        if (
+            (action == "create" and kind in {"sync", "forward"})
+            or kind == "daemon"
+            or register_before
+        ):
+            self._prepare_command(
+                kind,
+                action,
+                target=target,
+                options=options,
+                register_before=register_before,
+                backup_choice=backup_choice,
+                client=client,
+                context_current=context_current,
+            )
+            return
+        self._run_prepared_command(
+            kind,
+            action,
+            target,
+            options,
+            register_before,
+            backup_choice,
+            client=client,
+            context_current=context_current,
+        )
+
+    def _prepare_command(
+        self: Any,
+        kind: str,
+        action: str,
+        *,
+        target: str,
+        options: list[str] | None,
+        register_before: bool,
+        backup_choice: str | None,
+        client: MutagenClient,
+        context_current: Callable[[], bool],
+    ) -> None:
+        source_client = self.client
+        source_binary = source_client.binary
+        source_planner = self.action_planner
+        reviewed_options = tuple(options or ())
+        expected_argv = (kind, "create", *reviewed_options)
+        token = object()
+        self._command_preparation_token = token
+        self.pending_action = True
+
+        def release() -> None:
+            if getattr(self, "_command_preparation_token", None) is token:
+                self._command_preparation_token = None
+                self.pending_action = False
+
+        def prepare() -> _CommandPreflight:
+            create = (
+                client.preflight_create_request(
+                    kind, list(reviewed_options), backup_choice=backup_choice
+                )
+                if action == "create" and kind in {"sync", "forward"}
+                else None
+            )
+            daemon = client.preflight_daemon_request(action) if kind == "daemon" else None
+            registration = client.preflight_daemon_request("register") if register_before else None
+            return _CommandPreflight(create, daemon, registration)
+
+        def prepared(preflight: _CommandPreflight) -> None:
+            if getattr(self, "_command_preparation_token", None) is not token:
+                return
+            release()
+            if self.demo or self._shutdown_pending:
+                return
+            if (
+                self.client is not source_client
+                or self.client.binary != source_binary
+                or self.action_planner is not source_planner
+            ):
+                self.report_error(
+                    translate_text(
+                        "Mutagen action context changed during preflight. Review it again.",
+                        active_language(),
+                    )
+                )
+                return
+            if tuple(options or ()) != reviewed_options or (
+                preflight.create is not None and preflight.create.argv != expected_argv
+            ):
+                self.report_error(
+                    translate_text(
+                        "Command options changed during preflight. Review them again.",
+                        active_language(),
+                    )
+                )
+                return
+            try:
+                if preflight.create is not None and (
+                    create_plan_fingerprint(list(expected_argv))
+                    != preflight.create.preflight_fingerprint
+                ):
+                    raise ValueError(
+                        translate_text(
+                            "The global Mutagen configuration was modified after preflight preparation; execution aborted.",
+                            active_language(),
+                        )
+                    )
+                self._run_prepared_command(
+                    kind,
+                    action,
+                    target=target,
+                    options=list(reviewed_options) if options is not None else None,
+                    register_before=register_before,
+                    backup_choice=backup_choice,
+                    client=client,
+                    preflight=preflight,
+                    context_current=context_current,
+                )
+            except Exception as exc:
+                self.report_error(translate_text(str(exc), active_language()))
+
+        def failed(message: str) -> None:
+            if getattr(self, "_command_preparation_token", None) is token:
+                release()
+                if (
+                    not self.demo
+                    and not self._shutdown_pending
+                    and self.client is source_client
+                    and self.client.binary == source_binary
+                    and self.action_planner is source_planner
+                    and tuple(options or ()) == reviewed_options
+                ):
+                    self.report_error(translate_text(str(message), active_language()))
+
+        try:
+            self.submit(
+                prepare,
+                prepared,
+                failed,
+                release,
+            )
+        except Exception as exc:
+            failed(str(exc))
+
+    def _run_prepared_command(
+        self: Any,
+        kind: str,
+        action: str,
+        target: str = "",
+        options: list[str] | None = None,
+        register_before: bool = False,
+        backup_choice: str | None = None,
+        *,
+        client: MutagenClient,
+        context_current: Callable[[], bool],
+        preflight: _CommandPreflight | None = None,
+    ) -> None:
+        reservation = _CommandPlanReservation(self.action_planner)
+        try:
+            self._confirm_prepared_command(
+                kind,
+                action,
+                target,
+                options,
+                register_before,
+                backup_choice,
+                client=client,
+                preflight=preflight,
+                reservation=reservation,
+                context_current=context_current,
+            )
+        except Exception as exc:
+            self.report_error(translate_text(str(exc), active_language()))
+        finally:
+            if not reservation.submitted:
+                reservation.cancel()
+                if getattr(self, "_command_execution_token", None) is reservation:
+                    self._command_execution_token = None
+                    self.pending_action = False
+
+    def _confirm_prepared_command(
+        self: Any,
+        kind: str,
+        action: str,
+        target: str = "",
+        options: list[str] | None = None,
+        register_before: bool = False,
+        backup_choice: str | None = None,
+        *,
+        client: MutagenClient,
+        preflight: _CommandPreflight | None,
+        reservation: _CommandPlanReservation,
+        context_current: Callable[[], bool],
+    ) -> None:
+        if self.demo or self.pending_action:
+            return
+        if not context_current():
+            self.report_error(
+                translate_text(
+                    "Mutagen action context changed during preflight. Review it again.",
+                    active_language(),
+                )
+            )
+            return
+        self._command_execution_token = reservation
+        self.pending_action = True
         create_plan = None
         daemon_plan = None
         register_plan = None
+
+        def cancel_open_plans() -> None:
+            # A combined action can own both a creation and registration lease.
+            # Release every unused plan if consent or the earlier step fails;
+            # native execution has already closed any plan that actually ran.
+            reservation.cancel()
+
         expected_preflight_fingerprint = ""
         if action == "create" and kind in {"sync", "forward"}:
             try:
-                create_plan = client.prepare_create_plan(
-                    kind,
-                    options or [],
-                    backup_choice=backup_choice,
-                )
+                if preflight is None or preflight.create is None:
+                    raise ValueError("A current creation preflight request is required.")
+                create_plan = reservation.prepare(preflight.create)
             except Exception as exc:
                 self.report_error(str(exc))
                 return
         if kind == "daemon":
             try:
-                daemon_plan = client.prepare_daemon_plan(action)
+                if preflight is None or preflight.daemon is None:
+                    raise ValueError("A current daemon preflight request is required.")
+                daemon_plan = reservation.prepare(preflight.daemon)
             except Exception as exc:
                 self.report_error(str(exc))
                 return
@@ -131,7 +386,7 @@ class CommandExecutionMixin:
                 QMessageBox.StandardButton.No,
             )
             if answer != QMessageBox.StandardButton.Yes:
-                self.action_planner.cancel(daemon_plan.plan_id)
+                cancel_open_plans()
                 return
             typed_confirmation = None
             if daemon_plan.requires_typed_confirmation:
@@ -143,7 +398,7 @@ class CommandExecutionMixin:
                     ).format(expected=daemon_plan.typed_confirmation),
                 )
                 if not accepted:
-                    self.action_planner.cancel(daemon_plan.plan_id)
+                    cancel_open_plans()
                     return
             try:
                 daemon_plan = client.consent_action_plan(
@@ -152,17 +407,16 @@ class CommandExecutionMixin:
                     typed_confirmation=typed_confirmation,
                 )
             except Exception as exc:
+                cancel_open_plans()
                 self.report_error(str(exc))
                 return
         if create_plan is not None:
             language = active_language()
             preflight_fp = getattr(create_plan, "preflight_fingerprint", None)
             if preflight_fp is not None:
-                from mutaui.adapters.mutagen_client import create_plan_fingerprint
-
                 current_fingerprint = create_plan_fingerprint(list(create_plan.argv))
                 if preflight_fp != current_fingerprint:
-                    self.action_planner.cancel(create_plan.plan_id)
+                    cancel_open_plans()
                     QMessageBox.warning(
                         self,
                         translate_text("Configuration Changed", language),
@@ -224,7 +478,7 @@ class CommandExecutionMixin:
                 QMessageBox.StandardButton.No,
             )
             if answer != QMessageBox.StandardButton.Yes:
-                self.action_planner.cancel(create_plan.plan_id)
+                cancel_open_plans()
                 return
             typed_confirmation = None
             if create_plan.requires_typed_confirmation:
@@ -236,7 +490,7 @@ class CommandExecutionMixin:
                     ).format(expected=create_plan.typed_confirmation),
                 )
                 if not accepted:
-                    self.action_planner.cancel(create_plan.plan_id)
+                    cancel_open_plans()
                     return
             try:
                 create_plan = client.consent_action_plan(
@@ -246,6 +500,7 @@ class CommandExecutionMixin:
                     backup_choice=backup_choice,
                 )
             except Exception as exc:
+                cancel_open_plans()
                 self.report_error(str(exc))
                 return
         if kind in {"sync", "forward"} and target and action != "create":
@@ -300,8 +555,11 @@ class CommandExecutionMixin:
                 return
         if register_before:
             try:
-                register_plan = client.prepare_daemon_plan("register")
+                if preflight is None or preflight.registration is None:
+                    raise ValueError("A current registration preflight request is required.")
+                register_plan = reservation.prepare(preflight.registration)
             except Exception as exc:
+                cancel_open_plans()
                 self.report_error(str(exc))
                 return
             language = active_language()
@@ -324,14 +582,26 @@ class CommandExecutionMixin:
                 QMessageBox.StandardButton.No,
             )
             if answer != QMessageBox.StandardButton.Yes:
-                self.action_planner.cancel(register_plan.plan_id)
+                cancel_open_plans()
                 return
             try:
                 register_plan = client.consent_action_plan(register_plan, consent=True)
             except Exception as exc:
+                cancel_open_plans()
                 self.report_error(str(exc))
                 return
-        self.pending_action = True
+        if self.demo or self._shutdown_pending:
+            return
+        if not context_current():
+            self.report_error(
+                translate_text(
+                    "Mutagen action context changed during preflight. Review it again.",
+                    active_language(),
+                )
+            )
+            return
+        if getattr(self, "_command_execution_token", None) is not reservation:
+            return
         action_labels = {
             "pause": ("Pausing session…", "Pozastavování relace…"),
             "resume": ("Resuming session…", "Obnovování relace…"),
@@ -356,24 +626,28 @@ class CommandExecutionMixin:
             self.add_log("Action preview approved: mutagen " + " ".join(create_plan.argv))
 
         def do() -> str:
-            if register_plan is not None:
-                client.execute(
-                    "daemon",
-                    "register",
-                    operator_consent=True,
-                    action_plan=register_plan,
+            try:
+                if register_plan is not None:
+                    client.execute(
+                        "daemon",
+                        "register",
+                        operator_consent=True,
+                        action_plan=register_plan,
+                    )
+                return str(
+                    client.execute(
+                        kind,
+                        action,
+                        target,
+                        options,
+                        operator_consent=True,
+                        expected_preflight_fingerprint=expected_preflight_fingerprint,
+                        action_plan=daemon_plan or create_plan,
+                    )
                 )
-            return str(
-                client.execute(
-                    kind,
-                    action,
-                    target,
-                    options,
-                    operator_consent=True,
-                    expected_preflight_fingerprint=expected_preflight_fingerprint,
-                    action_plan=daemon_plan or create_plan,
-                )
-            )
+            except Exception:
+                cancel_open_plans()
+                raise
 
         def success(output: str) -> None:
             created = getattr(client, "last_created_session", None)
@@ -390,12 +664,16 @@ class CommandExecutionMixin:
                     self.add_log(
                         f"Saved local creation provenance for {created_kind} session {created_id}"
                     )
-                    cap = self.session_provenance.capacity()
-                    if cap.is_near_limit:
-                        self.add_log(
-                            f"Notice: provenance store is near capacity ({cap.record_count}/{cap.max_records} records). "
-                            "Consider archiving inactive sessions."
-                        )
+                    try:
+                        cap = self.session_provenance.capacity()
+                    except (OSError, ProvenanceStoreError) as exc:
+                        self.add_log(f"Could not inspect provenance capacity: {exc}")
+                    else:
+                        if cap.is_near_limit:
+                            self.add_log(
+                                f"Notice: provenance store is near capacity ({cap.record_count}/{cap.max_records} records). "
+                                "Consider archiving inactive sessions."
+                            )
             elif action == "create":
                 self.add_log(
                     "Session creation finished, but provenance was not recorded due to unverified ID or endpoints."
@@ -410,12 +688,24 @@ class CommandExecutionMixin:
             self.report_error(message)
 
         def done() -> None:
-            self.pending_action = False
+            if getattr(self, "_command_execution_token", None) is reservation:
+                self._command_execution_token = None
+                self.pending_action = False
             QTimer.singleShot(450, lambda: self.refresh(force=True))
 
-        self.submit(do, success, error, done)
+        try:
+            self.submit(do, success, error, done)
+        except Exception as exc:
+            cancel_open_plans()
+            if getattr(self, "_command_execution_token", None) is reservation:
+                self._command_execution_token = None
+                self.pending_action = False
+            self.report_error(str(exc))
+        else:
+            reservation.submitted = True
 
     def report_error(self: Any, message: str) -> None:
+        message = translate_text(message, active_language())
         self.add_log("ERROR: " + message)
         QMessageBox.critical(self, translate_text("Mutagen — Error", active_language()), message)
 

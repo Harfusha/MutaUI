@@ -16,6 +16,7 @@ from mutaui.services.reconfiguration import build_reconfiguration_preview
 from mutaui.services.replacement import (
     MutagenReplacementBackend,
     ReplacementCreateError,
+    ReplacementReceipt,
     ReplacementRequest,
     replace_non_project_mutagen_session,
     replace_non_project_session,
@@ -85,7 +86,7 @@ class FakeBackend:
         return session_identifier in self.sessions and bool(expected_configuration)
 
 
-def _case():
+def _case(planner=None):
     snapshot = SessionSnapshot(
         identity=SessionIdentity("sync", "sync-exact-123", "source name"),
         native_config={"configuration": {"mode": "two-way-safe"}},
@@ -104,7 +105,7 @@ def _case():
         command_arguments=old_argv,
         command_target_identifier="sync-exact-123",
     )
-    planner = ActionPlanner(now=lambda: 1.0)
+    planner = planner or ActionPlanner(now=lambda: 1.0)
     plan = planner.prepare(
         ActionRequest(
             action="sync_reconfigure",
@@ -272,7 +273,7 @@ def test_mutagen_backend_binds_fingerprint_target_create_and_configuration():
             else:
                 assert timeout == 120
                 self.sessions.append(replacement)
-            return "created"
+            return "Created session sync-new-456"
 
     client = FakeClient()
     backend = MutagenReplacementBackend(client)
@@ -421,10 +422,13 @@ def test_replacement_fails_closed_when_original_termination_fails():
     backend.fail_terminate_identifier = "sync-exact-123"
     events = []
 
-    with pytest.raises(OSError, match="injected terminate failure"):
-        replace_non_project_session(request, backend, consent=True, audit=events.append)
+    receipt = replace_non_project_session(request, backend, consent=True, audit=events.append)
 
-    assert [event.phase for event in events] == ["preflight"]
+    assert not receipt.verified
+    assert not receipt.recovery_uncertain
+    assert not receipt.restore_attempted
+    assert "injected terminate failure" in receipt.error
+    assert [event.phase for event in events] == ["preflight", "replacement"]
     assert backend.sessions == {"sync-exact-123"}
 
 
@@ -438,7 +442,7 @@ def test_replacement_does_not_restore_if_exact_old_identifier_remains():
     receipt = replace_non_project_session(request, backend, consent=True, audit=lambda _: None)
 
     assert not receipt.verified
-    assert receipt.recovery_uncertain
+    assert not receipt.recovery_uncertain
     assert not receipt.restore_attempted
     assert "sync-exact-123" in backend.sessions
     assert ("create", request.old_create_arguments) not in backend.commands
@@ -514,26 +518,32 @@ def test_replacement_skips_cleanup_when_unverified_id_is_already_absent():
     assert not any(command == ("terminate", "sync-new-456") for command in backend.commands)
 
 
-def test_mutagen_session_wrapper_forwards_to_reviewed_coordinator(monkeypatch):
+def test_mutagen_session_wrapper_forwards_to_reviewed_coordinator(monkeypatch, tmp_path):
     import mutaui.services.replacement as replacement_module
 
-    request, _backend = _case()
-    sentinel = object()
+    planner = ActionPlanner(now=lambda: 1.0)
+    request, _backend = _case(planner)
+    sentinel = ReplacementReceipt(
+        request.previous_session_identifier, "sync-created", True, False, None, "", False
+    )
     captured = {}
 
-    def fake_coordinator(given_request, backend, *, consent, audit):
+    def fake_coordinator(given_request, backend, *, consent, audit, journal):
         captured.update(
             request=given_request,
             backend=backend,
             consent=consent,
             audit=audit,
+            journal=journal,
         )
         return sentinel
 
     monkeypatch.setattr(replacement_module, "replace_non_project_session", fake_coordinator)
-    client = object()
+    client = SimpleNamespace(action_planner=planner)
     audit = lambda _event: None
-    result = replace_non_project_mutagen_session(request, client, consent=True, audit=audit)
+    result = replace_non_project_mutagen_session(
+        request, client, consent=True, audit=audit, journal_root=tmp_path / "journal"
+    )
 
     assert result is sentinel
     assert captured["request"] is request
@@ -541,13 +551,19 @@ def test_mutagen_session_wrapper_forwards_to_reviewed_coordinator(monkeypatch):
     assert captured["backend"]._client is client
     assert captured["consent"] is True
     assert captured["audit"] is audit
+    assert [event.decision for event in planner.audit] == [
+        "planned",
+        "consented",
+        "executing",
+        "finished",
+    ]
 
 
 @pytest.mark.parametrize(
     ("error", "after_error", "requested_name", "created", "expected_id", "uncertain"),
     [
         (MutagenLaunchError("launch"), None, None, [], None, False),
-        (MutagenError("generic"), None, None, [], None, False),
+        (MutagenError("generic"), None, None, [], None, True),
         (MutagenCommandError("failed"), [], None, [], None, False),
         (MutagenCommandTimeout("timed out"), [], None, [], None, True),
         (
@@ -555,8 +571,8 @@ def test_mutagen_session_wrapper_forwards_to_reviewed_coordinator(monkeypatch):
             [{"identifier": "sync-new-456", "name": "wanted"}],
             "wanted",
             [{"identifier": "sync-new-456", "name": "wanted"}],
-            "sync-new-456",
-            False,
+            None,
+            True,
         ),
         (MutagenCommandError("failed"), OSError("inspect failed"), None, [], None, True),
     ],
@@ -589,3 +605,95 @@ def test_mutagen_backend_classifies_failed_create_outcomes(
 
     assert caught.value.created_identifier == expected_id
     assert caught.value.outcome_uncertain is uncertain
+
+
+def test_termination_timeout_after_side_effect_restores_original():
+    request, backend = _case()
+
+    def terminate_then_timeout(identifier):
+        backend.commands.append(("terminate", identifier))
+        backend.sessions.remove(identifier)
+        raise MutagenCommandTimeout("native terminate finished but response timed out")
+
+    backend.terminate_exact = terminate_then_timeout
+    receipt = replace_non_project_session(request, backend, consent=True, audit=lambda _: None)
+
+    assert not receipt.verified
+    assert receipt.restore_attempted
+    assert receipt.restored_session_identifier == "sync-restored-789"
+    assert not receipt.recovery_uncertain
+    assert ("create", request.new_create_arguments) not in backend.commands
+
+
+def test_unavailable_inventory_after_terminate_returns_uncertain_receipt():
+    request, backend = _case()
+    original_exists = backend.session_exists
+
+    def exists(identifier):
+        if backend.commands:
+            raise OSError("daemon unavailable")
+        return original_exists(identifier)
+
+    backend.session_exists = exists
+    receipt = replace_non_project_session(request, backend, consent=True, audit=lambda _: None)
+
+    assert receipt.recovery_uncertain
+    assert not receipt.restore_attempted
+    assert len(backend.commands) == 1
+    assert "status is unavailable" in receipt.error
+
+
+def test_failed_create_does_not_claim_concurrent_same_name_and_endpoints():
+    class Client:
+        def __init__(self):
+            self.sessions = []
+
+        def list_sessions(self, _kind):
+            return list(self.sessions)
+
+        def command(self, _arguments, *, timeout):
+            self.sessions.append(
+                {
+                    "identifier": "sync-unrelated",
+                    "name": "reviewed",
+                    "alpha": {"protocol": 0, "path": "/alpha"},
+                    "beta": {"protocol": 0, "path": "/beta"},
+                }
+            )
+            raise MutagenCommandError("create failed")
+
+    with pytest.raises(ReplacementCreateError) as caught:
+        MutagenReplacementBackend(Client()).create(
+            ("sync", "create", "/alpha", "/beta", "--name=reviewed")
+        )
+
+    assert caught.value.created_identifier is None
+    assert caught.value.outcome_uncertain
+
+
+def test_create_uses_returned_id_among_concurrent_identical_sessions():
+    class Client:
+        def __init__(self):
+            self.sessions = []
+
+        def list_sessions(self, _kind):
+            return list(self.sessions)
+
+        def command(self, _arguments, *, timeout):
+            self.sessions.extend(
+                {
+                    "identifier": identifier,
+                    "name": "reviewed",
+                    "alpha": {"protocol": 0, "path": "/alpha"},
+                    "beta": {"protocol": 0, "path": "/beta"},
+                }
+                for identifier in ("sync-unrelated", "sync-owned")
+            )
+            return "Created session sync-owned"
+
+    assert (
+        MutagenReplacementBackend(Client()).create(
+            ("sync", "create", "/alpha", "/beta", "--name=reviewed")
+        )
+        == "sync-owned"
+    )

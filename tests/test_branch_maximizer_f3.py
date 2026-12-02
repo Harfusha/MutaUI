@@ -13,7 +13,7 @@ from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
-from PySide6.QtCore import QPoint, Qt
+from PySide6.QtCore import QPoint, Qt, QThreadPool
 from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import (
     QApplication,
@@ -342,6 +342,12 @@ def test_connection_profiles_dialog_edit_and_duplicate_branches(
 # -----------------------------------------------------------------------------
 # 4. SSHProfileManagerDialog closeEvent, error handling, and branches
 # -----------------------------------------------------------------------------
+def _complete_ssh_operation(dialog):
+    assert QThreadPool.globalInstance().waitForDone(3000)
+    _get_app().processEvents()
+    assert not dialog._running
+
+
 def test_ssh_profile_manager_dialog_branches(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -362,7 +368,8 @@ def test_ssh_profile_manager_dialog_branches(
     ev2 = QCloseEvent()
     dlg.closeEvent(ev2)
     assert ev2.isAccepted()
-    dlg._running = False
+    dlg.deleteLater()
+    dlg = SSHProfileManagerDialog(None, cfg)
 
     # 3. reload_config with invalid config
     monkeypatch.setattr(
@@ -392,6 +399,7 @@ def test_ssh_profile_manager_dialog_branches(
         ),
     )
     dlg.resolve_selected()
+    _complete_ssh_operation(dlg)
     details = dlg.details.toPlainText()
     assert "Unexpanded directives" in details
     assert "WARNING: effective config disables strict host-key checking" in details
@@ -418,6 +426,7 @@ def test_ssh_profile_manager_dialog_branches(
     warns = []
     monkeypatch.setattr(QMessageBox, "warning", lambda *args: warns.append(str(args[-1])))
     dlg.test_selected()
+    _complete_ssh_operation(dlg)
     assert len(warns) == 1
     assert "Remote host identification has changed" in warns[0]
 
@@ -427,6 +436,7 @@ def test_ssh_profile_manager_dialog_branches(
 
     monkeypatch.setattr("mutaui.ui.ssh_profile_manager.resolve_ssh_options", _raise_resolve)
     dlg.resolve_selected()
+    _complete_ssh_operation(dlg)
     assert "SSH boom" in dlg.details.toPlainText()
 
     # 8. test_selected on_error branch
@@ -436,6 +446,7 @@ def test_ssh_profile_manager_dialog_branches(
     monkeypatch.setattr("mutaui.ui.ssh_profile_manager.test_ssh_connection", _raise_test)
     warns.clear()
     dlg.test_selected()
+    _complete_ssh_operation(dlg)
     assert len(warns) == 1
     assert "Conn refused" in warns[0]
 
@@ -513,11 +524,12 @@ def test_command_controller_preflight_and_provenance_branches(
         def __init__(self) -> None:
             self.demo = False
             self.pending_action = False
+            self._shutdown_pending = False
             self.client = SimpleNamespace(
                 binary="mutagen",
                 last_created_session=("sync", "s-123", ("sync", "create", "/a", "/b")),
             )
-            self.action_planner = SimpleNamespace(cancel=MagicMock())
+            self.action_planner = SimpleNamespace(cancel=MagicMock(), prepare=MagicMock())
             self.session_provenance = SimpleNamespace(
                 record=MagicMock(),
                 capacity=lambda: ProvenanceCapacity(
@@ -555,7 +567,7 @@ def test_command_controller_preflight_and_provenance_branches(
     # 1. Preflight fingerprint mismatch aborts command
     create_plan = SimpleNamespace(
         plan_id="plan-1",
-        argv=["sync", "create", "/a", "/b"],
+        argv=("sync", "create", "/a", "/b"),
         preflight_fingerprint="outdated-fp-12345",
         description="Create session",
         risk="low",
@@ -567,28 +579,30 @@ def test_command_controller_preflight_and_provenance_branches(
     monkeypatch.setattr(QMessageBox, "warning", lambda *args: warned.append(str(args[-1])))
     monkeypatch.setattr(QMessageBox, "question", lambda *args: QMessageBox.StandardButton.Yes)
     monkeypatch.setattr(
-        "mutaui.adapters.mutagen_client.create_plan_fingerprint",
+        "mutaui.ui.controllers.command_controller.create_plan_fingerprint",
         lambda _argv: "fresh-new-fingerprint-67890",
     )
     monkeypatch.setattr(
-        "mutaui.adapters.mutagen_client.MutagenClient.prepare_create_plan",
+        "mutaui.adapters.mutagen_client.MutagenClient.preflight_create_request",
         lambda *args, **kwargs: create_plan,
     )
 
     win.run_command("sync", "create", options=["/a", "/b"])
-    win.action_planner.cancel.assert_called_once_with("plan-1")
-    assert any("modified after preflight" in w for w in warned)
+    win.action_planner.prepare.assert_not_called()
+    win.action_planner.cancel.assert_not_called()
+    assert any("modified after preflight" in error for error in win.errors)
 
     # 2. Matching fingerprint runs and logs provenance near capacity
     monkeypatch.setattr(
-        "mutaui.adapters.mutagen_client.create_plan_fingerprint",
+        "mutaui.ui.controllers.command_controller.create_plan_fingerprint",
         lambda _argv: "matching-fp",
     )
     create_plan.preflight_fingerprint = "matching-fp"
     monkeypatch.setattr(
-        "mutaui.adapters.mutagen_client.MutagenClient.prepare_create_plan",
+        "mutaui.adapters.mutagen_client.MutagenClient.preflight_create_request",
         lambda *args, **kwargs: create_plan,
     )
+    win.action_planner.prepare.return_value = create_plan
     monkeypatch.setattr(
         "mutaui.adapters.mutagen_client.MutagenClient.consent_action_plan",
         lambda *args, **kwargs: create_plan,
@@ -683,12 +697,11 @@ def test_ignore_presets_edge_branches(tmp_path: Path, monkeypatch: pytest.Monkey
         )
 
     store_file = tmp_path / "large_store.json"
-    store_file.write_text("{}", encoding="utf-8")
-    with patch.object(Path, "stat") as mock_stat:
-        mock_stat.return_value.st_size = 6 * MAX_IGNORE_FILE_BYTES
-        res = load_ignore_presets(store_file)
-        assert not res.valid
-        assert any("exceeds its size limit" in w for w in res.warnings)
+    with store_file.open("wb") as stream:
+        stream.truncate(6 * MAX_IGNORE_FILE_BYTES)
+    res = load_ignore_presets(store_file)
+    assert not res.valid
+    assert any("exceeds the size limit" in w for w in res.warnings)
 
     ver_file = tmp_path / "bad_ver.json"
     ver_file.write_text(json.dumps({"schema_version": 999, "presets": []}), encoding="utf-8")
@@ -755,21 +768,21 @@ def test_ignore_presets_edge_branches(tmp_path: Path, monkeypatch: pytest.Monkey
             "p1", "Preset 1", "Desc", ("pattern/*",), "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z"
         )
     ]
-    orig_open = os.open
-
-    def mock_open(path: Any, *args: Any, **kwargs: Any) -> int:
-        if str(path) == str(store.path.parent):
-            return 999
-        return orig_open(path, *args, **kwargs)
-
-    monkeypatch.setattr(os, "name", "posix")
-    with (
-        patch("os.open", side_effect=mock_open),
-        patch("os.fsync") as mock_fsync,
-        patch("os.close"),
-    ):
+    save_os = SimpleNamespace(
+        name="posix",
+        O_RDONLY=os.O_RDONLY,
+        open=MagicMock(return_value=999),
+        fsync=MagicMock(),
+        close=MagicMock(),
+        fdopen=os.fdopen,
+        replace=os.replace,
+    )
+    with patch("mutaui.services.ignore_presets.os", save_os):
         store._save(valid_preset)
-        assert mock_fsync.called
+    save_os.open.assert_called_once_with(store.path.parent, os.O_RDONLY)
+    save_os.fsync.assert_any_call(999)
+    save_os.close.assert_called_once_with(999)
+    assert load_ignore_presets(store.path).presets == tuple(valid_preset)
 
 
 def test_mutagen_client_edge_branches(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -969,6 +982,7 @@ def test_servers_endpoints_controller_branches() -> None:
         dummy.update_endpoint_sessions(dummy.snapshot)
 
         dummy.endpoint_combo = QComboBox()
+        dummy.endpoint_combo.setEditable(True)
         dummy.snapshot.sync = [{"identifier": "s1", "name": "Sync1"}]
         dummy.snapshot.forward = [{"identifier": "f1", "name": "Fwd1"}]
         dummy.update_endpoint_sessions(dummy.snapshot)
@@ -1330,7 +1344,7 @@ def test_coverage_gap_closers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
 
     # sync_configuration OSError paths
     fake_unreadable = tmp_path / "unreadable.yml"
-    with patch.object(Path, "read_bytes", side_effect=OSError("Read error")):
+    with patch.object(sync_configuration, "read_private_bytes", side_effect=OSError("Read error")):
         fp, ok = sync_configuration.compute_global_config_fingerprint(fake_unreadable)
         assert fp == "unreadable" and not ok
         eff_err = sync_configuration.load_effective_forward_configuration(fake_unreadable, [])
@@ -1424,20 +1438,21 @@ def test_coverage_gap_closers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
         updated_at="now",
     )
     store = connection_profiles.ConnectionProfileStore(valid_store_file)
-    orig_open = os.open
-
-    def mock_fsync_open(path, flags, *args):
-        if str(path) == str(valid_store_file.parent):
-            return 999
-        return orig_open(path, flags, *args)
-
-    with (
-        patch("mutaui.services.connection_profiles.os.name", "posix"),
-        patch("mutaui.services.connection_profiles.os.open", side_effect=mock_fsync_open),
-        patch("mutaui.services.connection_profiles.os.fsync"),
-        patch("mutaui.services.connection_profiles.os.close"),
-    ):
+    save_os = SimpleNamespace(
+        name="posix",
+        O_RDONLY=os.O_RDONLY,
+        open=MagicMock(return_value=999),
+        fsync=MagicMock(),
+        close=MagicMock(),
+        fdopen=os.fdopen,
+        replace=os.replace,
+    )
+    with patch("mutaui.services.connection_profiles.os", save_os):
         store._save([prof])
+    save_os.open.assert_called_once_with(valid_store_file.parent, os.O_RDONLY)
+    save_os.fsync.assert_any_call(999)
+    save_os.close.assert_called_once_with(999)
+    assert connection_profiles.load_profile_store(valid_store_file).profiles == (prof,)
 
     from mutaui.ui.controllers.settings_bundle_controller import SettingsBundleMixin
 

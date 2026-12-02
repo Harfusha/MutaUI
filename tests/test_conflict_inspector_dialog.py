@@ -1,9 +1,11 @@
 from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from threading import Event, get_ident
+from weakref import ref
 
 import pytest
-from PySide6.QtCore import QProcess
+from PySide6.QtCore import QCoreApplication, QEvent, QProcess
 from PySide6.QtGui import QCloseEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
@@ -57,6 +59,13 @@ def _dialog(tmp_path: Path, **kwargs):
     return ConflictInspectorDialog((_snapshot(tmp_path, **kwargs),))
 
 
+def _finish_recovery_scan(dialog):
+    assert dialog._inspection_pool.waitForDone(5000), "Recovery scan did not finish"
+    _app().processEvents()
+    assert dialog._recovery_task is None, "Finished recovery scan did not deliver its result"
+    assert dialog._recovery_connection is None
+
+
 def test_interrupted_recovery_is_visible_with_paths(tmp_path, monkeypatch):
     _app()
     journal = tmp_path / "journal"
@@ -71,7 +80,9 @@ def test_interrupted_recovery_is_visible_with_paths(tmp_path, monkeypatch):
         "proposal_inode": "0",
     }
     monkeypatch.setattr(
-        dialog_module, "list_recovery_records", lambda _path: {"entry.json": record}
+        dialog_module,
+        "inspect_recovery_journal",
+        lambda _path: dialog_module.RecoveryJournalInspection({"entry.json": record}, (), ()),
     )
     messages = []
     monkeypatch.setattr(
@@ -80,11 +91,7 @@ def test_interrupted_recovery_is_visible_with_paths(tmp_path, monkeypatch):
         lambda instance: messages.append(instance.findChild(QPlainTextEdit).toPlainText()),
     )
     dialog = ConflictInspectorDialog((_snapshot(tmp_path),), recovery_path=journal)
-    for _ in range(100):
-        if dialog._recovery_task is None:
-            break
-        QTest.qWait(10)
-    assert dialog._recovery_task is None
+    _finish_recovery_scan(dialog)
     assert not dialog.recovery_button.isHidden()
     dialog.recovery_button.click()
     assert "sync-id" in messages[0]
@@ -102,13 +109,9 @@ def test_unreadable_recovery_journal_shows_warning(tmp_path, monkeypatch):
     def fail(_path):
         raise OSError("read failed")
 
-    monkeypatch.setattr(dialog_module, "list_recovery_records", fail)
+    monkeypatch.setattr(dialog_module, "inspect_recovery_journal", fail)
     dialog = ConflictInspectorDialog((_snapshot(tmp_path),), recovery_path=journal)
-    for _ in range(100):
-        if dialog._recovery_task is None:
-            break
-        QTest.qWait(10)
-    assert dialog._recovery_task is None
+    _finish_recovery_scan(dialog)
     assert not dialog.recovery_status.isHidden()
     assert str(journal) in dialog.recovery_status.text()
     assert dialog.recovery_button.isHidden()
@@ -128,9 +131,9 @@ def test_closing_waits_for_recovery_scan(tmp_path, monkeypatch):
         worker_threads.append(threading.get_ident())
         started.set()
         assert release.wait(5)
-        return {}
+        return dialog_module.RecoveryJournalInspection({}, (), ())
 
-    monkeypatch.setattr(dialog_module, "list_recovery_records", scan)
+    monkeypatch.setattr(dialog_module, "inspect_recovery_journal", scan)
     dialog = ConflictInspectorDialog((_snapshot(tmp_path),), recovery_path=journal)
     dialog.show()
     try:
@@ -138,13 +141,64 @@ def test_closing_waits_for_recovery_scan(tmp_path, monkeypatch):
         assert not dialog.close()
     finally:
         release.set()
-    for _ in range(100):
-        if dialog._recovery_task is None:
-            break
-        QTest.qWait(10)
-    assert dialog._recovery_task is None
+    _finish_recovery_scan(dialog)
     assert worker_threads and worker_threads[0] != main_thread
     assert not dialog.isVisible()
+
+
+@pytest.mark.parametrize("outcome", ["success", "error"])
+def test_recovery_task_survives_until_gui_delivery_then_releases_signals(
+    tmp_path, monkeypatch, outcome
+):
+    app = _app()
+    journal = tmp_path / "journal"
+    journal.mkdir()
+    started, release = Event(), Event()
+    worker_threads, callback_threads = [], []
+    gui_thread = get_ident()
+    completed = ConflictInspectorDialog._recovery_completed
+
+    def scan(_path):
+        worker_threads.append(get_ident())
+        started.set()
+        assert release.wait(3)
+        if outcome == "error":
+            raise OSError("controlled recovery scan error")
+        return dialog_module.RecoveryJournalInspection({}, (), ())
+
+    def receive(dialog, records, error):
+        callback_threads.append(get_ident())
+        completed(dialog, records, error)
+
+    monkeypatch.setattr(dialog_module, "inspect_recovery_journal", scan)
+    monkeypatch.setattr(ConflictInspectorDialog, "_recovery_completed", receive)
+    dialog = ConflictInspectorDialog((), recovery_path=journal)
+    task_reference = ref(dialog._recovery_task)
+    signals_reference = ref(dialog._recovery_task.signals)
+    try:
+        assert started.wait(2)
+        release.set()
+        # Finish the real worker before pumping the GUI. Only the dialog holds
+        # the task alive while its queued result is waiting for delivery.
+        assert dialog._inspection_pool.waitForDone(5000)
+        assert task_reference() is not None
+        assert callback_threads == []
+        app.processEvents()
+        assert dialog._recovery_task is None
+        assert dialog._recovery_connection is None
+        assert worker_threads and worker_threads[0] != gui_thread
+        assert callback_threads == [gui_thread]
+        assert dialog.recovery_status.isHidden() == (outcome == "success")
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        assert task_reference() is None
+        assert signals_reference() is None
+    finally:
+        release.set()
+        assert dialog._inspection_pool.waitForDone(5000)
+        app.processEvents()
+        dialog.close()
+        dialog.deleteLater()
+        QCoreApplication.sendPostedEvents(dialog, QEvent.Type.DeferredDelete)
 
 
 def test_empty_conflict_dialog_and_recommendation_status_paths(tmp_path):
@@ -453,6 +507,71 @@ def test_pending_close_finishes_after_inspection_and_cleans_artifact(tmp_path, a
     artifact.close()
 
 
+@pytest.mark.parametrize("result_kind", ["cancelled", "late_artifact"])
+def test_dialog_close_cancels_running_remote_worker_and_discards_late_result(
+    tmp_path, monkeypatch, result_kind
+):
+    import threading
+
+    from mutaui.services.remote_inspector import RemoteInspectionCancelled
+
+    _app()
+    entered = threading.Event()
+    passed_events = []
+    warnings = []
+    temporary = TemporaryDirectory()
+    artifact_path = Path(temporary.name) / "copy"
+    artifact_path.write_text("late remote copy", encoding="utf-8")
+    artifact = RemoteInspectionArtifact(
+        artifact_path, "/srv/src/main.py", 16, "hash", True, None, "key", temporary
+    )
+
+    class ControlledInspector:
+        def inspect(self, _request, *, consent, cancel_event):
+            assert consent
+            passed_events.append(cancel_event)
+            entered.set()
+            assert cancel_event.wait(2)
+            if result_kind == "cancelled":
+                raise RemoteInspectionCancelled("cancelled")
+            return artifact
+
+    monkeypatch.setattr(dialog_module, "ParamikoRemoteInspector", ControlledInspector)
+    monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *_args: (str(tmp_path / "key"), ""))
+    monkeypatch.setattr(QMessageBox, "question", lambda *_args: QMessageBox.StandardButton.Yes)
+    monkeypatch.setattr(QMessageBox, "warning", lambda *_args: warnings.append("warning"))
+    ssh = Endpoint("ssh", "alice@example:/srv", host="example", user="alice", path="/srv")
+    dialog = ConflictInspectorDialog(
+        (_snapshot(tmp_path, beta=ssh),), audit_path=tmp_path / "audit.jsonl"
+    )
+    dialog.show()
+    try:
+        dialog._inspect_selected_remote("beta")
+        task = dialog._inspection_task
+        assert task is not None
+        assert entered.wait(1)
+        assert dialog.close() is False
+        assert task.cancel_event.is_set()
+        for _ in range(100):
+            if dialog._inspection_task is None:
+                break
+            QTest.qWait(10)
+        assert dialog._inspection_task is None
+        assert passed_events == [task.cancel_event]
+        assert task.signals is None and task.request is None
+        assert not warnings
+        assert not dialog.isVisible()
+        assert dialog._remote_artifact is None
+        if result_kind == "late_artifact":
+            assert not artifact_path.exists()
+    finally:
+        if dialog._inspection_task is not None:
+            dialog._inspection_task.cancel_event.set()
+        assert dialog._inspection_pool.waitForDone(2000)
+        artifact.close()
+        dialog.close()
+
+
 def test_compare_remote_copy_rejects_missing_local_and_reports_copy_errors(
     tmp_path, monkeypatch, request
 ):
@@ -527,10 +646,15 @@ def test_external_diff_process_start_is_reported_and_owned(tmp_path, monkeypatch
     )
 
     class Signal:
-        def connect(self, _callback):
-            pass
+        def connect(self, callback):
+            self.callback = callback
+
+        def emit(self, *args):
+            self.callback(*args)
 
     class Process:
+        ProcessState = QProcess.ProcessState
+
         def __init__(self, _parent):
             self.finished = Signal()
             self.errorOccurred = Signal()
@@ -546,9 +670,14 @@ def test_external_diff_process_start_is_reported_and_owned(tmp_path, monkeypatch
 
         def start(self):
             self.started = True
+            if not started:
+                self.errorOccurred.emit(QProcess.ProcessError.FailedToStart)
+
+        def state(self):
+            return QProcess.ProcessState.Running if started else QProcess.ProcessState.NotRunning
 
         def waitForStarted(self, _timeout):
-            return started
+            pytest.fail("External diff startup must not block the GUI thread")
 
     monkeypatch.setattr(dialog_module, "QProcess", Process)
     warnings = []
@@ -564,7 +693,7 @@ def test_external_diff_process_start_is_reported_and_owned(tmp_path, monkeypatch
         dialog._diff_process = None
     else:
         assert dialog._diff_process is None
-        assert warnings == ["The selected diff tool did not start."]
+        assert warnings == ["The selected diff tool failed to start."]
     dialog._remote_artifact.close()
 
 
@@ -662,10 +791,15 @@ def test_close_event_defers_while_inspection_or_diff_is_active(tmp_path):
             self.ignored = True
 
     event = Event()
-    dialog._inspection_task = object()
+    from threading import Event as Cancellation
+    from types import SimpleNamespace
+
+    cancel_event = Cancellation()
+    dialog._inspection_task = SimpleNamespace(cancel_event=cancel_event)
     dialog.closeEvent(event)
     assert event.ignored
     assert dialog._close_pending
+    assert cancel_event.is_set()
 
     class Process:
         def state(self):

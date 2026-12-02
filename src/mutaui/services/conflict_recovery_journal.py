@@ -9,7 +9,9 @@ import stat
 import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass
 from pathlib import Path, PureWindowsPath
+from typing import cast
 from uuid import uuid4
 
 
@@ -18,6 +20,7 @@ class RecoveryJournalError(RuntimeError):
 
 
 _RECORD_NAME = re.compile(r"[0-9a-f]{32}\.json\Z")
+_PENDING_NAME = re.compile(r"[0-9a-f]{32}\.pending\Z")
 _MAX_RECORD_BYTES = 65536
 _REQUIRED_FIELDS = {
     "session",
@@ -37,6 +40,23 @@ _REQUIRED_FIELDS = {
     "original_sha256",
     "native_digest",
 }
+
+
+@dataclass(frozen=True)
+class RecoveryJournalIssue:
+    """An entry that is visible for review but cannot authorize a recovery."""
+
+    name: str
+    message: str
+
+
+@dataclass(frozen=True)
+class RecoveryJournalInspection:
+    """Read-only inventory; valid records survive corruption of another entry."""
+
+    records: dict[str, dict[str, str]]
+    issues: tuple[RecoveryJournalIssue, ...] = ()
+    pending: tuple[str, ...] = ()
 
 
 def _valid_record(record: object) -> bool:
@@ -79,7 +99,9 @@ def _valid_record(record: object) -> bool:
 
 
 @contextmanager
-def _journal_directory(root: Path, *, create: bool) -> Iterator[int]:
+def _journal_directory(
+    root: Path, *, create: bool
+) -> Iterator[int]:  # mutaui-native-body: linux.conflict_recovery_journal.journal_directory
     from mutaui.services.conflict_resolver import _open_posix_directory_chain
 
     if sys.platform != "linux" or not root.is_absolute() or not root.name:
@@ -100,6 +122,9 @@ def _journal_directory(root: Path, *, create: bool) -> Iterator[int]:
         if info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) & 0o077:
             raise RecoveryJournalError("Journal directory is not private and owned by this user.")
         yield journal
+        after = os.fstat(journal)
+        if (info.st_uid, info.st_gid, info.st_mode) != (after.st_uid, after.st_gid, after.st_mode):
+            raise RecoveryJournalError("Journal directory security changed during access.")
         current, identities = _open_posix_directory_chain(root)
         try:
             if identities != (*parent_identities, (info.st_dev, info.st_ino)):
@@ -116,39 +141,93 @@ def _journal_directory(root: Path, *, create: bool) -> Iterator[int]:
             os.close(descriptor)
 
 
-def _read_records(directory: int) -> dict[str, dict[str, str]]:
+def _read_posix_entry(directory: int, name: str, *, pending: bool) -> dict[str, str] | None:
+    if sys.platform != "linux":
+        raise RecoveryJournalError("Recovery journal is unsupported on this platform.")
+    descriptor = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+    try:
+        before = os.fstat(descriptor)
+        if (
+            not stat.S_ISREG(before.st_mode)
+            or before.st_uid != os.geteuid()
+            or stat.S_IMODE(before.st_mode) & 0o077
+            or before.st_nlink != 1
+            or before.st_size > _MAX_RECORD_BYTES
+        ):
+            raise RecoveryJournalError("Unsafe recovery journal entry.")
+        with os.fdopen(descriptor, "rb", closefd=False) as stream:
+            payload = stream.read(_MAX_RECORD_BYTES + 1)
+
+        def identity(info: os.stat_result) -> tuple[int, ...]:
+            return (
+                info.st_dev,
+                info.st_ino,
+                info.st_uid,
+                info.st_mode,
+                info.st_nlink,
+                info.st_size,
+                info.st_mtime_ns,
+                info.st_ctime_ns,
+            )
+
+        if (
+            identity(before) != identity(os.fstat(descriptor))
+            or identity(before) != identity(os.stat(name, dir_fd=directory, follow_symlinks=False))
+            or len(payload) > _MAX_RECORD_BYTES
+        ):
+            raise RecoveryJournalError("Recovery journal entry changed during reading.")
+        # A pending record has never authorized a namespace change. Its payload
+        # may be incomplete after a crash, but it must still be a private file.
+        if pending:
+            return None
+        try:
+            record = json.loads(payload)
+        except (UnicodeDecodeError, json.JSONDecodeError, RecursionError) as exc:
+            raise RecoveryJournalError("Incomplete recovery journal entry.") from exc
+        if not _valid_record(record):
+            raise RecoveryJournalError("Invalid recovery journal entry.")
+        return cast(dict[str, str], record)
+    finally:
+        os.close(descriptor)
+
+
+def _inspect_posix_records(directory: int) -> RecoveryJournalInspection:
     if sys.platform != "linux":
         raise RecoveryJournalError("Recovery journal is unsupported on this platform.")
     records: dict[str, dict[str, str]] = {}
+    issues: list[RecoveryJournalIssue] = []
+    pending: list[str] = []
     for name in sorted(os.listdir(directory)):
-        if not _RECORD_NAME.fullmatch(name):
-            raise RecoveryJournalError("Unexpected recovery journal entry.")
-        descriptor = os.open(
-            name,
-            os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
-            dir_fd=directory,
-        )
         try:
-            info = os.fstat(descriptor)
-            if (
-                not stat.S_ISREG(info.st_mode)
-                or info.st_uid != os.geteuid()
-                or stat.S_IMODE(info.st_mode) & 0o077
-                or info.st_size > _MAX_RECORD_BYTES
-            ):
-                raise RecoveryJournalError("Unsafe recovery journal entry.")
-            with os.fdopen(descriptor, "rb", closefd=False) as stream:
-                payload = stream.read(_MAX_RECORD_BYTES + 1)
-            try:
-                record = json.loads(payload)
-            except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-                raise RecoveryJournalError("Incomplete recovery journal entry.") from exc
-            if len(payload) > _MAX_RECORD_BYTES or not _valid_record(record):
-                raise RecoveryJournalError("Invalid recovery journal entry.")
-            records[name] = record
-        finally:
-            os.close(descriptor)
-    return records
+            is_pending = _PENDING_NAME.fullmatch(name) is not None
+            if not is_pending and not _RECORD_NAME.fullmatch(name):
+                raise RecoveryJournalError("Unexpected recovery journal entry.")
+            record = _read_posix_entry(directory, name, pending=is_pending)
+            if record is None:
+                pending.append(name)
+            else:
+                records[name] = record
+        except (OSError, RecoveryJournalError) as exc:
+            issues.append(RecoveryJournalIssue(name, str(exc)))
+    return RecoveryJournalInspection(records, tuple(issues), tuple(pending))
+
+
+def _read_records(directory: int) -> dict[str, dict[str, str]]:
+    inspection = _inspect_posix_records(directory)
+    if inspection.issues:
+        issue = inspection.issues[0]
+        raise RecoveryJournalError(f"{issue.name}: {issue.message}")
+    return inspection.records
+
+
+def inspect_recovery_journal(root: Path) -> RecoveryJournalInspection:
+    """Inspect independently readable records without granting write authority."""
+    if sys.platform == "win32":
+        from mutaui.services.conflict_recovery_windows import inspect_windows_recovery_journal
+
+        return inspect_windows_recovery_journal(root)
+    with _journal_directory(root, create=False) as directory:
+        return _inspect_posix_records(directory)
 
 
 def list_recovery_records(root: Path) -> dict[str, dict[str, str]]:
@@ -175,8 +254,9 @@ def create_recovery_record(root: Path, record: dict[str, str]) -> str:
     with _journal_directory(root, create=True) as directory:
         _read_records(directory)
         name = f"{uuid4().hex}.json"
+        pending = name.removesuffix(".json") + ".pending"
         descriptor = os.open(
-            name,
+            pending,
             os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
             0o600,
             dir_fd=directory,
@@ -186,10 +266,17 @@ def create_recovery_record(root: Path, record: dict[str, str]) -> str:
                 stream.write(payload)
                 stream.flush()
                 os.fsync(stream.fileno())
+            _publish_posix_record(directory, pending, name)
             os.fsync(directory)
         finally:
             os.close(descriptor)
     return name
+
+
+def _publish_posix_record(directory: int, pending: str, name: str) -> None:
+    from mutaui.services.conflict_resolver import _posix_rename_no_replace
+
+    _posix_rename_no_replace(directory, pending, directory, name)
 
 
 def journaled_posix_quarantine_install(
@@ -312,6 +399,8 @@ def restore_journaled_original(root: Path, name: str) -> None:
         if name not in records:
             raise RecoveryJournalError("Recovery record is unavailable.")
         record = records[name]
+        if record["proposal_device"] == "0" or record["proposal_inode"] == "0":
+            raise RecoveryJournalError("A preparation record cannot restore files.")
         target, quarantine = Path(record["target"]), Path(record["quarantine"])
         try:
             target_chain, _ = _open_posix_directory_chain(target.parent)

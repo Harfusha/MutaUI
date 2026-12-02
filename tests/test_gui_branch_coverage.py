@@ -19,8 +19,13 @@ from PySide6.QtWidgets import QMessageBox as _app_QMessageBox
 import app as app_module
 import mutaui.ui.controllers.onboarding_controller as onboarding_controller_module
 import mutaui.ui.controllers.pages_controller as pages_controller_module
+from mutaui.services.action_planner import ActionPlanner
 from mutaui.ui.portable_import_preview import PortableImportPreviewDialog
 from mutaui.ui.session_dialog import SessionDialog
+from tests import test_mainwindow_flows as window_fixtures
+
+qapp = window_fixtures.qapp
+window = window_fixtures.window
 
 
 class TextRecorder:
@@ -42,7 +47,11 @@ class TextRecorder:
 def test_onboarding_cli_picker_cancel_invalid_and_valid(monkeypatch: pytest.MonkeyPatch) -> None:
     selected = [""]
     status = TextRecorder()
-    dialog = SimpleNamespace(onboarding_cli_status=status, _onboarding_pending_client=None)
+    dialog = SimpleNamespace(
+        onboarding_cli_status=status,
+        _onboarding_pending_client=None,
+        action_planner=ActionPlanner(now=lambda: 1.0),
+    )
     monkeypatch.setattr(
         _app_QFileDialog,
         "getOpenFileName",
@@ -51,7 +60,9 @@ def test_onboarding_cli_picker_cancel_invalid_and_valid(monkeypatch: pytest.Monk
     monkeypatch.setattr(
         onboarding_controller_module,
         "MutagenClient",
-        lambda path: SimpleNamespace(binary="" if path == "invalid" else path),
+        lambda path, *, action_planner: SimpleNamespace(
+            binary="" if path == "invalid" else path, action_planner=action_planner
+        ),
     )
     monkeypatch.setattr(
         onboarding_controller_module,
@@ -70,41 +81,35 @@ def test_onboarding_cli_picker_cancel_invalid_and_valid(monkeypatch: pytest.Monk
     selected[0] = "verified-mutagen"
     app_module.MainWindow.choose_onboarding_cli(dialog)
     assert dialog._onboarding_pending_client.binary == "verified-mutagen"
+    assert dialog._onboarding_pending_client.action_planner is dialog.action_planner
     assert "Selected CLI:" in status.value
 
 
 def test_onboarding_cli_and_local_smoke_refuse_missing_binary(
+    window,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    status = TextRecorder()
-    test_status = TextRecorder()
+    window.open_onboarding()
+    window.client = SimpleNamespace(binary="")
     queued: list[object] = []
-    dialog = SimpleNamespace(
-        _onboarding_pending_client=None,
-        client=SimpleNamespace(binary=""),
-        onboarding_cli_status=status,
-        onboarding_test_status=test_status,
-        submit=lambda func, callback, **kwargs: queued.append((func, callback, kwargs)),
-        show_onboarding_cli_result=lambda _result: None,
-    )
     monkeypatch.setattr(
-        onboarding_controller_module,
-        "set_localized_text",
-        lambda target, text: target.setText(text),
+        window,
+        "submit",
+        lambda func, callback, **kwargs: queued.append((func, callback, kwargs)),
     )
 
-    app_module.MainWindow.check_onboarding_cli(dialog)
-    app_module.MainWindow.run_onboarding_local_test(dialog)
+    window.check_onboarding_cli()
+    window.run_onboarding_local_test()
     assert not queued
-    assert "not found" in status.value
-    assert "Select or install" in test_status.value
+    assert "not found" in window.onboarding_cli_status.text()
+    assert "Select or install" in window.onboarding_test_status.text()
 
-    dialog.client = SimpleNamespace(binary="verified-mutagen")
-    app_module.MainWindow.check_onboarding_cli(dialog)
-    app_module.MainWindow.run_onboarding_local_test(dialog)
+    window.client = SimpleNamespace(binary="verified-mutagen")
+    window.check_onboarding_cli()
+    window.run_onboarding_local_test()
     assert len(queued) == 2
-    assert "Checking CLI" in status.value
-    assert "disposable" in test_status.value
+    assert "Checking CLI" in window.onboarding_cli_status.text()
+    assert "disposable" in window.onboarding_test_status.text()
 
 
 def test_onboarding_cli_result_distinguishes_partial_help_failure() -> None:
@@ -137,6 +142,7 @@ def test_onboarding_completion_updates_and_rolls_back_settings(
     edit = TextRecorder()
     messages = TextRecorder()
     dialog = SimpleNamespace(
+        action_planner=ActionPlanner(now=lambda: 1.0),
         conf={"check_updates_on_startup": False},
         _onboarding_pending_client=SimpleNamespace(binary="selected-mutagen"),
         binary_edit=edit,
@@ -152,6 +158,7 @@ def test_onboarding_completion_updates_and_rolls_back_settings(
 
     # No binary edit widget, no optional update checkbox: both are safe.
     other = SimpleNamespace(
+        action_planner=ActionPlanner(now=lambda: 1.0),
         conf={"check_updates_on_startup": False},
         _onboarding_pending_client=SimpleNamespace(binary="headless-mutagen"),
         statusBar=lambda: messages,

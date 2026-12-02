@@ -33,6 +33,16 @@ def get_active_language() -> str:
 def settings_warning_message(warnings: tuple[str, ...]) -> str | None:
     if not warnings:
         return None
+    if any("Settings recovery failed" in warning for warning in warnings):
+        return translate_text(
+            "Settings recovery could not finish. Inspect the current file and retained backups before saving.",
+            get_active_language(),
+        )
+    if any("Settings changed during recovery" in warning for warning in warnings):
+        return translate_text(
+            "Settings changed during recovery. Safe defaults are active; reload the current settings before saving.",
+            get_active_language(),
+        )
     recovered = any(
         "restored from the last valid settings backup" in warning.casefold() for warning in warnings
     )

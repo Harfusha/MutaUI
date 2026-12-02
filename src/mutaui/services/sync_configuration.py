@@ -10,7 +10,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from mutaui.adapters.yaml_config import parse_yaml_bytes
+from mutaui.adapters.private_files import read_private_bytes
+from mutaui.adapters.yaml_config import YAML_MAX_BYTES, parse_yaml_bytes
 
 
 @dataclass(frozen=True, slots=True)
@@ -171,14 +172,12 @@ def load_effective_sync_configuration(
 ) -> EffectiveSessionConfiguration:
     path = Path(global_config_path).expanduser()
     try:
-        source = path.read_bytes()
-    except FileNotFoundError:
-        source = None
+        source = read_private_bytes(path, limit=YAML_MAX_BYTES)
     except OSError as exc:
         return EffectiveSessionConfiguration(
             False,
             source_path=str(path),
-            error=f"Could not read global Mutagen configuration: {exc.strerror or type(exc).__name__}.",
+            error=f"Could not read global Mutagen configuration: {exc.strerror or str(exc) or type(exc).__name__}.",
         )
     return build_effective_sync_configuration(source, command_arguments, source_path=str(path))
 
@@ -259,14 +258,18 @@ def build_effective_forward_configuration(
 def compute_global_config_fingerprint(
     global_config_path: str | Path | None = None,
 ) -> tuple[str, bool]:
-    """Compute sha256 fingerprint and existence of global Mutagen YAML configuration."""
+    """Return a bounded configuration fingerprint, or distinct missing/unreadable markers.
+
+    Only an absent initial open is missing. A refused file or a change during
+    reading is unreadable; creation must never use that marker as authorization.
+    """
     path = Path(global_config_path or (Path.home() / ".mutagen.yml")).expanduser()
     try:
-        data = path.read_bytes()
+        data = read_private_bytes(path, limit=YAML_MAX_BYTES)
+        if data is None:
+            return "none", False
         digest = hashlib.sha256(data).hexdigest()[:16]
         return digest, True
-    except FileNotFoundError:
-        return "none", False
     except OSError:
         return "unreadable", False
 
@@ -277,14 +280,12 @@ def load_effective_forward_configuration(
 ) -> EffectiveSessionConfiguration:
     path = Path(global_config_path).expanduser()
     try:
-        source = path.read_bytes()
-    except FileNotFoundError:
-        source = None
+        source = read_private_bytes(path, limit=YAML_MAX_BYTES)
     except OSError as exc:
         return EffectiveSessionConfiguration(
             False,
             source_path=str(path),
-            error=f"Could not read global Mutagen configuration: {exc.strerror or type(exc).__name__}.",
+            error=f"Could not read global Mutagen configuration: {exc.strerror or str(exc) or type(exc).__name__}.",
         )
     return build_effective_forward_configuration(source, command_arguments, source_path=str(path))
 

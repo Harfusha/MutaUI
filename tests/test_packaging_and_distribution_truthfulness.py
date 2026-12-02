@@ -233,7 +233,7 @@ def test_packaging_scripts_and_workflows_consistency() -> None:
     )
 
     ci_yml = Path(".github/workflows/ci.yml").read_text(encoding="utf-8")
-    assert "os: [windows-latest, ubuntu-24.04]" in ci_yml
+    assert "os: [windows-latest, ubuntu-24.04, macos-15, macos-15-intel]" in ci_yml
     # Must not contain hardcoded previous version in SBOM or artifact names
     assert "dist/MutagenControl-9.1.0" not in ci_yml
     assert "dist-platform/MutagenControl" in ci_yml  # Scans unpacked payload for Linux SBOM

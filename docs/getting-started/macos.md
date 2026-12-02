@@ -9,7 +9,7 @@
 5. Run `mutagen version` in Terminal, then launch MutaUI. Onboarding checks the local CLI without connecting to endpoints.
 6. Follow [First sync](first-sync.md) with disposable local folders.
 
-Release automation runs both `macos-15` and `macos-15-intel`; regular PR checks currently run only Windows and Linux. The v9.6.0 macOS builds and DMGs have hosted release evidence in [acceptance traceability](../acceptance-traceability.md). Manual Finder/Gatekeeper and desktop acceptance remain separate checks. Finder/Services folder integration is not implemented.
+Release automation and regular PR checks run both `macos-15` and `macos-15-intel` alongside Windows and Linux. The v9.6.0 macOS builds and DMGs have hosted release evidence in [acceptance traceability](../acceptance-traceability.md). Manual Finder/Gatekeeper and desktop acceptance remain separate checks. Finder/Services folder integration is not implemented.
 
 For source development, use native macOS, Python 3.12 and the [locked development environment](../developer/build-and-release.md). See the [capability matrix](../capability-matrix.md) and [Troubleshooting](../troubleshooting.md).
 

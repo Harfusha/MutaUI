@@ -31,7 +31,7 @@ Run `uv run --locked python scripts/ci/run_static_checks.py` and follow the [tes
 
 | Workflow | Trigger and targets | Outputs and checks |
 | --- | --- | --- |
-| `.github/workflows/ci.yml` | PRs and pushes to `master`; Windows and Ubuntu 24.04 | Static/tests, evidence reports, synthetic performance, packaged smoke checks, Windows installer lifecycle, Linux packages and loopback OpenSSH acceptance |
+| `.github/workflows/ci.yml` | PRs and pushes to `master`; Windows, Ubuntu 24.04, macOS ARM64 and Intel | Static/tests, evidence reports, synthetic performance, packaged smoke checks, Windows installer lifecycle, macOS DMGs, Linux packages and loopback OpenSSH acceptance |
 | `.github/workflows/release.yml` | `v*` tag pushes, or manual dispatch selecting an existing version tag; Windows, Ubuntu 24.04, `macos-15`, `macos-15-intel` | Checks the resolved tag commit, builds Windows installer/portable ZIP/EXE, Linux AppImage/deb and macOS DMGs, then publishes packages, SBOMs and SHA-256 checksums |
 | `.github/workflows/windows-build.yml` | Manual dispatch; Windows | Both EXE layouts, installer, packaged/crash-recovery checks and workflow artifacts; tag-scoped attestations and optional signing when signing credentials are available |
 
@@ -41,6 +41,8 @@ Build on each target OS; the workflows do not cross-compile. Linux packages are 
 
 The Windows CI installer check uses a disposable profile. It verifies retained settings, history, and profile data through installation, upgrade, rollback, and uninstall. Upgrade and rollback depend on an earlier stable installer being available.
 
+Installed Windows executable identity is checked from the actual PE version resource: both `FileVersion` and `ProductVersion` strings and all four numeric components of each must match the selected release. The CI Windows build embeds `assets/version_info.txt`, as the release builds already do. The current candidate also runs `--version`, `--help`, and an invalid-option probe with captured stdout/stderr pipes, bounded timeouts, and checked exit codes. Version output must be exactly one expected version line with a single LF or CRLF terminator; extra whitespace or lines are rejected. Historical baseline and rollback executables use PE identity checks because their windowed builds may not expose CLI output; their real process self-tests and profile-preservation checks still run. The verifier reads metadata using [Windows FileVersionInfo](https://learn.microsoft.com/en-us/dotnet/api/system.diagnostics.fileversioninfo), without launching or modifying the executable to obtain its version.
+
 See [installation](../installation.md) and the [capability matrix](../capability-matrix.md). Creating a release tag or publishing is a separate release action, not part of a normal documentation or code PR.
 
 ## Česky
@@ -49,6 +51,8 @@ Použijte Python 3.12 a uv 0.13.8. Příkazy výše vytvoří prostředí z `uv.
 
 Windows skripty vytvářejí přenosnou složku, samostatné EXE nebo diagnostickou složku s konzolí podle tabulky. Před sestavením kontrolují zdroje a testy, po sestavení spouštějí self-test balíčku. Starý soubor v `dist*` nedokládá úspěch nového buildu. `build_debug.cmd` potřebuje již vytvořené `.venv`.
 
-Běžné PR workflow běží na Windows a Ubuntu 24.04. Release workflow přidává macOS Apple Silicon a Intel, ověří konkrétní commit tagu i shodu verzí a publikuje Windows instalátor/ZIP/EXE, Linux AppImage/deb, macOS DMG, SBOM pro všechny tři rodiny OS a SHA-256 kontrolní součty. Release balíčky nepodepisuje ani nenotarizuje a nevytváří k nim attestations. Samostatný ruční Windows workflow má podmíněné kroky pro podpis a attestations; ty se nevztahují na balíčky jiného workflow.
+Běžné PR workflow i release workflow běží na Windows, Ubuntu 24.04 a macOS Apple Silicon i Intel. Release navíc ověří konkrétní commit tagu i shodu verzí a publikuje Windows instalátor/ZIP/EXE, Linux AppImage/deb, macOS DMG, SBOM pro všechny tři rodiny OS a SHA-256 kontrolní součty. Release balíčky nepodepisuje ani nenotarizuje a nevytváří k nim attestations. Samostatný ruční Windows workflow má podmíněné kroky pro podpis a attestations; ty se nevztahují na balíčky jiného workflow.
+
+Identita nainstalovaného Windows EXE se ověřuje ze skutečných PE metadat: řetězce `FileVersion` a `ProductVersion` i všechny čtyři číselné části obou verzí musí odpovídat vybranému vydání. Windows build v CI vkládá `assets/version_info.txt`, stejně jako release buildy. Nový kandidát navíc spouští `--version`, `--help` a chybný přepínač se zachycenými stdout/stderr, časovým limitem a kontrolou návratového kódu. Výstup verze musí obsahovat právě očekávanou verzi s jedním zakončením LF nebo CRLF; další mezery či řádky se odmítnou. Starší výchozí verze a rollback používají pro identitu PE metadata, protože jejich windowed buildy nemusí poskytovat výstup CLI. Jejich skutečné procesní self-testy a kontroly zachování profilu zůstávají součástí ověření; starší binární soubory se kvůli získání verze neupravují.
 
 Každá platforma se sestavuje na vlastním OS. Linux balíčky mají minimum glibc 2.39. Vydání v9.6.0 dokončilo matici všech čtyř platforem; [přehled akceptace](../acceptance-traceability.md) odkazuje na konkrétní commit a běh. Tento výsledek nenahrazuje ruční testování všech desktopových prostředí. Viz [instalace](../installation.md) a [matice schopností](../capability-matrix.md). Vytvoření release tagu či publikování je samostatný krok, nikoli součást běžného PR.

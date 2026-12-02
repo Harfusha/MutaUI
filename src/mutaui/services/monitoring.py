@@ -6,8 +6,11 @@ All disk access is local. No telemetry is sent to an external service.
 from __future__ import annotations
 
 import csv
+import os
 import sqlite3
+import tempfile
 import time
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -281,20 +284,18 @@ class HistoryStore:
         summary: dict[str, Any] = measurement_summary(rows)
         return summary
 
-    def export_csv(self, path: Path | str, hours: float = 24.0, now: float | None = None) -> None:
-        """Export full-resolution samples for the selected period, not chart averages."""
+    def csv_rows(self, hours: float = 24.0, now: float | None = None) -> list[tuple[Any, ...]]:
+        """Snapshot an in-memory history on the connection's owning thread."""
         now = time.time() if now is None else now
         hours = max(1 / 60, min(float(hours), self.retention_hours))
-        with open(path, "w", newline="", encoding="utf-8-sig") as target:
-            writer = csv.writer(target)
-            writer.writerow(("timestamp_unix",) + METRIC_COLUMNS)
-            for row in self.db.execute(
-                "SELECT ts, "
-                + ", ".join(METRIC_COLUMNS)
-                + " FROM metrics WHERE ts >= ? AND ts <= ? ORDER BY ts",
-                (now - hours * 3600, now),
-            ):
-                writer.writerow(row)
+        return list(_csv_cursor(self.db, hours, now))
+
+    def export_csv(self, path: Path | str, hours: float = 24.0, now: float | None = None) -> None:
+        """Export atomically on this connection's thread; workers use the file API."""
+        _check_export_destination(self.path, path)
+        now = time.time() if now is None else now
+        hours = max(1 / 60, min(float(hours), self.retention_hours))
+        write_metrics_csv(path, _csv_cursor(self.db, hours, now))
 
     def add_event(self, message: str, severity: str = "info", now: float | None = None) -> None:
         now = time.time() if now is None else now
@@ -383,6 +384,68 @@ class HistoryStore:
 
     def close(self) -> None:
         self.db.close()
+
+
+def _csv_cursor(db: sqlite3.Connection, hours: float, now: float) -> sqlite3.Cursor:
+    return db.execute(
+        "SELECT ts, "
+        + ", ".join(METRIC_COLUMNS)
+        + " FROM metrics WHERE ts >= ? AND ts <= ? ORDER BY ts",
+        (now - hours * 3600, now),
+    )
+
+
+def _check_export_destination(source: Path | str, target: Path | str) -> None:
+    if str(source) == ":memory:":
+        return
+    source_path, target_path = Path(source).resolve(), Path(target).resolve()
+    protected = {
+        source_path,
+        Path(f"{source_path}-wal"),
+        Path(f"{source_path}-shm"),
+        Path(f"{source_path}-journal"),
+    }
+    if target_path in protected or (
+        target_path.exists() and source_path.exists() and target_path.samefile(source_path)
+    ):
+        raise ValueError("CSV export cannot overwrite the history database or its journal.")
+
+
+def write_metrics_csv(path: Path | str, rows: Iterable[tuple[Any, ...]]) -> None:
+    """Publish a complete export; read/write failures leave an existing file intact."""
+    target = Path(path)
+    fd, temporary = tempfile.mkstemp(prefix=f".{target.name}.", suffix=".tmp", dir=target.parent)
+    pending = Path(temporary)
+    try:
+        with os.fdopen(fd, "w", newline="", encoding="utf-8-sig") as stream:
+            writer = csv.writer(stream)
+            writer.writerow(("timestamp_unix",) + METRIC_COLUMNS)
+            writer.writerows(rows)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(pending, target)
+    finally:
+        pending.unlink(missing_ok=True)
+
+
+def export_metrics_csv_from_file(
+    source: Path | str,
+    target: Path | str,
+    hours: float = 24.0,
+    retention_hours: int = 48,
+    now: float | None = None,
+) -> None:
+    """Stream a consistent read-only snapshot using a connection owned by this worker."""
+    if str(source) == ":memory:":
+        raise ValueError("Snapshot in-memory history on its originating thread.")
+    _check_export_destination(source, target)
+    now = time.time() if now is None else now
+    hours = max(1 / 60, min(float(hours), retention_hours))
+    connection = sqlite3.connect(Path(source).resolve().as_uri() + "?mode=ro", uri=True, timeout=5)
+    try:
+        write_metrics_csv(target, _csv_cursor(connection, hours, now))
+    finally:
+        connection.close()
 
 
 def statistics_from_file(

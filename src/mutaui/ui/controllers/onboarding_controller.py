@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -13,6 +14,7 @@ from PySide6.QtWidgets import (
     QWizard,
     QWizardPage,
 )
+from shiboken6 import isValid
 
 from mutaui import __version__ as APP_VERSION
 from mutaui.adapters.mutagen_client import MutagenClient
@@ -27,6 +29,7 @@ from mutaui.ui.localization import (
     set_localized_title,
 )
 from mutaui.ui.onboarding import (
+    CLIDiscovery,
     host_architecture,
     inspect_cli,
     run_isolated_local_sync_test,
@@ -47,14 +50,37 @@ class OnboardingMixin:
     onboarding_wizard: QWizard | None = None
     _release_check_result: UpdateCheckResult | None = None
     _onboarding_check_seq: int = 0
+    _onboarding_test_seq: int = 0
+
+    def _onboarding_callback(
+        self: Any, callback: Callable[[Any], None], *, sequence_attribute: str
+    ) -> Callable[[Any], None]:
+        wizard = self.onboarding_wizard
+        client = self._onboarding_pending_client or self.client
+        sequence = getattr(self, sequence_attribute)
+
+        def deliver(value: Any) -> None:
+            if (
+                wizard is not self.onboarding_wizard
+                or wizard is None
+                or not isValid(wizard)
+                or not wizard.isVisible()
+                or client is not (self._onboarding_pending_client or self.client)
+                or sequence != getattr(self, sequence_attribute)
+            ):
+                return
+            callback(value)
+
+        return deliver
 
     def open_onboarding(self: Any) -> None:
         if self.onboarding_wizard is not None:
-            if self.onboarding_wizard.isVisible():
+            if isValid(self.onboarding_wizard) and self.onboarding_wizard.isVisible():
                 self.onboarding_wizard.raise_()
                 self.onboarding_wizard.activateWindow()
                 return
-            self.onboarding_wizard.deleteLater()
+            if isValid(self.onboarding_wizard):
+                self.onboarding_wizard.deleteLater()
             self.onboarding_wizard = None
 
         wizard = QWizard(self)
@@ -72,6 +98,8 @@ class OnboardingMixin:
             wizard.setButtonText(role, translate_text(text, self.ui_language))
         self.onboarding_wizard = wizard
         self._onboarding_pending_client: MutagenClient | None = None
+        self._onboarding_check_seq += 1
+        self._onboarding_test_seq += 1
 
         welcome = QWizardPage()
         set_localized_title(welcome, "Welcome", page_title=True)
@@ -167,15 +195,22 @@ class OnboardingMixin:
             )
             return
         set_localized_text(self.onboarding_test_status, "Starting Mutagen daemon…")
+        self._onboarding_test_seq += 1
         self.submit(
             lambda: client.command(["daemon", "start"]),
-            lambda out: set_localized_text(
-                self.onboarding_test_status, "Mutagen daemon started successfully."
+            self._onboarding_callback(
+                lambda _out: set_localized_text(
+                    self.onboarding_test_status, "Mutagen daemon started successfully."
+                ),
+                sequence_attribute="_onboarding_test_seq",
             ),
-            on_error=lambda err: self.onboarding_test_status.setText(
-                translate_text("Could not start daemon: {message}", active_language()).format(
-                    message=err
-                )
+            on_error=self._onboarding_callback(
+                lambda err: self.onboarding_test_status.setText(
+                    translate_text("Could not start daemon: {message}", active_language()).format(
+                        message=err
+                    )
+                ),
+                sequence_attribute="_onboarding_test_seq",
             ),
         )
 
@@ -191,7 +226,7 @@ class OnboardingMixin:
         )
         if not path:
             return
-        candidate = MutagenClient(path)
+        candidate = MutagenClient(path, action_planner=self.action_planner)
         if not candidate.binary:
             set_localized_text(
                 self.onboarding_cli_status, "That file is not an available Mutagen executable."
@@ -219,7 +254,22 @@ class OnboardingMixin:
         seq = self._onboarding_check_seq
         target_binary = client.binary
         self.submit(
-            lambda: (seq, target_binary, inspect_cli(client)), self.show_onboarding_cli_result
+            lambda: (seq, target_binary, inspect_cli(client)),
+            self._onboarding_callback(
+                self.show_onboarding_cli_result, sequence_attribute="_onboarding_check_seq"
+            ),
+            on_error=self._onboarding_callback(
+                lambda message: self.show_onboarding_cli_result(
+                    (
+                        seq,
+                        target_binary,
+                        CLIDiscovery(
+                            binary=target_binary, version="", capabilities=(), error=message
+                        ),
+                    )
+                ),
+                sequence_attribute="_onboarding_check_seq",
+            ),
         )
 
     def show_onboarding_cli_result(self: Any, result_payload: Any) -> None:
@@ -254,11 +304,19 @@ class OnboardingMixin:
         set_localized_text(
             self.onboarding_test_status, "Running a disposable local-only sync test…"
         )
+        self._onboarding_test_seq += 1
         self.submit(
             lambda: run_isolated_local_sync_test(client),
-            self.onboarding_test_status.setText,
-            on_error=lambda message: self.onboarding_test_status.setText(
-                translate_text("Test failed: {message}", active_language()).format(message=message)
+            self._onboarding_callback(
+                self.onboarding_test_status.setText, sequence_attribute="_onboarding_test_seq"
+            ),
+            on_error=self._onboarding_callback(
+                lambda message: self.onboarding_test_status.setText(
+                    translate_text("Test failed: {message}", active_language()).format(
+                        message=message
+                    )
+                ),
+                sequence_attribute="_onboarding_test_seq",
             ),
         )
 
@@ -284,6 +342,7 @@ class OnboardingMixin:
         self.conf.clear()
         self.conf.update(staged_conf)
         if self._onboarding_pending_client is not None:
+            self._onboarding_pending_client.action_planner = self.action_planner
             self.client = self._onboarding_pending_client
             if hasattr(self, "binary_edit"):
                 self.binary_edit.setText(self.client.binary)
@@ -297,12 +356,17 @@ class OnboardingMixin:
             self.check_for_release_update(startup=True)
 
     def save_release_check_preference(self: Any) -> None:
-        self.conf["check_updates_on_startup"] = self.check_updates_on_startup.isChecked()
+        candidate = {
+            **self.conf,
+            "check_updates_on_startup": self.check_updates_on_startup.isChecked(),
+        }
         try:
-            write_settings(self.conf)
+            write_settings(candidate)
         except OSError as exc:
             self.report_error(str(exc))
             return
+        self.conf.clear()
+        self.conf.update(candidate)
         self.add_log("Release-check preference saved")
 
     def check_for_release_update(self: Any, *, startup: bool = False) -> None:

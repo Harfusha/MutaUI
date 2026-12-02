@@ -16,6 +16,7 @@ from mutaui.adapters.mutagen_snapshot import from_session_dict
 from mutaui.services import conflict_resolver as resolver
 from mutaui.services.conflict_inspector import conflicts_for_snapshot
 from mutaui.services.conflict_recovery_windows import (
+    _create_private_journal_directory,
     _flush_windows_directory,
     _open_windows_record,
     _require_fixed_ntfs,
@@ -35,6 +36,13 @@ class PendingWindowsResolution:
     backup_directory: Path
     quarantine: Path
     journal_name: str
+
+
+def _create_windows_backup_directory(path: Path) -> None:
+    """Require a newly created, exact-user-owned directory before any backup write."""
+    if not _create_private_journal_directory(path):
+        raise resolver.ConflictResolutionError("The conflict backup directory already exists.")
+    _flush_windows_directory(path.parent)
 
 
 def install_paused_windows_plan(
@@ -119,7 +127,7 @@ def install_paused_windows_plan(
             raise PausedConflictError("Conflict files changed after preview.")
         state["checks"] += 1
 
-    def write_file(path: Path, payload: bytes, *, private: bool) -> os.stat_result:
+    def write_file(path: Path, payload: bytes) -> tuple[os.stat_result, bytes]:
         descriptor = _open_windows_record(path, write=True)
         try:
             with os.fdopen(descriptor, "wb", closefd=False) as stream:
@@ -129,10 +137,8 @@ def install_paused_windows_plan(
             result = os.fstat(descriptor)
         finally:
             os.close(descriptor)
-        if private:
-            with _require_private_journal_object(path, is_file=True):
-                pass
-        return result
+        with _require_private_journal_object(path, is_file=True) as security:
+            return result, security
 
     def install(require_paused: Callable[[], None]) -> PendingWindowsResolution:
         state["started"] = True
@@ -162,16 +168,15 @@ def install_paused_windows_plan(
                     != loser
                 ):
                     raise resolver.ConflictResolutionError("The losing file changed after preview.")
-                backup_dir.mkdir(mode=0o700)
-                _flush_windows_directory(plan.backup_parent)
+                _create_windows_backup_directory(backup_dir)
                 with require_private_journal_directory(backup_dir):
                     alpha_bytes, beta_bytes = (
                         (winner_content, captured[0])
                         if plan.winner == "alpha"
                         else (captured[0], winner_content)
                     )
-                    write_file(backup_dir / "alpha.backup", alpha_bytes, private=True)
-                    write_file(backup_dir / "beta.backup", beta_bytes, private=True)
+                    write_file(backup_dir / "alpha.backup", alpha_bytes)
+                    write_file(backup_dir / "beta.backup", beta_bytes)
                     manifest = {
                         "session_identifier": plan.session_identifier,
                         "relative_path": plan.relative_path,
@@ -185,7 +190,6 @@ def install_paused_windows_plan(
                     write_file(
                         backup_dir / "manifest.json",
                         json.dumps(manifest, sort_keys=True).encode("utf-8"),
-                        private=True,
                     )
                     _flush_windows_directory(backup_dir)
                     target_dir, held_dir = loser.path.parent.stat(), backup_dir.stat()
@@ -209,7 +213,7 @@ def install_paused_windows_plan(
                     }
                     create_windows_recovery_record(journal_root, record)
                     require_paused()
-                    proposal_info = write_file(proposal, winner_content, private=True)
+                    proposal_info, proposal_security = write_file(proposal, winner_content)
                     _flush_windows_directory(backup_dir)
                     record["proposal_device"] = str(proposal_info.st_dev)
                     record["proposal_inode"] = str(proposal_info.st_ino)
@@ -220,6 +224,7 @@ def install_paused_windows_plan(
                         record,
                         winner,
                         check_before_install=require_paused,
+                        private_proposal_security=proposal_security,
                     )
                     return PendingWindowsResolution(backup_dir, quarantine, journal_name)
         finally:

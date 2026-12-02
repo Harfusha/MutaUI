@@ -1750,13 +1750,15 @@ def test_backup_fsync_failure_reports_partial_backup_without_touching_sources(
 ):
     alpha, beta, backups, plan = _case(tmp_path)
     real_fsync = conflict_resolver.os.fsync
-    fsync_calls = 0
+    failed_backups = []
 
     def fail_first_backup_fsync(descriptor):
-        nonlocal fsync_calls
-        fsync_calls += 1
-        if fsync_calls == 2:  # Prepared audit is first; alpha backup is second.
-            raise OSError(errno.ENOSPC, "injected disk full")
+        opened = os.fstat(descriptor)
+        for backup in backups.glob("*/alpha.backup"):
+            metadata = backup.stat()
+            if (opened.st_dev, opened.st_ino) == (metadata.st_dev, metadata.st_ino):
+                failed_backups.append(backup.name)
+                raise OSError(errno.ENOSPC, "injected disk full")
         real_fsync(descriptor)
 
     monkeypatch.setattr(conflict_resolver.os, "fsync", fail_first_backup_fsync)
@@ -1770,7 +1772,7 @@ def test_backup_fsync_failure_reports_partial_backup_without_touching_sources(
         flush_and_verify=lambda *_: True,
     )
 
-    assert fsync_calls == 2
+    assert failed_backups == ["alpha.backup"]
     assert not receipt.verified
     assert not receipt.rollback_attempted
     assert not receipt.recovery_uncertain

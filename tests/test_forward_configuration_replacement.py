@@ -100,7 +100,9 @@ def test_shared_and_endpoint_socket_configuration_have_same_effective_snapshot()
 
 
 @pytest.mark.parametrize("reject_replacement", [False, True])
-def test_forward_replacement_checks_expanded_socket_values_on_apply_and_restore(reject_replacement):
+def test_forward_replacement_checks_expanded_socket_values_on_apply_and_restore(
+    reject_replacement, tmp_path
+):
     original_id = "forward-original"
     targets = {"source": "tcp:localhost:8080", "destination": "tcp:localhost:80"}
     endpoints = {side: {"endpoint": url} for side, url in targets.items()}
@@ -139,7 +141,7 @@ def test_forward_replacement_checks_expanded_socket_values_on_apply_and_restore(
             return
         is_replacement = tuple(args) == new_argv
         identifier = "forward-new" if is_replacement else "forward-restored"
-        row = {"identifier": identifier}
+        row = {"identifier": identifier, "paused": "--paused" in args}
         for side, endpoint in endpoints.items():
             flag = f"--socket-permission-mode-{side}="
             mode = next(arg.removeprefix(flag) for arg in args if arg.startswith(flag))
@@ -147,8 +149,10 @@ def test_forward_replacement_checks_expanded_socket_values_on_apply_and_restore(
                 mode = "0644"
             row[side] = {**endpoint, "socket": {"permissionMode": mode}}
         rows[identifier] = row
+        return f"Created session {identifier}"
 
     client = SimpleNamespace(
+        action_planner=planner,
         list_sessions=lambda _kind: list(rows.values()),
         command=command,
         execute_many=lambda _kind, _action, identifiers, **_kwargs: resumed.extend(identifiers),
@@ -169,6 +173,7 @@ def test_forward_replacement_checks_expanded_socket_values_on_apply_and_restore(
         consent=True,
         audit=lambda _event: None,
         kind="forward",
+        journal_root=tmp_path / "replacement-journal",
     )
     assert receipt.verified is not reject_replacement
     assert receipt.restore_attempted is reject_replacement

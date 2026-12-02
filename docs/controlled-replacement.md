@@ -50,13 +50,48 @@ uncertain cleanup prevents blind replay that could produce another active
 session. A restored session has a new ID; restoration does not restore the old
 sync history or undo file changes already propagated by Mutagen.
 
+Before termination, a private `replacement-journal` record saves the reviewed
+restore command, expected configurations, exact IDs, and current phase. Each
+native step updates that record durably. A termination timeout is reconciled
+inside the coordinator; it cannot bypass recovery. A newly created session is
+owned only when its exact ID was returned by the native create command. A new
+session with a matching name or endpoints is insufficient evidence for cleanup.
+
+After an interrupted process, Diagnostics offers **Interrupted replacements**.
+Review the saved IDs and commands and give fresh consent. Recovery checks the
+current native configuration, resumes a verified known replacement when the
+original was running, or recreates the original only when a previous create
+cannot still be outstanding. Lost create responses and an uncertain termination
+that still shows the original stay pending for manual inspection; recovery does
+not guess an ID or issue a duplicate create. A changed recovery record invalidates
+the displayed review. Completed native receipts are retained with a bound of 32;
+unfinished receipts are preserved. Verified creation provenance and an idempotent
+migration of local preferences/favorites are saved before the receipt closes.
+Existing values on the new ID take precedence over migrated values. A failure
+keeps the verified native session and a pending record. Freshly verified metadata
+recovery never recreates or resumes an already completed native operation.
+
 The receipt distinguishes the original, replacement, and restored IDs, verified
 success, restore attempts, and uncertain recovery. The GUI writes phase events
-to `session-replacement-audit.jsonl`. After verified replacement it records new
-provenance and moves local preferences/favorites to the new ID. An audit or
-local-preference write failure is reported separately from native success.
+to `session-replacement-audit.jsonl`. The replacement service records verified
+creation provenance and moves local preferences/favorites to the new ID before
+closing the receipt. The GUI reloads the committed metadata without rewriting
+its previous in-memory settings. An audit or local-preference write failure is
+reported separately from native success.
+
+### Česky: dokončení přerušené náhrady
+
+V **Diagnostice → Přerušená nahrazení relací** zkontrolujte uložená ID a příkazy
+a potvrďte obnovu. Pokud není znám výsledek vytvoření, aplikace nebude hádat nové ID ani
+vytvářet další relaci. Záznam zůstane uložený k ruční kontrole.
+
+Ověřený nativní výsledek se uzavře až po uložení původu relace, místních předvoleb
+a oblíbených položek. Při chybě zápisu ověřená relace zůstane zachována a záznam
+čeká na dokončení. Opakování zápisu metadat nejprve znovu ověří přesné ID, ale
+relaci znovu nevytváří ani nespouští. Novější předvolby nového ID mají přednost.
 
 The implementation is in `mutaui.services.replacement`,
+`mutaui.services.replacement_journal`,
 `mutaui.services.replacement_command`,
 `mutaui.services.forward_configuration`, and the session actions controller.
 See [runtime testing](TESTING.md) and [acceptance evidence](acceptance-traceability.md)

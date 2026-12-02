@@ -2,18 +2,31 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import os
+import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 
 from mutaui.adapters.cli_executor import CommandExecutor, CommandResult
-from mutaui.adapters.mutagen_client import parse_sessions_checked
-from mutaui.services.action_planner import ActionPlan, ActionPlanner, ActionRequest
+from mutaui.adapters.mutagen_client import _endpoint_matches, parse_sessions_checked
+from mutaui.services.action_planner import (
+    ActionExecution,
+    ActionPlan,
+    ActionPlanner,
+    ActionPlanningError,
+    ActionRequest,
+)
 
 from .native_project import NativeProjectSnapshot, load_native_project
+from .project_execution import (
+    ProjectExecutionLease,
+    pending_project_executions,
+    read_project_identifier,
+)
 
 PROJECT_ACTION_HOOKS = {
     "start": ("beforeCreate", "afterCreate"),
@@ -38,6 +51,7 @@ class ProjectActionPlan:
     hooks: tuple[tuple[str, tuple[str, ...]], ...]
     command_name: str | None = None
     command_text: str | None = None
+    project_identifier: str | None = None
 
     @property
     def read_only(self) -> bool:
@@ -81,6 +95,11 @@ def plan_project_action(
     if not path.is_file():
         raise ProjectActionError("Native project file is missing; reload before operating.")
 
+    if action != "list" and pending_project_executions(path):
+        raise ProjectActionError(
+            "An interrupted project action needs recovery before another mutation."
+        )
+    project_identifier = read_project_identifier(path) if action != "list" else None
     command_text = None
     if action == "run":
         if not command_name:
@@ -107,6 +126,7 @@ def plan_project_action(
         hooks,
         command_name,
         command_text,
+        project_identifier,
     )
 
 
@@ -146,6 +166,7 @@ def execute_project_action(
         raise ProjectActionError(
             "Explicit consent is required for project hooks or shell commands."
         )
+    execution: ActionExecution | None = None
     if not plan.read_only and action_planner is not None:
         expected_action = f"project_{plan.action}"
         if (
@@ -157,13 +178,17 @@ def execute_project_action(
             or action_plan.preflight_fingerprint != plan.project_sha256
         ):
             raise ProjectActionError("A consented matching ActionPlanner plan is required.")
+        try:
+            execution = action_planner.claim_execution(action_plan)
+        except ActionPlanningError as exc:
+            raise ProjectActionError(str(exc)) from exc
 
     def close_planner(outcome: str, *, verified: bool = False) -> None:
-        if action_planner is None or action_plan is None or plan.read_only:
+        if action_planner is None or execution is None:
             return
-        action_planner.finish(
-            action_plan.plan_id,
-            verified_target_ids=action_plan.target_ids if verified else (),
+        action_planner.finish_execution(
+            execution,
+            verified_target_ids=execution.plan.target_ids if verified else (),
             outcome=outcome,
         )
 
@@ -171,7 +196,11 @@ def execute_project_action(
     if not plan.read_only and audit_target is None:
         close_planner("local audit path is unavailable")
         raise ProjectActionError("A local audit path is required before a project mutation.")
-    current = load_native_project(plan.path)
+    try:
+        current = load_native_project(plan.path)
+    except Exception:
+        close_planner("project file could not be read before execution")
+        raise
     if not current.valid or current.sha256 != plan.project_sha256:
         close_planner("project file changed before execution")
         raise ProjectActionError(
@@ -210,8 +239,41 @@ def execute_project_action(
         except OSError as exc:
             close_planner("project audit could not be recorded before execution")
             raise ProjectActionError(f"Project audit could not be recorded: {exc}") from exc
+    postcheck: CommandResult | None = None
+    postcheck_error = ""
     try:
-        action_result = executor.run(plan.argv, timeout_seconds=120, readonly=plan.read_only)
+        if plan.read_only:
+            action_result = executor.run(plan.argv, timeout_seconds=120, readonly=True)
+            return ProjectActionReceipt(plan, action_result, None)
+        # Reconstruct the reviewed contract too: a caller cannot omit a hook
+        # from a forged plan while retaining the same source hash.
+        if plan_project_action(current, plan.action, plan.command_name) != plan:
+            raise ProjectActionError("Project plan no longer matches the reviewed native source.")
+        if plan.action == "start" and plan.project_identifier is not None:
+            raise ProjectActionError("Native project is already running.")
+        if plan.action != "start" and plan.project_identifier is None:
+            raise ProjectActionError("Native project is not running; refresh before operating.")
+        with ProjectExecutionLease(
+            plan.path, current.raw_bytes, plan.project_identifier, plan.action
+        ) as lease:
+            before = (
+                {} if plan.action == "start" else _project_sessions(executor, lease.identifier)[0]
+            )
+            action_result = executor.run(
+                lease.command(plan.argv), timeout_seconds=120, readonly=False
+            )
+            lease.publish()
+            try:
+                after, postcheck = _project_sessions(
+                    executor,
+                    plan.project_identifier if plan.action == "terminate" else lease.identifier,
+                )
+                postcheck_error = _verify_project_effect(
+                    plan, current, before, after, lease.identifier
+                )
+            except Exception as exc:
+                # Preserve native success separately from a failed verification.
+                postcheck_error = str(exc)
     except Exception as exc:
         is_timeout = "timeout" in type(exc).__name__.lower() or "timeout" in str(exc).lower()
         close_planner(
@@ -221,62 +283,22 @@ def execute_project_action(
         )
         if not plan.read_only:
             assert audit_target is not None
-            _append_audit(
-                audit_target,
-                {
-                    "event_id": event_id,
-                    "timestamp": datetime.now(UTC).isoformat(timespec="seconds"),
-                    "phase": "timeout-uncertain" if is_timeout else "failed",
-                    "error": str(exc),
-                },
-            )
+            # Preserve the native exception if a secondary audit write fails.
+            with contextlib.suppress(OSError):
+                _append_audit(
+                    audit_target,
+                    {
+                        "event_id": event_id,
+                        "timestamp": datetime.now(UTC).isoformat(timespec="seconds"),
+                        "phase": "timeout-uncertain" if is_timeout else "failed",
+                        "error": str(exc),
+                    },
+                )
         if is_timeout:
             raise ProjectActionError(
                 f"Native project action timed out after 120s; execution status is uncertain: {exc}"
             ) from exc
         raise
-    if plan.read_only:
-        return ProjectActionReceipt(plan, action_result, None)
-    postcheck: CommandResult | None = None
-    postcheck_error = ""
-    try:
-        if plan.action == "terminate":
-            remaining_sessions: list[str] = []
-            for kind in ("sync", "forward"):
-                postcheck = executor.run(
-                    (kind, "list", "--template", "{{ json . }}"),
-                    timeout_seconds=30,
-                    readonly=True,
-                )
-                parsed = parse_sessions_checked(postcheck.stdout)
-                if parsed.incomplete:
-                    raise ProjectActionError("Native session list is incomplete; refresh first.")
-                sessions = parsed.sessions
-                remaining_sessions.extend(
-                    name
-                    for name in plan.session_names
-                    if any(session.get("name") == name for session in sessions)
-                )
-            if remaining_sessions:
-                postcheck_error = (
-                    "Terminated project sessions remain in native status: "
-                    + ", ".join(dict.fromkeys(remaining_sessions))
-                )
-        else:
-            postcheck = executor.run(
-                ("project", "list", "--project-file", str(plan.path)),
-                timeout_seconds=30,
-                readonly=True,
-            )
-    except Exception as exc:  # The action ran; preserve that fact when verification fails.
-        postcheck_error = str(exc)
-    if postcheck is not None and plan.action != "terminate":
-        missing_sessions = [name for name in plan.session_names if name not in postcheck.stdout]
-        if missing_sessions:
-            postcheck_error = (
-                "Project status output did not include expected sessions: "
-                + ", ".join(missing_sessions)
-            )
     try:
         assert audit_target is not None
         _append_audit(
@@ -300,6 +322,104 @@ def execute_project_action(
         verified=not postcheck_error and postcheck is not None,
     )
     return ProjectActionReceipt(plan, action_result, postcheck, postcheck_error)
+
+
+def _project_sessions(
+    executor: CommandExecutor, project_identifier: str | None
+) -> tuple[dict[tuple[str, str], dict[str, object]], CommandResult]:
+    selected: dict[tuple[str, str], dict[str, object]] = {}
+    result: CommandResult | None = None
+    for kind in ("sync", "forward"):
+        result = executor.run(
+            (kind, "list", "--template", "{{ json . }}"), timeout_seconds=30, readonly=True
+        )
+        parsed = parse_sessions_checked(result.stdout)
+        if parsed.incomplete:
+            raise ProjectActionError("Native session list is incomplete; refresh first.")
+        for session in parsed.sessions:
+            labels = session.get("labels")
+            if (
+                project_identifier is None
+                or not isinstance(labels, dict)
+                or labels.get("io.mutagen.project") != project_identifier
+            ):
+                continue
+            identifier = session.get("identifier")
+            if not isinstance(identifier, str) or not identifier or (kind, identifier) in selected:
+                raise ProjectActionError("Native project inventory contains ambiguous identifiers.")
+            selected[(kind, identifier)] = session
+    assert result is not None
+    return selected, result
+
+
+def _absolute_project_endpoint(endpoint: str | None, kind: str, directory: Path) -> str:
+    if endpoint is None:
+        raise ProjectActionError("Project endpoint is unavailable for verification.")
+    if (
+        kind == "sync"
+        and not Path(endpoint).is_absolute()
+        and not re.search(r"^[^/\\]*:", endpoint)
+    ):
+        return str((directory / endpoint).resolve())
+    if kind == "forward" and endpoint.startswith("unix:"):
+        socket_path = endpoint.removeprefix("unix:")
+        if not Path(socket_path).is_absolute():
+            return "unix:" + str((directory / socket_path).resolve())
+    return endpoint
+
+
+def _verify_project_effect(
+    plan: ProjectActionPlan,
+    snapshot: NativeProjectSnapshot,
+    before: dict[tuple[str, str], dict[str, object]],
+    after: dict[tuple[str, str], dict[str, object]],
+    native_identifier: str | None,
+) -> str:
+    if plan.action == "terminate":
+        if after or native_identifier is not None:
+            return "Terminated project exact IDs or native lock remain: " + ", ".join(
+                identifier for _kind, identifier in after
+            )
+        return ""
+    if native_identifier is None:
+        return "Native project identifier is unavailable after execution."
+    if plan.action == "start":
+        expected = {(session.kind, session.name): session for session in snapshot.sessions}
+        grouped: dict[tuple[str, object], list[dict[str, object]]] = {}
+        for (kind, _identifier), session in after.items():
+            grouped.setdefault((kind, session.get("name")), []).append(session)
+        if set(grouped) != set(expected) or any(len(values) != 1 for values in grouped.values()):
+            return "Native project membership does not match the reviewed sessions: " + ", ".join(
+                plan.session_names
+            )
+        for key, session_plan in expected.items():
+            session = grouped[key][0]
+            kind = session_plan.kind
+            first = "alpha" if kind == "sync" else "source"
+            second = "beta" if kind == "sync" else "destination"
+            if not _endpoint_matches(
+                session.get(first),
+                _absolute_project_endpoint(session_plan.alpha_or_source, kind, plan.path.parent),
+                kind,
+            ) or not _endpoint_matches(
+                session.get(second),
+                _absolute_project_endpoint(
+                    session_plan.beta_or_destination, kind, plan.path.parent
+                ),
+                kind,
+            ):
+                return (
+                    "Native project endpoints do not match the reviewed session: "
+                    + session_plan.name
+                )
+        return ""
+    if set(before) != set(after):
+        return "Native project exact session IDs changed during execution."
+    if plan.action in {"pause", "resume"}:
+        paused = plan.action == "pause"
+        if any(session.get("paused") is not paused for session in after.values()):
+            return "Native project post-check did not confirm the requested paused state."
+    return ""
 
 
 from mutaui.services.audit_retention import safe_append_audit_record

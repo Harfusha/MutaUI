@@ -1,0 +1,267 @@
+{
+  "schema": 1,
+  "bodies": [
+    {
+      "id": "win32.win32_atomic_replace.replace_file_win32",
+      "path": "src/mutaui/adapters/_win32_atomic_replace.py",
+      "qualname": "replace_file_win32",
+      "platforms": [
+        "win32"
+      ],
+      "ast_sha256": "5b6a831460e97880caaca7fb5fbce75fb16fb63ec32c4017a31e29e41f50b341",
+      "reason": "Calls ReplaceFileW with pinned ctypes signatures; the separate unsupported-platform fallback is unchanged."
+    },
+    {
+      "id": "win32.conflict_resolver.windows_last_error",
+      "path": "src/mutaui/services/conflict_resolver.py",
+      "qualname": "_windows_last_error",
+      "platforms": [
+        "win32"
+      ],
+      "ast_sha256": "6ccf2426897f8e68e78ed8935eb3aea036885e3798a845d1de734aa4f5f0f0e0",
+      "reason": "Reads the Win32 thread-local error code and formats the native error."
+    },
+    {
+      "id": "win32.conflict_resolver.open_windows_inspection_fd",
+      "path": "src/mutaui/services/conflict_resolver.py",
+      "qualname": "_open_windows_inspection_fd",
+      "platforms": [
+        "win32"
+      ],
+      "ast_sha256": "d81fca1f3d76e5d654bc453d2ce7752e4e4eb13d17e7a2ae8d177b58ac42ffe4",
+      "reason": "Opens a reparse-resistant Win32 handle and transfers ownership to a CRT descriptor."
+    },
+    {
+      "id": "win32.conflict_resolver.open_windows_directory_chain",
+      "path": "src/mutaui/services/conflict_resolver.py",
+      "qualname": "_open_windows_directory_chain",
+      "platforms": [
+        "win32"
+      ],
+      "ast_sha256": "0a27f3f89d6113721a81326ce9deadd3dc0affe7e86936579918bf0c77303a15",
+      "reason": "Pins and inspects Win32 ancestor handles, native file IDs and reparse metadata."
+    },
+    {
+      "id": "win32.conflict_resolver.close_windows_directory_handles",
+      "path": "src/mutaui/services/conflict_resolver.py",
+      "qualname": "_close_windows_directory_handles",
+      "platforms": [
+        "win32"
+      ],
+      "ast_sha256": "37dc8197a697fc6785abce304ac179581dcd894a26a107d7693f7788f2d076cd",
+      "reason": "Closes native directory HANDLE values with CloseHandle."
+    },
+    {
+      "id": "win32.conflict_resolver.windows_flush_file",
+      "path": "src/mutaui/services/conflict_resolver.py",
+      "qualname": "_windows_flush_file",
+      "platforms": [
+        "win32"
+      ],
+      "ast_sha256": "a28f406c18c22c9949754f64fbd6d38a79d0a4426c0364d12f27bcbad70edfaa",
+      "reason": "Flushes a Win32 HANDLE and checks the native return code."
+    },
+    {
+      "id": "win32.conflict_resolver.windows_rename_file",
+      "path": "src/mutaui/services/conflict_resolver.py",
+      "qualname": "_windows_rename_file",
+      "platforms": [
+        "win32"
+      ],
+      "ast_sha256": "3f9d53e8d27ee90ce30c1ca769d853c3b76ee1d2ce79369454685a487c4ddb53",
+      "reason": "Builds FILE_RENAME_INFO and invokes SetFileInformationByHandle."
+    },
+    {
+      "id": "win32.conflict_resolver.windows_link_open_file",
+      "path": "src/mutaui/services/conflict_resolver.py",
+      "qualname": "_windows_link_open_file",
+      "platforms": [
+        "win32"
+      ],
+      "ast_sha256": "260e207bdd084e6e8cd83f3a7b05f425bc172f7f81277653c05b328738051b48",
+      "reason": "Builds FILE_LINK_INFO and invokes SetFileInformationByHandle."
+    },
+    {
+      "id": "win32.conflict_resolver.windows_security_descriptor",
+      "path": "src/mutaui/services/conflict_resolver.py",
+      "qualname": "_windows_security_descriptor",
+      "platforms": [
+        "win32"
+      ],
+      "ast_sha256": "e640316d50a6303969cca9171a2061b39e0478ff6118a8e49383e75b50cb656d",
+      "reason": "Reads the owner/group/DACL security descriptor from a Win32 HANDLE."
+    },
+    {
+      "id": "win32.conflict_resolver.windows_set_security_descriptor",
+      "path": "src/mutaui/services/conflict_resolver.py",
+      "qualname": "_windows_set_security_descriptor",
+      "platforms": [
+        "win32"
+      ],
+      "ast_sha256": "93191bee25d56cbf895353bded5b20c73e05e0062fa360589c34569945cf907d",
+      "reason": "Native HANDLE security primitive: reads and updates Windows descriptor control, applies owner/group/DACL through NtSetSecurityObject, translates NTSTATUS and requires exact descriptor readback. Private-proposal authorization, restoration decisions and journal orchestration remain in separately measured callers."
+    },
+    {
+      "id": "win32.conflict_resolver.windows_require_default_stream_only",
+      "path": "src/mutaui/services/conflict_resolver.py",
+      "qualname": "_windows_require_default_stream_only",
+      "platforms": [
+        "win32"
+      ],
+      "ast_sha256": "ccedab3d3f7c87b72cc02ebe79a95eadda91cd1da809eeb57389210391555ab7",
+      "reason": "Enumerates native FILE_STREAM_INFO and rejects alternate NTFS streams."
+    },
+    {
+      "id": "win32.conflict_recovery_windows.private_windows_security_attributes",
+      "path": "src/mutaui/services/conflict_recovery_windows.py",
+      "qualname": "_private_windows_security_attributes",
+      "platforms": [
+        "win32"
+      ],
+      "ast_sha256": "11db417a70f77b05ce423258a89a160b1718a4ecb6111b4d9f15063980bccbea",
+      "reason": "Constructs a native owner-only Windows security descriptor and releases API-allocated memory."
+    },
+    {
+      "id": "win32.conflict_recovery_windows.create_private_journal_directory",
+      "path": "src/mutaui/services/conflict_recovery_windows.py",
+      "qualname": "_create_private_journal_directory",
+      "platforms": [
+        "win32"
+      ],
+      "ast_sha256": "3457057984ea26da267d240dce97fabe5479ae21b87010be463573a790279eef",
+      "reason": "Creates the journal directory using CreateDirectoryW and private native security attributes."
+    },
+    {
+      "id": "win32.conflict_recovery_windows.require_private_journal_object",
+      "path": "src/mutaui/services/conflict_recovery_windows.py",
+      "qualname": "_require_private_journal_object",
+      "platforms": [
+        "win32"
+      ],
+      "ast_sha256": "83e55168cdd2abd1c3cc4f247374c63cfd00bfc7f630dad54eda0725aab645d4",
+      "reason": "Pins and inspects native file metadata, token ownership and ACL entries through WinAPI."
+    },
+    {
+      "id": "win32.conflict_recovery_windows.require_fixed_ntfs",
+      "path": "src/mutaui/services/conflict_recovery_windows.py",
+      "qualname": "_require_fixed_ntfs",
+      "platforms": [
+        "win32"
+      ],
+      "ast_sha256": "a95ca3470716561550f68f58e8812824fffe86486ce1f5309c4f0763f766cee2",
+      "reason": "Checks native volume device type and NTFS capabilities through WinAPI."
+    },
+    {
+      "id": "win32.conflict_recovery_windows.flush_windows_directory",
+      "path": "src/mutaui/services/conflict_recovery_windows.py",
+      "qualname": "_flush_windows_directory",
+      "platforms": [
+        "win32"
+      ],
+      "ast_sha256": "68291431f9abb18a4e02e1e119127c5693ed81a7f9b43ea7287dd4fdd68b7202",
+      "reason": "Opens, flushes and closes a native directory handle."
+    },
+    {
+      "id": "win32.conflict_recovery_windows.open_windows_record",
+      "path": "src/mutaui/services/conflict_recovery_windows.py",
+      "qualname": "_open_windows_record",
+      "platforms": [
+        "win32"
+      ],
+      "ast_sha256": "8feaa9e4454aa90bb7da63b19e1dc54654022c209c4c134401d1809611b235ec",
+      "reason": "Creates a Win32 journal handle and transfers it to a CRT descriptor."
+    },
+    {
+      "id": "win32.conflict_recovery_windows.publish_windows_record",
+      "path": "src/mutaui/services/conflict_recovery_windows.py",
+      "qualname": "_publish_windows_record",
+      "platforms": [
+        "win32"
+      ],
+      "ast_sha256": "0d68565b6b01330407cc30b91658bcb39db9dd664a64e5c5da89777647065df9",
+      "reason": "Publishes a pinned handle through native rename and directory flush operations."
+    },
+    {
+      "id": "win32.conflict_resolver.atomic_replace_windows",
+      "path": "src/mutaui/services/conflict_resolver.py",
+      "qualname": "_atomic_replace_windows",
+      "platforms": [
+        "win32"
+      ],
+      "ast_sha256": "3ba0d3bd227b1d5e4000486c2180d4923b81f43d91e7d2ca8c33310cff988476",
+      "reason": "Native filesystem replacement backend: pins Win32 directory/file HANDLE values, uses ReadFile/WriteFile/SetFileInformationByHandle, and checks native identity, byte bounds and hashes inside that HANDLE lifecycle. These guards remain measured on Windows and in the canonical union."
+    },
+    {
+      "id": "win32.conflict_resolver.windows_quarantine_install",
+      "path": "src/mutaui/services/conflict_resolver.py",
+      "qualname": "_windows_quarantine_install",
+      "platforms": [
+        "win32"
+      ],
+      "ast_sha256": "2feac86b66a8dbe7cf5f035a67ab9aec57689dc0376093abc0718f9e6045bcd5",
+      "reason": "Native filesystem move backend: validates Win32 file IDs, link counts, ACLs and NTFS streams before handle-based renames, with a persistence barrier between native moves. Its guards and callback/error branches remain measured on Windows and in the canonical union."
+    },
+    {
+      "id": "linux.conflict_recovery_journal.journal_directory",
+      "path": "src/mutaui/services/conflict_recovery_journal.py",
+      "qualname": "_journal_directory",
+      "platforms": [
+        "linux"
+      ],
+      "ast_sha256": "fd0a424584f4fcccb0bfd439b8fb198eb4a74d5e849406de578eb621b0ac3cce",
+      "reason": "Linux journal directory capability lifecycle: openat-style dir_fd operations, O_NOFOLLOW/O_DIRECTORY, owner/mode checks, directory fsync and inode-chain revalidation. Record schema and recovery authority are handled by separately measured callers."
+    },
+    {
+      "id": "posix.conflict_resolver.open_posix_directory_chain",
+      "path": "src/mutaui/services/conflict_resolver.py",
+      "qualname": "_open_posix_directory_chain",
+      "platforms": [
+        "linux",
+        "darwin"
+      ],
+      "ast_sha256": "8859fd8074dda454a7fd25590ab55bfc121d3954db06b14a9834985b55add671",
+      "reason": "POSIX directory capability acquisition: pins a chain of O_NOFOLLOW/O_DIRECTORY file descriptors, records native device/inode identities and closes descriptors on failure. Both Linux and macOS keep this body measured."
+    },
+    {
+      "id": "posix.conflict_resolver.posix_rename_no_replace",
+      "path": "src/mutaui/services/conflict_resolver.py",
+      "qualname": "_posix_rename_no_replace",
+      "platforms": [
+        "linux",
+        "darwin"
+      ],
+      "ast_sha256": "89b83c02188cc9d9c48e3f642a2c5821e89aaba4e3eea54983e12af31754c150",
+      "reason": "Native no-replace rename backend using Linux renameat2 or macOS renameatx_np with held directory descriptors and errno handling. Shared component validation remains in a separate measured helper; both native platforms measure this entire dispatcher."
+    },
+    {
+      "id": "linux.conflict_resolver.linux_link_open_file",
+      "path": "src/mutaui/services/conflict_resolver.py",
+      "qualname": "_linux_link_open_file",
+      "platforms": [
+        "linux"
+      ],
+      "ast_sha256": "21c3c90e5d2e82bb1e3a970dcfdac89ffd8ce5ef0b2af3affc522d70b289c01c",
+      "reason": "Linux descriptor-bound link backend: calls libc linkat through /proc/self/fd with AT_SYMLINK_FOLLOW and native errno handling. Shared filename validation remains separately measured."
+    },
+    {
+      "id": "linux.conflict_resolver.linux_restore_quarantined",
+      "path": "src/mutaui/services/conflict_resolver.py",
+      "qualname": "_linux_restore_quarantined",
+      "platforms": [
+        "linux"
+      ],
+      "ast_sha256": "c1f6aa37bbfd4bd3db63b4eb31f114e0a600559fedd29af43459aadb78ef2edf",
+      "reason": "Linux descriptor-bound restore backend: rechecks pinned file/quarantine inode identity, links the inspected FD to a vacant name and verifies the resulting inode. Callers retain separately measured recovery-authority and consent checks."
+    },
+    {
+      "id": "win32.win32_stdio.write_standard_handle",
+      "path": "src/mutaui/adapters/_win32_stdio.py",
+      "qualname": "write_standard_handle",
+      "platforms": [
+        "win32"
+      ],
+      "ast_sha256": "a249f78b1cd9e4546b1773efe67c58ab3cc3ee3ba96a3ef9f6898a58b800b5f0",
+      "reason": "Writes through a borrowed native standard HANDLE using GetStdHandle and WriteFile with pinned ctypes signatures and complete-write checks. Stream selection, UTF-8 encoding, argument help/errors and launch result handling remain separately measured common code."
+    }
+  ]
+}

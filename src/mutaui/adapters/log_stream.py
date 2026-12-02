@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import stat
 from collections import deque
 from collections.abc import Iterable, Iterator
 from pathlib import Path
@@ -24,90 +26,77 @@ class FileTail:
         self._anchor_sample = b""
         self.annotate_gaps = annotate_gaps
         self.last_skipped_bytes = 0
-        self.gaps: list[str] = []
+        self.gaps: deque[str] = deque(maxlen=128)
+
+    def _gap(self, message: str, visible: list[str]) -> None:
+        self.gaps.append(message)
+        if self.annotate_gaps:
+            visible.append(message)
 
     def poll(self) -> list[str]:
-        """Read appended lines, detect truncation/replacement, cap read size."""
-        try:
-            st = self.path.stat()
-        except (FileNotFoundError, PermissionError, OSError):
-            # File may be temporarily unavailable or locked during rotation
-            return []
-
-        identity = (st.st_dev, st.st_ino)
+        """Read one bounded chunk through one handle, including rotation checks."""
         gap_lines: list[str] = []
-        if self._identity is not None and identity != self._identity:
-            self.offset = 0
-            self._pending = b""
-            self._prefix_sample = b""
-            self._anchor_sample = b""
-            gap_msg = "[Log file rotated / replaced; resuming from start]"
-            self.gaps.append(gap_msg)
-            if self.annotate_gaps:
-                gap_lines.append(gap_msg)
-        elif st.st_size < self.offset:
-            self.offset = 0
-            self._pending = b""
-            self._prefix_sample = b""
-            self._anchor_sample = b""
-            gap_msg = "[Log file truncated; resuming from start]"
-            self.gaps.append(gap_msg)
-            if self.annotate_gaps:
-                gap_lines.append(gap_msg)
-        elif self._prefix_sample or self._anchor_sample:
-            try:
-                with self.path.open("rb") as stream:
-                    prefix = stream.read(len(self._prefix_sample))
-                    replaced = prefix != self._prefix_sample
+        try:
+            descriptor = os.open(
+                self.path,
+                os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0),
+            )
+            with os.fdopen(descriptor, "rb") as stream:
+                st = os.fstat(stream.fileno())
+                if not stat.S_ISREG(st.st_mode):
+                    return gap_lines
+                identity = (st.st_dev, st.st_ino)
+                replaced = self._identity is not None and identity != self._identity
+                truncated = st.st_size < self.offset
+                if not replaced and not truncated and (self._prefix_sample or self._anchor_sample):
+                    replaced = stream.read(len(self._prefix_sample)) != self._prefix_sample
                     if not replaced and self._anchor_sample:
                         stream.seek(self.offset - len(self._anchor_sample))
                         replaced = stream.read(len(self._anchor_sample)) != self._anchor_sample
-            except (FileNotFoundError, PermissionError, OSError):
-                return gap_lines
-            if replaced:
-                self.offset = 0
-                self._pending = b""
-                self._prefix_sample = b""
-                self._anchor_sample = b""
-                gap_msg = "[Log file rotated / replaced; resuming from start]"
-                self.gaps.append(gap_msg)
-                if self.annotate_gaps:
-                    gap_lines.append(gap_msg)
-        self._identity = identity
-
-        skipped_bytes = 0
-        if st.st_size - self.offset > self.max_chunk:
-            skipped_bytes = (st.st_size - self.max_chunk) - self.offset
-            self.offset = max(0, st.st_size - self.max_chunk)
-            self._pending = b""
-            if skipped_bytes > 0:
+                if replaced or truncated:
+                    self.offset = 0
+                    self._pending = b""
+                    self._prefix_sample = b""
+                    self._anchor_sample = b""
+                    self._gap(
+                        "[Log file rotated / replaced; resuming from start]"
+                        if replaced
+                        else "[Log file truncated; resuming from start]",
+                        gap_lines,
+                    )
+                self._identity = identity
+                skipped_bytes = max(0, st.st_size - self.offset - self.max_chunk)
                 self.last_skipped_bytes = skipped_bytes
-                gap_msg = f"[... skipped {skipped_bytes} bytes ...]"
-                self.gaps.append(gap_msg)
-                if self.annotate_gaps:
-                    gap_lines.append(gap_msg)
-
-        try:
-            with self.path.open("rb") as stream:
+                if skipped_bytes:
+                    self.offset += skipped_bytes
+                    self._pending = b""
+                    self._gap(f"[... skipped {skipped_bytes} bytes ...]", gap_lines)
                 if not self._prefix_sample:
+                    stream.seek(0)
                     self._prefix_sample = stream.read(64)
                 stream.seek(self.offset)
-                if skipped_bytes > 0 and self.offset > 0:
-                    # Drop partial line fragment whose beginning was skipped
-                    stream.readline()
-                    self.offset = stream.tell()
                 data = stream.read(self.max_chunk)
                 self.offset = stream.tell()
-        except (FileNotFoundError, PermissionError, OSError):
+                if data:
+                    self._anchor_sample = data[-64:]
+                if skipped_bytes:
+                    # Discard only within this bounded chunk, even if a writer
+                    # keeps extending a very long line while it is being read.
+                    _, separator, data = data.partition(b"\n")
+                    if not separator:
+                        return gap_lines
+        except OSError:
             return gap_lines
-        if data:
-            self._anchor_sample = data[-64:]
-
         incoming = self._pending + data
         if b"\n" not in incoming:
             self._pending = incoming[-4096:]
+            if len(incoming) > 4096:
+                self._gap("[... long log line truncated to its last 4096 bytes ...]", gap_lines)
             return gap_lines
         *lines, self._pending = incoming.split(b"\n")
+        if len(self._pending) > 4096:
+            self._pending = self._pending[-4096:]
+            self._gap("[... long log line truncated to its last 4096 bytes ...]", gap_lines)
         decoded = [line.decode("utf-8", "replace").rstrip("\r") for line in lines]
         return gap_lines + decoded
 

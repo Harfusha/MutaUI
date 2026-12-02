@@ -90,28 +90,30 @@ def deliver_worker_completion(
     host.workers.discard(task_id)
     callbacks = getattr(host, "_worker_callbacks", None)
     entry = callbacks.pop(task_id, None) if isinstance(callbacks, dict) else None
-    if entry is not None:
-        on_result, on_error, on_done = entry
-        del entry
-        try:
-            if not host._shutdown_pending:
-                if is_error:
-                    (on_error or host.report_error)(str(payload))
-                elif on_result is not None:
-                    on_result(payload)
-        finally:
+    try:
+        if entry is not None:
+            on_result, on_error, on_done = entry
+            del entry
             try:
-                if on_done is not None and not host._shutdown_pending:
-                    on_done()
+                if not host._shutdown_pending:
+                    if is_error:
+                        (on_error or host.report_error)(str(payload))
+                    elif on_result is not None:
+                        on_result(payload)
             finally:
-                on_result = None
-                on_error = None
-                on_done = None
-                payload = None
-    if getattr(host, "_worker_dispatcher_ephemeral", False) and not host.workers:
-        cleanup_worker_dispatcher(host)
-    if host._shutdown_pending and not host.workers:
-        QTimer.singleShot(0, host.close)
+                try:
+                    if on_done is not None and not host._shutdown_pending:
+                        on_done()
+                finally:
+                    on_result = None
+                    on_error = None
+                    on_done = None
+                    payload = None
+    finally:
+        if getattr(host, "_worker_dispatcher_ephemeral", False) and not host.workers:
+            cleanup_worker_dispatcher(host)
+        if host._shutdown_pending and not host.workers:
+            QTimer.singleShot(0, host.close)
 
 
 def ensure_worker_dispatcher(

@@ -18,24 +18,42 @@ def test_pull_request_workflow_does_not_request_release_secrets() -> None:
 
 
 def test_pull_request_ci_exercises_windows_installer_rollback() -> None:
+    import yaml
+
     workflow = Path(".github/workflows/ci.yml").read_text(encoding="utf-8")
     assert "Build Windows installer acceptance candidate" in workflow
     assert "Select genuine previous Windows installer" in workflow
     assert "Verify Windows install, upgrade, rollback and uninstall" in workflow
     assert "Rollback installer run failed" in workflow
     assert "Get-FileHash -Algorithm SHA256" in workflow
-    assert "Installed candidate version mismatch" in workflow
-    assert "Rollback version mismatch" in workflow
+    steps = yaml.safe_load(workflow)["jobs"]["checks"]["steps"]
+    installer = next(
+        step
+        for step in steps
+        if step.get("name") == "Verify Windows install, upgrade, rollback and uninstall"
+    )
+    assert installer["if"] == "runner.os == 'Windows'"
+    commands = installer["run"]
+    verifier = "./scripts/ci/verify-windows-version.ps1 -Executable $installedExe -ExpectedVersion "
+    candidate = verifier + "$env:MUTAUI_VERSION -RequireCli"
+    baseline = verifier + "($env:BASELINE_RELEASE_TAG.TrimStart('v'))"
+    assert commands.count(baseline) == 2
+    uninstall = commands.index("$uninstaller =")
+    assert commands.index(candidate) < commands.index("-Label 'Installed-Candidate'") < uninstall
+    rollback = commands.rindex(baseline)
+    assert uninstall < rollback < commands.index("-Label 'Rolled-Back-Baseline'")
+    for section in (commands[commands.index(candidate) : uninstall], commands[rollback:]):
+        assert "./scripts/run-self-test.ps1" in section
+        assert "Confirm-InstallerProfile" in section
+    assert "Rollback removed user data." in commands[uninstall:rollback]
 
 
-def test_only_release_schedules_the_macos_runners() -> None:
+def test_pull_requests_and_releases_validate_every_supported_platform() -> None:
     ci = Path(".github/workflows/ci.yml").read_text(encoding="utf-8")
     release = Path(".github/workflows/release.yml").read_text(encoding="utf-8")
-    assert "os: [windows-latest, ubuntu-24.04]" in ci
-    assert "macos-15" not in ci
-    assert "macos-15-intel" not in ci
-    assert "macos-15" in release
-    assert "macos-15-intel" in release
+    matrix = "os: [windows-latest, ubuntu-24.04, macos-15, macos-15-intel]"
+    assert matrix in ci
+    assert matrix in release
 
 
 def test_release_workflow_publishes_without_signing_or_provenance() -> None:
@@ -71,3 +89,46 @@ def test_each_powershell_crash_recovery_process_stops_on_failure() -> None:
         for index, line in enumerate(lines):
             if "python scripts/run_crash_recovery_self_test.py --executable" in line:
                 assert lines[index + 1].strip() == guard
+
+
+def test_native_workflows_upload_raw_arcs_and_require_same_attempt_aggregation() -> None:
+    import yaml
+
+    for workflow in ("ci.yml", "release.yml"):
+        document = yaml.safe_load(Path(".github/workflows", workflow).read_text())
+        jobs = document["jobs"]
+        native = jobs["checks" if workflow == "ci.yml" else "build"]
+        assert {row["coverage-target"] for row in native["strategy"]["matrix"]["include"]} == {
+            "windows-x64",
+            "linux-x64",
+            "macos-arm64",
+            "macos-x64",
+        }
+        assert native["env"]["MUTAUI_COVERAGE_TARGET"] == "${{ matrix.coverage-target }}"
+        uploads = [
+            step
+            for step in native["steps"]
+            if "evidence.json" in str(step.get("with", {}).get("path", ""))
+        ]
+        assert len(uploads) == 1
+        uploaded = uploads[0]["with"]
+        assert "test-results/coverage-data.sqlite" in uploaded["path"]
+        assert "test-results/coverage.raw.xml" in uploaded["path"]
+        assert "test-results/coverage.platform.toml" in uploaded["path"]
+        assert "${{ github.run_attempt }}" in uploaded["name"]
+        aggregate = jobs["coverage-union"]
+        download = next(
+            step
+            for step in aggregate["steps"]
+            if step.get("uses", "").startswith("actions/download-artifact@")
+        )
+        assert download["with"]["path"] == "test-results/native-inputs"
+        assert download["with"]["merge-multiple"] is False
+        assert "${{ github.run_attempt }}" in download["with"]["pattern"]
+        assert any("aggregate_coverage.py" in step.get("run", "") for step in aggregate["steps"])
+        if workflow == "release.yml":
+            assert "coverage-union" in jobs["publish"]["needs"]
+            assert (
+                aggregate["env"]["MUTAUI_EXPECTED_SOURCE_SHA"]
+                == "${{ needs.security.outputs.source_sha }}"
+            )

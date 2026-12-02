@@ -1,5 +1,7 @@
 import json
 import stat
+import threading
+import time
 from io import BytesIO
 from types import SimpleNamespace
 
@@ -7,8 +9,10 @@ import pytest
 
 from mutaui.services.remote_inspector import (
     ParamikoRemoteInspector,
+    RemoteInspectionCancelled,
     RemoteInspectionError,
     RemoteInspectionRequest,
+    RemoteInspectionTimeout,
 )
 
 
@@ -386,3 +390,240 @@ def test_remote_inspector_uses_optional_paramiko_factory_when_injected_absent(
         assert artifact.size_bytes == len(b"remote contents")
 
     assert client.policy is not None
+
+
+def test_remote_inspection_cancellation_before_start_performs_no_io(tmp_path):
+    cancelled = threading.Event()
+    cancelled.set()
+    client = FakeClient()
+    request = _request(tmp_path)
+    with pytest.raises(RemoteInspectionCancelled):
+        ParamikoRemoteInspector(lambda: client).inspect(
+            request, consent=True, cancel_event=cancelled
+        )
+    assert not client.calls
+    assert not request.audit_path.exists()
+
+
+@pytest.mark.parametrize("completion", ["after_cancel", "before_cancel"])
+def test_cancelled_remote_artifact_is_removed_on_either_side_of_worker_completion(
+    tmp_path, monkeypatch, completion
+):
+    import tempfile
+    from pathlib import Path
+
+    from mutaui.services import remote_inspector as module
+
+    cancelled, entered, released, cleaned = (threading.Event() for _ in range(4))
+    directory = tempfile.TemporaryDirectory(prefix="cancelled-inspection-", dir=tmp_path)
+    temporary_root = Path(directory.name)
+    local = temporary_root / "copy.txt"
+    local.write_bytes(b"private remote copy")
+
+    class ObservedArtifact(module.RemoteInspectionArtifact):
+        def close(self):
+            super().close()
+            cleaned.set()
+
+    artifact = ObservedArtifact(
+        local, "/srv/copy.txt", local.stat().st_size, "digest", True, 0, "host-key", directory
+    )
+
+    class ControlledInspector(ParamikoRemoteInspector):
+        def _inspect(self, request, *, budget):
+            entered.set()
+            if completion == "after_cancel":
+                assert released.wait(2)
+            return artifact
+
+    trigger = None
+    if completion == "after_cancel":
+
+        def cancel_started_worker():
+            assert entered.wait(2)
+            cancelled.set()
+
+        trigger = threading.Thread(target=cancel_started_worker, daemon=True)
+        trigger.start()
+    else:
+
+        class CompletedBeforeCallerResumes(threading.Thread):
+            def start(self):
+                super().start()
+                if self.name == "remote-inspection":
+                    self.join(2)
+                    assert not self.is_alive()
+                    cancelled.set()
+
+        # Control only thread scheduling: the real worker and artifact cleanup
+        # still run. This makes the result-handoff race deterministic, without SSH.
+        monkeypatch.setattr(
+            module,
+            "threading",
+            SimpleNamespace(
+                Thread=CompletedBeforeCallerResumes,
+                Event=threading.Event,
+                Lock=threading.Lock,
+            ),
+        )
+    try:
+        try:
+            with pytest.raises(RemoteInspectionCancelled):
+                ControlledInspector().inspect(
+                    _request(tmp_path), consent=True, cancel_event=cancelled
+                )
+        finally:
+            released.set()
+            if trigger is not None:
+                trigger.join(2)
+                assert not trigger.is_alive()
+        assert cleaned.wait(2)
+        assert not temporary_root.exists()
+    finally:
+        directory.cleanup()
+
+
+@pytest.mark.parametrize("stage", ["connect", "channel"])
+def test_remote_cancellation_closes_transport_during_setup(tmp_path, stage):
+    cancelled, entered, released, finished = (threading.Event() for _ in range(4))
+
+    class BlockingClient(FakeClient):
+        closes = 0
+
+        def connect(self, hostname, **kwargs):
+            super().connect(hostname, **kwargs)
+            if stage == "connect":
+                entered.set()
+                assert released.wait(2)
+
+        def open_sftp(self):
+            entered.set()
+            assert released.wait(2)
+            return self.sftp
+
+        def close(self):
+            super().close()
+            released.set()
+            self.closes += 1
+            if self.closes >= 2:
+                finished.set()
+
+    def cancel_when_started():
+        assert entered.wait(1)
+        cancelled.set()
+
+    client = BlockingClient()
+    trigger = threading.Thread(target=cancel_when_started, daemon=True)
+    trigger.start()
+    request = _request(tmp_path)
+    with pytest.raises(RemoteInspectionCancelled):
+        ParamikoRemoteInspector(lambda: client).inspect(
+            request, consent=True, cancel_event=cancelled
+        )
+    assert finished.wait(2)
+    trigger.join(timeout=1)
+    assert not client.sftp.opened
+    assert [json.loads(row)["phase"] for row in request.audit_path.read_text().splitlines()] == [
+        "prepared",
+        "failed",
+    ]
+
+
+def test_total_deadline_returns_even_when_connection_ignores_close(tmp_path):
+    released, finished = threading.Event(), threading.Event()
+
+    class UnresponsiveClient(FakeClient):
+        closes = 0
+
+        def connect(self, hostname, **kwargs):
+            super().connect(hostname, **kwargs)
+            assert released.wait(3)
+
+        def close(self):
+            super().close()
+            self.closes += 1
+            if self.closes >= 2:
+                finished.set()
+
+    client = UnresponsiveClient()
+    started = time.monotonic()
+    try:
+        with pytest.raises(RemoteInspectionTimeout, match="total time limit"):
+            ParamikoRemoteInspector(lambda: client).inspect(
+                _request(tmp_path, timeout_seconds=1), consent=True
+            )
+        assert time.monotonic() - started < 1.8
+        assert not released.is_set()
+        assert not client.sftp.opened
+    finally:
+        released.set()
+    assert finished.wait(2)
+    assert not client.sftp.opened
+
+
+def test_deadline_is_shared_by_all_remote_metadata_operations(tmp_path):
+    closed = threading.Event()
+
+    class SlowSFTP(FakeSFTP):
+        def lstat(self, path):
+            time.sleep(0.25)
+            return super().lstat(path)
+
+        def normalize(self, path):
+            time.sleep(0.25)
+            return super().normalize(path)
+
+        def close(self):
+            closed.set()
+
+    client = FakeClient(SlowSFTP())
+    started = time.monotonic()
+    with pytest.raises(RemoteInspectionTimeout):
+        ParamikoRemoteInspector(lambda: client).inspect(
+            _request(tmp_path, timeout_seconds=1), consent=True
+        )
+    assert time.monotonic() - started < 1.8
+    assert closed.wait(1)
+    assert not client.sftp.opened
+
+
+def test_remote_channel_timeouts_use_only_the_remaining_budget(tmp_path):
+    timeouts = []
+
+    class ObservedSFTP(FakeSFTP):
+        def get_channel(self):
+            return SimpleNamespace(settimeout=timeouts.append)
+
+    client = FakeClient(ObservedSFTP())
+    with ParamikoRemoteInspector(lambda: client).inspect(
+        _request(tmp_path, timeout_seconds=1), consent=True
+    ):
+        pass
+    connect = next(call for call in client.calls if call[0] == "connect")
+    assert 0 < connect[2]["timeout"] <= 1
+    assert timeouts and all(0 < value <= connect[2]["timeout"] for value in timeouts)
+    assert timeouts == sorted(timeouts, reverse=True)
+
+
+@pytest.mark.parametrize("changed_at", ["open", "after_read"])
+def test_remote_open_handle_metadata_must_match_before_and_after_read(tmp_path, changed_at):
+    class ChangedFile(BytesIO):
+        stats = 0
+
+        def stat(self):
+            self.stats += 1
+            return SimpleNamespace(
+                st_mode=stat.S_IFREG | 0o600,
+                st_size=len(b"remote contents"),
+                st_mtime=11 if changed_at == "open" or self.stats > 1 else 10,
+            )
+
+    class ReplacedSFTP(FakeSFTP):
+        def open(self, path, mode):
+            self.opened.append((path, mode))
+            return ChangedFile(self.payload)
+
+    client = FakeClient(ReplacedSFTP())
+    with pytest.raises(RemoteInspectionError, match="Opened remote conflict"):
+        ParamikoRemoteInspector(lambda: client).inspect(_request(tmp_path), consent=True)
+    assert ("closed",) in client.calls

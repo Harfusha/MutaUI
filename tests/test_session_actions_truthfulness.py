@@ -738,8 +738,8 @@ def test_m54_autosafe_does_not_record_premature_success_during_pending_poll(wind
     assert len(state.attempts) == 0
 
 
-def test_m54_autosafe_records_attempt_only_when_snapshot_completes(window, monkeypatch):
-    """When idle, auto-safe queues session; attempt is recorded when snapshot arrives."""
+def test_m54_autosafe_reserves_attempt_until_fresh_snapshot_verifies_outcome(window, monkeypatch):
+    """Dispatch spends the retry budget; only fresh healthy session data proves success."""
     window.health_tracker.update_policy(
         dataclasses.replace(window.health_tracker.policy, mode="auto_safe")
     )
@@ -773,8 +773,9 @@ def test_m54_autosafe_records_attempt_only_when_snapshot_completes(window, monke
 
     refreshed = False
 
-    def mock_refresh():
+    def mock_refresh(*, force=False):
         nonlocal refreshed
+        assert force
         refreshed = True
 
     monkeypatch.setattr(window, "refresh", mock_refresh)
@@ -782,14 +783,21 @@ def test_m54_autosafe_records_attempt_only_when_snapshot_completes(window, monke
     # Run update_diagnostics
     window.update_diagnostics(window.snapshot)
     assert refreshed
-    assert getattr(window, "_pending_autosafe_sessions", None) == ["sync_err_2"]
+    tickets = window._pending_autosafe_sessions
+    assert [ticket.session_identifier for ticket in tickets] == ["sync_err_2"]
+    state = window.health_tracker._states["sync_err_2"]
+    assert len(state.attempts) == 1
+    assert state.attempts[0][1] is False
 
     # Now snapshot arrives
     fresh_snap = Snapshot(binary="mutagen.exe")
     fresh_snap.daemon = True
+    fresh_snap.sync_status = "fresh"
+    fresh_snap.sync_observed_at = datetime.now(UTC)
     fresh_snap.sync = [
         {
             "identifier": "sync_err_2",
+            "status": 6,
             "alpha": {"path": "/a"},
             "beta": {"path": "/b"},
             "paused": False,
@@ -797,7 +805,7 @@ def test_m54_autosafe_records_attempt_only_when_snapshot_completes(window, monke
     ]
     window.apply_snapshot(fresh_snap)
 
-    # Now attempt is recorded
+    # The existing attempt is completed once, not counted a second time.
     state = window.health_tracker._states["sync_err_2"]
     assert len(state.attempts) == 1
-    assert state.attempts[0][1] is True  # Succeeded because daemon online and no error
+    assert state.attempts[0][1] is True

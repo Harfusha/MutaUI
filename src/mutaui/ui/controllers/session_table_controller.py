@@ -15,10 +15,8 @@ from PySide6.QtWidgets import (
 )
 
 from mutaui.adapters.cli_executor import MutagenCliExecutor
-from mutaui.adapters.mutagen_client import classify
 from mutaui.adapters.mutagen_snapshot import from_session_dict
 from mutaui.adapters.settings import settings_path
-from mutaui.services.server_groups import session_servers
 from mutaui.ui.localization import set_localized_text
 from mutaui.ui.preferences import active_language, translate_text
 
@@ -33,9 +31,9 @@ class SessionTableMixin:
         kind: str,
         dashboard: bool = False,
     ) -> None:
-        """Reset one compact model while retaining the selected session and scroll."""
+        """Update one compact model while retaining the selected session and scroll."""
         model = table.model()
-        if not table.property("_session_filter_sort_connected"):
+        if not dashboard and not table.property("_session_filter_sort_connected"):
             table.horizontalHeader().sortIndicatorChanged.connect(
                 lambda *_args, table_kind=kind: self.filter_table(table_kind)
             )
@@ -64,12 +62,12 @@ class SessionTableMixin:
             table.setUpdatesEnabled(True)
             selection_model.blockSignals(False)
             table.blockSignals(False)
-        if table.currentIndex().isValid():
+        if not dashboard and table.currentIndex().isValid():
             self.on_select(kind)
-        if kind == "sync" and hasattr(self, "sync_empty_state"):
+        if not dashboard and kind == "sync" and hasattr(self, "sync_empty_state"):
             self.sync_empty_state.setVisible(len(sessions) == 0)
             table.setVisible(len(sessions) > 0)
-        elif kind == "forward" and hasattr(self, "forward_empty_state"):
+        elif not dashboard and kind == "forward" and hasattr(self, "forward_empty_state"):
             self.forward_empty_state.setVisible(len(sessions) == 0)
             table.setVisible(len(sessions) > 0)
         self.fit_table_to_rows(table)
@@ -77,8 +75,12 @@ class SessionTableMixin:
     @staticmethod
     def fit_table_to_rows(table: QTableView | QTableWidget) -> None:
         row_count = table.model().rowCount() if isinstance(table, QTableView) else table.rowCount()
-        visible_rows = [row for row in range(row_count) if not table.isRowHidden(row)]
-        rows_height = sum(table.rowHeight(row) for row in visible_rows)
+        rows_height = 0
+        for row in range(row_count):
+            if not table.isRowHidden(row):
+                rows_height += table.rowHeight(row)
+                if rows_height >= 520:
+                    break
         header_height = max(
             table.horizontalHeader().height(), table.horizontalHeader().sizeHint().height()
         )
@@ -102,36 +104,31 @@ class SessionTableMixin:
             self.sync_favorites_only if kind == "sync" else self.forward_favorites_only
         ).isChecked()
         server_key = self.sync_server_filter.currentData() if kind == "sync" else "__all__"
-        by_id = {
-            s.get("identifier"): s
-            for s in (self.snapshot.sync if kind == "sync" else self.snapshot.forward)
-        }
         model = table.model()
         total_rows = model.rowCount()
         visible_rows = 0
-        for row in range(total_rows):
-            haystack = " ".join(
-                str(model.index(row, col).data() or "") for col in range(model.columnCount())
-            ).casefold()
-            identifier = model.index(row, 0).data(Qt.ItemDataRole.UserRole)
-            current = by_id.get(identifier)
-            current_state = classify(current, kind)[0] if current is not None else None
-            if isinstance(code, set):
-                meets_state = current_state in code
-            else:
-                meets_state = code is None or current_state == code
-            meets_server = server_key == "__all__" or (
-                current is not None and server_key in session_servers(current, kind)
-            )
-            hidden = (
-                needle not in haystack
-                or not meets_state
-                or not meets_server
-                or (only_favorites and identifier not in self.favorites[kind])
-            )
-            table.setRowHidden(row, hidden)
-            if not hidden:
-                visible_rows += 1
+        table.setUpdatesEnabled(False)
+        try:
+            for row, (identifier, haystack, current_state, servers) in enumerate(
+                model.filter_entries()
+            ):
+                if isinstance(code, set):
+                    meets_state = current_state in code
+                else:
+                    meets_state = code is None or current_state == code
+                meets_server = server_key == "__all__" or server_key in servers
+                hidden = (
+                    needle not in haystack
+                    or not meets_state
+                    or not meets_server
+                    or (only_favorites and identifier not in self.favorites[kind])
+                )
+                if table.isRowHidden(row) != hidden:
+                    table.setRowHidden(row, hidden)
+                if not hidden:
+                    visible_rows += 1
+        finally:
+            table.setUpdatesEnabled(True)
         current = table.currentIndex()
         if current.isValid() and table.isRowHidden(current.row()):
             table.selectionModel().clear()

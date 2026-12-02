@@ -843,7 +843,9 @@ class PagesMixin:
         self.tail_file = FileTail(filename, annotate_gaps=True)
         self.tail_timer.start(900)
         self.tail_lines.clear()
-        self.tail_info.setText("Monitoring read-only: " + filename)
+        self.tail_info.setText(
+            translate_text("Monitoring read-only: {path}", active_language()).format(path=filename)
+        )
         self.poll_tail()
 
     def stop_tail_file(self: Any) -> None:
@@ -854,20 +856,35 @@ class PagesMixin:
     def clear_tail(self: Any) -> None:
         self.tail_lines.clear()
         self.tail_view.clear()
+        self.render_tail()
 
     def poll_tail(self: Any) -> None:
-        if self.tail_file is None:
+        if self.tail_file is None or getattr(self, "_tail_poll_pending", False):
             return
-        try:
-            found = self.tail_file.poll()
-        except OSError as exc:
-            self.stop_tail_file()
-            self.tail_info.setText("Could not read log: " + str(exc)[:200])
-            return
-        if not found:
-            return
-        self.tail_lines.extend(found)
-        self.schedule_tail_render()
+        tail = self.tail_file
+        epoch = self.tail_lines.epoch
+        self._tail_poll_pending = True
+
+        def loaded(found: list[str]) -> None:
+            if self.tail_file is tail and self.tail_lines.epoch == epoch and found:
+                self.tail_lines.extend(found)
+                self.schedule_tail_render()
+
+        def failed(message: str) -> None:
+            if self.tail_file is tail:
+                self.stop_tail_file()
+                self.tail_info.setText(
+                    translate_text("Could not read log: {message}", active_language()).format(
+                        message=message[:200]
+                    )
+                )
+
+        self.submit(
+            tail.poll,
+            loaded,
+            on_error=failed,
+            on_done=lambda: setattr(self, "_tail_poll_pending", False),
+        )
 
     def schedule_tail_render(self: Any) -> None:
         """Merge bursts of debug output into one UI paint (~6 FPS at most)."""
@@ -925,9 +942,10 @@ class PagesMixin:
                 scrollbar.maximum() if auto_follow else min(old_position, scrollbar.maximum())
             )
         if hasattr(self, "tail_count_label"):
-            n = self.tail_view.document().blockCount()
+            document = self.tail_view.document()
+            n = 0 if document.isEmpty() else document.blockCount()
             self.tail_count_label.setText(
-                f"{n} {'line' if n == 1 else 'lines' if 2 <= n <= 4 else 'lines'}"
+                translate_text("Log lines: {count}", active_language()).format(count=n)
             )
 
     def export_tail_file(self: Any) -> None:
@@ -1029,9 +1047,9 @@ class PagesMixin:
             sys.platform,
             (
                 "On Linux, Mutagen daemon can be managed via systemd user services "
-                "or XDG autostart. Mutagen CLI's built-in register command is Windows-only.",
+                "or XDG autostart. Mutagen CLI's built-in register command supports Windows and macOS.",
                 "Na Linuxu lze službu Mutagen spravovat pomocí systemd --user nebo XDG autostart. "
-                "Vestavěný příkaz register v CLI je jen pro Windows.",
+                "Vestavěný příkaz register v CLI podporuje Windows a macOS.",
             ),
         )
         autostart_note = label(autostart_en, muted=True)
@@ -1292,7 +1310,8 @@ class PagesMixin:
         return page
 
     def save_alert_rules(self: Any) -> None:
-        self.conf.update(
+        candidate = dict(self.conf)
+        candidate.update(
             cpu_alert_on=self.cpu_alert_on.isChecked(),
             cpu_alert_limit=self.cpu_alert_limit.value(),
             ram_alert_on=self.ram_alert_on.isChecked(),
@@ -1311,10 +1330,12 @@ class PagesMixin:
             check_updates_on_startup=self.check_updates_on_startup.isChecked(),
         )
         try:
-            write_settings(self.conf)
+            write_settings(candidate)
         except OSError as exc:
             self.report_error(str(exc))
             return
+        self.conf.clear()
+        self.conf.update(candidate)
         self.alert_engine = AlertEngine()  # Re-arm with new thresholds
         self.health_tracker.update_policy(self.health_policy_from_settings())
         self.add_log("Alert rules and health policy saved")

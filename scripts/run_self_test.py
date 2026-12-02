@@ -59,19 +59,11 @@ def run_self_test(
         success = log_text.startswith(SUCCESS_MARKER) and (
             not require_project_hooks or PROJECT_HOOKS_MARKER in log_text
         )
-        if success:
-            if process.poll() is None:
-                process.terminate()
-                try:
-                    process.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    process.kill()
-                    process.wait()
-            print(f"Packaged self-test passed: {executable}")
-            return 0
-
         exit_code = process.poll()
         if exit_code is not None:
+            if exit_code == 0 and success:
+                print(f"Packaged self-test passed with clean shutdown: {executable}")
+                return 0
             break
         time.sleep(0.25)
     else:

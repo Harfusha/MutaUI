@@ -195,8 +195,8 @@ class PreferencesController:
             )
             active, problems = window.session_counts
             window.monitor_labels["sessions"].setText(
-                f"{active} {translate_text('active', window.ui_language)} · "
-                f"{problems} {translate_text('issues', window.ui_language)}"
+                f"{active if active is not None else '—'} {translate_text('active', window.ui_language)} · "
+                f"{problems if problems is not None else '—'} {translate_text('issues', window.ui_language)}"
             )
         if hasattr(window, "mode_selector"):
             for index, mode in enumerate(("basic", "advanced")):

@@ -1,14 +1,17 @@
 from __future__ import annotations
 
 from functools import partial
+from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QDialog,
+    QFileDialog,
     QHBoxLayout,
     QHeaderView,
+    QMessageBox,
     QSizePolicy,
     QTableWidget,
     QTableWidgetItem,
@@ -17,9 +20,11 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from mutaui.projects.native_project import ProjectReference, ProjectStoreError
 from mutaui.services.connection_profiles import ConnectionProfile
 from mutaui.services.ignore_presets import IgnorePreset, preview_preset_import
 from mutaui.services.portable_bundle import PREFERENCE_KEYS, BundleLoad, preview_profile_import
+from mutaui.services.portable_projects import preview_project_import
 from mutaui.ui.localization import set_localized_accessible_name, set_localized_title
 from mutaui.ui.preferences import active_language, translate_text
 from mutaui.ui.settings_registry import HELP_BY_KEY
@@ -27,7 +32,7 @@ from mutaui.ui.widgets.basic import add_localized_item, button, card, label, scr
 
 
 class PortableImportPreviewDialog(QDialog):
-    """Dry-run choices for portable profiles and selected safe preferences."""
+    """Review profiles, project bookmarks, presets and safe preferences before import."""
 
     def __init__(
         self,
@@ -35,9 +40,15 @@ class PortableImportPreviewDialog(QDialog):
         bundle: BundleLoad,
         existing_profiles: list[ConnectionProfile] | tuple[ConnectionProfile, ...],
         existing_ignores: list[IgnorePreset] | tuple[IgnorePreset, ...] = (),
+        existing_projects: list[ProjectReference] | tuple[ProjectReference, ...] = (),
     ) -> None:
         super().__init__(parent)
         self.bundle = bundle
+        self._existing_projects = tuple(existing_projects)
+        self._project_paths: dict[str, str] = {}
+        self.project_preview = preview_project_import(
+            bundle.data["items"]["project_references"], existing_projects
+        )
         self.preview = preview_profile_import(bundle, existing_profiles)
         self.ignore_preview = preview_preset_import(
             bundle.data["items"]["ignore_presets"], existing_ignores
@@ -51,7 +62,7 @@ class PortableImportPreviewDialog(QDialog):
         summary_layout.addWidget(label("Import preview · no files changed yet", size=18, bold=True))
         summary_layout.addWidget(
             label(
-                "Choose create, merge, or skip for each profile. Application binary, session notes, and history stay local. Import never creates or edits Mutagen sessions.",
+                "Review each import action. Project references start skipped; choose a local file where needed. Import never runs project hooks or creates or edits Mutagen sessions.",
                 muted=True,
             )
         )
@@ -146,6 +157,31 @@ class PortableImportPreviewDialog(QDialog):
                 self.ignore_table.setCellWidget(row, 2, control)
                 self.ignore_table.setItem(row, 3, _preview_item(reason))
             tabs.addTab(self.ignore_table, localized("Ignore Presets"))
+        if self.project_preview:
+            self.project_table = preview_table(
+                len(self.project_preview),
+                ("Name", "Local project file", "Choose file", "Import action", "Reason"),
+                "Portable project reference preview table",
+            )
+            self.project_table.setColumnWidth(0, 150)
+            self.project_table.setColumnWidth(1, 200)
+            for row, project_item in enumerate(self.project_preview):
+                self.project_table.setItem(row, 0, _preview_item(project_item.reference.name))
+                choose = button(
+                    "Choose file…",
+                    lambda _checked=False, index=row: self._choose_project_file(index),
+                    kind="quiet",
+                )
+                choose.setAccessibleName(
+                    f"{project_item.reference.name} · {localized('Choose local Mutagen project file')}"
+                )
+                self.project_table.setCellWidget(row, 2, choose)
+                choose.ensurePolished()
+                # Styled table cells reserve 8 px on each side of embedded widgets.
+                self.project_table.setColumnWidth(2, choose.sizeHint().width() + 18)
+                self.project_table.setRowHeight(row, choose.sizeHint().height() + 18)
+                self._refresh_project_row(row)
+            tabs.addTab(self.project_table, localized("Project references"))
         if prefs:
             preferences = QWidget()
             preferences.setObjectName("scrollbody")
@@ -176,15 +212,6 @@ class PortableImportPreviewDialog(QDialog):
         else:
             tabs.hide()
             layout.addWidget(label("Nothing to import.", muted=True), 1)
-        if items["project_references"]:
-            layout.addWidget(
-                label(
-                    localized("Project references: {count} (not imported in this stage).").format(
-                        count=len(items["project_references"])
-                    ),
-                    muted=True,
-                )
-            )
         controls = QHBoxLayout()
         controls.addStretch(1)
         cancel = button("Cancel", self.reject)
@@ -192,6 +219,61 @@ class PortableImportPreviewDialog(QDialog):
         controls.addWidget(button("Apply selected…", self.accept, kind="primary"))
         layout.addLayout(controls)
         cancel.setDefault(True)
+
+    def _refresh_project_row(self, row: int) -> None:
+        item = self.project_preview[row]
+        self.project_table.setItem(row, 1, _preview_item(item.reference.path))
+        control = QComboBox()
+        if item.can_create:
+            add_localized_item(control, "Create new", "create")
+        if item.action == "conflict":
+            add_localized_item(control, "Replace same ID", "merge")
+        add_localized_item(control, "Skip", "skip")
+        control.setCurrentIndex(control.findData("skip"))
+        reason = translate_text(item.reason, active_language())
+        control.setToolTip(reason)
+        control.setAccessibleName(
+            f"{item.reference.name} · {translate_text('Import action', active_language())}"
+        )
+        self.project_table.setCellWidget(row, 3, control)
+        self.project_table.setItem(row, 4, _preview_item(reason))
+
+    def _choose_project_file(self, row: int) -> None:
+        path, _ = QFileDialog.getOpenFileName(
+            self,
+            translate_text("Choose local Mutagen project file", active_language()),
+            str(Path.home()),
+            translate_text("YAML (*.yml *.yaml);;All files (*)", active_language()),
+        )
+        if not path:
+            return
+        identifier = self.project_preview[row].reference.id
+        local_paths = {**self._project_paths, identifier: str(Path(path).expanduser().absolute())}
+        try:
+            preview = preview_project_import(
+                self.bundle.data["items"]["project_references"],
+                self._existing_projects,
+                local_paths,
+            )
+        except (ProjectStoreError, OSError) as exc:
+            QMessageBox.warning(
+                self, translate_text("Project references", active_language()), str(exc)
+            )
+            return
+        self._project_paths = local_paths
+        self.project_preview = preview
+        self._refresh_project_row(row)
+
+    def project_choices(self) -> dict[str, str]:
+        choices = {}
+        for row, item in enumerate(self.project_preview):
+            control = self.project_table.cellWidget(row, 3)
+            if isinstance(control, QComboBox):
+                choices[item.reference.id] = str(control.currentData())
+        return choices
+
+    def project_paths(self) -> dict[str, str]:
+        return dict(self._project_paths)
 
     def profile_choices(self) -> dict[str, str]:
         choices: dict[str, str] = {}

@@ -111,6 +111,12 @@ class RecoveryDecision:
     attempts_in_window: int
 
 
+@dataclass(frozen=True, slots=True)
+class RecoveryAttemptTicket:
+    session_identifier: str
+    started_at: float
+
+
 @dataclass(slots=True)
 class _SessionState:
     last_observation_key: str | None = None
@@ -234,6 +240,12 @@ class HealthTracker:
     ) -> RecoveryGate:
         self._check_now(now)
         state = self._states.get(session_identifier)
+        if state is not None:
+            state.attempts[:] = [
+                (at, succeeded)
+                for at, succeeded in state.attempts
+                if now - at < self.policy.attempt_window_seconds
+            ]
         attempts = (
             [at for at, _ in state.attempts if now - at < self.policy.attempt_window_seconds]
             if state is not None
@@ -303,6 +315,23 @@ class HealthTracker:
         now: float,
         succeeded: bool,
     ) -> RecoveryGate:
+        ticket = self.begin_recovery_attempt(session_identifier, action=action, now=now)
+        self.complete_recovery_attempt(ticket, succeeded=succeeded)
+        return self.recovery_gate(
+            session_identifier,
+            action=action,
+            now=now,
+            preconditions_stable=True,
+        )
+
+    def begin_recovery_attempt(
+        self,
+        session_identifier: str,
+        *,
+        action: SafeRecoveryAction,
+        now: float,
+    ) -> RecoveryAttemptTicket:
+        """Reserve cooldown/attempt budget before dispatching a diagnostic refresh."""
         gate = self.recovery_gate(
             session_identifier,
             action=action,
@@ -312,13 +341,24 @@ class HealthTracker:
         if not gate.allowed:
             raise ValueError(gate.reason)
         state = self._states[session_identifier]
-        state.attempts.append((now, succeeded))
-        return self.recovery_gate(
-            session_identifier,
-            action=action,
-            now=now,
-            preconditions_stable=True,
-        )
+        # An interrupted or unreported check consumes its attempt conservatively.
+        state.attempts.append((now, False))
+        return RecoveryAttemptTicket(session_identifier, now)
+
+    def complete_recovery_attempt(
+        self,
+        ticket: RecoveryAttemptTicket,
+        *,
+        succeeded: bool,
+    ) -> None:
+        """Record an already-authorized attempt even if its incident has cleared."""
+        state = self._states.get(ticket.session_identifier)
+        if state is None:
+            return
+        for index, (at, _) in enumerate(state.attempts):
+            if at == ticket.started_at:
+                state.attempts[index] = (at, succeeded)
+                break
 
     def recovery_audit(self, session_identifier: str) -> tuple[RecoveryDecision, ...]:
         """Return the bounded in-memory decisions for one exact session."""

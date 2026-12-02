@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+from collections.abc import Callable
+from contextlib import suppress
 from pathlib import Path
 
-from PySide6.QtCore import QSignalBlocker, Qt, QThreadPool
+from PySide6.QtCore import QMetaObject, QObject, QSignalBlocker, Qt, QThreadPool, Slot
 from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import (
     QComboBox,
@@ -13,6 +15,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from shiboken6 import isValid
 
 from mutaui.services.ssh_profiles import (
     SSHCommandResult,
@@ -43,6 +46,11 @@ class SSHProfileManagerDialog(QDialog):
         self._profiles: dict[str, SSHHostProfile] = {}
         self._config_valid = False
         self._running = False
+        self._closed = False
+        self._active_worker: Worker | None = None
+        self._worker_connections: list[QMetaObject.Connection] = []
+        self._result_callback: Callable[[object], None] | None = None
+        self._error_callback: Callable[[str], None] | None = None
         set_localized_title(self, "SSH Profiles")
         self.resize(760, 520)
         layout = QVBoxLayout(self)
@@ -96,12 +104,12 @@ class SSHProfileManagerDialog(QDialog):
         controls = FlowLayout()
         self.resolve_button = button(
             "Resolve with ssh -G",
-            lambda: self.resolve_selected(async_execution=True),
+            self.resolve_selected,
             kind="primary",
         )
         self.test_button = button(
             "Test connection…",
-            lambda: self.test_selected(async_execution=True),
+            self.test_selected,
         )
         controls.addWidget(self.resolve_button)
         controls.addWidget(self.test_button)
@@ -111,8 +119,8 @@ class SSHProfileManagerDialog(QDialog):
         self.alias_input.currentTextChanged.connect(self._selection_changed)
         self.reload_config()
 
-    def closeEvent(self, event: QCloseEvent) -> None:
-        if self._running:
+    def _can_close(self) -> bool:
+        if self._running and not self._closed:
             answer = QMessageBox.question(
                 self,
                 translate_text("SSH operation in progress", active_language()),
@@ -124,9 +132,76 @@ class SSHProfileManagerDialog(QDialog):
                 QMessageBox.StandardButton.No,
             )
             if answer != QMessageBox.StandardButton.Yes:
-                event.ignore()
-                return
-        event.accept()
+                return False
+        return True
+
+    def _release_worker(self) -> None:
+        for connection in self._worker_connections:
+            with suppress(RuntimeError, TypeError):
+                QObject.disconnect(connection)
+        self._worker_connections.clear()
+        worker, self._active_worker = self._active_worker, None
+        if worker is not None:
+            worker.signals = None
+        self._result_callback = None
+        self._error_callback = None
+        self._running = False
+
+    def done(self, result: int) -> None:
+        if not self._can_close():
+            return
+        self._closed = True
+        self._release_worker()
+        super().done(result)
+
+    def accept(self) -> None:
+        self.done(QDialog.DialogCode.Accepted)
+
+    def reject(self) -> None:
+        self.done(QDialog.DialogCode.Rejected)
+
+    def closeEvent(self, event: QCloseEvent) -> None:
+        if not self._can_close():
+            event.ignore()
+            return
+        self._closed = True
+        self._release_worker()
+        super().closeEvent(event)
+
+    def _start_operation(
+        self,
+        work: Callable[[], SSHCommandResult],
+        on_result: Callable[[object], None],
+        on_error: Callable[[str], None],
+    ) -> None:
+        worker = Worker(work)
+        signals = worker.signals
+        assert signals is not None
+        self._active_worker = worker
+        self._result_callback = on_result
+        self._error_callback = on_error
+        self._worker_connections = [
+            signals.result.connect(self._operation_succeeded),
+            signals.error.connect(self._operation_failed),
+        ]
+        try:
+            QThreadPool.globalInstance().start(worker)
+        except Exception as exc:
+            self._operation_failed(str(exc))
+
+    @Slot(object)
+    def _operation_succeeded(self, result: object) -> None:
+        callback = self._result_callback
+        self._release_worker()
+        if not self._closed and isValid(self) and callback is not None:
+            callback(result)
+
+    @Slot(str)
+    def _operation_failed(self, error: str) -> None:
+        callback = self._error_callback
+        self._release_worker()
+        if not self._closed and isValid(self) and callback is not None:
+            callback(error)
 
     def reload_config(self) -> None:
         selected = self.alias_input.currentText()
@@ -169,7 +244,9 @@ class SSHProfileManagerDialog(QDialog):
         self.resolve_button.setEnabled(selected)
         self.test_button.setEnabled(selected)
 
-    def resolve_selected(self, checked: bool = False, *, async_execution: bool = False) -> None:
+    def resolve_selected(self, checked: bool = False) -> None:
+        if self._closed:
+            return
         alias = self.alias_input.currentText()
         if not self._config_valid or alias not in self._profiles or self._running:
             return
@@ -232,21 +309,11 @@ class SSHProfileManagerDialog(QDialog):
             self._update_actions()
             self.details.setPlainText(f"Error resolving SSH config: {err_str}")
 
-        if not async_execution:
-            try:
-                res = do_resolve()
-                on_success(res)
-            except Exception as exc:
-                on_error(str(exc))
+        self._start_operation(do_resolve, on_success, on_error)
+
+    def test_selected(self, checked: bool = False) -> None:
+        if self._closed:
             return
-
-        worker = Worker(do_resolve)
-        if worker.signals is not None:
-            worker.signals.result.connect(on_success)
-            worker.signals.error.connect(on_error)
-            QThreadPool.globalInstance().start(worker)
-
-    def test_selected(self, checked: bool = False, *, async_execution: bool = False) -> None:
         alias = self.alias_input.currentText()
         if not self._config_valid or alias not in self._profiles or self._running:
             return
@@ -301,16 +368,4 @@ class SSHProfileManagerDialog(QDialog):
                 detail,
             )
 
-        if not async_execution:
-            try:
-                res = do_test()
-                on_success(res)
-            except Exception as exc:
-                on_error(str(exc))
-            return
-
-        worker = Worker(do_test)
-        if worker.signals is not None:
-            worker.signals.result.connect(on_success)
-            worker.signals.error.connect(on_error)
-            QThreadPool.globalInstance().start(worker)
+        self._start_operation(do_test, on_success, on_error)

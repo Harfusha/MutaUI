@@ -6,6 +6,7 @@ UI, CLI onboarding, recovery, translations, profiles, and test harness
 from __future__ import annotations
 
 import os
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -106,19 +107,28 @@ def test_m02_onboarding_save_failure_keeps_memory_client_intact(qapp: QApplicati
 
 
 def test_m03_single_instance_stale_socket_recovery(qapp: QApplication) -> None:
-    """M03: When an existing instance crashed leaving a stale socket, SingleInstanceBroker safely removes it and listens."""
+    """A dead process's independent lock and socket can be reclaimed together."""
     sock_name = f"test-stale-socket-{time.time_ns()}"
-    broker1 = SingleInstanceBroker(sock_name)
-    assert broker1.start_or_forward({"command": "focus"}) is True
-
-    # Simulate hard crash: close socket without graceful removeServer so the name is registered/stale
-    broker1.server.close()
-
-    # Second broker starts: connects to stale socket -> connection refused / timeout -> recovers by removeServer
+    script = """
+import os, sys
+from PySide6.QtCore import QCoreApplication
+from mutaui.services.instance_lifecycle import SingleInstanceBroker
+app = QCoreApplication([])
+broker = SingleInstanceBroker(sys.argv[1])
+assert broker.start_or_forward({'command': 'focus'})
+os._exit(23)
+"""
+    env = {**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src")}
+    result = subprocess.run(
+        [sys.executable, "-c", script, sock_name], check=False, timeout=10, env=env
+    )
+    assert result.returncode == 23
     broker2 = SingleInstanceBroker(sock_name)
-    assert broker2.start_or_forward({"command": "focus"}) is True
-    assert broker2.primary is True
-    broker2.close()
+    try:
+        assert broker2.start_or_forward({"command": "focus"}) is True
+        assert broker2.primary is True
+    finally:
+        broker2.close()
 
 
 def test_m68_connection_profile_edit_preserves_id(qapp: QApplication, tmp_path: Path) -> None:

@@ -18,7 +18,7 @@ A desktop companion for the [Mutagen CLI](https://mutagen.io/): create and manag
 | macOS Apple Silicon / Intel | Separate ARM64 and x86-64 DMGs | [macOS](docs/getting-started/macos.md) |
 | Linux x86-64 | AppImage and Debian package | [Linux](docs/getting-started/linux.md) |
 
-The release workflow builds all four platform targets; ordinary pull-request checks run on Windows and Ubuntu. Releases are unsigned, and macOS DMGs are not notarized. See [installation and upgrades](docs/installation.md), the [compatibility matrix](docs/reference/compatibility-matrix.md), and [version-specific verification evidence](docs/acceptance-traceability.md) for the tested baseline and remaining native-desktop limits.
+Release and pull-request workflows cover Windows, Ubuntu, and both macOS architectures. Releases are unsigned, and macOS DMGs are not notarized. See [installation and upgrades](docs/installation.md), the [compatibility matrix](docs/reference/compatibility-matrix.md), and [version-specific verification evidence](docs/acceptance-traceability.md) for the tested baseline and remaining native-desktop limits.
 
 ## What you can do
 
@@ -28,7 +28,7 @@ The release workflow builds all four platform targets; ordinary pull-request che
 | Configuration | Review effective global defaults, edit global/project YAML with validation and backups, and keep proposed changes separate from running sessions. [Configuration guide](docs/advanced/index.md) |
 | Reconfiguration | Preview and apply controlled replacement of eligible standalone sync **and forwarding** sessions, with fresh-state checks and recovery reporting. Project-managed sessions remain owned by their project. [Replacement](docs/controlled-replacement.md) |
 | Profiles and projects | Reuse connection and ignore presets, inspect SSH aliases, import/export portable preferences, and run native project actions with explicit hook consent. [Connections](docs/user/connections.md), [projects](docs/user/projects.md) |
-| Conflicts | Inspect native conflict details, compare local copies, explicitly fetch bounded remote copies over SSH/SFTP, and review exact-path recommendations. Manual file resolution is restricted to supported local/local Windows cases. [Conflicts](docs/user/conflicts.md) |
+| Conflicts | Inspect native conflict details, compare local copies, explicitly fetch bounded remote copies over SSH/SFTP, and review exact-path recommendations. Manual conflict writes remain disabled on every platform pending concurrency safety acceptance. [Conflicts](docs/user/conflicts.md) |
 | Diagnostics | Use Session Doctor, health history, local CPU/RAM and traffic graphs, alerts, and previewed support exports. [Session Doctor](docs/user/session-doctor.md), [privacy](docs/privacy.md) |
 | Desktop integration | Use the tray, Ctrl+K navigator, exact-ID/path launch routes, optional Windows Send To, and Linux Nautilus/Dolphin/Nemo integration. [Launch and OS integration](docs/single-instance-cli.md) |
 
@@ -91,7 +91,7 @@ uv sync --locked --group build --group test --group quality
 uv run --locked python app.py --demo
 ```
 
-Close any running MutaUI instance before launching the demo; otherwise the existing instance receives focus. The demo uses synthetic sessions and does not execute Mutagen session operations. To connect to your installed CLI, close the demo and run `uv run --locked python app.py`. On Linux, install the [Qt system libraries](docs/getting-started/linux.md) first.
+The demo uses synthetic sessions and a separate temporary profile, so it can run alongside the normal application without changing its preferences or migrating its data. Mutagen session operations are disabled in demo mode. To connect to your installed CLI, run `uv run --locked python app.py`. On Linux, install the [Qt system libraries](docs/getting-started/linux.md) first.
 
 Windows convenience scripts remain available: `start.cmd` creates/checks a Python 3.12 environment and launches the real application; `demo.cmd` uses an existing environment. `build_fast.cmd` builds a portable folder, and `build_exe.cmd` builds a single-file EXE. Follow [build and release](docs/developer/build-and-release.md) for prerequisites, outputs, and packaged self-tests.
 

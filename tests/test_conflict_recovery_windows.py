@@ -10,26 +10,48 @@ import pytest
 from mutaui.services.conflict_recovery_journal import (
     RecoveryJournalError,
     create_recovery_record,
+    inspect_recovery_journal,
     list_recovery_records,
     restore_journaled_original,
 )
-from mutaui.services.conflict_recovery_windows import require_private_journal_directory
+from mutaui.services.conflict_recovery_windows import (
+    _create_private_journal_directory,
+    require_private_journal_directory,
+)
 
 pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="Windows ACL semantics")
 
 
 def test_windows_journal_accepts_private_owner_directory(tmp_path):
+    import ctypes
+
     root = tmp_path / "private"
-    root.mkdir(mode=0o700)
+    assert _create_private_journal_directory(root)
+    assert not _create_private_journal_directory(root)
     with require_private_journal_directory(root):
         assert root.is_dir()
         with pytest.raises(OSError):
             root.rename(tmp_path / "moved")
+    # Hosted Windows CI runs elevated. Prove that the creation fix does not
+    # weaken the exact-user check into accepting the token's default owner group.
+    shell = ctypes.WinDLL("shell32", use_last_error=True)
+    if shell.IsUserAnAdmin():
+        executable = Path(os.environ["SYSTEMROOT"]) / "System32" / "icacls.exe"
+        subprocess.run(
+            [str(executable), str(root), "/setowner", "*S-1-5-32-544"],
+            check=True,
+            capture_output=True,
+            timeout=10,
+        )
+        assert not _create_private_journal_directory(root)
+        with pytest.raises(RecoveryJournalError, match="different user"):
+            create_recovery_record(root, _record(tmp_path))
+        assert not list(root.iterdir())
 
 
 def test_windows_journal_rejects_directory_granted_to_everyone(tmp_path):
     root = tmp_path / "public"
-    root.mkdir(mode=0o700)
+    _create_private_journal_directory(root)
     executable = Path(os.environ["SYSTEMROOT"]) / "System32" / "icacls.exe"
     subprocess.run(
         [str(executable), str(root), "/grant", "*S-1-1-0:(OI)(CI)F"],
@@ -94,6 +116,16 @@ def test_windows_journal_refuses_incomplete_record(tmp_path):
     (root / name).write_bytes(b'{"session":')
     with pytest.raises(RecoveryJournalError):
         list_recovery_records(root)
+    second = root / ("f" * 32 + ".json")
+    # Create an independently valid entry with the same explicit owner policy.
+    from mutaui.services.conflict_recovery_windows import _open_windows_record
+
+    descriptor = _open_windows_record(second, write=True)
+    with os.fdopen(descriptor, "wb") as stream:
+        stream.write(json.dumps(_record(tmp_path)).encode())
+    inspection = inspect_recovery_journal(root)
+    assert inspection.records == {second.name: _record(tmp_path)}
+    assert [issue.name for issue in inspection.issues] == [name]
 
 
 @pytest.mark.parametrize("stage", ["created", "flushed"])
@@ -127,6 +159,10 @@ windows.create_windows_recovery_record(Path(sys.argv[1]), json.loads(sys.argv[2]
     assert result.returncode == 23
     assert list_recovery_records(root) == {existing: record}
     assert len(list(root.glob("*.pending"))) == 1
+    inspection = inspect_recovery_journal(root)
+    assert inspection.records == {existing: record}
+    assert inspection.pending == tuple(path.name for path in root.glob("*.pending"))
+    assert not inspection.issues
 
 
 def test_record_publication_never_replaces_existing_record(tmp_path, monkeypatch):
@@ -192,7 +228,7 @@ def test_windows_journal_rejects_record_granted_to_everyone(tmp_path):
 
 def test_windows_journal_detects_acl_change_while_pinned(tmp_path):
     root = tmp_path / "private"
-    root.mkdir(mode=0o700)
+    _create_private_journal_directory(root)
     executable = Path(os.environ["SYSTEMROOT"]) / "System32" / "icacls.exe"
     with pytest.raises(RecoveryJournalError), require_private_journal_directory(root):
         subprocess.run(
@@ -699,7 +735,7 @@ def test_windows_journaled_install_retains_files_on_flush_failure(tmp_path, monk
 
 
 def test_windows_conflict_inspector_shows_real_recovery_record(tmp_path, monkeypatch):
-    from PySide6.QtTest import QTest
+    from PySide6.QtCore import QCoreApplication, QEvent
     from PySide6.QtWidgets import QApplication, QDialog, QPlainTextEdit
 
     from mutaui.ui.conflict_inspector_dialog import ConflictInspectorDialog
@@ -716,13 +752,20 @@ def test_windows_conflict_inspector_shows_real_recovery_record(tmp_path, monkeyp
         lambda instance: messages.append(instance.findChild(QPlainTextEdit).toPlainText()),
     )
     dialog = ConflictInspectorDialog((), recovery_path=root)
-    for _ in range(100):
-        if dialog._recovery_task is None:
-            break
-        QTest.qWait(10)
-    assert dialog._recovery_task is None
-    assert not dialog.recovery_button.isHidden()
-    dialog.recovery_button.click()
-    assert record["session"] in messages[0]
-    assert record["quarantine"] in messages[0]
-    assert record["target"] in messages[0]
+    try:
+        # A native ACL scan may outlast the old one-second GUI polling window.
+        # Separate worker completion from queued GUI delivery so either failure
+        # identifies the responsible boundary without changing journal trust.
+        assert dialog._inspection_pool.waitForDone(5000), "Native recovery scan did not finish"
+        app.processEvents()
+        assert dialog._recovery_task is None, "Finished native scan did not deliver its result"
+        assert dialog._recovery_connection is None
+        assert not dialog.recovery_button.isHidden()
+        dialog.recovery_button.click()
+        assert record["session"] in messages[0]
+        assert record["quarantine"] in messages[0]
+        assert record["target"] in messages[0]
+    finally:
+        dialog.close()
+        dialog.deleteLater()
+        QCoreApplication.sendPostedEvents(dialog, QEvent.Type.DeferredDelete)

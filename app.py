@@ -12,6 +12,8 @@ import sys as _sys
 import tempfile as _tempfile
 import time as _time
 import traceback as _traceback
+from collections.abc import Iterator as _Iterator
+from contextlib import contextmanager as _contextmanager
 from contextlib import suppress as _suppress
 from pathlib import Path as _Path
 
@@ -65,7 +67,9 @@ from mutaui.adapters.settings import (
 from mutaui.adapters.settings import (
     settings_path as _settings_path,
 )
+from mutaui.services.command_line import LaunchCommand as _LaunchCommand
 from mutaui.services.monitoring import migrate_history_database as _migrate_history_database
+from mutaui.services.portable_import import recover_portable_import as _recover_portable_import
 from mutaui.ui.main_window import MainWindow
 
 del annotations
@@ -77,12 +81,11 @@ __all__ = [
 
 
 def main() -> int:
-    from mutaui.services.command_line import parse_launch_command
+    from mutaui.services.command_line import parse_launch_command, write_launch_output
 
     launch = parse_launch_command(_sys.argv[1:])
     if launch.version:
-        print(_APP_VERSION)
-        return 0
+        return 0 if write_launch_output(f"{_APP_VERSION}\n") else 1
     if launch.linux_file_manager_action:
         from mutaui.services.linux_file_manager_integration import (
             IntegrationError,
@@ -138,20 +141,48 @@ def main() -> int:
             return 2
         print(f"Mutagen Control Linux integration: {result}")
         return 0
-    self_test = launch.self_test
-    self_test_profile = None
-    if self_test:
-        # A packaged EXE can prove it can load Qt and construct every page,
-        # without touching the user's live Mutagen sessions.
+    with _isolated_launch_profile(launch):
+        return _run_gui(launch)
+
+
+@_contextmanager
+def _isolated_launch_profile(launch: _LaunchCommand) -> _Iterator[None]:
+    previous_profile = _os.environ.get("MUTAGEN_CONTROL_CONFIG_DIR")
+    previous_qt_platform = _os.environ.get("QT_QPA_PLATFORM")
+    temporary = None
+    recovery_history = _os.environ.get("MUTAUI_SELF_TEST_HISTORY_PATH")
+    if launch.demo or (
+        launch.self_test
+        and previous_profile is None
+        and recovery_history is None
+        and "MUTAUI_SELF_TEST_EXPECT_RECOVERED_THEME" not in _os.environ
+    ):
+        temporary = _tempfile.TemporaryDirectory(
+            prefix="mutaui-demo-profile-" if launch.demo else "mutaui-self-test-profile-"
+        )
+        _os.environ["MUTAGEN_CONTROL_CONFIG_DIR"] = temporary.name
+    elif launch.self_test and previous_profile is None and recovery_history is not None:
+        _os.environ["MUTAGEN_CONTROL_CONFIG_DIR"] = str(_Path(recovery_history).parent)
+    if launch.self_test:
         _os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    try:
+        yield
+    finally:
+        if previous_profile is None:
+            _os.environ.pop("MUTAGEN_CONTROL_CONFIG_DIR", None)
+        else:
+            _os.environ["MUTAGEN_CONTROL_CONFIG_DIR"] = previous_profile
+        if previous_qt_platform is None:
+            _os.environ.pop("QT_QPA_PLATFORM", None)
+        else:
+            _os.environ["QT_QPA_PLATFORM"] = previous_qt_platform
+        if temporary is not None:
+            temporary.cleanup()
 
-        if (
-            "MUTAGEN_CONTROL_CONFIG_DIR" not in _os.environ
-            and "MUTAUI_SELF_TEST_EXPECT_RECOVERED_THEME" not in _os.environ
-        ):
-            self_test_profile = _tempfile.TemporaryDirectory(prefix="mutaui-self-test-profile-")
-            _os.environ["MUTAGEN_CONTROL_CONFIG_DIR"] = self_test_profile.name
 
+def _run_gui(launch: _LaunchCommand) -> int:
+    self_test = launch.self_test
+    if self_test:
         result_path = _Path(
             _os.environ.get(
                 "MUTAUI_SELF_TEST_LOG",
@@ -232,31 +263,36 @@ def main() -> int:
                 # are pumped; self-test has no operator to answer its dialog.
                 window.pending_action = False
                 window._allow_exit = True
+                window._shutdown_pending = True
+                for timer_name in ("timer", "metric_timer", "tail_timer"):
+                    timer = getattr(window, timer_name, None)
+                    if timer is not None:
+                        timer.stop()
                 pool = getattr(window, "pool", None)
                 if pool is not None:
-                    pool.waitForDone(8_000)
+                    if not pool.waitForDone(8_000):
+                        result_path.write_text(
+                            "FAILED: background workers did not finish within the shutdown deadline.\n",
+                            encoding="utf-8",
+                        )
+                        # A stuck native thread cannot be safely cancelled. This
+                        # exceptional exit is a failure, never a success shortcut.
+                        _os._exit(1)
                     app.processEvents()
                 window.close()
-        if self_test_profile is not None:
-            try:
                 history = getattr(window, "history", None)
                 close_history = getattr(history, "close", None)
                 if callable(close_history):
                     with _suppress(Exception):
                         close_history()
-            finally:
-                if _os.environ.get("MUTAGEN_CONTROL_CONFIG_DIR") == self_test_profile.name:
-                    _os.environ.pop("MUTAGEN_CONTROL_CONFIG_DIR", None)
-                self_test_profile.cleanup()
+                app.processEvents()
         if exit_code == 0:
             suffix = " Settings recovery and file-backed history reopened." if history_path else ""
             result_path.write_text(
                 f"OK: UI pages and server groups rendered. Project hook consent verified.{suffix}\n",
                 encoding="utf-8",
             )
-        # The windowed PyInstaller bootloader can retain worker threads after
-        # the test window closes; explicit process status is the CI contract.
-        _os._exit(exit_code)
+        return exit_code
     from mutaui.services.instance_lifecycle import (
         InstanceLifecycleError,
         SingleInstanceBroker,
@@ -264,46 +300,69 @@ def main() -> int:
 
     broker = SingleInstanceBroker()
     try:
-        primary = broker.start_or_forward(launch.instance_message())
-    except InstanceLifecycleError as exc:
-        print(f"Mutagen Control: {exc}", file=_sys.stderr)
-        return 2
-    if not primary:
-        return 0
-    try:
-        prepared_settings = _prepare_profile_data()
-    except (OSError, _SettingsValidationError, _sqlite3.DatabaseError) as exc:
-        print(f"Mutagen Control: data migration failed: {exc}", file=_sys.stderr)
-        return 2
-    window = MainWindow(demo=launch.demo, initial_settings=prepared_settings)
-    from mutaui.services.power_events import install_platform_power_event_monitor
+        try:
+            primary = broker.start_or_forward(launch.instance_message())
+        except InstanceLifecycleError as exc:
+            print(f"Mutagen Control: {exc}", file=_sys.stderr)
+            return 2
+        if not primary:
+            return 0
+        try:
+            prepared_settings = _prepare_profile_data()
+        except (OSError, _SettingsValidationError, _sqlite3.DatabaseError) as exc:
+            print(f"Mutagen Control: data migration failed: {exc}", file=_sys.stderr)
+            return 2
+        window = MainWindow(demo=launch.demo, initial_settings=prepared_settings)
+        from mutaui.services.power_events import install_platform_power_event_monitor
 
-    window._power_event_monitor = install_platform_power_event_monitor(
-        app,
-        lambda event: window.health_tracker.note_environment_event(event, now=_time.monotonic()),
-    )
-    if window._power_event_monitor is not None and hasattr(window._power_event_monitor, "stop"):
-        app.aboutToQuit.connect(window._power_event_monitor.stop)
-    broker.request_received.connect(window.handle_launch_request)
-    window.show()
-    if launch.command != "focus":
-        window.handle_launch_request(launch.instance_message())
-    return app.exec()
+        window._power_event_monitor = install_platform_power_event_monitor(
+            app,
+            lambda event: window.health_tracker.note_environment_event(
+                event, now=_time.monotonic()
+            ),
+        )
+        if window._power_event_monitor is not None and hasattr(window._power_event_monitor, "stop"):
+            app.aboutToQuit.connect(window._power_event_monitor.stop)
+        broker.request_received.connect(window.handle_launch_request)
+        window.show()
+        if launch.command != "focus":
+            window.handle_launch_request(launch.instance_message())
+        return app.exec()
+    finally:
+        broker.close()
 
 
 def _prepare_profile_data() -> _SettingsLoad | None:
-    _migrate_legacy_profile()
     settings_file = _settings_path()
+    _recover_portable_import(settings_file)
+    _migrate_legacy_profile()
     loaded = None
+    warnings: tuple[str, ...] = ()
     if settings_file.is_file():
         loaded = _load_settings(settings_file)
-        _migrate_settings_file(settings_file)
+        try:
+            _migrate_settings_file(settings_file)
+        except _SettingsValidationError as exc:
+            # Keep corrupt/future data untouched and expose the validated in-memory
+            # settings with a visible warning. The writer also rejects future data.
+            warnings = (f"Settings were preserved without migration: {exc}",)
         current = _load_settings(settings_file)
         loaded = _SettingsLoad(
-            current.values, tuple(dict.fromkeys(loaded.warnings + current.warnings))
+            current.values, tuple(dict.fromkeys(loaded.warnings + current.warnings + warnings))
         )
     history_path = _os.environ.get("MUTAUI_SELF_TEST_HISTORY_PATH")
-    _migrate_history_database(history_path or settings_file.with_name("metrics.sqlite3"))
+    try:
+        _migrate_history_database(history_path or settings_file.with_name("metrics.sqlite3"))
+    except (OSError, _sqlite3.DatabaseError) as exc:
+        if history_path is not None:
+            # Installer/recovery acceptance explicitly requires this database.
+            raise
+        current = loaded or _load_settings(settings_file)
+        loaded = _SettingsLoad(
+            current.values,
+            current.warnings
+            + (f"Persistent history is unavailable; using in-memory history: {exc}",),
+        )
     return loaded
 
 

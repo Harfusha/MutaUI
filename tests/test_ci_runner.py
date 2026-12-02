@@ -22,6 +22,12 @@ from scripts.ci.run_tests import (
 from scripts.ci.validate_junit import parse_and_validate_junit, platform_skips
 
 
+@pytest.fixture(autouse=True)
+def local_runner_probes(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Nested runner probes exercise their target failures, not host CI identity."""
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+
+
 def test_validate_junit_success(tmp_path: Path) -> None:
     xml_content = """<?xml version="1.0" encoding="utf-8"?>
 <testsuites>
@@ -495,3 +501,49 @@ def test_windows_quarantine_race_cases_are_skipped_only_on_posix() -> None:
     assert cases <= platform_skips("linux")
     assert cases <= platform_skips("darwin")
     assert cases.isdisjoint(platform_skips("windows"))
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        {"pytest_args": ["tests/test_app_import.py"]},
+        {"skip_coverage_check": True},
+        {"allow_skipped_tests": True},
+        {"min_branch_coverage": 0.90},
+    ],
+)
+def test_native_ci_refuses_incomplete_or_overridden_run_before_pytest(
+    tmp_path, monkeypatch, options
+):
+    import scripts.ci.run_tests as runner
+
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    monkeypatch.setattr(
+        runner.subprocess, "run", lambda *_args, **_kwargs: pytest.fail("must refuse before pytest")
+    )
+    evidence = tmp_path / "evidence.json"
+    evidence.write_text('{"old": true}')
+    assert (
+        runner.run_tests(
+            junit_xml=tmp_path / "pytest.xml", coverage_xml=tmp_path / "coverage.xml", **options
+        )
+        == 1
+    )
+    assert not evidence.exists()
+
+
+@pytest.mark.parametrize(
+    "variable", ["PYTEST_ADDOPTS", "COVERAGE_FILE", "COVERAGE_RCFILE", "COVERAGE_PROCESS_START"]
+)
+def test_native_ci_refuses_environment_options(tmp_path, monkeypatch, variable):
+    import scripts.ci.run_tests as runner
+
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    monkeypatch.setenv(variable, "override")
+    monkeypatch.setattr(
+        runner.subprocess, "run", lambda *_args, **_kwargs: pytest.fail("must refuse before pytest")
+    )
+    assert (
+        runner.run_tests(junit_xml=tmp_path / "pytest.xml", coverage_xml=tmp_path / "coverage.xml")
+        == 1
+    )

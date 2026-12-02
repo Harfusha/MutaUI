@@ -15,7 +15,14 @@ from uuid import uuid4
 
 from ruamel.yaml.comments import CommentedMap
 
+from mutaui.adapters.private_files import (
+    atomic_private_write,
+    exclusive_private_write,
+    profile_lock,
+    read_private_bytes,
+)
 from mutaui.adapters.yaml_config import YAMLReadResult, load_yaml_file, parse_yaml_bytes
+from mutaui.services.audit_retention import safe_append_audit_record
 
 PROJECT_STORE_SCHEMA = 1
 PROJECT_STORE_MAX_BYTES = 1024 * 1024
@@ -358,14 +365,13 @@ def create_native_project_file(
 
 
 def _append_project_audit(path: Path, event: dict[str, object]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    payload = (json.dumps(event, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
-    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
-    try:
-        os.write(descriptor, payload)
-        os.fsync(descriptor)
-    finally:
-        os.close(descriptor)
+    safe_append_audit_record(path, event)
+
+
+def _reference_path_key(path: str) -> str:
+    # Windows path comparison is case-insensitive. POSIX paths are not folded:
+    # /work/App and /work/app may be distinct projects on the same filesystem.
+    return os.path.normcase(os.path.realpath(path))
 
 
 def _parse_reference(value: object) -> ProjectReference:
@@ -387,9 +393,9 @@ def _parse_reference(value: object) -> ProjectReference:
 def load_project_references(path: str | Path) -> ProjectReferenceLoad:
     target = Path(path)
     try:
-        if target.stat().st_size > PROJECT_STORE_MAX_BYTES:
-            raise ProjectStoreError("Project reference store exceeds its size limit.")
-        data = target.read_bytes()
+        data = read_private_bytes(target, limit=PROJECT_STORE_MAX_BYTES)
+        if data is None:
+            return ProjectReferenceLoad((), True)
         value = json.loads(data.decode("utf-8"))
         if not isinstance(value, dict) or set(value) != {"schema_version", "projects"}:
             raise ProjectStoreError("Project reference store has unknown or missing fields.")
@@ -403,7 +409,7 @@ def load_project_references(path: str | Path) -> ProjectReferenceLoad:
             raise ProjectStoreError("Project reference list is invalid or too large.")
         refs = tuple(_parse_reference(item) for item in entries)
         if len({item.id for item in refs}) != len(refs) or len(
-            {item.path.casefold() for item in refs}
+            {_reference_path_key(item.path) for item in refs}
         ) != len(refs):
             raise ProjectStoreError("Project reference IDs and paths must be unique.")
         return ProjectReferenceLoad(refs, True)
@@ -422,12 +428,16 @@ class ProjectReferenceStore:
                 "Cannot edit invalid project references: " + "; ".join(loaded.warnings)
             )
         self.references = list(loaded.references)
-        self._source_bytes = self.path.read_bytes() if self.path.exists() else None
+        self._source_bytes = read_private_bytes(self.path, limit=PROJECT_STORE_MAX_BYTES)
 
     def add(self, path: str | Path, name: str | None = None) -> ProjectReference:
         project_path = str(Path(path).expanduser().absolute())
         existing = next(
-            (item for item in self.references if item.path.casefold() == project_path.casefold()),
+            (
+                item
+                for item in self.references
+                if _reference_path_key(item.path) == _reference_path_key(project_path)
+            ),
             None,
         )
         if existing is not None:
@@ -451,7 +461,11 @@ class ProjectReferenceStore:
         self._save(remaining)
 
     def _save(self, references: list[ProjectReference]) -> None:
-        current = self.path.read_bytes() if self.path.exists() else None
+        with profile_lock(self.path.parent):
+            self._save_locked(references)
+
+    def _save_locked(self, references: list[ProjectReference]) -> None:
+        current = read_private_bytes(self.path, limit=PROJECT_STORE_MAX_BYTES)
         if current != self._source_bytes:
             raise ProjectStoreError("Project references changed on disk; reload before editing.")
         payload = (
@@ -473,6 +487,9 @@ class ProjectReferenceStore:
             )
             + "\n"
         )
+        encoded = payload.encode("utf-8")
+        if len(encoded) > PROJECT_STORE_MAX_BYTES or len(references) > 1000:
+            raise ProjectStoreError("Project reference store exceeds its size limit.")
         self.path.parent.mkdir(parents=True, exist_ok=True)
         if current is not None:
             backup = self.path.with_suffix(self.path.suffix + ".bak")
@@ -480,26 +497,9 @@ class ProjectReferenceStore:
                 backup = self.path.with_name(
                     f"{self.path.name}.{datetime.now(UTC).strftime('%Y%m%dT%H%M%S%fZ')}.bak"
                 )
-            with backup.open("xb") as stream:
-                stream.write(current)
-                stream.flush()
-                os.fsync(stream.fileno())
-        with tempfile.NamedTemporaryFile(
-            mode="w",
-            encoding="utf-8",
-            newline="\n",
-            dir=self.path.parent,
-            prefix=".mutagen-projects-",
-            suffix=".tmp",
-            delete=False,
-        ) as stream:
-            temporary = Path(stream.name)
-            stream.write(payload)
-            stream.flush()
-            os.fsync(stream.fileno())
-        try:
-            os.replace(temporary, self.path)
-        finally:
-            temporary.unlink(missing_ok=True)
+            exclusive_private_write(backup, current)
+        if read_private_bytes(self.path, limit=PROJECT_STORE_MAX_BYTES) != current:
+            raise ProjectStoreError("Project references changed on disk; reload before editing.")
+        atomic_private_write(self.path, encoded)
         self.references = list(references)
-        self._source_bytes = self.path.read_bytes()
+        self._source_bytes = encoded

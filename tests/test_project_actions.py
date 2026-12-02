@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 import pytest
 
@@ -29,14 +30,61 @@ commands:
 """
 
 
+PROJECT_ID = "proj_" + "a" * 43
+
+
+def running_project(path):
+    path.with_name(path.name + ".lock").write_text(PROJECT_ID, encoding="ascii")
+
+
 class FakeExecutor:
     def __init__(self):
         self.calls = []
+        self.sessions = []
 
     def run(self, argv, *, timeout_seconds, readonly=False):
         call = (tuple(argv), timeout_seconds, readonly)
         self.calls.append(call)
-        return CommandResult(tuple(argv), 0, "sessions: app", "", 0.01)
+        output = ""
+        if "--help" in argv:
+            output = "native help"
+        elif tuple(argv[:2]) == ("sync", "list"):
+            output = json.dumps(self.sessions)
+        elif tuple(argv[:2]) == ("forward", "list"):
+            output = "[]"
+        elif tuple(argv[:2]) == ("project", "start"):
+            approved = Path(argv[-1])
+            snapshot = load_native_project(approved)
+            approved.with_name(approved.name + ".lock").write_text(PROJECT_ID, encoding="ascii")
+            self.sessions = [
+                {
+                    "identifier": "sync-owned",
+                    "name": session.name,
+                    "paused": False,
+                    "labels": {"io.mutagen.project": PROJECT_ID},
+                    "alpha": {
+                        "path": str((approved.parent / session.alpha_or_source).resolve()),
+                        "protocol": 0,
+                    },
+                    "beta": {
+                        "path": "/srv/app",
+                        "protocol": 1,
+                        "host": "example.org",
+                        "user": "user",
+                    },
+                }
+                for session in snapshot.sessions
+            ]
+        elif tuple(argv[:2]) == ("project", "terminate"):
+            approved = Path(argv[-1])
+            approved.with_name(approved.name + ".lock").unlink(missing_ok=True)
+            self.sessions = []
+        elif tuple(argv[:2]) in {("project", "pause"), ("project", "resume")}:
+            for session in self.sessions:
+                session["paused"] = argv[1] == "pause"
+        elif tuple(argv[:2]) == ("project", "list"):
+            output = "sessions: app"
+        return CommandResult(tuple(argv), 0, output, "", 0.01)
 
 
 def test_native_project_creation_validates_and_never_overwrites(tmp_path):
@@ -97,11 +145,10 @@ def test_project_action_requires_consent_and_verifies_after_operation(tmp_path):
     )
 
     assert receipt.verified
-    assert [call[0] for call in executor.calls] == [
-        ("project", "start", "--help"),
-        plan.argv,
-        ("project", "list", "--project-file", str(path.absolute())),
-    ]
+    assert executor.calls[0][0] == ("project", "start", "--help")
+    assert executor.calls[1][0][:-1] == plan.argv[:-1]
+    assert Path(executor.calls[1][0][-1]).parent == path.parent
+    assert [call[0][:2] for call in executor.calls[2:]] == [("sync", "list"), ("forward", "list")]
     assert executor.calls[0][2] is True
     assert executor.calls[1][2] is False
     assert executor.calls[2][2] is True
@@ -162,6 +209,7 @@ def test_project_action_uses_shared_planner_and_exact_typed_scope(tmp_path):
 def test_project_terminate_is_planned_as_r3_and_checks_sessions_absent(tmp_path):
     path = tmp_path / "mutagen.yml"
     path.write_text(PROJECT_TEXT, encoding="utf-8")
+    running_project(path)
     project_plan = plan_project_action(load_native_project(path), "terminate")
     planner = ActionPlanner(now=lambda: 1.0)
     action_plan = prepare_action_plan(project_plan, planner)
@@ -172,13 +220,7 @@ def test_project_terminate_is_planned_as_r3_and_checks_sessions_absent(tmp_path)
         typed_confirmation=action_plan.typed_confirmation,
     )
 
-    class TerminateExecutor(FakeExecutor):
-        def run(self, argv, *, timeout_seconds, readonly=False):
-            self.calls.append((tuple(argv), timeout_seconds, readonly))
-            output = "sessions terminated" if tuple(argv[:2]) == ("project", "terminate") else "[]"
-            return CommandResult(tuple(argv), 0, output, "", 0.01)
-
-    executor = TerminateExecutor()
+    executor = FakeExecutor()
     receipt = execute_project_action(
         project_plan,
         executor,
@@ -194,35 +236,16 @@ def test_project_terminate_is_planned_as_r3_and_checks_sessions_absent(tmp_path)
     assert planner.audit[-1].decision == "finished"
 
 
-def test_project_terminate_verifies_absence_when_native_project_is_no_longer_running(tmp_path):
+def test_project_terminate_requires_a_reviewed_running_project_identity(tmp_path):
     path = tmp_path / "mutagen.yml"
     path.write_text(PROJECT_TEXT, encoding="utf-8")
     project_plan = plan_project_action(load_native_project(path), "terminate")
-
-    class TerminateExecutor(FakeExecutor):
-        def run(self, argv, *, timeout_seconds, readonly=False):
-            self.calls.append((tuple(argv), timeout_seconds, readonly))
-            if tuple(argv[:2]) == ("project", "terminate"):
-                return CommandResult(tuple(argv), 0, "terminated", "", 0.01)
-            if tuple(argv[:2]) == ("sync", "list"):
-                return CommandResult(tuple(argv), 0, "[]", "", 0.01)
-            if tuple(argv[:2]) == ("forward", "list"):
-                return CommandResult(tuple(argv), 0, "[]", "", 0.01)
-            raise AssertionError(f"Unexpected command: {argv}")
-
-    executor = TerminateExecutor()
-    receipt = execute_project_action(
-        project_plan,
-        executor,
-        consent=True,
-        shell_consent=True,
-        audit_path=tmp_path / "actions.jsonl",
-    )
-
-    assert receipt.verified
-    assert receipt.postcheck_result is not None
-    assert any(call[0][:2] == ("sync", "list") for call in executor.calls)
-    assert any(call[0][:2] == ("forward", "list") for call in executor.calls)
+    executor = FakeExecutor()
+    with pytest.raises(ProjectActionError, match="not running"):
+        execute_project_action(
+            project_plan, executor, consent=True, audit_path=tmp_path / "audit.jsonl"
+        )
+    assert executor.calls == [(("project", "terminate", "--help"), 15, True)]
 
 
 def test_project_action_blocks_unknown_config_but_keeps_readonly_list(tmp_path):
@@ -350,7 +373,7 @@ def test_project_action_postcheck_failure_is_reported_as_unverified(tmp_path):
 
     class MissingProject(FakeExecutor):
         def run(self, argv, *, timeout_seconds, readonly=False):
-            if tuple(argv) == ("project", "list", "--project-file", str(path.absolute())):
+            if tuple(argv[:2]) == ("sync", "list"):
                 raise OSError("list unavailable")
             return super().run(argv, timeout_seconds=timeout_seconds, readonly=readonly)
 
@@ -373,8 +396,8 @@ def test_project_action_postcheck_requires_every_project_session(tmp_path):
 
     class EmptyProject(FakeExecutor):
         def run(self, argv, *, timeout_seconds, readonly=False):
-            if tuple(argv) == ("project", "list", "--project-file", str(path.absolute())):
-                return CommandResult(tuple(argv), 0, "no sessions", "", 0.01)
+            if tuple(argv[:2]) == ("sync", "list"):
+                return CommandResult(tuple(argv), 0, "[]", "", 0.01)
             return super().run(argv, timeout_seconds=timeout_seconds, readonly=readonly)
 
     receipt = execute_project_action(
@@ -397,7 +420,7 @@ def test_project_action_records_mutation_failure_but_keeps_list_read_only(tmp_pa
 
     class FailedAction(FakeExecutor):
         def run(self, argv, *, timeout_seconds, readonly=False):
-            if tuple(argv) == plan.argv:
+            if tuple(argv[:2]) == ("project", action) and "--help" not in argv:
                 raise OSError("native action failed")
             return super().run(argv, timeout_seconds=timeout_seconds, readonly=readonly)
 
@@ -417,6 +440,7 @@ def test_project_action_records_mutation_failure_but_keeps_list_read_only(tmp_pa
 def test_project_terminate_reports_sessions_that_remain(tmp_path):
     path = tmp_path / "mutagen.yml"
     path.write_text(PROJECT_TEXT, encoding="utf-8")
+    running_project(path)
     plan = plan_project_action(load_native_project(path), "terminate")
 
     class RemainingSession(FakeExecutor):
@@ -424,7 +448,19 @@ def test_project_terminate_reports_sessions_that_remain(tmp_path):
             self.calls.append((tuple(argv), timeout_seconds, readonly))
             if tuple(argv[:2]) == ("sync", "list"):
                 return CommandResult(
-                    tuple(argv), 0, json.dumps([{"identifier": "sync-1", "name": "app"}]), "", 0.01
+                    tuple(argv),
+                    0,
+                    json.dumps(
+                        [
+                            {
+                                "identifier": "sync-1",
+                                "name": "app",
+                                "labels": {"io.mutagen.project": PROJECT_ID},
+                            }
+                        ]
+                    ),
+                    "",
+                    0.01,
                 )
             if tuple(argv[:2]) == ("forward", "list"):
                 return CommandResult(tuple(argv), 0, "[]", "", 0.01)
@@ -438,12 +474,13 @@ def test_project_terminate_reports_sessions_that_remain(tmp_path):
     )
 
     assert not receipt.verified
-    assert "app" in receipt.postcheck_error
+    assert "sync-1" in receipt.postcheck_error
 
 
 def test_project_terminate_does_not_verify_incomplete_session_listing(tmp_path):
     path = tmp_path / "mutagen.yml"
     path.write_text(PROJECT_TEXT, encoding="utf-8")
+    running_project(path)
     plan = plan_project_action(load_native_project(path), "terminate")
 
     class IncompleteSessionList(FakeExecutor):
@@ -453,8 +490,75 @@ def test_project_terminate_does_not_verify_incomplete_session_listing(tmp_path):
                 return CommandResult(tuple(argv), 0, json.dumps(payload), "", 0.01)
             return super().run(argv, timeout_seconds=timeout_seconds, readonly=readonly)
 
+    with pytest.raises(ProjectActionError, match="incomplete"):
+        execute_project_action(
+            plan, IncompleteSessionList(), consent=True, audit_path=tmp_path / "audit.jsonl"
+        )
+
+
+def test_terminate_verification_ignores_unrelated_session_with_identical_name(tmp_path):
+    path = tmp_path / "mutagen.yml"
+    path.write_text(PROJECT_TEXT, encoding="utf-8")
+    running_project(path)
+    plan = plan_project_action(load_native_project(path), "terminate")
+
+    class SharedName(FakeExecutor):
+        def run(self, argv, **kwargs):
+            result = super().run(argv, **kwargs)
+            if tuple(argv[:2]) == ("sync", "list"):
+                return CommandResult(
+                    tuple(argv),
+                    0,
+                    json.dumps(
+                        [
+                            {
+                                "identifier": "sync-unrelated",
+                                "name": "app",
+                                "labels": {"io.mutagen.project": "proj_" + "b" * 43},
+                            }
+                        ]
+                    ),
+                    "",
+                    0.01,
+                )
+            return result
+
     receipt = execute_project_action(
-        plan, IncompleteSessionList(), consent=True, audit_path=tmp_path / "audit.jsonl"
+        plan, SharedName(), consent=True, audit_path=tmp_path / "audit.jsonl"
+    )
+    assert receipt.verified
+
+
+def test_pause_postcheck_requires_actual_paused_state_for_exact_project_ids(tmp_path):
+    path = tmp_path / "mutagen.yml"
+    path.write_text(PROJECT_TEXT, encoding="utf-8")
+    running_project(path)
+    plan = plan_project_action(load_native_project(path), "pause")
+
+    class Unpaused(FakeExecutor):
+        def run(self, argv, **kwargs):
+            result = super().run(argv, **kwargs)
+            if tuple(argv[:2]) == ("sync", "list"):
+                return CommandResult(
+                    tuple(argv),
+                    0,
+                    json.dumps(
+                        [
+                            {
+                                "identifier": "sync-owned",
+                                "name": "app",
+                                "paused": False,
+                                "labels": {"io.mutagen.project": PROJECT_ID},
+                            }
+                        ]
+                    ),
+                    "",
+                    0.01,
+                )
+            return result
+
+    receipt = execute_project_action(
+        plan, Unpaused(), consent=True, audit_path=tmp_path / "audit.jsonl"
     )
     assert not receipt.verified
-    assert "incomplete" in receipt.postcheck_error
+    assert "paused state" in receipt.postcheck_error

@@ -150,8 +150,30 @@ def test_dynamic_tray_status_icon(tmp_path: Any, monkeypatch: Any) -> None:
     window.conf["theme"] = "dark"
     icon_dark = window._tray_status_icon("healthy")
     assert not icon_dark.isNull()
-
     window.close()
+
+
+def test_quick_theme_disk_failure_preserves_current_ui(tmp_path: Any, monkeypatch: Any) -> None:
+    _app()
+    monkeypatch.setenv("MUTAGEN_CONTROL_CONFIG_DIR", str(tmp_path))
+    monkeypatch.setattr(_app_QTimer, "singleShot", lambda *_args: None)
+    window = app_module.MainWindow(demo=True)
+    errors = []
+    previous = dict(window.conf)
+    previous_style = window.styleSheet()
+
+    def fail(_data):
+        raise OSError("profile disk full")
+
+    monkeypatch.setattr(main_window_module, "write_settings", fail)
+    monkeypatch.setattr(window, "report_error", errors.append)
+    try:
+        window.toggle_theme_quick()
+        assert window.conf == previous
+        assert window.styleSheet() == previous_style
+        assert errors == ["profile disk full"]
+    finally:
+        window.close()
 
 
 def test_worst_tray_status_busy_integration() -> None:

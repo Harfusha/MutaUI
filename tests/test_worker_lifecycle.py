@@ -18,6 +18,8 @@ from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import QApplication
 
 import app as app_module
+import mutaui.ui.worker as worker_module
+from mutaui.adapters.mutagen_client import MutagenClient
 from mutaui.domain.models import Endpoint, SessionIdentity, SessionSnapshot
 from mutaui.ui.conflict_inspector_dialog import ConflictInspectorDialog, _InspectionSignals
 from mutaui.ui.worker import (
@@ -66,6 +68,7 @@ def _process_handle_count() -> int | None:
 
 def test_submit_releases_workers_signals_payloads_and_handles_across_batches(
     qapp: QApplication,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     pool = QThreadPool()
     pool.setMaxThreadCount(4)
@@ -76,6 +79,16 @@ def test_submit_releases_workers_signals_payloads_and_handles_across_batches(
         report_error=lambda _msg: None,
         close=lambda: None,
     )
+    dispatcher_refs: dict[int, weakref.ref[WorkerDispatcher]] = {}
+    ensure_dispatcher = worker_module.ensure_worker_dispatcher
+
+    def track_host_dispatcher(actual_host):
+        dispatcher, callbacks = ensure_dispatcher(actual_host)
+        if actual_host is host:
+            dispatcher_refs[id(dispatcher)] = weakref.ref(dispatcher)
+        return dispatcher, callbacks
+
+    monkeypatch.setattr(worker_module, "ensure_worker_dispatcher", track_host_dispatcher)
 
     # Warm up pool threads before measuring baseline handle count.
     warmup_done = 0
@@ -128,16 +141,66 @@ def test_submit_releases_workers_signals_payloads_and_handles_across_batches(
     assert host.workers == set()
     live_workers = sum(1 for obj in gc.get_objects() if isinstance(obj, Worker))
     live_signals = sum(1 for obj in gc.get_objects() if isinstance(obj, WorkerSignals))
-    live_dispatchers = sum(1 for obj in gc.get_objects() if isinstance(obj, WorkerDispatcher))
     live_payloads = sum(1 for ref in payload_refs if ref() is not None)
     assert live_workers == 0
     assert live_signals == 0
-    assert live_dispatchers <= 1
+    # Account for every bridge created for this host, not unrelated windows
+    # that happen to exist in the same pytest process. This non-weakrefable
+    # host uses an ephemeral bridge, so none may survive either batch.
+    assert dispatcher_refs
+    assert host._worker_dispatcher is None
+    assert host._worker_callbacks == {}
+    assert all(ref() is None for ref in dispatcher_refs.values())
     assert live_payloads == 0
 
     after_handles = _process_handle_count()
     if baseline_handles is not None and after_handles is not None:
         assert after_handles - baseline_handles < 32
+
+
+def test_native_gui_cleanup_finishes_pending_close_with_single_shots_disabled(
+    tmp_path, monkeypatch, qapp
+):
+    from tests.test_mutagen_integration import _close_gui_window
+
+    monkeypatch.setenv("MUTAGEN_CONTROL_CONFIG_DIR", str(tmp_path))
+    monkeypatch.setattr(_app_QTimer, "singleShot", lambda *_args: None)
+    monkeypatch.setattr(
+        MutagenClient,
+        "command",
+        lambda *_args, **_kwargs: pytest.fail("GUI cleanup must not invoke native commands"),
+    )
+    win = app_module.MainWindow(demo=False, history_path=tmp_path / "history.sqlite")
+    win.timer.stop()
+    win.metric_timer.stop()
+    win.tail_timer.stop()
+    started, release = threading.Event(), threading.Event()
+
+    def pending_work():
+        started.set()
+        assert release.wait(5)
+        return "completed"
+
+    delivered = []
+    win.submit(pending_work, on_result=delivered.append)
+    dispatcher_ref = weakref.ref(win._worker_dispatcher)
+    recorder = win.recorder
+    assert recorder is not None
+    win._allow_exit = True
+    try:
+        assert started.wait(5)
+        assert not win.close()
+        assert win._shutdown_pending
+    finally:
+        release.set()
+        _close_gui_window(win)
+    gc.collect()
+    assert recorder.finished
+    assert not win.workers
+    assert win._worker_callbacks == {}
+    assert win._worker_dispatcher is None
+    assert dispatcher_ref() is None
+    assert delivered == []  # A closing window must ignore late UI callbacks.
 
 
 def test_submit_shutdown_ignores_late_callbacks_and_schedules_close(
@@ -406,3 +469,43 @@ def test_worker_clears_callable_after_run_and_error(qapp: QApplication) -> None:
     assert w_err.func is None
     gc.collect()
     assert ref_err() is None
+
+
+@pytest.mark.parametrize("failing_callback", ["result", "error", "done"])
+def test_callback_exception_still_releases_dispatcher_and_finishes_shutdown(
+    qapp, monkeypatch, failing_callback
+):
+    scheduled = []
+    events = []
+    monkeypatch.setattr(
+        _app_QTimer, "singleShot", lambda delay, callback: scheduled.append((delay, callback))
+    )
+    host = SimpleNamespace(
+        workers={41},
+        _shutdown_pending=False,
+        _worker_dispatcher=WorkerDispatcher(),
+        _worker_dispatcher_connection=None,
+        _worker_dispatcher_ephemeral=True,
+        report_error=lambda _error: None,
+        close=lambda: events.append("closed"),
+    )
+
+    def fail(*_args):
+        host._shutdown_pending = True
+        raise RuntimeError("callback failed")
+
+    host._worker_callbacks = {
+        41: (
+            fail if failing_callback == "result" else lambda _value: events.append("result"),
+            fail if failing_callback == "error" else lambda _error: events.append("error"),
+            fail if failing_callback == "done" else lambda: events.append("done"),
+        )
+    }
+    with pytest.raises(RuntimeError, match="callback failed"):
+        deliver_worker_completion(host, 41, failing_callback == "error", "payload")
+    assert not host.workers
+    assert not host._worker_callbacks
+    assert host._worker_dispatcher is None
+    assert len(scheduled) == 1 and scheduled[0][0] == 0
+    scheduled[0][1]()
+    assert events[-1] == "closed"

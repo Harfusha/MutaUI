@@ -25,7 +25,7 @@ def _forbid_global_qt_pumps(monkeypatch):
 
 
 def test_fixtures_cover_requested_sizes_without_external_paths():
-    assert SESSION_SIZES == (0, 1, 10, 100, 500, 1000, 5000)
+    assert SESSION_SIZES == (0, 1, 10, 100, 500, 1000, 5000, 10000)
     fixtures = session_fixtures(2)
     assert [item["identifier"] for item in fixtures] == ["synthetic-0", "synthetic-1"]
     assert all(item["alpha"]["path"].startswith("C:/alpha/") for item in fixtures)

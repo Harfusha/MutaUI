@@ -356,10 +356,12 @@ def test_command_controller_preflight_and_error_branches(
         raise ValueError("Invalid target paths for session create")
 
     monkeypatch.setattr(
-        "mutaui.ui.controllers.command_controller.MutagenClient.prepare_create_plan",
+        "mutaui.ui.controllers.command_controller.MutagenClient.preflight_create_request",
         fail_prepare_create,
     )
     window.run_command("sync", "create", options=["/a", "/b"])
+    assert window.pool.waitForDone(5000)
+    _get_app().processEvents()
     assert any("Invalid target paths" in e for e in errors)
 
     # 5.2 daemon_plan preparation failure
@@ -367,10 +369,12 @@ def test_command_controller_preflight_and_error_branches(
         raise ValueError("Cannot stop daemon during active migration")
 
     monkeypatch.setattr(
-        "mutaui.ui.controllers.command_controller.MutagenClient.prepare_daemon_plan",
+        "mutaui.ui.controllers.command_controller.MutagenClient.preflight_daemon_request",
         fail_prepare_daemon,
     )
     window.run_command("daemon", "stop")
+    assert window.pool.waitForDone(5000)
+    _get_app().processEvents()
     assert any("Cannot stop daemon" in e for e in errors)
 
     # 5.3 daemon_plan consent failure
@@ -382,9 +386,10 @@ def test_command_controller_preflight_and_error_branches(
         plan_id="p-1",
     )
     monkeypatch.setattr(
-        "mutaui.ui.controllers.command_controller.MutagenClient.prepare_daemon_plan",
+        "mutaui.ui.controllers.command_controller.MutagenClient.preflight_daemon_request",
         lambda *a, **k: daemon_plan,
     )
+    monkeypatch.setattr(window.action_planner, "prepare", lambda _request: daemon_plan)
     from PySide6.QtWidgets import QMessageBox
 
     monkeypatch.setattr(
@@ -400,6 +405,8 @@ def test_command_controller_preflight_and_error_branches(
         fail_consent,
     )
     window.run_command("daemon", "stop")
+    assert window.pool.waitForDone(5000)
+    _get_app().processEvents()
     assert any("Consent token expired" in e for e in errors)
 
     window.close()

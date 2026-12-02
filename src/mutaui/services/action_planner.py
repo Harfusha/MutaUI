@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import math
+import threading
 import uuid
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import Literal
 
 RiskTier = Literal["R0", "R1", "R2", "R3"]
-PlanState = Literal["planned", "consented", "rejected", "stale", "cancelled", "finished"]
+PlanState = Literal[
+    "planned", "consented", "executing", "rejected", "stale", "cancelled", "finished"
+]
 
 
 @dataclass(frozen=True, slots=True)
@@ -168,6 +171,14 @@ class ActionAuditEvent:
     preflight_fingerprint: str
 
 
+@dataclass(frozen=True, slots=True)
+class ActionExecution:
+    """One invocation's authority to close an atomically claimed action plan."""
+
+    plan: ActionPlan
+    _token: object = field(default_factory=object, repr=False)
+
+
 class ActionPlanner:
     """Build and consent exact-target plans under a bounded lease."""
 
@@ -190,12 +201,19 @@ class ActionPlanner:
         self._plans: dict[str, ActionPlan] = {}
         self._target_locks: dict[str, str] = {}
         self._audit: list[ActionAuditEvent] = []
+        self._lock = threading.RLock()
+        self._executions: dict[str, object] = {}
 
     @property
     def audit(self) -> tuple[ActionAuditEvent, ...]:
-        return tuple(self._audit)
+        with self._lock:
+            return tuple(self._audit)
 
     def prepare(self, request: ActionRequest) -> ActionPlan:
+        with self._lock:
+            return self._prepare(request)
+
+    def _prepare(self, request: ActionRequest) -> ActionPlan:
         now = self._checked_now()
         spec = ACTION_SPECS.get(request.action)
         if spec is None:
@@ -260,6 +278,24 @@ class ActionPlanner:
         typed_confirmation: str | None = None,
         backup_choice: str | None = None,
     ) -> ActionPlan:
+        with self._lock:
+            return self._consent(
+                plan_id,
+                consent=consent,
+                current_preflight_fingerprint=current_preflight_fingerprint,
+                typed_confirmation=typed_confirmation,
+                backup_choice=backup_choice,
+            )
+
+    def _consent(
+        self,
+        plan_id: str,
+        *,
+        consent: bool,
+        current_preflight_fingerprint: str,
+        typed_confirmation: str | None,
+        backup_choice: str | None,
+    ) -> ActionPlan:
         now = self._checked_now()
         plan = self._require_plan(plan_id)
         if plan.state != "planned":
@@ -280,26 +316,89 @@ class ActionPlanner:
         return consented
 
     def cancel(self, plan_id: str) -> ActionPlan:
-        now = self._checked_now()
-        plan = self._require_plan(plan_id)
-        if plan.state not in ("planned", "consented"):
-            raise ActionPlanningError("Plan is already closed.")
-        return self._close(plan, "cancelled", "plan cancelled", now)
+        with self._lock:
+            now = self._checked_now()
+            plan = self._require_plan(plan_id)
+            if plan.state not in ("planned", "consented"):
+                raise ActionPlanningError("Plan is already closed or executing.")
+            return self._close(plan, "cancelled", "plan cancelled", now)
+
+    def claim_execution(self, plan: ActionPlan) -> ActionExecution:
+        """Atomically consume the registered, unexpired consent exactly once.
+
+        All caller-supplied fields must match the planner's retained preview.
+        A claimed operation retains its exact-target locks until its owner
+        completes it; later cancellation, expiry or replay cannot release them.
+        """
+        with self._lock:
+            now = self._checked_now()
+            registered = self._require_plan(plan.plan_id)
+            if registered.state != "consented":
+                raise ActionPlanningError(
+                    "ActionPlan is not available for execution; review it again."
+                )
+            if registered != plan:
+                raise ActionPlanningError(
+                    "ActionPlan differs from its registered consented preview."
+                )
+            if now >= registered.expires_at:
+                self._close(registered, "stale", "plan expired before execution", now)
+                raise ActionPlanningError("ActionPlan expired before execution; review it again.")
+            if any(
+                self._target_locks.get(target) != registered.plan_id
+                for target in registered.target_ids
+            ):
+                self._close(registered, "stale", "exact-target lock is no longer held", now)
+                raise ActionPlanningError("ActionPlan no longer holds its exact-target locks.")
+            executing = replace(registered, state="executing")
+            execution = ActionExecution(executing)
+            self._plans[executing.plan_id] = executing
+            self._executions[executing.plan_id] = execution._token
+            self._record(executing, "executing", "consent claimed for one execution", now)
+            return execution
+
+    def finish_execution(
+        self,
+        execution: ActionExecution,
+        *,
+        verified_target_ids: Sequence[str],
+        outcome: str,
+    ) -> ActionPlan:
+        with self._lock:
+            now = self._checked_now()
+            plan = self._require_execution(execution)
+            if tuple(verified_target_ids) != plan.target_ids:
+                return self._close(plan, "stale", "post-check target mismatch", now)
+            return self._close(plan, "finished", outcome, now)
+
+    def cancel_execution(self, execution: ActionExecution) -> ActionPlan:
+        """Release this invocation when its preflight failed before mutation."""
+        with self._lock:
+            now = self._checked_now()
+            plan = self._require_execution(execution)
+            return self._close(plan, "cancelled", "execution stopped before mutation", now)
+
+    def _require_execution(self, execution: ActionExecution) -> ActionPlan:
+        plan = self._require_plan(execution.plan.plan_id)
+        if (
+            plan.state != "executing"
+            or plan != execution.plan
+            or self._executions.get(plan.plan_id) is not execution._token
+        ):
+            raise ActionPlanningError("Only the owning execution can close this ActionPlan.")
+        return plan
 
     def finish(
         self, plan_id: str, *, verified_target_ids: Sequence[str], outcome: str
     ) -> ActionPlan:
-        now = self._checked_now()
-        plan = self._require_plan(plan_id)
-        if plan.state != "consented":
-            raise ActionPlanningError("Only a consented plan can be completed.")
-        if tuple(verified_target_ids) != plan.target_ids:
-            return self._close(plan, "stale", "post-check target mismatch", now)
-        finished = replace(plan, state="finished")
-        self._plans[plan_id] = finished
-        self._record(finished, "finished", outcome, now)
-        self._release(finished)
-        return finished
+        with self._lock:
+            now = self._checked_now()
+            plan = self._require_plan(plan_id)
+            if plan.state != "consented":
+                raise ActionPlanningError("Only a consented plan can be completed.")
+            if tuple(verified_target_ids) != plan.target_ids:
+                return self._close(plan, "stale", "post-check target mismatch", now)
+            return self._close(plan, "finished", outcome, now)
 
     def _checked_now(self) -> float:
         now = self._now()
@@ -334,6 +433,7 @@ class ActionPlanner:
     def _close(self, plan: ActionPlan, state: PlanState, reason: str, now: float) -> ActionPlan:
         closed = replace(plan, state=state)
         self._plans[plan.plan_id] = closed
+        self._executions.pop(plan.plan_id, None)
         self._record(closed, state, reason, now)
         self._release(closed)
         self._prune_closed_plans()

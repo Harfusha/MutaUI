@@ -13,6 +13,14 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
+
+from mutaui.adapters.private_files import (
+    exclusive_private_write,
+    flush_directory,
+    profile_lock,
+    read_private_bytes,
+)
 
 SCHEMA_VERSION = 1
 MAX_STORE_BYTES = 8 * 1024 * 1024
@@ -57,13 +65,10 @@ class SessionProvenanceStore:
         self.path = Path(path)
 
     def capacity(self) -> ProvenanceCapacity:
-        try:
+        with profile_lock(self.path.parent):
             records = self._read()
             record_count = len(records)
             file_bytes = self.path.stat().st_size if self.path.exists() else 0
-        except Exception:
-            record_count = 0
-            file_bytes = 0
         is_near_limit = record_count >= int(0.9 * MAX_RECORDS) or file_bytes >= int(
             0.9 * MAX_STORE_BYTES
         )
@@ -88,32 +93,37 @@ class SessionProvenanceStore:
         Returns (archived_count, remaining_count).
         Active sessions are guaranteed to retain their provenance.
         """
-        active_set = set(active_session_ids)
+        try:
+            with profile_lock(self.path.parent):
+                return self._archive_inactive_records(active_session_ids, archive_path=archive_path)
+        except OSError as exc:
+            raise ProvenanceStoreError(f"Could not archive creation provenance: {exc}") from exc
+
+    def _archive_inactive_records(
+        self,
+        active_session_ids: set[str] | list[str] | tuple[str, ...],
+        *,
+        archive_path: Path | None,
+    ) -> tuple[int, int]:
+        active_set = {_validate_identifier(value) for value in active_session_ids}
+        original = read_private_bytes(self.path, limit=MAX_STORE_BYTES)
         records = self._read()
         inactive_records = {k: v for k, v in records.items() if k not in active_set}
         retained_records = {k: v for k, v in records.items() if k in active_set}
         if not inactive_records:
             return 0, len(retained_records)
-
-        if archive_path is not None:
-            archive_path = Path(archive_path)
-            archive_path.parent.mkdir(parents=True, exist_ok=True)
-            temp_archive = archive_path.with_name(f".archive-{archive_path.name}.tmp")
-            try:
-                temp_archive.write_text(
-                    json.dumps(
-                        {"schema_version": SCHEMA_VERSION, "records": inactive_records},
-                        ensure_ascii=False,
-                        indent=2,
-                    ),
-                    encoding="utf-8",
-                )
-                temp_archive.replace(archive_path)
-            except OSError as exc:
-                temp_archive.unlink(missing_ok=True)
-                raise ProvenanceStoreError(f"Could not write provenance archive: {exc}") from exc
-
-        self._write(retained_records)
+        # An archive operation always preserves the removed records, including
+        # callers that do not choose a destination explicitly.
+        if archive_path is None:
+            archive_path = self.path.with_name(f"{self.path.name}.archive.{uuid4().hex}.json")
+        archive_path = Path(archive_path)
+        if archive_path.absolute() == self.path.absolute():
+            raise ProvenanceStoreError("The provenance archive must be a different file.")
+        archive_path.parent.mkdir(parents=True, exist_ok=True)
+        exclusive_private_write(archive_path, self._serialize(inactive_records))
+        if read_private_bytes(self.path, limit=MAX_STORE_BYTES) != original:
+            raise ProvenanceStoreError("Creation provenance changed during archival; reload.")
+        self._write(retained_records, expected=original)
         return len(inactive_records), len(retained_records)
 
     def get(self, session_identifier: str) -> SessionProvenance | None:
@@ -124,8 +134,18 @@ class SessionProvenanceStore:
         return self._decode_record(session_identifier, raw)
 
     def record(self, session_identifier: str, arguments: tuple[str, ...] | list[str]) -> None:
+        try:
+            with profile_lock(self.path.parent):
+                self._record_locked(session_identifier, arguments)
+        except OSError as exc:
+            raise ProvenanceStoreError(f"Could not save creation provenance: {exc}") from exc
+
+    def _record_locked(
+        self, session_identifier: str, arguments: tuple[str, ...] | list[str]
+    ) -> None:
         identifier = _validate_identifier(session_identifier)
         argv = _validate_create_arguments(arguments)
+        original = read_private_bytes(self.path, limit=MAX_STORE_BYTES)
         records = self._read()
         existing = records.get(identifier)
         if existing is not None:
@@ -143,21 +163,19 @@ class SessionProvenanceStore:
             "created_at": created_at,
             "integrity_sha256": _record_digest(identifier, argv, created_at),
         }
-        self._write(records)
+        self._write(records, expected=original)
 
     def _read(self) -> dict[str, Any]:
         if self.path.is_symlink():
             raise ProvenanceStoreError("Creation provenance file cannot be a symbolic link.")
         try:
-            size = self.path.stat().st_size
-            if size > MAX_STORE_BYTES:
-                raise ProvenanceStoreError("Creation provenance file exceeds the size limit.")
-            payload = json.loads(self.path.read_text(encoding="utf-8"))
-        except FileNotFoundError:
-            return {}
-        except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+            raw = read_private_bytes(self.path, limit=MAX_STORE_BYTES)
+            if raw is None:
+                return {}
+            payload = json.loads(raw.decode("utf-8"))
+        except (OSError, UnicodeError, json.JSONDecodeError, RecursionError) as exc:
             raise ProvenanceStoreError(
-                "Creation provenance file is unreadable or malformed."
+                f"Creation provenance file is unreadable or malformed: {exc}"
             ) from exc
         if not isinstance(payload, dict) or set(payload) != {"schema_version", "records"}:
             raise ProvenanceStoreError("Creation provenance file has an invalid schema.")
@@ -191,15 +209,28 @@ class SessionProvenanceStore:
             raise ProvenanceStoreError("Creation provenance integrity check failed.")
         return SessionProvenance(identifier, argv, created_at)
 
-    def _write(self, records: dict[str, Any]) -> None:
+    @staticmethod
+    def _serialize(records: dict[str, Any]) -> bytes:
+        payload = json.dumps(
+            {"schema_version": SCHEMA_VERSION, "records": records},
+            ensure_ascii=False,
+            separators=(",", ":"),
+        ).encode("utf-8")
+        if len(payload) > MAX_STORE_BYTES:
+            raise ProvenanceStoreError(
+                "Creation provenance exceeds the size limit; archive inactive records."
+            )
+        return payload
+
+    def _write(self, records: dict[str, Any], *, expected: bytes | None) -> None:
+        payload = self._serialize(records)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         if self.path.is_symlink():
             raise ProvenanceStoreError("Creation provenance file cannot be a symbolic link.")
         temp_path: Path | None = None
         try:
             with tempfile.NamedTemporaryFile(
-                mode="w",
-                encoding="utf-8",
+                mode="wb",
                 dir=self.path.parent,
                 prefix=".session-provenance-",
                 suffix=".tmp",
@@ -208,15 +239,13 @@ class SessionProvenanceStore:
                 temp_path = Path(stream.name)
                 if os.name != "nt":
                     os.chmod(temp_path, stat.S_IRUSR | stat.S_IWUSR)
-                json.dump(
-                    {"schema_version": SCHEMA_VERSION, "records": records},
-                    stream,
-                    ensure_ascii=False,
-                    separators=(",", ":"),
-                )
+                stream.write(payload)
                 stream.flush()
                 os.fsync(stream.fileno())
+            if read_private_bytes(self.path, limit=MAX_STORE_BYTES) != expected:
+                raise ProvenanceStoreError("Creation provenance changed during save; reload.")
             os.replace(temp_path, self.path)
+            flush_directory(self.path.parent)
         except OSError as exc:
             raise ProvenanceStoreError(f"Could not save creation provenance: {exc}") from exc
         finally:

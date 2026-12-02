@@ -6,6 +6,7 @@ from collections.abc import Callable, Sequence
 from contextlib import suppress
 from html import escape
 from pathlib import Path
+from threading import Event
 
 from PySide6.QtCore import (
     QEvent,
@@ -53,7 +54,10 @@ from mutaui.services.conflict_recommendations import (
     recommend_conflict_choice,
     save_recommendation_policy,
 )
-from mutaui.services.conflict_recovery_journal import list_recovery_records
+from mutaui.services.conflict_recovery_journal import (
+    RecoveryJournalInspection,
+    inspect_recovery_journal,
+)
 from mutaui.services.conflict_resolver import (
     MANUAL_RESOLUTION_DISABLED_REASON,
     MANUAL_RESOLUTION_ENABLED,
@@ -86,6 +90,7 @@ class _InspectionTask(QRunnable):
     def __init__(self, request: RemoteInspectionRequest) -> None:
         super().__init__()
         self.request: RemoteInspectionRequest | None = request
+        self.cancel_event = Event()
         self.signals: _InspectionSignals | None = _InspectionSignals()
 
     def run(self) -> None:
@@ -94,7 +99,11 @@ class _InspectionTask(QRunnable):
         if request is None or signals is None:
             return
         try:
-            result = ParamikoRemoteInspector().inspect(request, consent=True)
+            result = ParamikoRemoteInspector().inspect(
+                request,
+                consent=True,
+                cancel_event=self.cancel_event,
+            )
         except Exception as exc:
             signals.completed.emit(None, exc)
         else:
@@ -112,9 +121,9 @@ class _RecoveryTask(QRunnable):
             try:
                 self.path.lstat()
             except FileNotFoundError:
-                records = {}
+                records = RecoveryJournalInspection({}, (), ())
             else:
-                records = list_recovery_records(self.path)
+                records = inspect_recovery_journal(self.path)
         except Exception as exc:
             self.signals.completed.emit(None, exc)
         else:
@@ -178,6 +187,7 @@ class ConflictInspectorDialog(QDialog):
         self._inspection_pool = QThreadPool(self)
         self._inspection_pool.setMaxThreadCount(2)
         self._recovery_task: _RecoveryTask | None = None
+        self._recovery_inspection = RecoveryJournalInspection({}, (), ())
         self._recovery_path = Path(recovery_path) if recovery_path is not None else None
         self._recovery_connection: QMetaObject.Connection | None = None
         self._recovery_records: dict[str, dict[str, str]] = {}
@@ -373,7 +383,7 @@ class ConflictInspectorDialog(QDialog):
         if self._close_pending:
             self.close()
             return
-        if error is not None or not isinstance(records, dict):
+        if error is not None or not isinstance(records, RecoveryJournalInspection):
             self.recovery_status.setText(
                 _text("Recovery records could not be read; inspect them before resuming sync.")
                 + "\n"
@@ -381,8 +391,9 @@ class ConflictInspectorDialog(QDialog):
             )
             self.recovery_status.show()
             return
-        self._recovery_records = records
-        if records:
+        self._recovery_inspection = records
+        self._recovery_records = records.records
+        if records.records or records.issues or records.pending:
             self.recovery_status.setText(
                 _text("Interrupted operations need review before affected sessions resume.")
             )
@@ -395,6 +406,10 @@ class ConflictInspectorDialog(QDialog):
                 "Preserve current files and keep affected sessions paused while reviewing these records."
             )
         ]
+        for issue in self._recovery_inspection.issues:
+            lines.append(f"{_text('Unreadable recovery entry')}: {issue.name}: {issue.message}")
+        for name in self._recovery_inspection.pending:
+            lines.append(f"{_text('Unfinished recovery record')}: {name}")
         for name, record in self._recovery_records.items():
             if record.get("proposal_device") == "0" or record.get("proposal_inode") == "0":
                 lines.append(
@@ -805,9 +820,6 @@ class ConflictInspectorDialog(QDialog):
         process.errorOccurred.connect(self._diff_error)
         self._diff_process = process
         process.start()
-        if not process.waitForStarted(3000):
-            self._diff_process = None
-            QMessageBox.warning(self, "External diff", "The selected diff tool did not start.")
 
     def _diff_finished(self, *_args: object) -> None:
         self._diff_process = None
@@ -825,6 +837,20 @@ class ConflictInspectorDialog(QDialog):
                 self.close()
 
     def closeEvent(self, event: QCloseEvent) -> None:
+        if self._inspection_task is not None:
+            self._inspection_task.cancel_event.set()
+            self.preview_status.setText(_text("Cancelling remote inspection…"))
+            self.preview_status.show()
+        if (
+            self._diff_process is not None
+            and self._diff_process.state() != QProcess.ProcessState.NotRunning
+        ):
+            self.preview_status.setText(
+                _text(
+                    "Close the external diff tool to release its temporary copies and finish closing."
+                )
+            )
+            self.preview_status.show()
         if (
             self._recovery_task is not None
             or self._inspection_task is not None

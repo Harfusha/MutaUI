@@ -531,12 +531,12 @@ def get_diagnostic_remedy(code: str, language: str = "en", *, detail: str = "") 
             "steps_en": (
                 "Check whether the remote host is reachable.",
                 "Inspect the endpoint error details below.",
-                "Click 'Refresh Status' to trigger reconnection.",
+                "Click 'Refresh Status' to read Mutagen's current connection state. Mutagen retries the connection independently.",
             ),
             "steps_cs": (
                 "Zkontrolujte, zda je vzdálený server dostupný.",
                 "Prohlédněte si detail chyby koncového bodu níže.",
-                "Klikněte na 'Zkontrolovat stav' pro pokus o znovupřipojení.",
+                "Kliknutím na 'Zkontrolovat stav' načtete aktuální stav spojení. Opakované připojení řídí sám Mutagen.",
             ),
             "command": "",
             "url": SYNC_HELP,
@@ -697,13 +697,13 @@ def get_diagnostic_remedy(code: str, language: str = "en", *, detail: str = "") 
             "expl_cs": "Soubory byly upraveny současně na obou stranách a nelze je sloučit automaticky.",
             "steps_en": (
                 "Open the Conflict Inspector to view all conflicting files.",
-                "Choose whether local (Alpha) or remote (Beta) changes should take precedence.",
-                "Resolve or merge the affected files.",
+                "Check the actual Alpha and Beta endpoint addresses; either side may be local or remote.",
+                "Back up both versions, then resolve or merge the affected files with your file tools. Conflict Inspector is read-only.",
             ),
             "steps_cs": (
                 "Otevřete Přehled konfliktů (Conflict Inspector) a prohlédněte si seznam.",
-                "Zvolte, zda má mít přednost místní (Alpha) nebo vzdálená (Beta) verze.",
-                "Sloučte nebo přepište konfliktní soubory.",
+                "Zkontrolujte skutečné adresy koncových bodů Alpha a Beta; obě strany mohou být místní i vzdálené.",
+                "Zálohujte obě verze a potom soubory vyřešte nebo slučte pomocí svých nástrojů. Přehled konfliktů slouží pouze ke čtení.",
             ),
             "command": "",
             "url": SYNC_HELP,

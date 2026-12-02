@@ -31,7 +31,53 @@ uv run --locked python scripts/ci/run_tests.py
 
 The PowerShell installer sets `MUTAGEN_BINARY` and `PATH` in the current process. You can instead set `MUTAGEN_BINARY` to an already installed executable.
 
-The runner writes JUnit, coverage and commit-bound evidence. It enforces the exact platform skip allowlist in `scripts/ci/validate_junit.py`, 95% combined coverage from `pyproject.toml`, and branch coverage of at least 95% on Windows or 94.8% on POSIX. Missing Mutagen can cause direct pytest runs to skip integration tests; that is not a successful full CI-equivalent run. Do not use `--allow-skipped` or lower coverage thresholds to present an incomplete run as passing.
+The runner writes JUnit and coverage diagnostics under `test-results/`. A successful complete run also writes commit-bound evidence. It enforces the exact platform skip allowlist in `scripts/ci/validate_junit.py`, 95% combined coverage from `pyproject.toml`, and branch coverage of at least 95% on Windows or 94.8% on POSIX. Missing Mutagen can cause direct pytest runs to skip integration tests; that is not a successful full CI-equivalent run. CI rejects subset arguments, skip/threshold overrides and environment-injected pytest/coverage options before starting pytest. Local diagnostic subsets never produce complete-suite evidence.
+
+## Native coverage views and canonical aggregation
+
+Coverage collection always records raw branches. The canonical `pyproject.toml` keeps its 95% combined threshold and existing standard exclusions; it does not interpret native-body markers. Both final platform reports and the canonical aggregate analyse the complete configured source inventory, including zero hits for named modules that pytest-cov did not import. `coverage.pytest.xml` is only the preliminary plugin report.
+
+The platform view adds exclusions only for explicitly reviewed foreign native function bodies in `scripts/ci/native_coverage.json`. Its scope is 25 explicit bodies: 18 WinAPI/ACL primitives, two Win32 filesystem backends, three Linux capability backends and two shared Linux/macOS filesystem backends. Each entry names one source file and function, supported native platforms, a review reason and an AST digest. A matching `# mutaui-native-body:` comment must be a real comment token on that function's header. Unknown, duplicate, misplaced or changed markers fail validation. An implementation change requires reviewing its manifest entry. Entire files, path globs, common serialization, data validation and mixed install/recovery orchestration cannot be added as incidental exclusions. Classification follows the actual native interface and implementation, never a filename or a desired percentage. Every native body's guards, cleanup, error and persistence-barrier branches remain measured on its own platforms and in the canonical union.
+
+| Explicit native boundary | Native platforms that keep the entire body measured | Foreign platform views that add its exclusion |
+| --- | --- | --- |
+| 18 WinAPI/ACL primitives and the two Win32 replacement/quarantine backends | Windows | Linux and macOS |
+| `_journal_directory`, `_linux_link_open_file`, `_linux_restore_quarantined` | Linux | Windows and macOS |
+| `_open_posix_directory_chain`, `_posix_rename_no_replace` | Linux and macOS | Windows |
+
+The Linux boundaries acquire or restore kernel file-descriptor capabilities using pinned directory/file identity, `dir_fd`, private ownership/mode checks, directory fsync and descriptor-bound `linkat`. The shared POSIX boundaries pin directory chains or call `renameat2`/`renameatx_np`; both Linux and macOS measure the whole shared implementation. Windows therefore excludes exactly the five reviewed foreign bodies, while retaining all 20 Windows bodies. Linux excludes the 20 Windows bodies; macOS excludes those 20 plus the three Linux-only bodies. `_posix_extended_attributes`, `_file_evidence_posix`, `_posix_quarantine_install`, record parsing/validation and public journal install/recovery orchestration remain measured on every platform.
+
+The added ACL setter is limited to native descriptor control, `NtSetSecurityObject`, status translation and exact descriptor readback for one held Windows handle. Its caller's private-proposal authorization, restoration decisions and journal movement checkpoints remain measured common code.
+
+| Artifact in `test-results/` | Meaning |
+| --- | --- |
+| `pytest.xml` | Executed test cases, checked against the exact native skip policy |
+| `coverage-data.sqlite` | Original coverage.py arc data with a static SHA/run/attempt/target context |
+| `coverage.platform.toml` | Derived view; canonical thresholds and source list remain unchanged |
+| `coverage.pytest.xml` | Preliminary pytest-cov diagnostic, which may omit unimported named modules |
+| `coverage.xml` | Authoritative platform view over the complete source inventory |
+| `coverage.raw.xml` | Canonical per-platform diagnostic with no added native exclusions |
+| `evidence.json` | Schema 3 provenance, emitted only after the complete platform gates pass |
+
+Schema 3 binds the exact checkout SHA, clean working tree, GitHub run ID and run attempt, native OS/architecture, Python and coverage versions, source inventory, policy/lockfile hashes, report counters and artifact digests. Reports are recomputed from raw arcs before evidence is accepted. Local observations and older manifest schemas cannot establish native CI acceptance. Artifact hashes prevent accidental mixing or corruption; they are not an independent cryptographic attestation against a workflow that has itself been maliciously changed.
+
+Both PR CI and release CI run `coverage-union` after their four native targets: Windows x64, Linux x64, macOS ARM64 and macOS x64. It requires exactly one complete bundle from each target from the same SHA, run and attempt. It validates all native platform gates again, unions actual `CoverageData` arcs, then generates a canonical report with no added native exclusions. This final gate requires **at least 95% combined and 95% branch coverage**. XML percentages are never averaged. Missing targets, duplicate architectures, mixed attempts, changed source/configuration, non-branch data or altered artifacts fail closed. Release publication depends on this job as well as the existing build/security jobs.
+
+Download directories and aggregate outputs live under `test-results/`, which is already ignored by Git. Artifact names include the run attempt. When retrying this gate, rerun **all jobs**: a successful target from attempt 1 cannot substitute for a target missing in attempt 2. A failed job may upload raw diagnostics, but an absent success manifest remains a failed completeness check. `aggregate-evidence.json` is written only after the canonical union passes; a stale success file is removed before a new aggregation starts.
+
+To inspect a raw dataset collected with this policy locally:
+
+```sh
+uv run --locked python scripts/ci/coverage_policy.py test-results/coverage-data.sqlite --target linux-x64 --output test-results/coverage.diagnostic.xml
+```
+
+This command reports a diagnostic view and cannot create CI success evidence. To verify four downloaded bundles from a clean checkout of their exact commit:
+
+```sh
+uv run --locked python scripts/ci/aggregate_coverage.py test-results/native-inputs --commit EXACT_40_CHARACTER_SHA --run-id RUN_ID --run-attempt ATTEMPT --output test-results/aggregate
+```
+
+The aggregation protocol is regression-tested with real coverage.py arc databases from small portable fixtures. Those fixtures establish reporting/identity behavior; they do not simulate or certify WinAPI, AppKit, an installer or native GUI behavior. Native acceptance still requires the actual corresponding runners.
 
 ## Isolated local Mutagen integration
 
@@ -59,7 +105,7 @@ This verifies the application's SSH/SFTP integration. End-to-end Mutagen recover
 
 ## Packaged application
 
-Run a built executable's self-test with the helper, which waits for the explicit success marker and reports its diagnostic log:
+Run a built executable's self-test with the helper, which requires both the explicit success marker and a normal process exit with status zero, and reports its diagnostic log. A marker followed by a crash or a shutdown timeout is a failure:
 
 ```sh
 uv run --locked python scripts/run_self_test.py dist-fast/MutagenControl/MutagenControl.exe --require-project-hooks
@@ -75,7 +121,7 @@ uv run --locked python scripts/run_crash_recovery_self_test.py --executable dist
 
 Do not run this helper against Linux/macOS packages: its `APPDATA` isolation does not redirect those platforms' native settings paths.
 
-Regular PR CI checks an onedir package on Windows and Linux; the manually dispatched Windows build checks both onedir and onefile EXEs. Tagged releases also build and test both macOS DMGs. These runs are separate from manual desktop, installer and accessibility walkthroughs. See [build and release](developer/build-and-release.md) and the [acceptance record](acceptance-traceability.md).
+Regular PR CI checks packages on Windows, Linux, and both macOS architectures; the manually dispatched Windows build checks both onedir and onefile EXEs. Tagged releases build and test all four platform targets. These runs are separate from manual desktop, installer and accessibility walkthroughs. See [build and release](developer/build-and-release.md) and the [acceptance record](acceptance-traceability.md).
 
 ## Qt and visual checks
 

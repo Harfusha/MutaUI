@@ -12,7 +12,6 @@ from PySide6.QtWidgets import QApplication
 
 from mutaui.projects.project_actions import (
     ProjectActionError,
-    ProjectActionPlan,
     ProjectActionReceipt,
     execute_project_action,
 )
@@ -119,15 +118,12 @@ def test_global_config_compare_dialog(qapp: QApplication) -> None:
 
 
 def test_project_actions_timeout_uncertain_outcome(tmp_path: Path) -> None:
-    plan = ProjectActionPlan(
-        action="start",
-        path=tmp_path / "mutagen.yml",
-        project_sha256="abc",
-        argv=("mutagen", "project", "start"),
-        session_names=("test-session",),
-        hooks=(),
-    )
-    (tmp_path / "mutagen.yml").write_text("sync:\n  test:\n", encoding="utf-8")
+    from mutaui.projects.native_project import load_native_project
+    from mutaui.projects.project_actions import plan_project_action
+
+    project = tmp_path / "mutagen.yml"
+    project.write_text("sync:\n  test:\n    alpha: ./alpha\n    beta: ./beta\n", encoding="utf-8")
+    plan = plan_project_action(load_native_project(project), "start")
     audit_file = tmp_path / "project.audit.jsonl"
 
     class TimeoutExecutor:
@@ -136,17 +132,10 @@ def test_project_actions_timeout_uncertain_outcome(tmp_path: Path) -> None:
                 return MagicMock(stdout="", stderr="", exit_code=0)
             raise TimeoutError("Execution timed out after 120s")
 
-    with patch("mutaui.projects.project_actions.load_native_project") as mock_load:
-        mock_load.return_value = MagicMock(valid=True, sha256="abc")
-        with pytest.raises(ProjectActionError) as exc_info:
-            execute_project_action(
-                plan,
-                TimeoutExecutor(),  # type: ignore[arg-type]
-                consent=True,
-                shell_consent=False,
-                audit_path=audit_file,
-            )
-        assert "status is uncertain" in str(exc_info.value)
+    with pytest.raises(ProjectActionError, match="status is uncertain"):
+        execute_project_action(
+            plan, TimeoutExecutor(), consent=True, shell_consent=False, audit_path=audit_file
+        )
 
     # Audit phase must record timeout-uncertain
     audit_content = audit_file.read_text(encoding="utf-8")

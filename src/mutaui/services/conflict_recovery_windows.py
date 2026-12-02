@@ -8,15 +8,18 @@ import os
 import stat
 import sys
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 from uuid import uuid4
 
 from mutaui.services.conflict_recovery_journal import (
     _MAX_RECORD_BYTES,
+    _PENDING_NAME,
     _RECORD_NAME,
     RecoveryJournalError,
+    RecoveryJournalInspection,
+    RecoveryJournalIssue,
     _valid_record,
 )
 
@@ -25,8 +28,124 @@ if TYPE_CHECKING:
 
 
 @contextmanager
-def _require_private_journal_object(path: Path, *, is_file: bool) -> Iterator[None]:
-    """Keep the object pinned while checking its owner and allowed principals."""
+def _private_windows_security_attributes(
+    *, directory: bool
+) -> Iterator[
+    int
+]:  # mutaui-native-body: win32.conflict_recovery_windows.private_windows_security_attributes
+    """Assign TokenUser ownership at creation, including for elevated processes.
+
+    An elevated token can default to Administrators as the owner. Inheriting a
+    private DACL or using mkdir(0700) does not change that default owner, so both
+    directory and record creation supply their complete security descriptor.
+    Existing objects are never repaired or granted trust by this helper.
+    """
+    if sys.platform != "win32":
+        raise RecoveryJournalError("Windows journal security is unavailable.")
+    import ctypes
+    from ctypes import wintypes
+
+    class SecurityAttributes(ctypes.Structure):
+        _fields_ = [
+            ("length", wintypes.DWORD),
+            ("descriptor", wintypes.LPVOID),
+            ("inherit", wintypes.BOOL),
+        ]
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    security = ctypes.WinDLL("advapi32", use_last_error=True)
+    get_process = kernel.GetCurrentProcess
+    get_process.restype = wintypes.HANDLE
+    close = kernel.CloseHandle
+    close.argtypes = [wintypes.HANDLE]
+    close.restype = wintypes.BOOL
+    local_free = kernel.LocalFree
+    local_free.argtypes = [wintypes.HLOCAL]
+    local_free.restype = wintypes.HLOCAL
+    open_token = security.OpenProcessToken
+    open_token.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE)]
+    open_token.restype = wintypes.BOOL
+    token_info = security.GetTokenInformation
+    token_info.argtypes = [
+        wintypes.HANDLE,
+        wintypes.DWORD,
+        wintypes.LPVOID,
+        wintypes.DWORD,
+        ctypes.POINTER(wintypes.DWORD),
+    ]
+    token_info.restype = wintypes.BOOL
+    sid_string = security.ConvertSidToStringSidW
+    sid_string.argtypes = [wintypes.LPVOID, ctypes.POINTER(wintypes.LPWSTR)]
+    sid_string.restype = wintypes.BOOL
+    convert = security.ConvertStringSecurityDescriptorToSecurityDescriptorW
+    convert.argtypes = [
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        ctypes.POINTER(wintypes.LPVOID),
+        ctypes.POINTER(wintypes.DWORD),
+    ]
+    convert.restype = wintypes.BOOL
+    token = wintypes.HANDLE()
+    descriptor = wintypes.LPVOID()
+    user_text = wintypes.LPWSTR()
+    try:
+        if not open_token(get_process(), 0x8, ctypes.byref(token)):
+            raise RecoveryJournalError("Cannot verify the current user for journal creation.")
+        needed = wintypes.DWORD()
+        token_info(token, 1, None, 0, ctypes.byref(needed))
+        if not needed.value or needed.value > 65536:
+            raise RecoveryJournalError("Cannot read the current user for journal creation.")
+        user = ctypes.create_string_buffer(needed.value)
+        if not token_info(token, 1, user, needed, ctypes.byref(needed)):
+            raise RecoveryJournalError("Cannot read the current user for journal creation.")
+        user_sid = ctypes.cast(user, ctypes.POINTER(wintypes.LPVOID))[0]
+        if not user_sid or not sid_string(user_sid, ctypes.byref(user_text)) or not user_text.value:
+            raise RecoveryJournalError("Cannot encode the journal owner's identity.")
+        flags = "OICI" if directory else ""
+        sddl = f"O:{user_text.value}D:P" + "".join(
+            f"(A;{flags};FA;;;{principal})" for principal in ("OW", "SY", "BA")
+        )
+        if not convert(sddl, 1, ctypes.byref(descriptor), None):
+            raise RecoveryJournalError("Cannot create private journal permissions.")
+        attributes = SecurityAttributes(ctypes.sizeof(SecurityAttributes), descriptor, False)
+        yield ctypes.addressof(attributes)
+    finally:
+        if descriptor:
+            local_free(descriptor)
+        if user_text:
+            local_free(ctypes.cast(user_text, wintypes.HLOCAL))
+        if token:
+            close(token)
+
+
+def _create_private_journal_directory(
+    path: Path,
+) -> bool:  # mutaui-native-body: win32.conflict_recovery_windows.create_private_journal_directory
+    """Create with a private owner/DACL from the first instant, or leave unchanged."""
+    if sys.platform != "win32":
+        raise RecoveryJournalError("Windows journal security is unavailable.")
+    import ctypes
+    from ctypes import wintypes
+
+    create = ctypes.WinDLL("kernel32", use_last_error=True).CreateDirectoryW
+    create.argtypes = [wintypes.LPCWSTR, wintypes.LPVOID]
+    create.restype = wintypes.BOOL
+    with _private_windows_security_attributes(directory=True) as attributes:
+        if create(str(path), attributes):
+            return True
+        error = ctypes.get_last_error()
+        if error == 183:  # ERROR_ALREADY_EXISTS: the caller must validate it.
+            return False
+        raise RecoveryJournalError("Cannot create a private Windows journal directory.")
+
+
+@contextmanager
+def _require_private_journal_object(
+    path: Path, *, is_file: bool
+) -> Iterator[
+    bytes
+]:  # mutaui-native-body: win32.conflict_recovery_windows.require_private_journal_object
+    """Pin and validate the object, yielding its verified security descriptor."""
     if sys.platform != "win32":
         raise RecoveryJournalError("Windows journal security is unavailable.")
     import ctypes
@@ -189,7 +308,7 @@ def _require_private_journal_object(path: Path, *, is_file: bool) -> Iterator[No
                 seen_owner = True
         if not seen_owner:
             raise RecoveryJournalError("Journal owner permissions are unavailable.")
-        yield
+        yield original_security
         if _windows_security_descriptor(handle) != original_security:
             raise RecoveryJournalError("Journal security changed during access.")
     except (OSError, ConflictResolutionError) as exc:
@@ -208,7 +327,9 @@ def require_private_journal_directory(path: Path) -> Iterator[None]:
         yield
 
 
-def _require_fixed_ntfs(path: Path) -> None:
+def _require_fixed_ntfs(
+    path: Path,
+) -> None:  # mutaui-native-body: win32.conflict_recovery_windows.require_fixed_ntfs
     if sys.platform != "win32":
         raise RecoveryJournalError("Windows journal is unavailable.")
     import ctypes
@@ -250,7 +371,9 @@ def _require_fixed_ntfs(path: Path) -> None:
         raise RecoveryJournalError("The Windows journal requires a fixed NTFS volume with ACLs.")
 
 
-def _flush_windows_directory(path: Path) -> None:
+def _flush_windows_directory(
+    path: Path,
+) -> None:  # mutaui-native-body: win32.conflict_recovery_windows.flush_windows_directory
     if sys.platform != "win32":
         raise RecoveryJournalError("Windows journal is unavailable.")
     import ctypes
@@ -284,7 +407,9 @@ def _flush_windows_directory(path: Path) -> None:
         close(handle)
 
 
-def _open_windows_record(path: Path, *, write: bool, renamable: bool = False) -> int:
+def _open_windows_record(
+    path: Path, *, write: bool, renamable: bool = False
+) -> int:  # mutaui-native-body: win32.conflict_recovery_windows.open_windows_record
     if sys.platform != "win32":
         raise RecoveryJournalError("Windows journal is unavailable.")
     import ctypes
@@ -306,15 +431,20 @@ def _open_windows_record(path: Path, *, write: bool, renamable: bool = False) ->
     close = kernel.CloseHandle
     close.argtypes = [wintypes.HANDLE]
     close.restype = wintypes.BOOL
-    handle = create(
-        str(path),
-        (0x40000000 | (0x10000 if renamable else 0)) if write else 0x80000000,
-        0 if write else 1,
-        None,
-        1 if write else 3,
-        0x00200000 | (0x80000000 if write else 0),
-        None,
-    )
+    with (
+        _private_windows_security_attributes(directory=False)
+        if write
+        else nullcontext(None) as attributes
+    ):
+        handle = create(
+            str(path),
+            (0x40000000 | (0x10000 if renamable else 0)) if write else 0x80000000,
+            0 if write else 1,
+            attributes,
+            1 if write else 3,
+            0x00200000 | (0x80000000 if write else 0),
+            None,
+        )
     if handle == ctypes.c_void_p(-1).value:
         raise RecoveryJournalError("Cannot safely open a Windows journal record.")
     try:
@@ -444,7 +574,7 @@ def _read_windows_record_content(path: Path) -> dict[str, str]:
             raise RecoveryJournalError("Recovery journal entry changed during reading.")
         try:
             record = json.loads(payload)
-        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        except (UnicodeDecodeError, json.JSONDecodeError, RecursionError) as exc:
             raise RecoveryJournalError("Incomplete recovery journal entry.") from exc
         if len(payload) > _MAX_RECORD_BYTES or not _valid_record(record):
             raise RecoveryJournalError("Invalid recovery journal entry.")
@@ -453,32 +583,52 @@ def _read_windows_record_content(path: Path) -> dict[str, str]:
         os.close(fd)
 
 
-def _read_windows_records(root: Path) -> dict[str, dict[str, str]]:
+def _inspect_windows_records(root: Path) -> RecoveryJournalInspection:
     records: dict[str, dict[str, str]] = {}
+    issues: list[RecoveryJournalIssue] = []
+    pending: list[str] = []
     for path in sorted(root.iterdir()):
-        if path.name.endswith(".pending") and _RECORD_NAME.fullmatch(
-            path.name.removesuffix(".pending") + ".json"
-        ):
-            with _require_private_journal_object(path, is_file=True):
-                info = path.lstat()
-                if (
-                    not stat.S_ISREG(info.st_mode)
-                    or info.st_nlink != 1
-                    or getattr(info, "st_file_attributes", 0) & 0x400
-                    or info.st_size > _MAX_RECORD_BYTES
-                ):
-                    raise RecoveryJournalError("Unsafe pending recovery journal entry.")
-            continue
-        if not _RECORD_NAME.fullmatch(path.name):
-            raise RecoveryJournalError("Unexpected recovery journal entry.")
-        records[path.name] = _read_windows_record(path)
-    return records
+        try:
+            if _PENDING_NAME.fullmatch(path.name):
+                with _require_private_journal_object(path, is_file=True):
+                    info = path.lstat()
+                    if (
+                        not stat.S_ISREG(info.st_mode)
+                        or info.st_nlink != 1
+                        or getattr(info, "st_file_attributes", 0) & 0x400
+                        or info.st_size > _MAX_RECORD_BYTES
+                    ):
+                        raise RecoveryJournalError("Unsafe pending recovery journal entry.")
+                pending.append(path.name)
+                continue
+            if not _RECORD_NAME.fullmatch(path.name):
+                raise RecoveryJournalError("Unexpected recovery journal entry.")
+            records[path.name] = _read_windows_record(path)
+        except (OSError, RecoveryJournalError) as exc:
+            issues.append(RecoveryJournalIssue(path.name, str(exc)))
+    return RecoveryJournalInspection(records, tuple(issues), tuple(pending))
 
 
-def list_windows_recovery_records(root: Path) -> dict[str, dict[str, str]]:
+def _read_windows_records(root: Path) -> dict[str, dict[str, str]]:
+    inspection = _inspect_windows_records(root)
+    if inspection.issues:
+        issue = inspection.issues[0]
+        raise RecoveryJournalError(f"{issue.name}: {issue.message}")
+    return inspection.records
+
+
+def inspect_windows_recovery_journal(root: Path) -> RecoveryJournalInspection:
     _require_fixed_ntfs(root)
     with require_private_journal_directory(root):
-        records = _read_windows_records(root)
+        inspection = _inspect_windows_records(root)
+    return RecoveryJournalInspection(
+        _deduplicate_preparation_records(inspection.records), inspection.issues, inspection.pending
+    )
+
+
+def _deduplicate_preparation_records(
+    records: dict[str, dict[str, str]],
+) -> dict[str, dict[str, str]]:
 
     def operation(record: dict[str, str]) -> tuple[tuple[str, str], ...]:
         return tuple(
@@ -502,7 +652,19 @@ def list_windows_recovery_records(root: Path) -> dict[str, dict[str, str]]:
     }
 
 
-def _publish_windows_record(fd: int, target: Path) -> None:
+def list_windows_recovery_records(root: Path) -> dict[str, dict[str, str]]:
+    inspection = inspect_windows_recovery_journal(root)
+    if inspection.issues:
+        issue = inspection.issues[0]
+        raise RecoveryJournalError(f"{issue.name}: {issue.message}")
+    return inspection.records
+
+
+def _publish_windows_record(
+    fd: int, target: Path
+) -> None:  # mutaui-native-body: win32.conflict_recovery_windows.publish_windows_record
+    if sys.platform != "win32":
+        raise RecoveryJournalError("Windows journal is unavailable.")
     import ctypes
     import msvcrt
     from ctypes import wintypes
@@ -529,11 +691,7 @@ def create_windows_recovery_record(root: Path, record: dict[str, str]) -> str:
     _require_fixed_ntfs(root.parent)
     handles, _ = _open_windows_directory_chain(root.parent)
     try:
-        try:
-            root.mkdir(mode=0o700)
-        except FileExistsError:
-            pass
-        else:
+        if _create_private_journal_directory(root):
             _flush_windows_directory(root.parent)
         with require_private_journal_directory(root):
             _read_windows_records(root)
@@ -557,17 +715,58 @@ def create_windows_recovery_record(root: Path, record: dict[str, str]) -> str:
         _close_windows_directory_handles(handles)
 
 
+@contextmanager
+def _preserve_proposal_security(
+    original_handle: int,
+    proposal_handle: int,
+    private_proposal_security: bytes | None,
+    *,
+    proposal_installed: Callable[[], bool],
+    flush_proposal: Callable[[], None],
+) -> Iterator[None]:
+    """Keep a staged proposal private on every non-installing exit.
+
+    The caller holds its data handle without sharing until this scope exits.
+    Only a snapshot verified at private creation authorizes this transition;
+    ordinary recovery callers retain the strict descriptor-equality preflight.
+    """
+    from mutaui.services.conflict_resolver import (
+        _windows_security_descriptor,
+        _windows_set_security_descriptor,
+    )
+
+    if private_proposal_security is None:
+        yield
+        return
+    if _windows_security_descriptor(proposal_handle) != private_proposal_security:
+        raise RecoveryJournalError("Proposal security changed after private preparation.")
+    target_security = _windows_security_descriptor(original_handle)
+    try:
+        _windows_set_security_descriptor(proposal_handle, target_security)
+        flush_proposal()
+        yield
+    finally:
+        if not proposal_installed():
+            _windows_set_security_descriptor(proposal_handle, private_proposal_security)
+            flush_proposal()
+
+
 def journaled_windows_quarantine_install(
     root: Path,
     record: dict[str, str],
     *,
     check_before_install: Callable[[], None] | None = None,
+    private_proposal_security: bytes | None = None,
 ) -> str:
     """Record and move held files; caller must pause and isolate every observer."""
     if sys.platform != "win32" or not _valid_record(record):
         raise RecoveryJournalError("Invalid Windows recovery operation.")
     if record["proposal_device"] == "0" or record["proposal_inode"] == "0":
         raise RecoveryJournalError("A preparation record cannot install files.")
+    if private_proposal_security is not None and (
+        not isinstance(private_proposal_security, bytes) or not private_proposal_security
+    ):
+        raise RecoveryJournalError("A verified private proposal descriptor is required.")
     import ctypes
     import msvcrt
     from ctypes import wintypes
@@ -634,7 +833,12 @@ def journaled_windows_quarantine_install(
             ):
                 raise RecoveryJournalError("Recovery directory differs from the record.")
         for path in (target, proposal):
-            handle = create(str(path), 0xC0000000 | 0x10000, 1, None, 3, 0x00200000, None)
+            access = 0xC0000000 | 0x10000
+            share = 1
+            if path == proposal and private_proposal_security is not None:
+                access |= 0x40000 | 0x80000  # WRITE_DAC | WRITE_OWNER
+                share = 0
+            handle = create(str(path), access, share, None, 3, 0x00200000, None)
             if handle == ctypes.c_void_p(-1).value:
                 raise RecoveryJournalError("Cannot exclusively hold a recovery file.")
             handles.append(handle)
@@ -684,25 +888,34 @@ def journaled_windows_quarantine_install(
             for descriptor in descriptors:
                 os.fsync(descriptor)
 
-            checked_before_install = False
+            movements = 0
 
             def persist_movement() -> None:
-                nonlocal checked_before_install
+                nonlocal movements
+                # The native port calls this immediately after each successful
+                # no-replace move. Set the state before a barrier can fail.
+                movements += 1
                 _flush_windows_directory(target.parent)
                 if os.path.normcase(str(target.parent)) != os.path.normcase(str(quarantine.parent)):
                     _flush_windows_directory(quarantine.parent)
-                if not checked_before_install and check_before_install is not None:
-                    checked_before_install = True
+                if movements == 1 and check_before_install is not None:
                     check_before_install()
 
-            _windows_quarantine_install(
-                set_info,
+            with _preserve_proposal_security(
                 handles[0],
                 handles[1],
-                target,
-                quarantine,
-                persist_movement=persist_movement,
-            )
+                private_proposal_security,
+                proposal_installed=lambda: movements >= 2,
+                flush_proposal=lambda: os.fsync(descriptors[1]),
+            ):
+                _windows_quarantine_install(
+                    set_info,
+                    handles[0],
+                    handles[1],
+                    target,
+                    quarantine,
+                    persist_movement=persist_movement,
+                )
         return name
     except (OSError, ConflictResolutionError) as exc:
         raise RecoveryJournalError(
@@ -722,10 +935,15 @@ def install_windows_conflict(
     winner: FileEvidence,
     *,
     check_before_install: Callable[[], None] | None = None,
+    private_proposal_security: bytes | None = None,
 ) -> str:
     """Install the exact winner while holding it; callers isolate and pause sessions."""
     if not _valid_record(record) or record["proposal_sha256"] != winner.sha256:
         raise RecoveryJournalError("The proposal does not match the selected source.")
+    if private_proposal_security is not None and (
+        not isinstance(private_proposal_security, bytes) or not private_proposal_security
+    ):
+        raise RecoveryJournalError("A verified private proposal descriptor is required.")
     source = os.path.normcase(str(winner.path))
     if source in {
         os.path.normcase(record[key]) for key in ("target", "proposal", "quarantine", "backup")
@@ -733,7 +951,10 @@ def install_windows_conflict(
         raise RecoveryJournalError("The selected source overlaps a recovery path.")
     with hold_windows_conflict_source(winner):
         return journaled_windows_quarantine_install(
-            root, record, check_before_install=check_before_install
+            root,
+            record,
+            check_before_install=check_before_install,
+            private_proposal_security=private_proposal_security,
         )
 
 

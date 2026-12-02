@@ -42,7 +42,6 @@ from mutaui import __version__
 from mutaui.adapters.log_stream import FileTail, TrackedLogLines
 from mutaui.adapters.mutagen_client import MutagenClient, ProcessSampler, Snapshot, example_snapshot
 from mutaui.adapters.settings import SettingsLoad, load_settings
-from mutaui.services.action_planner import ActionPlanner
 from mutaui.services.alert_engine import AlertEngine
 from mutaui.services.async_recorder import AsyncRecorder
 from mutaui.services.health_tracker import HealthTracker
@@ -116,7 +115,7 @@ class MainWindow(
         self.settings_load = initial_settings or load_settings(settings_path())
         self.conf = self.settings_load.values
         self.client = MutagenClient(self.conf.get("binary", ""))
-        self.action_planner = ActionPlanner(now=time.monotonic)
+        self.action_planner = self.client.action_planner
         self.session_provenance = SessionProvenanceStore(
             settings_path().with_name("session-provenance.json")
         )
@@ -291,6 +290,8 @@ class MainWindow(
             else:
                 QTimer.singleShot(500, self.open_onboarding)
         QTimer.singleShot(1500, self.check_for_release_update_on_startup)
+        if not demo:
+            QTimer.singleShot(0, self.refresh_replacement_recovery)
 
     def dragEnterEvent(self, event: QDragEnterEvent) -> None:
         if event.mimeData().hasUrls():
@@ -418,14 +419,19 @@ class MainWindow(
             system_is_light = False
         resolved = resolve_theme(theme, system_is_light=system_is_light)
         new_theme = "light" if resolved == "dark" else "dark"
-        self.conf["theme"] = new_theme
+        candidate = {**self.conf, "theme": new_theme}
+        try:
+            write_settings(candidate)
+        except OSError as exc:
+            self.report_error(str(exc))
+            return
+        self.conf = candidate
         self.apply_theme(new_theme)
         if hasattr(self, "theme_input"):
             idx = self.theme_input.findData(new_theme)
             if idx >= 0:
                 self.theme_input.setCurrentIndex(idx)
         self._update_theme_toggle_icon()
-        write_settings(self.conf)
         msg = (
             f"Theme switched to {new_theme}"
             if self.ui_language == "en"

@@ -41,6 +41,17 @@ from mutaui.services.conflict_resolver import (
     prepare_manual_resolution,
 )
 from mutaui.services.insights import local_self_check, safe_diagnostic_report, session_log_report
+from mutaui.services.replacement import (
+    MutagenReplacementBackend,
+    ReplacementReceipt,
+    append_replacement_audit,
+    load_replacement_metadata,
+)
+from mutaui.services.replacement_journal import (
+    ReplacementRecoveryRecord,
+    pending_replacements,
+    recover_replacement,
+)
 from mutaui.services.session_doctor import SessionDoctorContext, diagnose_sessions
 from mutaui.services.session_health_observer import observe_session_health
 from mutaui.ui.conflict_inspector_dialog import ConflictInspectorDialog
@@ -50,6 +61,7 @@ from mutaui.ui.localization import (
     set_localized_tooltip,
 )
 from mutaui.ui.preferences import active_language, theme_color, translate_text
+from mutaui.ui.replacement_recovery_dialog import ReplacementRecoveryDialog
 from mutaui.ui.support_bundle_dialog import SupportBundleDialog
 from mutaui.ui.theme_constants import AMBER, BG, BLUE, BORDER, RED, TEAL, TEXT
 from mutaui.ui.troubleshooter_dialog import TroubleshooterDialog
@@ -68,6 +80,116 @@ class DiagnosticsMixin:
     _doctor_observation_key: tuple[datetime | None, datetime | None] | None = None
     _doctor_previous_issue_count: int | None = None
     _doctor_current_issue_count: int | None = None
+
+    def refresh_replacement_recovery(self: Any, *, review: bool = False) -> None:
+        if self.demo:
+            set_localized_text(self.replacement_recovery_status, "No interrupted replacements.")
+            return
+        if getattr(self, "_replacement_recovery_pending", False):
+            return
+        self._replacement_recovery_pending = True
+        root = settings_path().with_name("replacement-journal")
+
+        def loaded(records: tuple[ReplacementRecoveryRecord, ...]) -> None:
+            if records:
+                set_localized_text(
+                    self.replacement_recovery_status,
+                    f"Interrupted replacements need review: {len(records)}",
+                    czech=f"Přerušená nahrazení vyžadují kontrolu: {len(records)}",
+                )
+                self.statusBar().showMessage(self.replacement_recovery_status.text(), 15000)
+            else:
+                set_localized_text(self.replacement_recovery_status, "No interrupted replacements.")
+            if review and records:
+                dialog = ReplacementRecoveryDialog(records, self)
+                dialog.recover_requested.connect(self.recover_interrupted_replacement)
+                dialog.exec()
+
+        def failed(message: str) -> None:
+            set_localized_text(
+                self.replacement_recovery_status,
+                "Replacement recovery records could not be read. Preserve them for review.",
+            )
+            self.replacement_recovery_status.setToolTip(f"{root}\n{message}")
+            if review:
+                self.report_error(f"{self.replacement_recovery_status.text()}\n{root}\n{message}")
+
+        self.submit(
+            lambda: pending_replacements(root),
+            loaded,
+            on_error=failed,
+            on_done=lambda: setattr(self, "_replacement_recovery_pending", False),
+        )
+
+    def review_interrupted_replacements(self: Any) -> None:
+        self.refresh_replacement_recovery(review=True)
+
+    def recover_interrupted_replacement(self: Any, record: ReplacementRecoveryRecord) -> None:
+        if self.demo or self.pending_action:
+            return
+        answer = QMessageBox.question(
+            self,
+            translate_text("Interrupted replacements", active_language()),
+            translate_text(
+                "Recover this exact replacement after checking current native state?",
+                active_language(),
+            )
+            + f"\n\n{record.kind}: {record.session_identifier}",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        self.pending_action = True
+        root = settings_path().with_name("replacement-journal")
+        audit_path = settings_path().with_name("session-replacement-audit.jsonl")
+        backend = MutagenReplacementBackend(
+            MutagenClient(self.client.binary, action_planner=self.client.action_planner),
+            record.kind,
+        )
+
+        def completed(receipt: ReplacementReceipt) -> None:
+            if receipt.recovery_uncertain:
+                self.report_error(receipt.error)
+                return
+            identifier = receipt.new_session_identifier or receipt.restored_session_identifier
+            if identifier:
+                try:
+                    metadata = load_replacement_metadata(settings_path())
+                    self.conf.update(metadata)
+                    self.favorites = {
+                        kind: set(metadata["favorites"].get(kind, ()))
+                        for kind in ("sync", "forward")
+                    }
+                except (OSError, ValueError) as exc:
+                    self.add_log(
+                        translate_text(
+                            "Verified native result; committed local metadata could not be reloaded: {error}",
+                            active_language(),
+                        ).format(error=exc)
+                    )
+            self.add_log(f"Replacement recovery checked: {record.session_identifier}")
+            set_localized_text(
+                self.replacement_recovery_status,
+                "Replacement recovery completed. Refresh to review remaining records.",
+            )
+
+        def finished() -> None:
+            self.pending_action = False
+            self.refresh(force=True)
+
+        self.submit(
+            lambda: recover_replacement(
+                root,
+                record.session_identifier,
+                backend,
+                consent=True,
+                reviewed_record=record,
+                audit=partial(append_replacement_audit, audit_path),
+            ),
+            completed,
+            on_done=finished,
+        )
 
     def diagnostics_page(self: Any) -> QScrollArea:
         root = QWidget()
@@ -93,7 +215,18 @@ class DiagnosticsMixin:
         set_localized_text(conflicts_btn, "Conflict Inspector", czech="Přehled konfliktů")
         set_localized_tooltip(conflicts_btn, "Inspect file conflicts between endpoints")
         investigation.addWidget(conflicts_btn)
+        self.replacement_recovery_button = button(
+            "Interrupted replacements",
+            self.review_interrupted_replacements,
+        )
+        investigation.addWidget(self.replacement_recovery_button)
         findings.addLayout(investigation)
+        self.replacement_recovery_status = label(
+            "No interrupted replacements." if self.demo else "Checking interrupted replacements…",
+            muted=True,
+        )
+        self.replacement_recovery_status.setWordWrap(True)
+        findings.addWidget(self.replacement_recovery_status)
 
         self.diagnostics_view = QTextBrowser()
         self.diagnostics_view.setOpenExternalLinks(True)
@@ -645,12 +778,18 @@ class DiagnosticsMixin:
                         f"  [AUTO-SAFE] Status refresh deferred: user action pending for {len(eligible)} session(s)"
                     )
                 else:
-                    self._pending_autosafe_sessions = list(eligible)
+                    self._pending_autosafe_sessions = tuple(
+                        self.health_tracker.begin_recovery_attempt(
+                            identifier,
+                            action="refresh_status",
+                            now=health_now,
+                        )
+                        for identifier in eligible
+                    )
                     health_notes.append(
                         f"  [AUTO-SAFE] Scoped status refresh requested for {len(eligible)} session(s)"
                     )
-                    if hasattr(self, "refresh") and not getattr(self, "_refreshing", False):
-                        self.refresh()
+                    self.refresh(force=True)
         if (
             hasattr(self, "_active_troubleshooter")
             and self._active_troubleshooter is not None

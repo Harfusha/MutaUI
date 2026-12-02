@@ -74,6 +74,7 @@ import mutaui.ui.session_dialog as session_dialog_module
 import mutaui.ui.ssh_profile_manager as ssh_dialog_module
 import mutaui.ui.tray_status as tray_status_module
 from mutaui import __version__ as _app_APP_VERSION
+from mutaui.adapters.mutagen_client import MutagenClient as _app_MutagenClient
 from mutaui.adapters.mutagen_client import MutagenError as _app_MutagenError
 from mutaui.adapters.mutagen_client import Snapshot as _app_Snapshot
 from mutaui.adapters.mutagen_client import example_snapshot as _app_example_snapshot
@@ -81,6 +82,7 @@ from mutaui.adapters.mutagen_client import (
     session_preflight_fingerprint as _app_session_preflight_fingerprint,
 )
 from mutaui.adapters.settings import load_settings as _app_load_settings
+from mutaui.services.action_planner import ActionRequest as _app_ActionRequest
 from mutaui.services.connection_profiles import ConnectionProfile as _app_ConnectionProfile
 from mutaui.services.connection_profiles import (
     ConnectionProfileStore as _app_ConnectionProfileStore,
@@ -120,6 +122,16 @@ from mutaui.ui.support_bundle_dialog import SupportBundleDialog
 from mutaui.ui.widgets.graph import Graph as _app_Graph
 from mutaui.ui.widgets.health_ring import HealthRing as _app_HealthRing
 from mutaui.ui.worker import Worker as _app_Worker
+
+
+def _daemon_preflight_request(action):
+    return _app_ActionRequest(
+        action=f"daemon_{action}",
+        target_ids=("daemon:reviewed-fixture",),
+        argv=("daemon", action),
+        preflight_fingerprint="fixture-native-daemon-state",
+        capabilities=(f"daemon_{action}",),
+    )
 
 
 @pytest.fixture
@@ -994,36 +1006,20 @@ def test_refresh_resources_uses_demo_values_and_localizes_worker_errors(monkeypa
     assert tooltips == ["Process monitoring: unavailable"]
 
 
-def test_onboarding_local_test_error_uses_translated_prefix(monkeypatch):
+def test_onboarding_local_test_error_uses_translated_prefix(window, monkeypatch):
     monkeypatch.setattr(preferences_module, "active_language", lambda: "en")
-
-    class Label:
-        text = ""
-
-        def __init__(self):
-            self.properties = {}
-
-        def setProperty(self, key, value):
-            self.properties[key] = value
-
-        def property(self, key):
-            return self.properties.get(key)
-
-        def setText(self, value):
-            self.text = value
-
+    window.open_onboarding()
+    window.client = SimpleNamespace(binary="mutagen")
     callbacks = []
-    window = SimpleNamespace(
-        _onboarding_pending_client=None,
-        client=SimpleNamespace(binary="mutagen"),
-        onboarding_test_status=Label(),
-        submit=lambda _work, _result, on_error=None, on_done=None: callbacks.append(on_error),
+    monkeypatch.setattr(
+        window,
+        "submit",
+        lambda _work, _result, on_error=None, on_done=None: callbacks.append(on_error),
     )
-
-    app_module.MainWindow.run_onboarding_local_test(window)
+    window.run_onboarding_local_test()
     callbacks[0]("permission denied")
 
-    assert window.onboarding_test_status.text == "Test failed: permission denied"
+    assert window.onboarding_test_status.text() == "Test failed: permission denied"
 
 
 @pytest.mark.parametrize(
@@ -1170,6 +1166,12 @@ def test_apply_resource_metrics_shows_alerts_only_when_enabled_and_tray_visible(
     assert logs == ["WARNING: CPU limit exceeded"]
 
 
+def _wait_for_ssh_operation(manager):
+    assert _app_QThreadPool.globalInstance().waitForDone(3000)
+    QApplication.processEvents()
+    assert not manager._running
+
+
 def test_ssh_profile_manager_resolves_alias_safely(window, monkeypatch, tmp_path):
     profile = SimpleNamespace(alias="deploy", unsupported=("Match exec",))
     parsed = SimpleNamespace(valid=True, profiles=(profile,), warnings=("Wildcard ignored",))
@@ -1191,6 +1193,7 @@ def test_ssh_profile_manager_resolves_alias_safely(window, monkeypatch, tmp_path
     )
 
     manager.resolve_selected()
+    _wait_for_ssh_operation(manager)
 
     details = manager.details.toPlainText()
     assert "Alias: deploy" in details
@@ -1250,6 +1253,7 @@ def test_ssh_profile_manager_reports_failed_resolution_and_connection(
     )
 
     manager.resolve_selected()
+    _wait_for_ssh_operation(manager)
     assert "ssh -G failed" in manager.details.toPlainText()
     assert "bad config" in manager.details.toPlainText()
 
@@ -1285,6 +1289,7 @@ def test_ssh_profile_manager_reports_failed_resolution_and_connection(
     )
 
     manager.test_selected()
+    _wait_for_ssh_operation(manager)
 
     assert len(messages) == 1
     assert "connection failed" in messages[0]
@@ -1318,6 +1323,7 @@ def test_ssh_profile_manager_reports_successful_connection(window, monkeypatch, 
     )
 
     manager.test_selected()
+    _wait_for_ssh_operation(manager)
 
     assert messages == ["Connected"]
     manager.close()
@@ -1484,7 +1490,9 @@ def test_sync_replacement_rejects_noop_and_replica_proposals(
     errors = []
     monkeypatch.setattr(window, "report_error", errors.append)
 
-    window.review_sync_replacement(identifier)
+    window._review_sync_replacement(
+        identifier, help_text="--mode string (two-way-safe|one-way-replica)"
+    )
 
     assert errors == [expected]
     assert window.pending_action is False
@@ -1551,7 +1559,9 @@ def test_sync_replacement_cancels_prepared_plan_without_consent(qapp, monkeypatc
         lambda *_args: _app_QMessageBox.StandardButton.No,
     )
 
-    app_module.MainWindow.review_sync_replacement(fake_window, "sync-1")
+    app_module.MainWindow._review_sync_replacement(
+        fake_window, "sync-1", help_text="Options:\n  --sync-mode=<mode>\n"
+    )
 
     assert cancellations == ["plan-1"]
     assert fake_window.pending_action is False
@@ -1827,6 +1837,12 @@ def test_portable_import_rolls_back_partial_profile_write(window, tmp_path, monk
         def profile_choices(self):
             return {incoming.id: "create"}
 
+        def project_choices(self):
+            return {}
+
+        def project_paths(self):
+            return {}
+
         def ignore_choices(self):
             return {}
 
@@ -1851,7 +1867,11 @@ def test_portable_import_rolls_back_partial_profile_write(window, tmp_path, monk
     assert profiles_file.read_bytes() == profiles_before
     assert settings_file.read_bytes() == settings_before
     assert len(warnings) == 1
-    assert "All local changes were rolled back" in warnings[0]
+    assert "injected failure after profile write" in warnings[0]
+    assert (
+        settings_file.with_name(settings_file.name + ".last-valid.bak").read_bytes()
+        == settings_before
+    )
 
 
 def test_settings_tooltips_use_registry_metadata(window):
@@ -2774,6 +2794,27 @@ def test_release_check_preference_save_persists_onboarding_choice(window, monkey
     window.check_updates_on_startup.setChecked(False)
     window.save_release_check_preference()
     assert errors == ["settings are read-only"]
+    assert window.conf["check_updates_on_startup"] is True
+
+
+def test_alert_rule_disk_failure_preserves_active_policy(window, monkeypatch):
+    window.alerts_page()
+    previous = dict(window.conf)
+    previous_policy = window.health_tracker.policy
+    previous_engine = window.alert_engine
+    errors = []
+    window.cpu_alert_limit.setValue(window.cpu_alert_limit.value() + 1)
+    monkeypatch.setattr(window, "report_error", errors.append)
+
+    def fail(_settings):
+        raise OSError("alert settings are read-only")
+
+    monkeypatch.setattr(pages_controller_module, "write_settings", fail)
+    window.save_alert_rules()
+    assert errors == ["alert settings are read-only"]
+    assert window.conf == previous
+    assert window.health_tracker.policy == previous_policy
+    assert window.alert_engine is previous_engine
 
 
 def test_release_check_handles_missing_optional_alert_widgets(window, monkeypatch):
@@ -3133,7 +3174,7 @@ def test_apply_snapshot_updates_optional_diagnostics_and_missing_version(window,
 
     window.apply_snapshot(snapshot)
 
-    assert observed == [snapshot, snapshot]
+    assert observed == [snapshot]
     assert window._version_label_text == "Version: unavailable"
 
 
@@ -4389,12 +4430,13 @@ def test_daemon_stop_requires_successful_preview_and_typed_confirmation(
         def __init__(self, _binary, *, action_planner):
             self.action_planner = action_planner
 
-        def prepare_daemon_plan(self, _action):
+        def preflight_daemon_request(self, _action):
             if scenario == "prepare_error":
                 raise ValueError("daemon plan unavailable")
-            return plan
+            return _daemon_preflight_request(_action)
 
     monkeypatch.setattr(command_controller_module, "MutagenClient", FakeClient)
+    monkeypatch.setattr(window.action_planner, "prepare", lambda _request: plan)
     monkeypatch.setattr(window.action_planner, "cancel", cancellations.append)
     monkeypatch.setattr(window, "report_error", errors.append)
     monkeypatch.setattr(
@@ -4407,11 +4449,21 @@ def test_daemon_stop_requires_successful_preview_and_typed_confirmation(
         ),
     )
     monkeypatch.setattr(_app_QInputDialog, "getText", lambda *_args: ("STOP", False))
-    monkeypatch.setattr(window, "submit", lambda *args, **kwargs: submissions.append(args))
+
+    def preflight_only(work, result, error, done):
+        submissions.append(work)
+        try:
+            result(work())
+        except Exception as exc:
+            error(str(exc))
+        finally:
+            done()
+
+    monkeypatch.setattr(window, "submit", preflight_only)
 
     window.run_command("daemon", "stop")
 
-    assert submissions == []
+    assert len(submissions) == 1
     if scenario == "prepare_error":
         assert errors == ["daemon plan unavailable"]
         assert cancellations == []
@@ -4445,9 +4497,9 @@ def test_daemon_actions_use_preview_and_required_confirmation(
         def __init__(self, _binary, *, action_planner):
             pass
 
-        def prepare_daemon_plan(self, action):
+        def preflight_daemon_request(self, action):
             calls.append(("prepare", action))
-            return plan
+            return _daemon_preflight_request(action)
 
         def consent_action_plan(self, candidate, **kwargs):
             calls.append(("consent", kwargs))
@@ -4458,6 +4510,7 @@ def test_daemon_actions_use_preview_and_required_confirmation(
             return "daemon started"
 
     monkeypatch.setattr(command_controller_module, "MutagenClient", FakeClient)
+    monkeypatch.setattr(window.action_planner, "prepare", lambda _request: plan)
     monkeypatch.setattr(
         QMessageBox,
         "question",
@@ -4528,12 +4581,14 @@ def test_create_obeys_daemon_registration_confirmation(window, monkeypatch, regi
         def __init__(self, _binary, *, action_planner):
             pass
 
-        def prepare_create_plan(self, _kind, _options, *, backup_choice=None):
-            return create_plan
+        def preflight_create_request(self, _kind, _options, *, backup_choice=None):
+            return _app_MutagenClient("").preflight_create_request(
+                _kind, _options, backup_choice=backup_choice
+            )
 
-        def prepare_daemon_plan(self, action):
+        def preflight_daemon_request(self, action):
             assert action == "register"
-            return register_plan
+            return _daemon_preflight_request(action)
 
         def consent_action_plan(self, plan, **kwargs):
             calls.append(("consent", plan.plan_id, kwargs))
@@ -4544,6 +4599,11 @@ def test_create_obeys_daemon_registration_confirmation(window, monkeypatch, regi
             return f"{kind} {action} completed"
 
     monkeypatch.setattr(command_controller_module, "MutagenClient", FakeClient)
+    monkeypatch.setattr(
+        window.action_planner,
+        "prepare",
+        lambda request: register_plan if request.action == "daemon_register" else create_plan,
+    )
     monkeypatch.setattr(
         QMessageBox,
         "question",
@@ -4585,7 +4645,7 @@ def test_create_obeys_daemon_registration_confirmation(window, monkeypatch, regi
         assert cancellations == []
     else:
         assert calls == list(create_consent)
-        assert cancellations == ["daemon-register-plan"]
+        assert cancellations == ["daemon-register-plan", "sync-create-plan"]
 
 
 def test_create_session_demo_mode_never_opens_the_wizard(window, monkeypatch):
@@ -4830,11 +4890,13 @@ def test_create_action_uses_action_plan_and_explicit_preview(window, monkeypatch
         def __init__(self, _binary, *, action_planner=None):
             assert action_planner is window.action_planner
 
-        def prepare_create_plan(self, kind, actual_options, *, backup_choice):
+        def preflight_create_request(self, kind, actual_options, *, backup_choice):
             assert kind == "sync"
             assert actual_options == options
             assert backup_choice is None
-            return plan
+            return _app_MutagenClient("").preflight_create_request(
+                kind, actual_options, backup_choice=backup_choice
+            )
 
         def consent_action_plan(self, actual_plan, **kwargs):
             assert actual_plan is plan
@@ -4850,6 +4912,7 @@ def test_create_action_uses_action_plan_and_explicit_preview(window, monkeypatch
             return "created"
 
     monkeypatch.setattr(command_controller_module, "MutagenClient", FakeClient)
+    monkeypatch.setattr(window.action_planner, "prepare", lambda _request: plan)
 
     def run_worker(func, on_result, on_error=None, on_done=None):
         on_result(func())
@@ -4903,9 +4966,11 @@ def test_replica_create_requires_backup_choice_and_typed_plan_phrase(window, mon
         def __init__(self, _binary, *, action_planner=None):
             pass
 
-        def prepare_create_plan(self, _kind, _options, *, backup_choice):
+        def preflight_create_request(self, _kind, _options, *, backup_choice):
             assert backup_choice == backup_choice_value
-            return plan
+            return _app_MutagenClient("").preflight_create_request(
+                _kind, _options, backup_choice=backup_choice
+            )
 
         def consent_action_plan(self, _plan, **kwargs):
             consents.append(kwargs)
@@ -4916,6 +4981,7 @@ def test_replica_create_requires_backup_choice_and_typed_plan_phrase(window, mon
 
     backup_choice_value = backup_choice
     monkeypatch.setattr(command_controller_module, "MutagenClient", FakeClient)
+    monkeypatch.setattr(window.action_planner, "prepare", lambda _request: plan)
     monkeypatch.setattr(
         window,
         "submit",
@@ -4970,9 +5036,11 @@ def test_replica_create_cancellation_never_executes(
         def __init__(self, _binary, *, action_planner=None):
             pass
 
-        def prepare_create_plan(self, _kind, _options, *, backup_choice):
+        def preflight_create_request(self, _kind, _options, *, backup_choice):
             assert backup_choice == "verified-backup"
-            return plan
+            return _app_MutagenClient("").preflight_create_request(
+                _kind, _options, backup_choice=backup_choice
+            )
 
         def consent_action_plan(self, *_args, **_kwargs):
             raise AssertionError("cancelled replica plan must not be consented")
@@ -4981,6 +5049,7 @@ def test_replica_create_cancellation_never_executes(
             executions.append(True)
 
     monkeypatch.setattr(command_controller_module, "MutagenClient", FakeClient)
+    monkeypatch.setattr(window.action_planner, "prepare", lambda _request: plan)
     monkeypatch.setattr(QMessageBox, "question", lambda *_args: confirmation)
     typed_prompts = []
     monkeypatch.setattr(
@@ -4989,12 +5058,18 @@ def test_replica_create_cancellation_never_executes(
         lambda *_args: typed_prompts.append(True) or ("", False),
     )
     submissions = []
-    monkeypatch.setattr(window, "submit", lambda *args, **kwargs: submissions.append(args))
+
+    def preflight_only(work, result, error, done):
+        submissions.append(work)
+        result(work())
+        done()
+
+    monkeypatch.setattr(window, "submit", preflight_only)
 
     window.run_command("sync", "create", options=options, backup_choice="verified-backup")
 
     assert executions == []
-    assert submissions == []
+    assert len(submissions) == 1
     assert cancelled_plans == [plan.plan_id]
     assert not window.pending_action
     assert typed_prompts == ([True] if expect_typed_prompt else [])
@@ -5126,16 +5201,18 @@ def test_full_snapshot_export_requires_privacy_confirmation(window, monkeypatch,
 def test_refresh_builds_snapshot_for_cli_failures_and_version_cache(
     window, monkeypatch, stage, expected_error, expected_version
 ):
+    from mutaui.adapters.mutagen_client import validate_session_rows
+
     class FakeClient:
         def __init__(self, binary):
             self.binary = binary
 
-        def list_sessions(self, kind):
+        def list_sessions_checked(self, kind):
             if stage == "sync_error" and kind == "sync":
                 raise _app_MutagenError("sync unavailable")
             if stage == "forward_error" and kind == "forward":
                 raise _app_MutagenError("forward unavailable")
-            return [{"identifier": kind}]
+            return validate_session_rows([{"identifier": kind}])
 
         def get_version(self):
             if stage == "version_error":
@@ -5272,6 +5349,8 @@ def test_slow_refresh_coalesces_periodic_and_forced_requests(window, monkeypatch
 
 
 def test_blocked_cli_refresh_never_overlaps_and_forces_one_retry(window, monkeypatch):
+    from mutaui.adapters.mutagen_client import validate_session_rows
+
     started = threading.Event()
     release = threading.Event()
     lock = threading.Lock()
@@ -5283,7 +5362,7 @@ def test_blocked_cli_refresh_never_overlaps_and_forces_one_retry(window, monkeyp
         def __init__(self, binary):
             self.binary = binary
 
-        def list_sessions(self, kind):
+        def list_sessions_checked(self, kind):
             nonlocal active_calls, peak_calls
             with lock:
                 calls.append(kind)
@@ -5295,7 +5374,7 @@ def test_blocked_cli_refresh_never_overlaps_and_forces_one_retry(window, monkeyp
                 release.wait(timeout=5)
             with lock:
                 active_calls -= 1
-            return []
+            return validate_session_rows([])
 
         def get_version(self):
             return "3.2.1"
@@ -5409,7 +5488,11 @@ def test_close_event_waits_for_workers_then_closes_history(qapp, monkeypatch):
 
     fake_window.workers.clear()
     recorder_calls = []
-    fake_window.recorder = SimpleNamespace(close=lambda timeout: recorder_calls.append(timeout))
+    fake_window.recorder = SimpleNamespace(
+        request_close=lambda: None,
+        finished=True,
+        close=lambda timeout: recorder_calls.append(timeout) or True,
+    )
     fake_window.history = SimpleNamespace(
         close=lambda: (_ for _ in ()).throw(_app_sqlite3.Error("closed"))
     )
@@ -5426,7 +5509,7 @@ def test_close_event_waits_for_workers_then_closes_history(qapp, monkeypatch):
 
     assert done.accepted
     assert not fake_window._shutdown_pending
-    assert recorder_calls == [8]
+    assert recorder_calls == [0]
     assert app_quit == [True]
 
 
@@ -5512,8 +5595,8 @@ def test_toggle_favorite_preserves_view_on_settings_write_failure(monkeypatch):
     app_module.MainWindow.toggle_favorite(fake_window, "sync")
 
     assert errors == ["disk full"]
-    assert fake_window.favorites["sync"] == {"sync-1"}
-    assert fake_window.conf["favorites"]["sync"] == ["sync-1"]
+    assert fake_window.favorites["sync"] == set()
+    assert fake_window.conf == {}
 
 
 def test_copy_session_id_copies_only_a_selected_session(monkeypatch):
@@ -6008,7 +6091,7 @@ def test_update_diagnostics_auto_safe_recovery_gate(window):
         }
     ]
     refreshed = []
-    window.refresh = lambda: refreshed.append(True)
+    window.refresh = lambda **_kwargs: refreshed.append(True)
     now = datetime.now().astimezone()
     for second in (0, 1, 2):
         ts = now - timedelta(seconds=2 - second)
@@ -6824,10 +6907,6 @@ def test_main_version_prints_without_initializing_qt(monkeypatch, capsys):
 def test_main_self_test_writes_result_and_returns_explicit_status(
     tmp_path, monkeypatch, window_fails, expected_code, expected_log, with_env
 ):
-    class SelfTestExit(Exception):
-        def __init__(self, code):
-            self.code = code
-
     class FakeApplication:
         def __init__(self, _args):
             pass
@@ -6909,12 +6988,11 @@ def test_main_self_test_writes_result_and_returns_explicit_status(
         "shiboken6",
         SimpleNamespace(isValid=lambda _widget: True),
     )
-    monkeypatch.setattr(_app_os, "_exit", lambda code: (_ for _ in ()).throw(SelfTestExit(code)))
+    monkeypatch.setattr(
+        _app_os, "_exit", lambda _code: pytest.fail("ordinary self-test must shut down cleanly")
+    )
 
-    with pytest.raises(SelfTestExit) as exit_result:
-        app_module.main()
-
-    assert exit_result.value.code == expected_code
+    assert app_module.main() == expected_code
     assert expected_log in log_path.read_text(encoding="utf-8")
 
 
@@ -6948,6 +7026,9 @@ def test_main_forwards_launch_request_or_opens_primary_window(monkeypatch, prima
     class FakeBroker:
         def __init__(self):
             self.request_received = FakeSignal()
+
+        def close(self):
+            pass
 
         def start_or_forward(self, message):
             events.append(("broker", message))
@@ -7029,6 +7110,9 @@ def test_main_focus_command_does_not_forward_launch_request_and_hooks_power_moni
         def __init__(self):
             self.request_received = FakeSignal("request")
 
+        def close(self):
+            pass
+
         def start_or_forward(self, message):
             return True
 
@@ -7086,6 +7170,9 @@ def test_main_reports_single_instance_failure(monkeypatch, capsys):
             pass
 
     class FailedBroker:
+        def close(self):
+            pass
+
         def start_or_forward(self, _message):
             raise instance_lifecycle.InstanceLifecycleError("another instance unavailable")
 
@@ -7197,6 +7284,12 @@ def test_portable_import_reports_empty_selection_without_writing(tmp_path, windo
         def selected_preferences(self):
             return set()
 
+        def project_choices(self):
+            return {}
+
+        def project_paths(self):
+            return {}
+
         def ignore_choices(self):
             return {}
 
@@ -7240,6 +7333,12 @@ def test_portable_import_aborts_when_existing_settings_backup_fails(tmp_path, wi
         def selected_preferences(self):
             return {"theme"}
 
+        def project_choices(self):
+            return {}
+
+        def project_paths(self):
+            return {}
+
         def ignore_choices(self):
             return {}
 
@@ -7260,18 +7359,21 @@ def test_portable_import_aborts_when_existing_settings_backup_fails(tmp_path, wi
         lambda *_args, **_kwargs: QMessageBox.StandardButton.Yes,
     )
     monkeypatch.setattr(QMessageBox, "warning", lambda *args: warnings.append(args[2]))
+    from mutaui.services import portable_import
+
     read_bytes = Path.read_bytes
+    real_read = portable_import._read
 
     def fail_settings_backup(path):
         if path == settings_file:
             raise OSError("injected backup read failure")
-        return read_bytes(path)
+        return real_read(path)
 
-    monkeypatch.setattr(Path, "read_bytes", fail_settings_backup)
+    monkeypatch.setattr(portable_import, "_read", fail_settings_backup)
     window.import_portable_bundle()
 
     assert read_bytes(settings_file) == original
-    assert warnings and "no files were changed" in warnings[0]
+    assert warnings and "injected backup read failure" in warnings[0]
 
 
 @pytest.mark.parametrize("invalid", [False, True])
@@ -7296,6 +7398,12 @@ def test_portable_import_stops_if_profiles_change_after_preview(
 
         def selected_preferences(self):
             return {"theme"}
+
+        def project_choices(self):
+            return {}
+
+        def project_paths(self):
+            return {}
 
         def ignore_choices(self):
             return {}
@@ -7353,6 +7461,12 @@ def test_portable_import_preserves_ignore_presets_changed_after_preview(
 
         def selected_preferences(self):
             return {"theme"}
+
+        def project_choices(self):
+            return {}
+
+        def project_paths(self):
+            return {}
 
         def ignore_choices(self):
             return {}
@@ -7740,6 +7854,12 @@ def test_portable_import_with_no_selections_does_not_write_any_files(tmp_path, w
         def profile_choices(self):
             return {}
 
+        def project_choices(self):
+            return {}
+
+        def project_paths(self):
+            return {}
+
         def ignore_choices(self):
             return {}
 
@@ -7782,6 +7902,12 @@ def test_portable_import_confirmation_cancel_keeps_preferences_unchanged(
             return {"theme"}
 
         def profile_choices(self):
+            return {}
+
+        def project_choices(self):
+            return {}
+
+        def project_paths(self):
             return {}
 
         def ignore_choices(self):
@@ -7884,7 +8010,7 @@ def test_daemon_stop_never_runs_without_both_confirmations(
         typed_confirmation="STOP",
         plan_id="stop-plan",
     )
-    planner = SimpleNamespace(cancel=cancelled.append)
+    planner = SimpleNamespace(cancel=cancelled.append, prepare=lambda _request: plan)
     window.action_planner = planner
 
     class Client:
@@ -7892,8 +8018,8 @@ def test_daemon_stop_never_runs_without_both_confirmations(
         action_planner = planner
 
         @staticmethod
-        def prepare_daemon_plan(_action):
-            return plan
+        def preflight_daemon_request(_action):
+            return _daemon_preflight_request(_action)
 
         @staticmethod
         def consent_action_plan(*_args, **_kwargs):
@@ -7915,6 +8041,8 @@ def test_daemon_stop_never_runs_without_both_confirmations(
     )
 
     window.run_command("daemon", "stop")
+    assert window.pool.waitForDone(5000)
+    QApplication.instance().processEvents()
 
     assert "interrupts all sync and forwarding sessions" in preview_texts[0]
     assert cancelled == ["stop-plan"]
@@ -7931,7 +8059,7 @@ def test_bulk_action_registration_prompt_scopes_impact_and_honors_cancel(window,
         argv=("daemon", "register"),
         plan_id="register-plan",
     )
-    planner = SimpleNamespace(cancel=cancelled.append)
+    planner = SimpleNamespace(cancel=cancelled.append, prepare=lambda _request: register_plan)
     window.action_planner = planner
 
     class Client:
@@ -7939,9 +8067,9 @@ def test_bulk_action_registration_prompt_scopes_impact_and_honors_cancel(window,
         action_planner = planner
 
         @staticmethod
-        def prepare_daemon_plan(action):
+        def preflight_daemon_request(action):
             assert action == "register"
-            return register_plan
+            return _daemon_preflight_request(action)
 
         @staticmethod
         def consent_action_plan(*_args, **_kwargs):
@@ -7960,6 +8088,8 @@ def test_bulk_action_registration_prompt_scopes_impact_and_honors_cancel(window,
     )
 
     window.run_command("sync", "flush", register_before=True)
+    assert window.pool.waitForDone(5000)
+    QApplication.instance().processEvents()
 
     assert "Registration affects every unpaused Mutagen session" in questions[0]
     assert cancelled == ["register-plan"]
@@ -8210,7 +8340,7 @@ def test_render_tail_rebuilds_filtered_lines_then_appends_without_losing_scroll(
 
     assert window.tail_view.toPlainText() == "error first"
     assert scrollbar.value() == 0
-    assert window.tail_count_label.text() == "1 line"
+    assert window.tail_count_label.text() == "Log lines: 1"
 
     window.tail_lines.extend(["info skipped", "error second"])
     window.render_tail()
@@ -8224,6 +8354,47 @@ def test_render_tail_rebuilds_filtered_lines_then_appends_without_losing_scroll(
 
     assert window.tail_view.toPlainText().splitlines()[-1] == "error third"
     assert scrollbar.value() == scrollbar.maximum()
+
+
+def test_dynamic_event_count_survives_language_switch(window):
+    window.logs.clear()
+    window.log_view.clear()
+    window.add_log("One retained event")
+    window.apply_ui_language("cs")
+    assert window.log_count_label.text() == "1 položka"
+    window.apply_ui_language("en")
+    assert window.log_count_label.text() == "1 entry"
+
+
+def test_unknown_session_counts_stay_unknown_after_language_change(window):
+    window.session_counts = (None, None)
+    window.last_metrics = {"gui_cpu": 0.0, "gui_memory": 0}
+    for language in ("cs", "en"):
+        window.apply_ui_language(language)
+        text = window.monitor_labels["sessions"].text()
+        assert text.count("—") == 2
+        assert "None" not in text
+
+
+def test_memory_csv_read_error_reports_without_starting_export(window, tmp_path, monkeypatch):
+    errors = []
+    monkeypatch.setattr(
+        _app_QFileDialog,
+        "getSaveFileName",
+        lambda *_args: (str(tmp_path / "metrics.csv"), "CSV"),
+    )
+
+    def fail(*_args, **_kwargs):
+        raise _app_sqlite3.DatabaseError("memory database closed")
+
+    monkeypatch.setattr(window.history, "csv_rows", fail)
+    monkeypatch.setattr(window, "report_error", errors.append)
+    monkeypatch.setattr(
+        window, "submit", lambda *_args, **_kwargs: pytest.fail("Unexpected worker")
+    )
+    window.export_metrics()
+    assert errors == ["CSV export failed: memory database closed"]
+    assert not (tmp_path / "metrics.csv").exists()
 
 
 def test_render_tail_preserves_selection_and_pauses_follow_after_manual_scroll(window):
@@ -8460,12 +8631,22 @@ def test_export_monitor_png_handles_cancel_failure_and_success(window, monkeypat
 
 def test_poll_tail_handles_missing_empty_new_data_and_read_error():
     events = []
+
+    def submit(work, loaded, *, on_error, on_done):
+        try:
+            loaded(work())
+        except OSError as exc:
+            on_error(str(exc))
+        finally:
+            on_done()
+
     fake_window = SimpleNamespace(
         tail_file=None,
         stop_tail_file=lambda: events.append("stopped"),
         tail_info=SimpleNamespace(setText=lambda text: events.append(text)),
-        tail_lines=SimpleNamespace(extend=lambda lines: events.append(tuple(lines))),
+        tail_lines=SimpleNamespace(epoch=0, extend=lambda lines: events.append(tuple(lines))),
         schedule_tail_render=lambda: events.append("scheduled"),
+        submit=submit,
     )
 
     app_module.MainWindow.poll_tail(fake_window)
@@ -8521,6 +8702,7 @@ def test_forward_controller_real_planner_and_backend_verify_or_restore(
     from mutaui.adapters.mutagen_client import MutagenClient
     from mutaui.services.session_provenance import SessionProvenanceStore
 
+    monkeypatch.setenv("MUTAGEN_CONTROL_CONFIG_DIR", str(tmp_path))
     identifier = "forward-original"
     targets = {"source": "tcp:localhost:8080", "destination": "tcp:localhost:80"}
     endpoints = {side: {"endpoint": value} for side, value in targets.items()}
@@ -8549,7 +8731,7 @@ def test_forward_controller_real_planner_and_backend_verify_or_restore(
                 return "terminated"
             is_replacement = "--socket-permission-mode-source=0660" in arguments
             new_id = "forward-new" if is_replacement else "forward-restored"
-            row = {"identifier": new_id}
+            row = {"identifier": new_id, "paused": "--paused" in arguments}
             for side, endpoint in endpoints.items():
                 prefix = f"--socket-permission-mode-{side}="
                 mode = next(arg.removeprefix(prefix) for arg in arguments if arg.startswith(prefix))
@@ -8557,14 +8739,14 @@ def test_forward_controller_real_planner_and_backend_verify_or_restore(
                     mode = "0644"
                 row[side] = {**endpoint, "socket": {"permissionMode": mode}}
             rows[new_id] = row
-            return "created"
+            return f"Created session {new_id}"
 
         def execute_many(self, _kind, _action, identifiers, *, operator_consent):
             assert operator_consent
             resumed.extend(identifiers)
 
     client = BoundaryClient()
-    store = SessionProvenanceStore(tmp_path / "provenance.json")
+    store = SessionProvenanceStore(tmp_path / "session-provenance.json")
     store.record(identifier, ("forward", "create", *targets.values()))
     logs = []
     window = SimpleNamespace(
@@ -8666,8 +8848,10 @@ def test_health_network_monitor_handles_optional_backend_states(monkeypatch, sce
 
 @pytest.mark.parametrize("verified", [True, False])
 def test_sync_replacement_migrates_verified_provenance_preferences_and_favorite(
-    window, monkeypatch, verified
+    window, tmp_path, monkeypatch, verified
 ):
+    from mutaui.adapters.settings import write_settings
+
     identifier = "sync-exact-1"
     window.demo = False
     window.pending_action = False
@@ -8751,6 +8935,16 @@ def test_sync_replacement_migrates_verified_provenance_preferences_and_favorite(
     )
     logs = []
     saved_settings = []
+    settings_file = tmp_path / "settings.json"
+    write_settings(
+        settings_file,
+        {
+            "session_prefs": {"sync-new": {"note": "newer committed note"}},
+            "favorites": {"sync": ["sync-new"], "forward": []},
+        },
+    )
+    committed = _app_load_settings(settings_file).values
+    monkeypatch.setattr(session_actions_controller_module, "settings_path", lambda: settings_file)
     monkeypatch.setattr(
         session_actions_controller_module,
         "write_settings",
@@ -8770,19 +8964,18 @@ def test_sync_replacement_migrates_verified_provenance_preferences_and_favorite(
 
     window.review_sync_replacement(identifier)
 
+    # The service owns the durable commit. UI mirrors current disk values and
+    # never writes its stale snapshot or creates a second provenance record.
+    assert provenance == []
+    assert saved_settings == []
+    assert finishes == [], "the service owns execution completion, including failures"
     if verified:
-        assert provenance == [("sync-new", new_arguments)]
-        assert window.conf["session_prefs"] == {"sync-new": {"note": "retain"}}
+        assert window.conf["session_prefs"] == committed["session_prefs"]
         assert window.favorites["sync"] == {"sync-new"}
-        assert saved_settings == [window.conf]
-        assert finishes[0][1]["verified_target_ids"] == (identifier,)
         assert any("Replaced exact session" in message for message in logs)
     else:
-        assert provenance == []
         assert window.conf["session_prefs"][identifier]["configuration_proposal"]
         assert window.favorites["sync"] == {identifier}
-        assert saved_settings == []
-        assert finishes[0][1]["verified_target_ids"] == ()
         assert any("Restore session: sync-restored" in message for message in logs)
     assert refreshes == [{"force": True}]
     assert errors == []
@@ -8838,16 +9031,19 @@ def test_forward_replacement_rejects_stale_or_unsupported_scope(qapp, monkeypatc
 
 
 @pytest.mark.parametrize(
-    ("verified", "previous_prefs", "favorite", "malformed_migration_prefs", "error"),
+    ("verified", "favorite", "metadata_error", "error"),
     [
-        (True, {"note": "retain"}, True, False, "replacement warning"),
-        (True, "malformed", False, True, ""),
-        (False, {"note": "retain"}, True, False, ""),
+        (True, True, False, "replacement warning"),
+        (True, False, True, ""),
+        (False, True, False, ""),
     ],
 )
 def test_forward_replacement_applies_proposal_and_migrates_verified_metadata(
-    tmp_path, monkeypatch, verified, previous_prefs, favorite, malformed_migration_prefs, error
+    tmp_path, monkeypatch, verified, favorite, metadata_error, error
 ):
+    from mutaui.adapters.settings import write_settings
+    from mutaui.services.replacement import ReplacementAuditEvent
+
     identifier = "forward-exact-1"
     new_identifier = "forward-new-1"
     native_configuration = {"source": {"socket": {"overwriteMode": "leave"}}}
@@ -8892,8 +9088,6 @@ def test_forward_replacement_applies_proposal_and_migrates_verified_metadata(
 
     def submit(work, on_result, _on_error, on_done):
         result = work()
-        if malformed_migration_prefs:
-            fake_window.conf["session_prefs"][identifier] = "malformed"
         on_result(result)
         on_done()
 
@@ -8913,7 +9107,7 @@ def test_forward_replacement_applies_proposal_and_migrates_verified_metadata(
         ),
         conf={
             "session_prefs": {
-                identifier: {"forward_configuration_proposal": proposal, "note": previous_prefs}
+                identifier: {"forward_configuration_proposal": proposal, "note": "retain"}
             }
         },
         favorites={"sync": set(), "forward": {identifier} if favorite else set()},
@@ -8964,14 +9158,13 @@ def test_forward_replacement_applies_proposal_and_migrates_verified_metadata(
         "replace_non_project_mutagen_session",
         lambda request, _client, *, consent, audit, kind: (
             audit(
-                SimpleNamespace(
+                ReplacementAuditEvent(
                     plan_id=plan.plan_id,
                     session_identifier=identifier,
                     phase="replacement",
                     outcome="verified" if verified else "restored",
                     argv_fingerprint="argv-hash",
                     note="test receipt",
-                    timestamp="2026-11-29T00:00:00Z",
                 )
             ),
             receipt,
@@ -8982,6 +9175,17 @@ def test_forward_replacement_applies_proposal_and_migrates_verified_metadata(
         "settings_path",
         lambda: tmp_path / "settings.json",
     )
+    settings_file = tmp_path / "settings.json"
+    write_settings(
+        settings_file,
+        {
+            "session_prefs": {new_identifier: {"note": "newer committed note"}},
+            "favorites": {"sync": [], "forward": [new_identifier] if favorite else []},
+        },
+    )
+    committed = _app_load_settings(settings_file).values
+    if metadata_error:
+        settings_file.write_text("{broken", encoding="utf-8")
     monkeypatch.setattr(
         session_actions_controller_module,
         "write_settings",
@@ -8997,26 +9201,28 @@ def test_forward_replacement_applies_proposal_and_migrates_verified_metadata(
 
     assert plan_requests[0].action == "forward_reconfigure"
     assert plan_requests[0].argv == new_arguments
-    assert finish_calls[-1][1]["verified_target_ids"] == ((identifier,) if verified else ())
+    assert finish_calls == [], "the service owns execution completion, including failures"
     assert refreshes == [{"force": True}]
     assert fake_window.pending_action is False
-    if verified:
-        assert provenance == [(new_identifier, new_arguments)]
-        expected_preferences = {"note": previous_prefs} if not malformed_migration_prefs else None
-        assert fake_window.conf["session_prefs"].get(new_identifier) == expected_preferences
+    assert provenance == []
+    assert saved_settings == []
+    if verified and not metadata_error:
+        assert fake_window.conf["session_prefs"] == committed["session_prefs"]
         assert bool(fake_window.favorites["forward"]) is favorite
-        assert saved_settings == [fake_window.conf]
+        assert fake_window.favorites["forward"] == ({new_identifier} if favorite else set())
         assert (
             any(error in message for message in logs)
             if error
             else not any("replacement warning" in message for message in logs)
         )
     else:
-        assert provenance == []
         assert fake_window.conf["session_prefs"][identifier]["forward_configuration_proposal"]
         assert fake_window.favorites["forward"] == ({identifier} if favorite else set())
-        assert saved_settings == []
-        assert any("forward-restored" in message for message in logs)
+        if metadata_error:
+            assert any("local metadata could not be reloaded" in message for message in logs)
+            assert settings_file.read_text(encoding="utf-8") == "{broken"
+        else:
+            assert any("forward-restored" in message for message in logs)
 
 
 @pytest.mark.parametrize(
@@ -9123,7 +9329,9 @@ def test_forward_replacement_rejects_unreproducible_or_cancelled_plans(tmp_path,
         ),
     )
 
-    app_module.MainWindow.review_forward_replacement(fake_window, identifier)
+    app_module.MainWindow._review_forward_replacement(
+        fake_window, identifier, help_text="forward create help"
+    )
 
     if mode == "cancel_review":
         assert cancelled == ["forward-plan"]

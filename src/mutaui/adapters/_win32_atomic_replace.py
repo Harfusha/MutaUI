@@ -11,7 +11,9 @@ if sys.platform == "win32":
     import ctypes
     from ctypes import wintypes
 
-    def replace_file_win32(target: Path, temporary: Path, backup: Path) -> None:
+    def replace_file_win32(
+        target: Path, temporary: Path, backup: Path
+    ) -> None:  # mutaui-native-body: win32.win32_atomic_replace.replace_file_win32
         """Atomically replace target with temporary, creating backup, using Windows ReplaceFileW."""
         replace_file = ctypes.WinDLL("kernel32", use_last_error=True).ReplaceFileW
         replace_file.argtypes = [

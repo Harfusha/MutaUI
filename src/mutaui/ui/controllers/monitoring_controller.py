@@ -34,8 +34,10 @@ from mutaui.services.health_tracker import (
 )
 from mutaui.services.monitoring import (
     Sample,
+    export_metrics_csv_from_file,
     query_metrics_from_file,
     statistics_from_file,
+    write_metrics_csv,
 )
 from mutaui.services.quiet_hours import quiet_hours_active
 from mutaui.ui.formatters import field_format
@@ -136,7 +138,10 @@ class MonitoringMixin:
                 else:
                     set_localized_text(self.writer_status, "History: saving continuously")
             else:
-                set_localized_text(self.writer_status, "History: demo mode")
+                set_localized_text(
+                    self.writer_status,
+                    "History: demo mode" if self.demo else "History: memory only",
+                )
         if hasattr(self, "gui_usage_label"):
             language = self.ui_language
             self.gui_usage_label.setText(
@@ -206,8 +211,8 @@ class MonitoringMixin:
                 f"{human_bytes(self.traffic_rates[1])}/s"
             )
             self.monitor_labels["sessions"].setText(
-                f"{active} {translate_text('active', self.ui_language)} · "
-                f"{problems} {translate_text('issues', self.ui_language)}"
+                f"{active if active is not None else '—'} {translate_text('active', self.ui_language)} · "
+                f"{problems if problems is not None else '—'} {translate_text('issues', self.ui_language)}"
             )
         if hasattr(self, "process_table") and self.pages.currentIndex() == 6:
             detail = (
@@ -301,10 +306,21 @@ class MonitoringMixin:
                         self._chart_monitor_gate.reset()
                         self.refresh_charts(force=True)
 
+                def query_failed(error: str) -> None:
+                    if (
+                        self.pages.currentIndex() == 6
+                        and float(self.monitor_range.currentData()) == hours
+                    ):
+                        self.stats_label.setToolTip(
+                            translate_text("Graph history: {error}", active_language()).format(
+                                error=str(error)[:150]
+                            )
+                        )
+
                 self.submit(
                     lambda: query_metrics_from_file(path, hours=hours),
                     lambda rows: self.apply_monitor_chart_data(rows, hours),
-                    lambda error: self.stats_label.setToolTip("Graph history: " + str(error)[:150]),
+                    query_failed,
                     on_done=finished_query,
                 )
             else:
@@ -322,12 +338,23 @@ class MonitoringMixin:
                 self._stats_pending = True
                 set_localized_text(self.stats_label, "Loading statistics for the selected period…")
                 path = self.history.path
+
+                def statistics_failed(error: str) -> None:
+                    if (
+                        self.pages.currentIndex() == 6
+                        and float(self.monitor_range.currentData()) == hours
+                    ):
+                        message = str(error)[:140]
+                        set_localized_text(
+                            self.stats_label,
+                            f"Could not load statistics: {message}",
+                            czech=f"Statistiky se nepodařilo načíst: {message}",
+                        )
+
                 self.submit(
                     lambda: statistics_from_file(path, hours=hours),
                     lambda data: self.apply_statistics(data, hours),
-                    lambda error: self.stats_label.setText(
-                        "Could not load statistics: " + str(error)[:140]
-                    ),
+                    statistics_failed,
                     on_done=lambda: setattr(self, "_stats_pending", False),
                 )
         except sqlite3.Error:
@@ -599,9 +626,21 @@ class MonitoringMixin:
             return
         hours = float(self.monitor_range.currentData())
         target = Path(path)
+        source = self.history.path
+        retention_hours = self.history.retention_hours
+        # A memory database cannot be reopened in a worker. Copy its rows while
+        # on the owning thread, then keep file I/O in the export task.
+        try:
+            rows = self.history.csv_rows(hours=hours) if source == ":memory:" else None
+        except sqlite3.Error as exc:
+            self.report_error(f"CSV export failed: {exc}")
+            return
 
         def do_export() -> int:
-            self.history.export_csv(target, hours=hours)
+            if rows is not None:
+                write_metrics_csv(target, rows)
+            else:
+                export_metrics_csv_from_file(source, target, hours, retention_hours)
             return target.stat().st_size
 
         def on_success(size: int) -> None:

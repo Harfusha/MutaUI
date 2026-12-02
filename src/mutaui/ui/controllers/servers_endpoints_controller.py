@@ -6,6 +6,7 @@ from functools import partial
 from typing import Any
 
 from PySide6.QtCore import QModelIndex, QSignalBlocker, Qt
+from PySide6.QtGui import QStandardItem, QStandardItemModel
 from PySide6.QtWidgets import (
     QComboBox,
     QCompleter,
@@ -206,25 +207,30 @@ class ServersEndpointsMixin:
             tooltip = f"{kind_name} · {name}\nID: {sid}\nStatus: {status}\nSource: {source}\nTarget: {target}"
             entries.append((kind, sid, text, tooltip))
         keys = [(kind, sid) for kind, sid, _, _ in entries]
-        old = [combo.itemData(i) for i in range(combo.count())]
-        old_labels = [combo.itemText(i) for i in range(combo.count())]
-        labels = [text for _, _, text, _ in entries]
-        changed = keys != old or labels != old_labels
+        signature = tuple(entries)
+        changed = signature != getattr(self, "_endpoint_entries", None)
         editor = combo.lineEdit()
         draft = combo.currentText()
         preserve_draft = editor is not None and draft != combo.itemText(combo.currentIndex())
         cursor = editor.cursorPosition() if preserve_draft else 0
         with QSignalBlocker(combo):
             if changed:
-                combo.clear()
-                for kind, sid, text, _ in entries:
-                    combo.addItem(text, (kind, sid))
+                # Populate while detached: changing the searchable role one row
+                # at a time makes QCompleter repeatedly scan the entire model.
+                model = QStandardItemModel(combo)
+                items = []
+                for kind, sid, text, tooltip in entries:
+                    item = QStandardItem(text)
+                    item.setData((kind, sid), Qt.ItemDataRole.UserRole)
+                    item.setData(tooltip, Qt.ItemDataRole.ToolTipRole)
+                    item.setData(tooltip.replace("\n", " "), _ENDPOINT_SEARCH_ROLE)
+                    items.append(item)
+                model.invisibleRootItem().appendRows(items)
+                combo.setModel(model)
+                combo.completer().setModel(model)
+                self._endpoint_entries = signature
                 if current in keys:
                     combo.setCurrentIndex(keys.index(current))
-            for index, (_, _, _, tooltip) in enumerate(entries):
-                if combo.itemData(index, Qt.ItemDataRole.ToolTipRole) != tooltip:
-                    combo.setItemData(index, tooltip, Qt.ItemDataRole.ToolTipRole)
-                    combo.setItemData(index, tooltip.replace("\n", " "), _ENDPOINT_SEARCH_ROLE)
             if preserve_draft and combo.currentText() != draft:
                 combo.setEditText(draft)
                 editor.setCursorPosition(cursor)

@@ -17,6 +17,8 @@ from typing import Any
 
 from ruamel.yaml.comments import CommentedMap
 
+from mutaui.adapters.private_files import exclusive_private_write, profile_lock
+
 from .yaml_config import YAMLReadResult, load_yaml_file, parse_yaml_bytes, render_yaml_preview
 
 
@@ -172,6 +174,11 @@ def _flush_directory(directory: Path) -> None:
 
 def apply_yaml_edit(preview: YAMLPreview, *, backup_suffix: str | None = None) -> YAMLWriteResult:
     """Write a reviewed preview only if its exact source bytes are still current."""
+    with profile_lock(preview.provenance.path.parent):
+        return _apply_yaml_edit_locked(preview, backup_suffix=backup_suffix)
+
+
+def _apply_yaml_edit_locked(preview: YAMLPreview, *, backup_suffix: str | None) -> YAMLWriteResult:
     provenance = preview.provenance
     path = provenance.path
     if path.is_symlink():
@@ -200,10 +207,14 @@ def apply_yaml_edit(preview: YAMLPreview, *, backup_suffix: str | None = None) -
         if os.name == "nt":
             replace_file_win32(path, temporary, backup)
         else:
-            with backup.open("xb") as stream:
-                stream.write(provenance.raw_bytes)
-                stream.flush()
-                os.fsync(stream.fileno())
+            exclusive_private_write(backup, provenance.raw_bytes)
+            # Backup IO can take time; recheck after it, immediately at the
+            # replacement boundary. Cooperating app writers hold the same lock.
+            if path.is_symlink():
+                raise InvalidConfigForWrite("Mutagen config became a symlink; write cancelled.")
+            current = load_yaml_file(path)
+            if not current.valid or current.sha256 != provenance.sha256:
+                raise ConcurrentConfigChange(current)
             os.replace(temporary, path)
         _flush_directory(path.parent)
     finally:

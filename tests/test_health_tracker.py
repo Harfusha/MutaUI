@@ -14,6 +14,51 @@ from mutaui.services.health_tracker import (
 BASE = datetime(2026, 11, 13, 12, 0, tzinfo=UTC)
 
 
+def test_refresh_budget_is_reserved_before_dispatch_and_completion_survives_recovery():
+    tracker = HealthTracker(HealthPolicy(mode="auto_safe", failure_elapsed_seconds=0))
+    for now in (0, 10, 20):
+        tracker.observe(_observation(str(now), failed=True), now=now)
+    ticket = tracker.begin_recovery_attempt(
+        "session-exact-id",
+        action="refresh_status",
+        now=30,
+    )
+    gate = tracker.recovery_gate(
+        "session-exact-id",
+        action="refresh_status",
+        now=31,
+        preconditions_stable=True,
+    )
+    assert not gate.allowed
+    assert gate.attempts_in_window == 1
+    tracker.observe(_observation("32", failed=False), now=32)
+    tracker.complete_recovery_attempt(ticket, succeeded=True)
+    for now in (40, 50, 60):
+        tracker.observe(_observation(str(now), failed=True), now=now)
+    gate = tracker.recovery_gate(
+        "session-exact-id",
+        action="refresh_status",
+        now=61,
+        preconditions_stable=True,
+    )
+    assert gate.reason == "recovery cooldown is active"
+    assert gate.attempts_in_window == 1
+
+
+def test_expired_recovery_attempts_do_not_accumulate_for_long_lived_sessions():
+    tracker = HealthTracker(HealthPolicy(mode="auto_safe", failure_elapsed_seconds=0))
+    for now in (0, 10, 20):
+        tracker.observe(_observation(str(now), failed=True), now=now)
+    for cycle in range(100):
+        ticket = tracker.begin_recovery_attempt(
+            "session-exact-id",
+            action="refresh_status",
+            now=30 + cycle * 1801,
+        )
+        tracker.complete_recovery_attempt(ticket, succeeded=False)
+    assert len(tracker._states["session-exact-id"].attempts) == 1
+
+
 def _observation(
     key: str,
     *,
