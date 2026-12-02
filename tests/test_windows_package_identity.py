@@ -76,9 +76,14 @@ def _outputs(version="9.7.0"):
     }
 
 
-def test_current_candidate_routes_request_captured_handles_and_bounded_processes(monkeypatch):
+@pytest.mark.parametrize("terminator", [b"\n", b"\r\n"])
+def test_current_candidate_routes_request_captured_handles_and_bounded_processes(
+    monkeypatch, terminator
+):
     executable = Path("Program Files") / "Mutagen Control" / "MutagenControl.exe"
     calls = []
+    outputs = _outputs()
+    outputs["--version"] = (0, b"9.7.0" + terminator, b"")
 
     def run(argv, **kwargs):
         assert argv[0] == str(executable)
@@ -89,7 +94,7 @@ def test_current_candidate_routes_request_captured_handles_and_bounded_processes
             "check": False,
         }
         calls.append(argv[1])
-        return subprocess.CompletedProcess(argv, *_outputs()[argv[1]])
+        return subprocess.CompletedProcess(argv, *outputs[argv[1]])
 
     monkeypatch.setattr(verifier.subprocess, "run", run)
     verifier.verify_candidate_cli(executable, "9.7.0")
@@ -101,7 +106,13 @@ def test_current_candidate_routes_request_captured_handles_and_bounded_processes
     [
         ("--version", (3, b"9.7.0\n", b"")),
         ("--version", (0, b"9.6.0\n", b"")),
-        ("--version", (0, b"9.7.0\r\n", b"")),
+        ("--version", (0, b"9.7.0\n\n", b"")),
+        ("--version", (0, b"9.7.0\r\n\r\n", b"")),
+        ("--version", (0, b"9.7.0\n\r\n", b"")),
+        ("--version", (0, b"9.7.0\r\n\n", b"")),
+        ("--version", (0, b"9.7.0\r", b"")),
+        ("--version", (0, b"9.7.0 \n", b"")),
+        ("--version", (0, b" 9.7.0\r\n", b"")),
         ("--version", (0, b"9.7.0\n", b"unexpected diagnostic")),
         ("--help", (0, b"", b"")),
         ("--help", (0, b"usage: --help --version\n", b"")),

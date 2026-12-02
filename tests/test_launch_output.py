@@ -236,13 +236,20 @@ _PYTHONW_SCRIPT = """
 import ctypes
 import sys
 from ctypes import wintypes
-assert sys.stdout is None and sys.stderr is None
+mode = sys.argv.pop()
+# pythonw can create Python streams when the parent passes valid pipe handles.
+# Retain them: the fallback probe removes only the Python adapters, leaving
+# real inherited operating-system handles alive and owned by the child process.
+original_streams = (sys.stdout, sys.stderr)
+if mode != 'default':
+    sys.stdout = None
+    sys.stderr = None
 import app
 from mutaui.services.command_line import write_launch_output
 def no_gui(*args):
     raise AssertionError('launch command initialized Qt')
 app._QApplication = no_gui
-missing = sys.argv.pop() == 'missing'
+missing = mode == 'missing'
 error = sys.argv[1] == '--unknown'
 if missing:
     set_handle = ctypes.WinDLL('kernel32', use_last_error=True).SetStdHandle
@@ -253,10 +260,29 @@ try:
     status = app.main()
 except SystemExit as exc:
     status = exc.code
-if not missing:
+if not missing and mode != 'default':
     assert write_launch_output('borrowed-handle-still-open\\n', error=error)
 raise SystemExit(status)
 """
+
+
+def _run_pythonw_launch(tmp_path, argument, mode):
+    pythonw = Path(sys.executable).with_name("pythonw.exe")
+    assert pythonw.is_file(), "The Windows test environment must provide pythonw.exe"
+    environment = dict(os.environ, MUTAGEN_CONTROL_CONFIG_DIR=str(tmp_path / "unused-profile"))
+
+    result = subprocess.run(
+        [str(pythonw), "-c", _PYTHONW_SCRIPT, argument, mode],
+        cwd=Path(__file__).resolve().parents[1],
+        env=environment,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        timeout=30,
+        check=False,
+    )
+
+    assert not (tmp_path / "unused-profile").exists()
+    return result
 
 
 @pytest.mark.skipif(
@@ -267,22 +293,9 @@ raise SystemExit(status)
 )
 @pytest.mark.parametrize("missing", [False, True], ids=["pipe", "missing_handle"])
 def test_pythonw_launch_output_uses_real_inherited_handles(tmp_path, argument, missing):
-    """Native subprocess proof, separate from the injected Win32 fault ports above."""
-    pythonw = Path(sys.executable).with_name("pythonw.exe")
-    assert pythonw.is_file(), "The Windows test environment must provide pythonw.exe"
-    environment = dict(os.environ, MUTAGEN_CONTROL_CONFIG_DIR=str(tmp_path / "unused-profile"))
+    """Remove Python adapters; exercise real inherited handles and Win32 calls."""
+    result = _run_pythonw_launch(tmp_path, argument, "missing" if missing else "pipe")
 
-    result = subprocess.run(
-        [str(pythonw), "-c", _PYTHONW_SCRIPT, argument, "missing" if missing else "pipe"],
-        cwd=Path(__file__).resolve().parents[1],
-        env=environment,
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        timeout=30,
-        check=False,
-    )
-
-    assert not (tmp_path / "unused-profile").exists()
     if missing:
         assert result.returncode == 1
         assert result.stdout == result.stderr == b""
@@ -299,5 +312,31 @@ def test_pythonw_launch_output_uses_real_inherited_handles(tmp_path, argument, m
         assert selected == f"{__version__}\nborrowed-handle-still-open\n".encode()
     else:
         assert selected.startswith(b"usage: mutagen-control")
+        assert b"--version" in selected
+        assert (b"error:" in selected) is (argument == "--unknown")
+
+
+@pytest.mark.skipif(
+    sys.platform != "win32", reason="Native Windows pythonw inherited standard handles"
+)
+@pytest.mark.parametrize(
+    "argument", ["--version", "--help", "--unknown"], ids=["version", "help", "invalid"]
+)
+def test_pythonw_default_stream_routes_preserve_text_output_contract(tmp_path, argument):
+    """Use the host's pythonw stream setup without assuming adapter availability."""
+    result = _run_pythonw_launch(tmp_path, argument, "default")
+
+    assert result.returncode == (2 if argument == "--unknown" else 0)
+    selected, other = (
+        (result.stderr, result.stdout)
+        if argument == "--unknown"
+        else (result.stdout, result.stderr)
+    )
+    assert other == b""
+    if argument == "--version":
+        assert selected in (f"{__version__}\n".encode(), f"{__version__}\r\n".encode())
+    else:
+        assert selected.startswith(b"usage: mutagen-control")
+        assert selected.endswith(b"\n")
         assert b"--version" in selected
         assert (b"error:" in selected) is (argument == "--unknown")

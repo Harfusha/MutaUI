@@ -104,6 +104,9 @@ PLATFORM_SKIPS = {
         "tests/test_mutagen_integration.py::test_real_native_conflict_resolution_flushes_and_verifies_exact_session",
     },
     "linux": {
+        "tests/test_launch_output.py::test_pythonw_default_stream_routes_preserve_text_output_contract[version]",
+        "tests/test_launch_output.py::test_pythonw_default_stream_routes_preserve_text_output_contract[help]",
+        "tests/test_launch_output.py::test_pythonw_default_stream_routes_preserve_text_output_contract[invalid]",
         "tests/test_launch_output.py::test_pythonw_launch_output_uses_real_inherited_handles[pipe-version]",
         "tests/test_launch_output.py::test_pythonw_launch_output_uses_real_inherited_handles[pipe-help]",
         "tests/test_launch_output.py::test_pythonw_launch_output_uses_real_inherited_handles[pipe-invalid]",
@@ -198,6 +201,9 @@ PLATFORM_SKIPS = {
         "tests/test_conflict_resolver.py::test_windows_atomic_replace_refuses_target_with_existing_writer",
     },
     "darwin": {
+        "tests/test_launch_output.py::test_pythonw_default_stream_routes_preserve_text_output_contract[version]",
+        "tests/test_launch_output.py::test_pythonw_default_stream_routes_preserve_text_output_contract[help]",
+        "tests/test_launch_output.py::test_pythonw_default_stream_routes_preserve_text_output_contract[invalid]",
         "tests/test_launch_output.py::test_pythonw_launch_output_uses_real_inherited_handles[pipe-version]",
         "tests/test_launch_output.py::test_pythonw_launch_output_uses_real_inherited_handles[pipe-help]",
         "tests/test_launch_output.py::test_pythonw_launch_output_uses_real_inherited_handles[pipe-invalid]",

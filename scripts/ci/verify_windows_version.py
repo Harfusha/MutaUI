@@ -59,8 +59,11 @@ def verify_candidate_cli(executable: Path, expected_version: str) -> None:
         elif result.returncode != 0 or result.stderr:
             raise ValueError(f"Candidate {option} failed or wrote unexpected stderr")
         elif option == "--version":
-            if result.stdout != expected_version.encode("ascii") + b"\n":
-                raise ValueError("Candidate --version did not write the exact version and LF")
+            version = expected_version.encode("ascii")
+            if result.stdout not in (version + b"\n", version + b"\r\n"):
+                raise ValueError(
+                    "Candidate --version did not write exactly one expected version line"
+                )
         elif (
             not result.stdout.startswith(b"usage:")
             or not result.stdout.endswith(b"\n")
