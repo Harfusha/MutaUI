@@ -19,7 +19,7 @@ The release is unsigned; the workflow does not perform Apple notarization. A suc
 ## Check a new candidate
 
 1. Identify its exact commit and whether local edits are present. Do not relabel an older receipt with a newer SHA.
-2. Inspect the matching [Checks workflow](https://github.com/Harfusha/MutaUI/actions/workflows/ci.yml), including the jobs and uploaded artifacts. Ordinary PR checks currently cover Windows and Ubuntu; the release workflow has the additional macOS targets.
+2. Inspect the matching [Checks workflow](https://github.com/Harfusha/MutaUI/actions/workflows/ci.yml), including the jobs and uploaded artifacts. Ordinary PR checks and release checks cover Windows, Ubuntu, macOS ARM64 and macOS Intel.
 3. Read the run's `test-results/pytest.xml`, `coverage.xml`, `test-results/evidence.json`, and generated acceptance report. `scripts/ci/run_tests.py` checks failures, coverage, and the exact platform-approved skip set; unexpected missing-CLI skips do not satisfy CI.
 4. Treat packaged self-test and crash-recovery receipts as evidence for those binaries. Project-hook consent in `--self-test` uses a non-executing executor; it is distinct from real Mutagen and OpenSSH integration.
 5. Record native/manual results separately with the OS, architecture, artifact, scenario, and outcome. A container or offscreen capture does not establish a physical desktop result.

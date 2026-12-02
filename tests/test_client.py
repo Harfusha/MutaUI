@@ -415,7 +415,7 @@ def test_exec_without_shell_and_readonly_env(monkeypatch, tmp_path):
 
     from mutaui.adapters import mutagen_client
 
-    monkeypatch.setattr(mutagen_client.subprocess, "run", fake_run)
+    monkeypatch.setattr(mutagen_client, "run_bounded_command", fake_run)
     client = MutagenClient(str(exe))
     assert client.list_sessions("sync") == []
     assert client.cli_launch_count == 1
@@ -441,8 +441,8 @@ def test_execute_uses_exact_target_no_shell(monkeypatch, tmp_path):
     from mutaui.adapters import mutagen_client
 
     monkeypatch.setattr(
-        mutagen_client.subprocess,
-        "run",
+        mutagen_client,
+        "run_bounded_command",
         lambda command, **kw: commands.append(command) or Completed(),
     )
     client = MutagenClient(str(exe))
@@ -485,8 +485,8 @@ def test_execute_refuses_stale_session_snapshot_before_mutation(monkeypatch, tmp
     from mutaui.adapters import mutagen_client
 
     monkeypatch.setattr(
-        mutagen_client.subprocess,
-        "run",
+        mutagen_client,
+        "run_bounded_command",
         lambda command, **kw: commands.append(command) or Completed(),
     )
     client = MutagenClient(str(exe))
@@ -708,8 +708,8 @@ def test_postcheck_failure_closes_plan_as_stale(monkeypatch, tmp_path):
     from mutaui.adapters import mutagen_client
 
     monkeypatch.setattr(
-        mutagen_client.subprocess,
-        "run",
+        mutagen_client,
+        "run_bounded_command",
         lambda command, **kw: commands.append(command) or Completed(),
     )
     client = MutagenClient(str(exe))
@@ -949,8 +949,8 @@ def test_command_reports_native_failure_details(
     binary.write_bytes(b"fake")
     client = MutagenClient(str(binary))
     monkeypatch.setattr(
-        mutagen_client.subprocess,
-        "run",
+        mutagen_client,
+        "run_bounded_command",
         lambda *_args, **_kwargs: type(
             "Result", (), {"returncode": returncode, "stdout": stdout, "stderr": stderr}
         )(),
@@ -965,8 +965,8 @@ def test_command_translates_timeout_and_launch_errors(tmp_path, monkeypatch):
     binary.write_bytes(b"fake")
     client = MutagenClient(str(binary))
     monkeypatch.setattr(
-        mutagen_client.subprocess,
-        "run",
+        mutagen_client,
+        "run_bounded_command",
         lambda *_args, **_kwargs: (_ for _ in ()).throw(
             mutagen_client.subprocess.TimeoutExpired("mutagen", 5)
         ),
@@ -976,8 +976,8 @@ def test_command_translates_timeout_and_launch_errors(tmp_path, monkeypatch):
     assert client.cli_launch_count == 1
 
     monkeypatch.setattr(
-        mutagen_client.subprocess,
-        "run",
+        mutagen_client,
+        "run_bounded_command",
         lambda *_args, **_kwargs: (_ for _ in ()).throw(OSError("launch failed")),
     )
     with pytest.raises(MutagenLaunchError, match="launch failed"):
@@ -1360,7 +1360,7 @@ def test_command_forwards_only_the_valid_isolated_data_directory(tmp_path, monke
         captured.update(argv=argv, kwargs=kwargs)
         return mutagen_client.subprocess.CompletedProcess(argv, 0, "version", "")
 
-    monkeypatch.setattr(mutagen_client.subprocess, "run", run)
+    monkeypatch.setattr(mutagen_client, "run_bounded_command", run)
     data_directory = str(tmp_path / "isolated-mutagen-data")
 
     assert (

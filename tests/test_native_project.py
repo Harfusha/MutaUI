@@ -250,7 +250,7 @@ def test_project_reference_loader_rejects_invalid_or_duplicate_entries(tmp_path,
         projects[1]["path"] = absolute_paths[1]
     elif projects and projects[0] and projects[0].get("path") == "/tmp/shared.yml":
         projects[0]["path"] = absolute_paths[0]
-        projects[1]["path"] = absolute_paths[0].upper()
+        projects[1]["path"] = absolute_paths[0]
     path.write_text(json.dumps({"schema_version": 1, "projects": projects}), encoding="utf-8")
 
     result = load_project_references(path)
@@ -429,3 +429,26 @@ def test_project_reference_store_normalizes_blank_name_and_keeps_existing_backup
 
     assert backup.read_text(encoding="utf-8") == "preserve existing backup"
     assert len(list(tmp_path.glob("projects.json.*.bak"))) == 1
+
+
+def test_project_reference_paths_follow_platform_case_rules(tmp_path):
+    import os
+
+    store = ProjectReferenceStore(tmp_path / "projects.json")
+    upper = store.add(tmp_path / "App" / "mutagen.yml")
+    lower = store.add(tmp_path / "app" / "mutagen.yml")
+    assert (upper.id == lower.id) is (os.name == "nt")
+    assert len(ProjectReferenceStore(store.path).references) == (1 if os.name == "nt" else 2)
+
+
+def test_project_reference_backup_is_private(tmp_path):
+    import os
+
+    store = ProjectReferenceStore(tmp_path / "projects.json")
+    store.add(tmp_path / "one" / "mutagen.yml")
+    original = store.path.read_bytes()
+    store.add(tmp_path / "two" / "mutagen.yml")
+    backup = store.path.with_suffix(".json.bak")
+    assert backup.read_bytes() == original
+    if os.name != "nt":
+        assert backup.stat().st_mode & 0o077 == 0

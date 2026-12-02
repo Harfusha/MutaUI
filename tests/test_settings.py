@@ -497,14 +497,8 @@ def test_migration_readback_mismatch_restores_exact_source(tmp_path, monkeypatch
     path = tmp_path / "settings.json"
     original = b'{"interval": 8}\n'
     path.write_bytes(original)
-    real_load = settings_module.load_settings
-    calls = 0
 
-    def mismatched_readback(target):
-        nonlocal calls
-        calls += 1
-        if calls == 1:
-            return real_load(target)
+    def mismatched_readback(_target):
         return settings_module.SettingsLoad({"schema_version": 0})
 
     monkeypatch.setattr(settings_module, "load_settings", mismatched_readback)

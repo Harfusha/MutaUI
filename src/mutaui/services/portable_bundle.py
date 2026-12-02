@@ -13,6 +13,7 @@ from typing import Any, Literal
 from uuid import uuid4
 
 from mutaui.adapters.settings import validate_settings
+from mutaui.projects.native_project import ProjectStoreError
 from mutaui.services.connection_profiles import (
     ConnectionProfile,
     ConnectionProfileStore,
@@ -22,6 +23,11 @@ from mutaui.services.connection_profiles import (
     load_profile_store,
 )
 from mutaui.services.ignore_presets import IgnorePresetError, parse_preset_record, preset_to_record
+from mutaui.services.portable_projects import (
+    REDACTED_PROJECT_PATH,
+    parse_portable_project_references,
+    project_reference_record,
+)
 
 PORTABLE_SCHEMA_VERSION = 1
 MAX_BUNDLE_BYTES = 5 * 1024 * 1024
@@ -156,8 +162,14 @@ def build_bundle(
         if not isinstance(incoming_ignores, list) or len(incoming_ignores) > 10000:
             raise ValueError("Portable ignore presets must be a bounded list.")
         safe_ignores = [preset_to_record(parse_preset_record(value)) for value in incoming_ignores]
+        project_records = [
+            project_reference_record(item)
+            for item in parse_portable_project_references(
+                [] if project_references is None else project_references
+            )
+        ]
         safe_projects = _sanitize_records(
-            project_references or [], warnings, include_local_paths=include_local_paths
+            project_records, warnings, include_local_paths=include_local_paths
         )
     except (TypeError, ValueError) as exc:
         return BundleBuild("", False, (str(exc),))
@@ -259,6 +271,11 @@ def load_bundle(source: str | bytes) -> BundleLoad:
                 or any(not isinstance(item, dict) for item in value)
             ):
                 raise PortableBundleError(f"Portable {list_key} must be a bounded list of objects.")
+        project_refs = parse_portable_project_references(items["project_references"])
+        if not payload["machine_paths_included"] and any(
+            item.path != REDACTED_PROJECT_PATH for item in project_refs
+        ):
+            raise PortableBundleError("Bundle contains an unredacted project path.")
         if items["ignore_presets"]:
             try:
                 checked_presets = [parse_preset_record(value) for value in items["ignore_presets"]]
@@ -268,7 +285,7 @@ def load_bundle(source: str | bytes) -> BundleLoad:
                 raise PortableBundleError("Portable ignore preset IDs must be unique.")
         warnings = (
             (
-                "This bundle declares absolute machine-specific paths; review profiles before importing.",
+                "This bundle declares absolute machine-specific paths; review every path before importing.",
             )
             if payload["machine_paths_included"]
             else ()
@@ -277,9 +294,11 @@ def load_bundle(source: str | bytes) -> BundleLoad:
     except (
         UnicodeError,
         json.JSONDecodeError,
+        RecursionError,
         TypeError,
         KeyError,
         ProfileStoreError,
+        ProjectStoreError,
         PortableBundleError,
     ) as exc:
         return BundleLoad({}, False, (str(exc),))

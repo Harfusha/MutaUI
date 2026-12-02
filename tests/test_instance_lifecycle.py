@@ -1,3 +1,4 @@
+import json
 import os
 import sys
 from uuid import uuid4
@@ -5,7 +6,7 @@ from uuid import uuid4
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
-from PySide6.QtCore import QEventLoop, QTimer
+from PySide6.QtCore import QCoreApplication, QEvent, QEventLoop, QTimer
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import QApplication
 
@@ -33,6 +34,17 @@ def test_single_instance_socket_name_is_stable_and_does_not_expose_user_identity
     second = instance_socket_name(user_identity="user@example.test")
     assert first == second
     assert "user@example.test" not in first
+
+
+def test_single_instance_socket_namespace_includes_normalized_profile(tmp_path):
+    first = instance_socket_name(user_identity="user", profile_directory=tmp_path / "one")
+    second = instance_socket_name(user_identity="user", profile_directory=tmp_path / "two")
+    alias = instance_socket_name(
+        user_identity="user", profile_directory=tmp_path / "sub" / ".." / "one"
+    )
+    assert first != second
+    assert first == alias
+    assert str(tmp_path) not in first
 
 
 @pytest.mark.parametrize(
@@ -93,6 +105,12 @@ def test_primary_server_acknowledges_and_emits_one_validated_request():
 
     assert b'"accepted":true' in bytes(client.readAll())
     assert received == [{"command": "doctor"}]
+    app.processEvents()
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    assert not primary._buffers
+    assert not primary._clients
+    assert not primary._deadlines
+    assert not primary.server.findChildren(QLocalSocket)
     client.abort()
     primary.close()
     QLocalServer.removeServer(name)
@@ -113,6 +131,9 @@ class _Server:
     def setSocketOptions(self, _options):
         pass
 
+    def setMaxPendingConnections(self, _maximum):
+        pass
+
     def listen(self, _name):
         return False
 
@@ -123,6 +144,27 @@ class _Server:
         return []
 
 
+class _HeldLock:
+    def __init__(self, _path):
+        pass
+
+    def setStaleLockTime(self, _timeout):
+        pass
+
+    def tryLock(self, _timeout):
+        return False
+
+
+class _OwnedLock(_HeldLock):
+    unlocked = False
+
+    def tryLock(self, _timeout):
+        return True
+
+    def unlock(self):
+        self.unlocked = True
+
+
 class _ForwardSocket:
     def __init__(
         self,
@@ -131,7 +173,7 @@ class _ForwardSocket:
         write_result=None,
         written=True,
         readable=True,
-        response=b'{"accepted":true}',
+        response=None,
     ):
         self.connected = connected
         self.write_result = write_result
@@ -145,27 +187,53 @@ class _ForwardSocket:
     def connectToServer(self, _name):
         pass
 
+    def setReadBufferSize(self, _size):
+        pass
+
+    def error(self):
+        return QLocalSocket.LocalSocketError.ConnectionRefusedError
+
     def waitForConnected(self, _timeout):
         return self.connected
 
     def write(self, payload):
         self.payload = bytes(payload)
+        if self.response is None:
+            self.response = (
+                json.dumps(
+                    {"accepted": True, "request_id": json.loads(payload)["request_id"]}
+                ).encode()
+                + b"\n"
+            )
         return len(payload) if self.write_result is None else self.write_result
+
+    def bytesToWrite(self):
+        return len(self.payload)
 
     def waitForBytesWritten(self, _timeout):
         return self.written
 
     def waitForReadyRead(self, _timeout):
-        return self.readable
+        return self.readable and bool(self.response)
+
+    def bytesAvailable(self):
+        return len(self.response or b"") if self.readable else 0
 
     def readAll(self):
         return self.response
+
+    def read(self, length):
+        result, self.response = self.response[:length], self.response[length:]
+        return result
 
     def disconnectFromServer(self):
         self.disconnected = True
 
     def abort(self):
         self.aborted = True
+
+    def deleteLater(self):
+        pass
 
 
 @pytest.mark.parametrize(
@@ -175,20 +243,26 @@ class _ForwardSocket:
         (_ForwardSocket(write_result=0), "Could not send"),
         (_ForwardSocket(written=False), "Could not send"),
         (_ForwardSocket(readable=False), "did not acknowledge"),
-        (_ForwardSocket(response=b"not-json"), "invalid acknowledgement"),
-        (_ForwardSocket(response=b"\xff"), "invalid acknowledgement"),
-        (_ForwardSocket(response=b"{}"), "refused"),
-        (_ForwardSocket(response=b"[]"), "refused"),
+        (_ForwardSocket(response=b"not-json\n"), "invalid acknowledgement"),
+        (_ForwardSocket(response=b"\xff\n"), "invalid acknowledgement"),
+        (_ForwardSocket(response=b"{}\n"), "refused"),
+        (_ForwardSocket(response=b"[]\n"), "refused"),
+        (
+            _ForwardSocket(response=b'{"accepted":true,"request_id":"incorrect"}\n'),
+            "invalid acknowledgement",
+        ),
+        (_ForwardSocket(response=b"x" * (MAX_MESSAGE_BYTES + 1)), "oversized"),
     ],
 )
 def test_forwarder_fails_closed_on_socket_and_acknowledgement_errors(monkeypatch, socket, error):
     _application()
     monkeypatch.setattr(lifecycle_module, "QLocalServer", _Server)
+    monkeypatch.setattr(lifecycle_module, "QLockFile", _HeldLock)
     monkeypatch.setattr(lifecycle_module, "QLocalSocket", lambda *_args: socket)
     broker = SingleInstanceBroker("fake-socket")
 
     with pytest.raises(InstanceLifecycleError, match=error):
-        broker.start_or_forward({"command": "focus"})
+        broker.start_or_forward({"command": "focus"}, timeout_ms=100)
     if not socket.connected:
         assert socket.payload == b""
     if not socket.written or socket.write_result == 0 or not socket.readable:
@@ -198,6 +272,7 @@ def test_forwarder_fails_closed_on_socket_and_acknowledgement_errors(monkeypatch
 def test_forwarder_sends_one_bounded_request_and_accepts_exact_ack(monkeypatch):
     _application()
     monkeypatch.setattr(lifecycle_module, "QLocalServer", _Server)
+    monkeypatch.setattr(lifecycle_module, "QLockFile", _HeldLock)
     socket = _ForwardSocket()
     monkeypatch.setattr(lifecycle_module, "QLocalSocket", lambda *_args: socket)
     broker = SingleInstanceBroker("fake-socket")
@@ -207,9 +282,103 @@ def test_forwarder_sends_one_bounded_request_and_accepts_exact_ack(monkeypatch):
     assert b'"session_id":"exact-id"' in socket.payload
 
 
+def test_forwarder_waits_for_complete_split_acknowledgement(monkeypatch):
+    _application()
+    monkeypatch.setattr(lifecycle_module, "QLocalServer", _Server)
+    monkeypatch.setattr(lifecycle_module, "QLockFile", _HeldLock)
+
+    class SplitSocket(_ForwardSocket):
+        def read(self, length):
+            return super().read(min(length, 7))
+
+    socket = SplitSocket()
+    monkeypatch.setattr(lifecycle_module, "QLocalSocket", lambda *_args: socket)
+    broker = SingleInstanceBroker("split-ack")
+    assert broker.start_or_forward({"command": "focus"}) is False
+    assert not socket.response
+    assert socket.disconnected
+
+
+@pytest.mark.parametrize("owns_lock", [False, True])
+def test_connection_timeout_never_unlinks_a_socket(monkeypatch, owns_lock):
+    _application()
+    removals = []
+
+    class Server(_Server):
+        @staticmethod
+        def removeServer(name):
+            removals.append(name)
+            return True
+
+    class Socket(_ForwardSocket):
+        LocalSocketError = QLocalSocket.LocalSocketError
+
+        def __init__(self, *_args):
+            super().__init__(connected=False)
+
+        def error(self):
+            return self.LocalSocketError.SocketTimeoutError
+
+    monkeypatch.setattr(lifecycle_module, "QLocalServer", Server)
+    monkeypatch.setattr(lifecycle_module, "QLocalSocket", Socket)
+    monkeypatch.setattr(lifecycle_module, "QLockFile", _OwnedLock if owns_lock else _HeldLock)
+    broker = SingleInstanceBroker("timeout-socket")
+    with pytest.raises(InstanceLifecycleError, match="socket was retained"):
+        broker.start_or_forward({"command": "focus"}, timeout_ms=100)
+    assert not removals
+    if owns_lock:
+        assert broker._instance_lock.unlocked
+
+
+def test_stale_socket_requires_owner_lock_and_refused_connection(monkeypatch):
+    _application()
+    events = []
+
+    class Server(_Server):
+        attempts = 0
+
+        def listen(self, _name):
+            self.attempts += 1
+            events.append("listen")
+            return self.attempts > 1
+
+        @staticmethod
+        def removeServer(_name):
+            events.append("remove")
+            return True
+
+    class Socket(_ForwardSocket):
+        LocalSocketError = QLocalSocket.LocalSocketError
+
+        def __init__(self, *_args):
+            super().__init__(connected=False)
+
+    monkeypatch.setattr(lifecycle_module, "QLocalServer", Server)
+    monkeypatch.setattr(lifecycle_module, "QLocalSocket", Socket)
+    monkeypatch.setattr(lifecycle_module, "QLockFile", _OwnedLock)
+    broker = SingleInstanceBroker("stale-socket")
+    assert broker.start_or_forward({"command": "focus"})
+    assert events == ["listen", "remove", "listen"]
+    assert not broker._instance_lock.unlocked
+    broker.close()
+    assert broker._instance_lock.unlocked
+
+
+def test_connectable_server_is_retained_even_when_lock_was_unclaimed(monkeypatch):
+    _application()
+    monkeypatch.setattr(lifecycle_module, "QLocalServer", _Server)
+    monkeypatch.setattr(lifecycle_module, "QLockFile", _OwnedLock)
+    socket = _ForwardSocket()
+    monkeypatch.setattr(lifecycle_module, "QLocalSocket", lambda *_args: socket)
+    broker = SingleInstanceBroker("connectable-socket")
+    assert broker.start_or_forward({"command": "focus"}) is False
+    assert broker._instance_lock.unlocked
+
+
 def test_forwarder_disconnects_if_serialized_request_exceeds_wire_limit(monkeypatch):
     _application()
     monkeypatch.setattr(lifecycle_module, "QLocalServer", _Server)
+    monkeypatch.setattr(lifecycle_module, "QLockFile", _HeldLock)
     socket = _ForwardSocket()
     monkeypatch.setattr(lifecycle_module, "QLocalSocket", lambda *_args: socket)
     monkeypatch.setattr(lifecycle_module, "MAX_MESSAGE_BYTES", 20)
@@ -218,7 +387,7 @@ def test_forwarder_disconnects_if_serialized_request_exceeds_wire_limit(monkeypa
     with pytest.raises(InstanceLifecycleError, match="byte limit"):
         broker.start_or_forward({"command": "focus"})
     assert socket.disconnected
-    assert not socket.aborted
+    assert socket.aborted
 
 
 def test_accept_connections_ignores_socket_created_without_pending_connection():
@@ -245,8 +414,13 @@ class _ReadSocket:
         self.writes = []
         self.disconnected = False
 
-    def readAll(self):
-        return self.chunks.pop(0) if self.chunks else b""
+    def read(self, length):
+        if not self.chunks:
+            return b""
+        chunk = self.chunks.pop(0)
+        if len(chunk) > length:
+            self.chunks.insert(0, chunk[length:])
+        return chunk[:length]
 
     def write(self, payload):
         self.writes.append(bytes(payload))
@@ -257,6 +431,75 @@ class _ReadSocket:
 
     def flush(self):
         pass
+
+
+def test_pending_client_limit_and_expiry_release_buffers_and_socket_objects():
+    _application()
+    broker = SingleInstanceBroker("bounded-client-test")
+
+    class Signal:
+        def __init__(self):
+            self.callbacks = []
+
+        def connect(self, callback):
+            self.callbacks.append(callback)
+
+        def emit(self):
+            for callback in self.callbacks:
+                callback()
+
+    class PendingSocket(_ReadSocket):
+        def __init__(self):
+            super().__init__(b'{"command":')
+            self.readyRead = Signal()
+            self.disconnected = Signal()
+            self.aborted = False
+            self.deleted = False
+            self.buffer_limit = None
+
+        def bytesAvailable(self):
+            return len(self.chunks[0]) if self.chunks else 0
+
+        def setReadBufferSize(self, limit):
+            self.buffer_limit = limit
+
+        def abort(self):
+            self.aborted = True
+            self.disconnected.emit()
+
+        def deleteLater(self):
+            self.deleted = True
+
+    clients = [PendingSocket() for _ in range(lifecycle_module.MAX_CONNECTIONS + 1)]
+
+    class PendingServer:
+        def __init__(self):
+            self.pending = list(clients)
+
+        def hasPendingConnections(self):
+            return bool(self.pending)
+
+        def nextPendingConnection(self):
+            return self.pending.pop(0)
+
+        def close(self):
+            pass
+
+    broker.server = PendingServer()
+    broker._accept_connections()
+    assert len(broker._clients) == lifecycle_module.MAX_CONNECTIONS
+    assert len(broker._buffers) == lifecycle_module.MAX_CONNECTIONS
+    assert clients[-1].aborted and clients[-1].deleted
+    assert all(client.buffer_limit == MAX_MESSAGE_BYTES + 1 for client in clients[:-1])
+    first = clients[0]
+    broker._deadlines[id(first)].timeout.emit()
+    assert first.aborted and first.deleted
+    assert id(first) not in broker._buffers
+    assert id(first) not in broker._clients
+    assert id(first) not in broker._deadlines
+    broker.close()
+    assert not broker._buffers and not broker._clients and not broker._deadlines
+    assert all(client.aborted and client.deleted for client in clients)
 
 
 @pytest.mark.parametrize(
@@ -272,10 +515,12 @@ class _ReadSocket:
 def test_primary_rejects_oversized_malformed_or_unapproved_requests(payload):
     broker = SingleInstanceBroker("reader-socket")
     socket = _ReadSocket(payload)
+    broker._buffers[id(socket)] = bytearray()
 
     broker._read_request(socket)
 
-    assert socket.writes == [b'{"accepted":false}\n']
+    assert len(socket.writes) == 1
+    assert json.loads(socket.writes[0])["accepted"] is False
     assert socket.disconnected
 
 
@@ -286,13 +531,16 @@ def test_primary_waits_for_newline_before_accepting_a_split_request():
     broker.request_received.connect(received.append)
     request = b'{"command":"focus","request_id":"0123456789abcdef0123456789abcdef"}\n'
     socket = _ReadSocket(request[:20], request[20:])
+    broker._buffers[id(socket)] = bytearray()
 
     broker._read_request(socket)
     assert socket.writes == []
     broker._read_request(socket)
 
     assert received == [{"command": "focus"}]
-    assert socket.writes == [b'{"accepted":true}\n']
+    assert [json.loads(response) for response in socket.writes] == [
+        {"accepted": True, "request_id": "0123456789abcdef0123456789abcdef"}
+    ]
 
 
 def test_primary_server_close_disconnects_pending_local_clients():

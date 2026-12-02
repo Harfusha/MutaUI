@@ -7,7 +7,7 @@ This page describes implemented behavior and configured build targets. Dated tes
 | Capability | Windows | macOS | Linux |
 | --- | --- | --- | --- |
 | Desktop UI | PySide6 desktop and tray integration | PySide6 desktop and tray integration | PySide6 desktop and tray integration; runtime desktop libraries are required |
-| Regular pull-request CI | `windows-latest` | No macOS runner in the regular Checks matrix | `ubuntu-24.04` |
+| Regular pull-request CI | `windows-latest` | ARM64 `macos-15` and Intel `macos-15-intel` | `ubuntu-24.04` |
 | Tagged release builds | x64 installer, portable ZIP, single-file EXE | ARM64 and Intel DMGs on `macos-15` / `macos-15-intel` | x86-64 AppImage and DEB on `ubuntu-24.04` |
 | Native daemon registration | Calls Mutagen `daemon register` / `unregister`; reads HKCU Run status | Calls Mutagen `daemon register` / `unregister`; reads `~/Library/LaunchAgents/io.mutagen.mutagen.plist` | Disabled and rejected as unsupported by the adapter; configure startup outside MutaUI |
 | File-manager routing | Optional Explorer Send To shortcut | Launch flags available; no Finder service installer in this repository | Optional per-user Nautilus, Dolphin, and Nemo integration |
@@ -31,7 +31,7 @@ See the [package compatibility reference](reference/compatibility-matrix.md) for
 | SSH Profiles | Reads local OpenSSH configuration; explicit option resolution and connection test | Does not edit SSH config or `known_hosts` |
 | Remote conflict inspection | Explicit bounded Paramiko SFTP read into a temporary local copy | Existing host-key trust and a selected key are required; no remote write or two-remote-copy diff |
 | Manual conflict resolution | Read-only conflict inspection and advisory recommendations | Manual file writes are disabled on all platforms. See the [resolver safety gate](manual-conflict-resolution.md). |
-| Recovery | Monitor-only default, assisted recommendations, and budgeted Auto-safe eligibility checks | Auto-safe has no connected recovery executor and does not run repair commands |
+| Recovery | Monitor-only default, assisted recommendations, and budgeted Auto-safe status refreshes; explicit recovery of interrupted replacements/project actions | Auto-safe reads status only. Recovery checks exact IDs and durable receipts; unknown creation outcomes remain blocked for manual review |
 | Portable data | Imports/exports profiles, ignore presets, and selected preferences | Does not back up Mutagen state/history; the UI does not apply the schema's project-reference field |
 
 ## Version and verification policy

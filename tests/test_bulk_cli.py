@@ -17,8 +17,8 @@ def test_sync_now_many_uses_skip_wait_and_exact_ids(tmp_path, monkeypatch):
         stderr = ""
 
     monkeypatch.setattr(
-        mutagen_client.subprocess,
-        "run",
+        mutagen_client,
+        "run_bounded_command",
         lambda args, **kwargs: captured.append((args, kwargs)) or Response(),
     )
     cli = MutagenClient(str(binary))

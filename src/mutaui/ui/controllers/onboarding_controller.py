@@ -297,12 +297,17 @@ class OnboardingMixin:
             self.check_for_release_update(startup=True)
 
     def save_release_check_preference(self: Any) -> None:
-        self.conf["check_updates_on_startup"] = self.check_updates_on_startup.isChecked()
+        candidate = {
+            **self.conf,
+            "check_updates_on_startup": self.check_updates_on_startup.isChecked(),
+        }
         try:
-            write_settings(self.conf)
+            write_settings(candidate)
         except OSError as exc:
             self.report_error(str(exc))
             return
+        self.conf.clear()
+        self.conf.update(candidate)
         self.add_log("Release-check preference saved")
 
     def check_for_release_update(self: Any, *, startup: bool = False) -> None:

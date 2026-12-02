@@ -46,7 +46,10 @@ def test_m23_clear_logs_leaves_database_intact(tmp_path: Path, monkeypatch: pyte
             self.history = store
             self.log_view = SimpleNamespace(clear=lambda: None)
             self.log_count_label = SimpleNamespace(
-                text="2 entries", setText=lambda t: setattr(self.log_count_label, "text", t)
+                text="2 entries",
+                setText=lambda t: setattr(self.log_count_label, "text", t),
+                setProperty=lambda key, value: setattr(self.log_count_label, key, value),
+                property=lambda key: getattr(self.log_count_label, key),
             )
 
     host = FakeLoggingHost()
@@ -89,7 +92,10 @@ def test_m23_purge_database_history_deletes_when_confirmed(
             self.history = HistoryStore(db_path)
             self.log_view = None
             self.log_count_label = SimpleNamespace(
-                text="1 entry", setText=lambda t: setattr(self.log_count_label, "text", t)
+                text="1 entry",
+                setText=lambda t: setattr(self.log_count_label, "text", t),
+                setProperty=lambda key, value: setattr(self.log_count_label, key, value),
+                property=lambda key: getattr(self.log_count_label, key),
             )
 
         def add_log(self, msg):
@@ -432,30 +438,14 @@ def test_file_tail_records_truncation_with_optional_gap_annotation(
     assert any("truncated" in gap for gap in tail.gaps)
 
 
-def test_file_tail_annotates_replacement_with_changed_identity(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_file_tail_annotates_replacement_with_changed_identity(tmp_path: Path) -> None:
     log_file = tmp_path / "replaced.log"
     log_file.write_text("before\n", encoding="utf-8")
     tail = FileTail(log_file, annotate_gaps=True)
-    original_stat = Path.stat
-    initial_identity = original_stat(log_file)
-    replaced = False
-
-    def _stat_with_new_identity(path: Path, *args: object, **kwargs: object) -> SimpleNamespace:
-        stat = original_stat(path, *args, **kwargs)
-        if path == log_file and replaced:
-            return SimpleNamespace(
-                st_dev=initial_identity.st_dev,
-                st_ino=initial_identity.st_ino + 1,
-                st_size=stat.st_size,
-            )
-        return stat
-
-    monkeypatch.setattr(Path, "stat", _stat_with_new_identity)
     assert tail.poll() == ["before"]
-    log_file.write_text("after\n", encoding="utf-8")
-    replaced = True
+    replacement = tmp_path / "next.log"
+    replacement.write_text("after\n", encoding="utf-8")
+    replacement.replace(log_file)
 
     assert tail.poll() == ["[Log file rotated / replaced; resuming from start]", "after"]
 
@@ -625,6 +615,9 @@ def test_m30_save_settings_leaves_in_memory_conf_unchanged_on_disk_failure(
 
     class FakeSettingsHost(SettingsBundleMixin):
         def __init__(self):
+            from mutaui.services.action_planner import ActionPlanner
+
+            self.action_planner = ActionPlanner(now=lambda: 0.0)
             self.conf = {"theme": "light", "interval": 5, "binary": ""}
             self.adaptive_policy = SimpleNamespace(fast=2, idle=10, quiet_after=30)
             self.binary_edit = SimpleNamespace(text=lambda: "")

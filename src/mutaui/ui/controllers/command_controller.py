@@ -390,12 +390,16 @@ class CommandExecutionMixin:
                     self.add_log(
                         f"Saved local creation provenance for {created_kind} session {created_id}"
                     )
-                    cap = self.session_provenance.capacity()
-                    if cap.is_near_limit:
-                        self.add_log(
-                            f"Notice: provenance store is near capacity ({cap.record_count}/{cap.max_records} records). "
-                            "Consider archiving inactive sessions."
-                        )
+                    try:
+                        cap = self.session_provenance.capacity()
+                    except (OSError, ProvenanceStoreError) as exc:
+                        self.add_log(f"Could not inspect provenance capacity: {exc}")
+                    else:
+                        if cap.is_near_limit:
+                            self.add_log(
+                                f"Notice: provenance store is near capacity ({cap.record_count}/{cap.max_records} records). "
+                                "Consider archiving inactive sessions."
+                            )
             elif action == "create":
                 self.add_log(
                     "Session creation finished, but provenance was not recorded due to unverified ID or endpoints."

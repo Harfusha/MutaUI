@@ -8,9 +8,13 @@ import os
 import re
 import shlex
 import shutil
+import stat
 import subprocess
 from dataclasses import dataclass, field
+from itertools import islice
 from pathlib import Path
+
+from mutaui.adapters.bounded_process import CommandOutputLimitError, run_bounded_command
 
 _ALIAS_RE = re.compile(r"^[A-Za-z0-9_.@:-]{1,255}$")
 _MAX_CONFIG_BYTES = 1024 * 1024
@@ -50,6 +54,8 @@ def _safe_alias(alias: str) -> bool:
 
 def parse_ssh_config(path: str | Path, *, max_bytes: int = _MAX_CONFIG_BYTES) -> SSHConfigRead:
     """Read aliases and simple directives, following bounded Include patterns."""
+    if type(max_bytes) is not int or max_bytes < 1:
+        raise ValueError("The SSH configuration byte limit must be a positive integer.")
     config_path = Path(path).expanduser()
     profiles: dict[str, dict[str, list[str]]] = {}
     unsupported: dict[str, set[str]] = {}
@@ -81,11 +87,25 @@ def parse_ssh_config(path: str | Path, *, max_bytes: int = _MAX_CONFIG_BYTES) ->
         seen.add(resolved)
         file_count += 1
         try:
-            raw = resolved.read_bytes()
+            flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOFOLLOW", 0)
+            descriptor = os.open(resolved, flags)
+            with os.fdopen(descriptor, "rb") as stream:
+                before = os.fstat(stream.fileno())
+                if not stat.S_ISREG(before.st_mode):
+                    raise OSError("SSH configuration must be a regular file.")
+                raw = stream.read(max_bytes + 1)
+                after = os.fstat(stream.fileno())
             if len(raw) > max_bytes:
                 invalid = True
                 warnings.append(f"SSH config exceeds {max_bytes} bytes: {resolved}")
                 return active
+            if (before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns) != (
+                after.st_dev,
+                after.st_ino,
+                after.st_size,
+                after.st_mtime_ns,
+            ):
+                raise OSError("SSH configuration changed during reading.")
             text = raw.decode("utf-8")
         except (OSError, UnicodeError) as exc:
             invalid = True
@@ -110,7 +130,9 @@ def parse_ssh_config(path: str | Path, *, max_bytes: int = _MAX_CONFIG_BYTES) ->
                     pattern = os.path.expandvars(os.path.expanduser(value))
                     if not os.path.isabs(pattern):
                         pattern = str(resolved.parent / pattern)
-                    matches = sorted(glob.glob(pattern))
+                    matches = sorted(
+                        islice(glob.iglob(pattern), _MAX_CONFIG_FILES - file_count + 1)
+                    )
                     if not matches:
                         warnings.append(
                             f"Unresolved SSH Include at {resolved}:{line_number}: {value}"
@@ -207,15 +229,13 @@ def _find_ssh(executable: str | None = None) -> str | None:
 
 
 def _run_ssh(argv: list[str], *, timeout: int) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(  # noqa: S603 - fixed argv; alias and executable are validated
+    return run_bounded_command(
         argv,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
+        env=dict(os.environ),
+        stdin=subprocess.DEVNULL,
         timeout=timeout,
         shell=False,
-        check=False,
+        max_output_bytes=1024 * 1024,
     )
 
 
@@ -231,6 +251,8 @@ def resolve_ssh_options(
         completed = _run_ssh([binary, "-G", alias], timeout=max(1, min(timeout, _SSH_TIMEOUT)))
     except subprocess.TimeoutExpired:
         return SSHCommandResult(False, "OpenSSH option resolution timed out.")
+    except CommandOutputLimitError:
+        return SSHCommandResult(False, "OpenSSH output exceeded the inspection limit.")
     except OSError as exc:
         return SSHCommandResult(False, f"Could not run OpenSSH: {exc}")
     if completed.returncode:
@@ -280,6 +302,8 @@ def test_ssh_connection(
         return SSHCommandResult(
             False, "SSH connection test timed out; no host-key setting was changed."
         )
+    except CommandOutputLimitError:
+        return SSHCommandResult(False, "OpenSSH output exceeded the inspection limit.")
     except OSError as exc:
         return SSHCommandResult(False, f"Could not run OpenSSH: {exc}")
     output = f"{completed.stdout}\n{completed.stderr}".lower()

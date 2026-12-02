@@ -19,3 +19,11 @@ The prototype's receipt format distinguishes preview-only, verified resolution, 
 ### Manual recovery
 
 For an existing receipt, inspect `manifest.json` and restore only from the verified backup named in that receipt. Then inspect native Mutagen status and logs; a flush alone does not establish convergence.
+
+The Conflict Inspector can review experimental recovery journals independently
+of the disabled writer. It preserves the visibility of valid records alongside
+corruption diagnostics, and distinguishes unpublished `.pending` files from
+committed records. These diagnostics do not grant permission to modify a file:
+the recovery services still reject an untrusted journal, verify exact file and
+directory identities, and restore only into a vacant destination. See the
+[journal review](conflict-inspector.md) for directory and platform requirements.

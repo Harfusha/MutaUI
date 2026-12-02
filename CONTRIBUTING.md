@@ -12,7 +12,7 @@ uv sync --locked --group build --group test --group quality
 uv run --locked python app.py --demo
 ```
 
-The offline demo uses synthetic sessions with session operations disabled. Close an existing MutaUI instance first if you want a separate demo launch. For normal use, install Mutagen CLI separately and run `uv run --locked python app.py`. On Linux, install the Qt runtime libraries listed in `.github/workflows/ci.yml`; packaging and native GUI checks must run on their target OS.
+The offline demo uses synthetic sessions with session operations disabled and a fresh temporary profile. It runs separately from a normal instance and does not migrate or overwrite the normal profile, including when `MUTAGEN_CONTROL_CONFIG_DIR` is set. For normal use, install Mutagen CLI separately and run `uv run --locked python app.py`. On Linux, install the Qt runtime libraries listed in `.github/workflows/ci.yml`; packaging and native GUI checks must run on their target OS.
 
 `uv.lock` is the dependency source of truth. The `requirements*.txt` files are generated pip exports used by the Windows `.cmd` launch/build scripts and security checks. After changing dependencies, run `uv lock` and regenerate them:
 

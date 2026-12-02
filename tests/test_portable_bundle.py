@@ -64,7 +64,14 @@ def test_optional_records_are_redacted_before_they_enter_the_bundle():
         [],
         {},
         app_version="8.2",
-        project_references=[{"id": "proj1", "url": "https://alice:secret@example.test/repo"}],
+        project_references=[
+            {
+                "id": "proj1",
+                "name": "https://alice:secret@example.test/repo",
+                "path": "/tmp/mutagen.yml",
+                "created_at": "2026-01-01T00:00:00Z",
+            }
+        ],
     )
 
     assert result.valid
@@ -254,8 +261,10 @@ def test_failed_settings_migration_restores_exact_original(tmp_path, monkeypatch
     original = b'{"theme":"dark","unknown":{"preserve":true}}\n'
     path.write_bytes(original)
 
-    def fail_after_write(target, _values):
-        target.write_bytes(b"partial")
+    real_write = settings_module.write_settings
+
+    def fail_after_write(target, values):
+        real_write(target, values)
         raise OSError("simulated failed migration")
 
     monkeypatch.setattr(settings_module, "write_settings", fail_after_write)
@@ -264,28 +273,31 @@ def test_failed_settings_migration_restores_exact_original(tmp_path, monkeypatch
     assert path.read_bytes() == original
 
 
-def test_bundle_sanitizes_nested_metadata_and_rejects_unsupported_values():
-    built = build_bundle(
-        [],
-        {},
-        app_version="8.2",
-        project_references=[
+def test_bundle_sanitizer_removes_sensitive_metadata_but_project_schema_is_strict():
+    from mutaui.services.portable_bundle import _sanitize_records
+
+    warnings = []
+    cleaned = _sanitize_records(
+        [
             {
                 "id": "project-1",
                 "token_value": "private",
                 "nested": ["https://alice:secret@example.test/repo", "/home/adam/project", 3],
             }
         ],
+        warnings,
+        include_local_paths=False,
     )
-
-    assert built.valid
-    assert "token_value" not in built.text
-    assert "alice:secret@" not in built.text
-    assert "/home/adam/project" not in built.text
-    assert len(built.warnings) >= 2
-
+    text = json.dumps(cleaned)
+    assert "token_value" not in text
+    assert "alice:secret@" not in text
+    assert "/home/adam/project" not in text
+    assert len(warnings) >= 2
+    with pytest.raises(ValueError, match="unsupported value"):
+        _sanitize_records([{"value": {1, 2}}], [], include_local_paths=False)
     unsupported = build_bundle([], {}, app_version="8.2", project_references=[{"value": {1, 2}}])
-    assert not unsupported.valid and "unsupported value" in unsupported.warnings[0]
+    assert not unsupported.valid
+    assert "unknown or missing fields" in unsupported.warnings[0]
 
 
 @pytest.mark.parametrize(

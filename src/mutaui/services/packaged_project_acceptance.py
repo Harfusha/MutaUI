@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import tempfile
 from collections.abc import Sequence
@@ -25,15 +26,50 @@ def run_project_hook_acceptance() -> None:
     class FakeExecutor:
         def __init__(self) -> None:
             self.calls: list[tuple[str, ...]] = []
+            self.sessions: list[dict[str, object]] = []
 
         def run(
             self, argv: Sequence[str], *, timeout_seconds: int, readonly: bool = False
         ) -> CommandResult:
             call = tuple(argv)
             self.calls.append(call)
-            if call[:2] != ("project", "start") and call[:2] != ("project", "list"):
+            if call[:2] == ("sync", "list"):
+                output = json.dumps(self.sessions)
+            elif call[:2] == ("forward", "list"):
+                output = "[]"
+            elif call[:2] == ("project", "start"):
+                output = ""
+                if "--help" not in call:
+                    approved = Path(call[-1])
+                    identifier = "proj_" + "a" * 43
+                    approved.with_name(approved.name + ".lock").write_text(
+                        identifier, encoding="ascii"
+                    )
+                    snapshot = load_native_project(approved)
+                    session = snapshot.sessions[0]
+                    self.sessions = [
+                        {
+                            "identifier": "sync_" + "b" * 43,
+                            "name": "app",
+                            "paused": False,
+                            "labels": {"io.mutagen.project": identifier},
+                            "alpha": {
+                                "path": str(
+                                    (approved.parent / str(session.alpha_or_source)).resolve()
+                                ),
+                                "protocol": 0,
+                            },
+                            "beta": {
+                                "path": str(
+                                    (approved.parent / str(session.beta_or_destination)).resolve()
+                                ),
+                                "protocol": 0,
+                            },
+                        }
+                    ]
+            else:
                 raise AssertionError(f"Unexpected CLI call in self-test: {call!r}")
-            return CommandResult(call, 0, "sessions: app", "", 0.0)
+            return CommandResult(call, 0, output, "", 0.0)
 
     with tempfile.TemporaryDirectory(prefix="mutaui-project-hook-self-test-") as temporary:
         root = Path(temporary)
@@ -85,8 +121,22 @@ def run_project_hook_acceptance() -> None:
             accepted = dialog_for(accepted_executor)
             accepted.shell_consent.setChecked(True)
             accepted.execute()
-            assert len(accepted_executor.calls) == 3
-            assert accepted_executor.calls[1][0:2] == ("project", "start")
+            assert accepted_executor.calls[0] == ("project", "start", "--help")
+            mutations = [
+                call
+                for call in accepted_executor.calls
+                if call[:2] == ("project", "start") and "--help" not in call
+            ]
+            assert len(mutations) == 1
+            assert Path(mutations[0][-1]).parent == project.parent
+            assert (
+                project.with_name(project.name + ".lock").read_text(encoding="ascii")
+                == "proj_" + "a" * 43
+            )
+            assert {call[0] for call in accepted_executor.calls if call[1] == "list"} == {
+                "sync",
+                "forward",
+            }
             assert "must-not-run" not in audit.read_text(encoding="utf-8")
             assert information.called
         app.processEvents()

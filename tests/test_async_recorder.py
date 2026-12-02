@@ -153,9 +153,11 @@ def test_urgent_events_preserve_clear_and_reject_nonurgent_when_only_urgent_rema
         assert not recorder.clear_events()
         assert recorder.dropped == 4
         assert recorder.dropped_events == 2
-        assert recorder.dropped_metrics == 2
-    assert clear_result["done"].is_set()
+        assert recorder.dropped_metrics == 1
+        assert any(kind == "clear_events" for kind, _ in recorder._queue)
+        assert not clear_result["done"].is_set()
     assert recorder.close()
+    assert clear_result["succeeded"] is True
 
 
 def test_close_signals_and_counts_pending_queue_when_worker_is_stuck(tmp_path):
@@ -179,6 +181,9 @@ def test_close_signals_and_counts_pending_queue_when_worker_is_stuck(tmp_path):
     assert recorder.failed_metrics == 1
     assert recorder.failed_events == 1
     assert pending_clear["done"].is_set()
+    assert not recorder.close(timeout=0)
+    assert recorder.failed == 5
+    assert not recorder._queue
 
 
 def test_close_reports_stuck_worker_without_pending_records(tmp_path):

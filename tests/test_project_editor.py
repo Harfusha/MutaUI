@@ -250,17 +250,24 @@ def test_project_yaml_editor_dialog_shows_warning_when_apply_fails(tmp_path, mon
 
 
 def test_project_audit_append_refuses_symbolic_links_and_nonfiles(tmp_path, monkeypatch):
+    import os
+    import stat
+
     audit = tmp_path / "audit.jsonl"
-    original_is_symlink = type(audit).is_symlink
+    original_lstat = type(audit).lstat
     monkeypatch.setattr(
         type(audit),
-        "is_symlink",
-        lambda candidate: candidate == audit or original_is_symlink(candidate),
+        "lstat",
+        lambda candidate: (
+            os.stat_result((stat.S_IFLNK | 0o777, 1, 1, 1, 0, 0, 0, 0, 0, 0))
+            if candidate == audit
+            else original_lstat(candidate)
+        ),
     )
-    with pytest.raises(ProjectEditError, match="symbolic link"):
+    with pytest.raises(ProjectEditError, match="without links"):
         project_editor._append_audit(audit, {"phase": "prepared"})
 
-    monkeypatch.setattr(type(audit), "is_symlink", original_is_symlink)
+    monkeypatch.setattr(type(audit), "lstat", original_lstat)
     audit.mkdir()
     with pytest.raises(ProjectEditError, match="regular file"):
         project_editor._append_audit(audit, {"phase": "prepared"})

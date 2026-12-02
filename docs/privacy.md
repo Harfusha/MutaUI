@@ -17,7 +17,10 @@ The directory contains local application data such as:
 - `settings.json` and its recovery/migration backups: preferences, selected executable, favorites, notes, and session configuration proposals.
 - `metrics.sqlite3`: process measurements, session history, and events.
 - `connection-profiles.json`, `ignore-presets.json`, and `mutagen-projects.json`: reusable endpoint/configuration data and native project references.
-- `session-provenance.json`: exact-ID session creation arguments used by reviewed replacement; it is excluded from portable export.
+- `session-provenance.json`: exact-ID session creation arguments used by reviewed replacement; it is excluded from portable export. The 8 MiB limit is checked before writes; invalid capacity is reported as an error. Archiving always retains inactive records in a separate private file, and never overwrites an existing archive.
+- `.portable-import-transaction.json`: exact before/after local profile, project-reference and preference data for interrupted import recovery. It is removed after commit or successful rollback; a conflicting external edit preserves it for review. Per-file `.pre-import.<id>.bak` backups remain until you remove them.
+- `.mutaui-profile.lock`: advisory coordination for application writers; it contains no profile data.
+- `replacement-journal/`: bounded durable replacement records, including exact IDs and old/new creation arguments. Interrupted records remain for explicit review; up to 32 completed records are retained. These records are excluded from portable exports.
 - `conflict-recommendations.json` and operation audit files: local conflict decisions and action records.
 
 These files can identify local paths, endpoints, usernames, hosts, and projects. Some retain raw error or event text. MutaUI does not upload the profile directory or synchronize it to a MutaUI service. Mutagen sessions can independently transfer files through the configured endpoints.
@@ -40,7 +43,7 @@ Native project hooks/custom commands run only after their preview and consent; t
 - **Safe diagnostics:** uses an allowlist and excludes session IDs/names, paths, hosts, authentication material, and raw errors. **Copy Summary** also uses a sanitized summary by default.
 - **Full session snapshot or raw diagnostics:** can contain local paths, endpoints, names, executable locations, and raw errors. Export/copy requires confirmation; the full snapshot preview can be truncated.
 - **Session log snapshot:** omits event text and monitored log lines by default. Including either requires confirmation because raw logs may contain sensitive details.
-- **Portable profile bundle:** includes connection profiles, ignore presets, and selected preferences. Machine-local endpoint paths are redacted by default, while remote endpoint labels/paths, usernames, and tags can remain. The UI does not export or apply project references. See the [bundle schema](reference/profile-export-schema.md).
+- **Portable profile bundle:** includes connection profiles, ignore presets, project references, and selected preferences. Machine-local endpoint and project paths are redacted by default, while remote endpoint labels/paths, usernames, and tags can remain. Importing project references is optional and starts with every project skipped. Project YAML, hooks, lock files, and sessions are excluded. See the [bundle schema](reference/profile-export-schema.md).
 
 Exports are saved locally or copied to the clipboard; MutaUI does not automatically upload them. Review their contents before sharing. The Support Bundle dialog also offers a local self-check of paths, database integrity, runtime versions, and the Mutagen executable.
 
@@ -48,12 +51,12 @@ Exports are saved locally or copied to the clipboard; MutaUI does not automatica
 
 | File in the profile directory | Contents | Rotation |
 | --- | --- | --- |
-| `mutagen-project-actions.jsonl` | Project creation/actions/YAML edits, source hashes, paths, and outcome records | Shared rotation for actions/edits; the project-creation writer appends directly |
+| `mutagen-project-actions.jsonl` | Project creation/actions/YAML edits, source hashes, paths, and outcome records | Shared audit rotation |
 | `mutagen-remote-inspection.jsonl` | Prepared/completed/failed SFTP inspections, target hashes, sizes, and host-key digest; no raw host/path/key names | Shared audit rotation |
 | `manual-conflict-resolution-audit.jsonl` | Session ID, candidate hashes, selected side, and resolution outcome | Shared audit rotation |
-| `session-replacement-audit.jsonl` | Plan/session IDs, phases, argument fingerprint, outcomes, and notes for sync/forward replacement | Direct append; no automatic rotation in the current implementation |
+| `session-replacement-audit.jsonl` | Plan/session IDs, phases, argument fingerprint, outcomes, and notes for sync/forward replacement | Shared audit rotation |
 
-The shared `audit_retention.py` writer rotates an existing file once it has reached 5 MiB, **before the next append**, and keeps up to three numbered backups (`.1`, `.2`, `.3`). An individual append can therefore take the active file over 5 MiB. This is not a universal retention limit for every MutaUI file: project creation can append without rotation until an action/edit uses the shared writer, and session replacement uses a separate unrotated writer.
+The shared `audit_retention.py` writer rotates an existing file once it has reached 5 MiB, **before the next append**, and keeps up to three numbered backups (`.1`, `.2`, `.3`). Each appended record is limited to 64 KiB, so the active file can exceed 5 MiB by at most one record. Application writers use the profile lock during append and rotation. Linked files, reparse points, incomplete final records, and observed generation changes are rejected. These operational logs are separate from recovery journals; an advisory lock does not make external filesystem edits atomic with an append.
 
 Manual conflict resolution also saves the original file contents and an integrity manifest in `mutaui-conflict-<hex>` directories under the selected backup location. These recovery files, settings/YAML backups, and provenance archives are not removed by audit rotation. Clearing UI logs or metrics does not purge operation audits or recovery backups. Keep recovery data until the corresponding changes have been verified; handle it as potentially sensitive local content.
 
@@ -65,4 +68,4 @@ Manual conflict resolution also saves the original file contents and an integrit
 - Optional network requests: `src/mutaui/services/update_checker.py`, `ssh_profiles.py`, and `remote_inspector.py`.
 - Diagnostic exports: `src/mutaui/services/insights.py`, `src/mutaui/ui/controllers/diagnostics_controller.py`.
 - Portable data: `src/mutaui/services/portable_bundle.py`, `src/mutaui/ui/controllers/settings_bundle_controller.py`.
-- Retention and direct audit writers: `src/mutaui/services/audit_retention.py`, `src/mutaui/projects/native_project.py`, `src/mutaui/ui/controllers/session_actions_controller.py`.
+- Audit and recovery storage: `src/mutaui/services/audit_retention.py`, `src/mutaui/services/replacement_journal.py`, `src/mutaui/projects/project_execution.py`.

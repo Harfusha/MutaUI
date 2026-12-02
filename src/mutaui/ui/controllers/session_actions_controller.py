@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import json
-import os
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from typing import Any, cast
 
@@ -59,9 +59,10 @@ from mutaui.services.reconfiguration import (
     validate_native_command_snapshot,
 )
 from mutaui.services.replacement import (
-    ReplacementAuditEvent,
     ReplacementReceipt,
     ReplacementRequest,
+    append_replacement_audit,
+    load_replacement_metadata,
     replace_non_project_mutagen_session,
 )
 from mutaui.services.replacement_command import (
@@ -69,7 +70,6 @@ from mutaui.services.replacement_command import (
 )
 from mutaui.services.session_configuration import build_session_configuration_proposal
 from mutaui.services.session_doctor import FRESHNESS_SECONDS
-from mutaui.services.session_provenance import ProvenanceStoreError
 from mutaui.services.sync_configuration import (
     SYNC_CONFIG_FIELDS,
     SyncConfigField,
@@ -571,7 +571,9 @@ class SessionActionsMixin:
         note.setFocus()
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
-        self.conf.setdefault("session_prefs", {})[identifier] = {
+        candidate = dict(self.conf)
+        candidate["session_prefs"] = dict(self.conf.get("session_prefs", {}))
+        candidate["session_prefs"][identifier] = {
             "notifications": notifications.isChecked(),
             "note": note.text().strip(),
             **(
@@ -586,10 +588,12 @@ class SessionActionsMixin:
             ),
         }
         try:
-            write_settings(self.conf)
+            write_settings(candidate)
         except OSError as exc:
             self.report_error(str(exc))
             return
+        self.conf.clear()
+        self.conf.update(candidate)
         self.refresh_detail(kind)
         self.add_log("Session settings saved")
 
@@ -784,21 +788,7 @@ class SessionActionsMixin:
         self.pending_action = True
 
         def execute_replacement() -> ReplacementReceipt:
-            def audit(event: ReplacementAuditEvent) -> None:
-                record = {
-                    "plan_id": event.plan_id,
-                    "session_identifier": event.session_identifier,
-                    "phase": event.phase,
-                    "outcome": event.outcome,
-                    "argv_fingerprint": event.argv_fingerprint,
-                    "note": event.note,
-                    "timestamp": datetime.now(UTC).isoformat(timespec="seconds"),
-                }
-                audit_path.parent.mkdir(parents=True, exist_ok=True)
-                with audit_path.open("a", encoding="utf-8") as stream:
-                    stream.write(json.dumps(record, ensure_ascii=False) + "\n")
-                    stream.flush()
-                    os.fsync(stream.fileno())
+            audit = partial(append_replacement_audit, audit_path)
 
             try:
                 receipt = replace_non_project_mutagen_session(
@@ -823,30 +813,33 @@ class SessionActionsMixin:
             return receipt
 
         def replaced(receipt: ReplacementReceipt) -> None:
-            if receipt.verified and receipt.new_session_identifier:
-                if receipt.error:
-                    self.add_log(receipt.error)
+            if receipt.error:
+                self.add_log(receipt.error)
+            if not receipt.recovery_uncertain and (
+                receipt.new_session_identifier or receipt.restored_session_identifier
+            ):
                 try:
-                    self.session_provenance.record(receipt.new_session_identifier, new_arguments)
-                except ProvenanceStoreError as exc:
-                    self.add_log("Replacement verified; new provenance was not saved: " + str(exc))
-                try:
-                    session_prefs = self.conf.setdefault("session_prefs", {})
-                    prior_prefs = session_prefs.pop(session_identifier, {})
-                    if isinstance(prior_prefs, dict):
-                        prior_prefs.pop("configuration_proposal", None)
-                        session_prefs[receipt.new_session_identifier] = prior_prefs
-                    if session_identifier in self.favorites["sync"]:
-                        self.favorites["sync"].discard(session_identifier)
-                        self.favorites["sync"].add(receipt.new_session_identifier)
-                        self.conf["favorites"] = {
-                            kind: sorted(ids) for kind, ids in self.favorites.items()
-                        }
-                    write_settings(self.conf)
-                except (OSError, TypeError, ValueError) as exc:
+                    metadata = load_replacement_metadata(settings_path())
+                    self.conf.update(metadata)
+                    self.favorites = {
+                        kind: set(metadata["favorites"].get(kind, ()))
+                        for kind in ("sync", "forward")
+                    }
+                except (OSError, ValueError) as exc:
                     self.add_log(
-                        "Replacement verified; local note/favorite migration failed: " + str(exc)
+                        translate_text(
+                            "Verified native result; committed local metadata could not be reloaded: {error}",
+                            active_language(),
+                        ).format(error=exc)
                     )
+            if receipt.recovery_uncertain:
+                self.add_log(
+                    translate_text(
+                        "Replacement recovery remains pending; review Diagnostics.",
+                        active_language(),
+                    )
+                )
+            if receipt.verified and receipt.new_session_identifier:
                 self.add_log(
                     f"Replaced exact session {session_identifier} with {receipt.new_session_identifier}."
                 )
@@ -1008,21 +1001,7 @@ class SessionActionsMixin:
         self.pending_action = True
 
         def execute_replacement() -> ReplacementReceipt:
-            def audit(event: ReplacementAuditEvent) -> None:
-                record = {
-                    "plan_id": event.plan_id,
-                    "session_identifier": event.session_identifier,
-                    "phase": event.phase,
-                    "outcome": event.outcome,
-                    "argv_fingerprint": event.argv_fingerprint,
-                    "note": event.note,
-                    "timestamp": datetime.now(UTC).isoformat(timespec="seconds"),
-                }
-                audit_path.parent.mkdir(parents=True, exist_ok=True)
-                with audit_path.open("a", encoding="utf-8") as stream:
-                    stream.write(json.dumps(record, ensure_ascii=False) + "\n")
-                    stream.flush()
-                    os.fsync(stream.fileno())
+            audit = partial(append_replacement_audit, audit_path)
 
             try:
                 receipt = replace_non_project_mutagen_session(
@@ -1047,28 +1026,33 @@ class SessionActionsMixin:
             return receipt
 
         def replaced(receipt: ReplacementReceipt) -> None:
-            if receipt.verified and receipt.new_session_identifier:
-                if receipt.error:
-                    self.add_log(receipt.error)
+            if receipt.error:
+                self.add_log(receipt.error)
+            if not receipt.recovery_uncertain and (
+                receipt.new_session_identifier or receipt.restored_session_identifier
+            ):
                 try:
-                    self.session_provenance.record(receipt.new_session_identifier, new_arguments)
-                    session_prefs = self.conf.setdefault("session_prefs", {})
-                    previous_prefs = session_prefs.pop(session_identifier, {})
-                    if isinstance(previous_prefs, dict):
-                        previous_prefs.pop("forward_configuration_proposal", None)
-                        session_prefs[receipt.new_session_identifier] = previous_prefs
-                    if session_identifier in self.favorites["forward"]:
-                        self.favorites["forward"].discard(session_identifier)
-                        self.favorites["forward"].add(receipt.new_session_identifier)
-                        self.conf["favorites"] = {
-                            kind: sorted(ids) for kind, ids in self.favorites.items()
-                        }
-                    write_settings(self.conf)
-                except (OSError, TypeError, ValueError) as exc:
+                    metadata = load_replacement_metadata(settings_path())
+                    self.conf.update(metadata)
+                    self.favorites = {
+                        kind: set(metadata["favorites"].get(kind, ()))
+                        for kind in ("sync", "forward")
+                    }
+                except (OSError, ValueError) as exc:
                     self.add_log(
-                        "Forward replacement verified; local preference migration failed: "
-                        + str(exc)
+                        translate_text(
+                            "Verified native result; committed local metadata could not be reloaded: {error}",
+                            active_language(),
+                        ).format(error=exc)
                     )
+            if receipt.recovery_uncertain:
+                self.add_log(
+                    translate_text(
+                        "Replacement recovery remains pending; review Diagnostics.",
+                        active_language(),
+                    )
+                )
+            if receipt.verified and receipt.new_session_identifier:
                 self.add_log(
                     f"Replaced exact forwarding session {session_identifier} with {receipt.new_session_identifier}."
                 )
@@ -1100,17 +1084,22 @@ class SessionActionsMixin:
         identifier = str(session.get("identifier") or "")
         if not identifier:
             return
-        favorite_ids = self.favorites[kind]
+        favorites = {key: set(ids) for key, ids in self.favorites.items()}
+        favorite_ids = favorites[kind]
         if identifier in favorite_ids:
             favorite_ids.remove(identifier)
         else:
             favorite_ids.add(identifier)
-        self.conf["favorites"] = {k: sorted(ids) for k, ids in self.favorites.items()}
+        candidate = {**self.conf, "favorites": {key: sorted(ids) for key, ids in favorites.items()}}
         try:
-            write_settings(self.conf)
+            write_settings(candidate)
         except OSError as exc:
             self.report_error(str(exc))
             return
+        self.conf.clear()
+        self.conf.update(candidate)
+        self.favorites.clear()
+        self.favorites.update(favorites)
         self._table_signatures.pop(kind, None)
         self._table_signatures.pop("dashboard", None)
         self.fill_table(

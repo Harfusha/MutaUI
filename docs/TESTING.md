@@ -59,7 +59,7 @@ This verifies the application's SSH/SFTP integration. End-to-end Mutagen recover
 
 ## Packaged application
 
-Run a built executable's self-test with the helper, which waits for the explicit success marker and reports its diagnostic log:
+Run a built executable's self-test with the helper, which requires both the explicit success marker and a normal process exit with status zero, and reports its diagnostic log. A marker followed by a crash or a shutdown timeout is a failure:
 
 ```sh
 uv run --locked python scripts/run_self_test.py dist-fast/MutagenControl/MutagenControl.exe --require-project-hooks
@@ -75,7 +75,7 @@ uv run --locked python scripts/run_crash_recovery_self_test.py --executable dist
 
 Do not run this helper against Linux/macOS packages: its `APPDATA` isolation does not redirect those platforms' native settings paths.
 
-Regular PR CI checks an onedir package on Windows and Linux; the manually dispatched Windows build checks both onedir and onefile EXEs. Tagged releases also build and test both macOS DMGs. These runs are separate from manual desktop, installer and accessibility walkthroughs. See [build and release](developer/build-and-release.md) and the [acceptance record](acceptance-traceability.md).
+Regular PR CI checks packages on Windows, Linux, and both macOS architectures; the manually dispatched Windows build checks both onedir and onefile EXEs. Tagged releases build and test all four platform targets. These runs are separate from manual desktop, installer and accessibility walkthroughs. See [build and release](developer/build-and-release.md) and the [acceptance record](acceptance-traceability.md).
 
 ## Qt and visual checks
 

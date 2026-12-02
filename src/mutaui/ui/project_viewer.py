@@ -49,7 +49,9 @@ from mutaui.projects.project_actions import (
     prepare_action_plan,
     project_target_id,
 )
+from mutaui.projects.project_execution import pending_project_executions, recover_project_execution
 from mutaui.services.action_planner import ACTION_SPECS, ActionPlanner
+from mutaui.services.audit_retention import safe_append_audit_record
 from mutaui.ui.localization import (
     set_localized_accessible_name,
     set_localized_placeholder,
@@ -235,6 +237,13 @@ class NativeProjectActionDialog(QDialog):
         )
         self.execute_button.setAutoDefault(False)
         controls.addWidget(self.execute_button)
+        self.recovery_button = button(
+            "Recover interrupted project action…",
+            lambda: self.recover_interrupted_action(async_execution=True),
+        )
+        self.recovery_button.setAutoDefault(False)
+        self.recovery_button.setVisible(False)
+        controls.addWidget(self.recovery_button)
         controls.addWidget(button("Cancel", self.reject))
         layout.addLayout(controls)
         self.action.currentTextChanged.connect(self.selection_changed)
@@ -269,12 +278,21 @@ class NativeProjectActionDialog(QDialog):
         return plan_project_action(self.snapshot, action, command_name or None)
 
     def refresh_preview(self) -> None:
+        try:
+            self.recovery_button.setVisible(bool(pending_project_executions(self.snapshot.path)))
+            self.recovery_button.setEnabled(not self._running)
+        except OSError as exc:
+            self.preview.setPlainText(str(exc))
+            self.recovery_button.setVisible(False)
+            self._preview_plan = None
+            self._update_execute_enabled()
+            return
         self.command.setEnabled(self.action.currentText() == "run" and self.command.count() > 0)
         try:
             plan = self.current_plan()
-        except ProjectActionError as exc:
+        except (ProjectActionError, OSError) as exc:
             self._preview_plan = None
-            self.preview.setPlainText(str(exc))
+            self.preview.setPlainText(translate_text(str(exc), active_language()))
             self.consent.setVisible(False)
             self.shell_consent.setVisible(False)
             self._update_execute_enabled()
@@ -299,6 +317,9 @@ class NativeProjectActionDialog(QDialog):
                         risk=spec.risk, description=tr(spec.description)
                     ),
                     tr("Exact project target: {target}").format(target=target_id),
+                    tr("Native project ID: {identifier}").format(
+                        identifier=plan.project_identifier or tr("Not running")
+                    ),
                 )
             )
             if spec.risk == "R3":
@@ -345,6 +366,84 @@ class NativeProjectActionDialog(QDialog):
             and (not plan.shell_consent_required or self.shell_consent.isChecked())
         )
 
+    def recover_interrupted_action(self, *, async_execution: bool = False) -> None:
+        if self._running:
+            return
+        tr = partial(translate_text, language=active_language())
+        answer = QMessageBox.question(
+            self,
+            tr("Recover interrupted project action"),
+            tr(
+                "Reconcile the saved native project state for {path}? Recovery updates project bookkeeping without rerunning hooks or changing sessions."
+            ).format(path=self.snapshot.path),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Cancel,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        self._running = True
+        self.recovery_button.setEnabled(False)
+        self.action.setEnabled(False)
+        self.command.setEnabled(False)
+        self._update_execute_enabled()
+
+        def recover() -> int:
+            safe_append_audit_record(
+                self.audit_path,
+                {
+                    "phase": "project-recovery-prepared",
+                    "project_path": str(self.snapshot.path),
+                    "consent": True,
+                },
+            )
+            count = recover_project_execution(self.snapshot.path, consent=True)
+            try:
+                safe_append_audit_record(
+                    self.audit_path,
+                    {
+                        "phase": "project-recovery-completed",
+                        "project_path": str(self.snapshot.path),
+                        "receipts": count,
+                    },
+                )
+            except OSError as exc:
+                raise OSError(
+                    f"Project recovery completed; audit completion failed: {exc}"
+                ) from exc
+            return count
+
+        def finished(error: str = "") -> None:
+            self._running = False
+            self.action.setEnabled(True)
+            self.snapshot = load_native_project(self.snapshot.path)
+            self.consent.setChecked(False)
+            self.shell_consent.setChecked(False)
+            self.refresh_preview()
+            if error:
+                QMessageBox.warning(self, tr("Recover interrupted project action"), error)
+            else:
+                QMessageBox.information(
+                    self,
+                    tr("Recover interrupted project action"),
+                    tr(
+                        "Project state recovered. Refresh native sessions and review a new action before continuing."
+                    ),
+                )
+
+        if not async_execution:
+            try:
+                recover()
+            except Exception as exc:
+                finished(str(exc))
+            else:
+                finished()
+            return
+        worker = Worker(recover)
+        if worker.signals is not None:
+            worker.signals.result.connect(lambda _count: finished())
+            worker.signals.error.connect(finished)
+            QThreadPool.globalInstance().start(worker)
+
     def execute(self, checked: bool = False, *, async_execution: bool = False) -> None:
         if self._running:
             return
@@ -352,6 +451,10 @@ class NativeProjectActionDialog(QDialog):
         plan = None
         try:
             plan = self.current_plan()
+            if plan != self._preview_plan:
+                raise ProjectActionError(
+                    "Project target changed after preview; refresh and review again."
+                )
             if not plan.read_only and self.action_planner is not None:
                 action_plan = prepare_action_plan(plan, self.action_planner)
                 typed_confirmation = None
@@ -379,6 +482,7 @@ class NativeProjectActionDialog(QDialog):
 
         self._running = True
         self.execute_button.setEnabled(False)
+        self.recovery_button.setEnabled(False)
         self.action.setEnabled(False)
         self.command.setEnabled(False)
         self.consent.setEnabled(False)
@@ -422,7 +526,7 @@ class NativeProjectActionDialog(QDialog):
             self.command.setEnabled(self.action.currentText() == "run" and self.command.count() > 0)
             self.consent.setEnabled(True)
             self.shell_consent.setEnabled(True)
-            self._update_execute_enabled()
+            self.refresh_preview()
             if action_plan is not None and self.action_planner is not None:
                 with suppress(ValueError):
                     self.action_planner.cancel(action_plan.plan_id)

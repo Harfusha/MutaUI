@@ -11,6 +11,8 @@ from typing import Any
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QFileDialog, QMessageBox
 
+from mutaui.ui.formatters import _czech_plural
+from mutaui.ui.localization import set_localized_text
 from mutaui.ui.preferences import active_language, translate_text
 from mutaui.ui.widgets.basic import append_plain_text_preserving_view
 
@@ -31,8 +33,10 @@ class LoggingMixin:
             append_plain_text_preserving_view(self.log_view, self.logs[-1], follow_end=True)
         if hasattr(self, "log_count_label"):
             n = len(self.logs)
-            self.log_count_label.setText(
-                f"{n} {'entry' if n == 1 else 'entries' if 2 <= n <= 4 else 'entries'}"
+            set_localized_text(
+                self.log_count_label,
+                f"{n} {'entry' if n == 1 else 'entries'}",
+                czech=f"{n} {_czech_plural(n, ('položka', 'položky', 'položek'))}",
             )
 
     def clear_logs(self: Any) -> None:
@@ -41,7 +45,7 @@ class LoggingMixin:
         if getattr(self, "log_view", None) is not None:
             self.log_view.clear()
         if hasattr(self, "log_count_label"):
-            self.log_count_label.setText("0 entries")
+            set_localized_text(self.log_count_label, "0 entries")
         self.add_log("UI history cleared")
 
     def purge_database_history(self: Any) -> None:
@@ -98,7 +102,7 @@ class LoggingMixin:
         if getattr(self, "log_view", None) is not None:
             self.log_view.clear()
         if hasattr(self, "log_count_label"):
-            self.log_count_label.setText("0 entries")
+            set_localized_text(self.log_count_label, "0 entries")
         self.add_log("Database event history permanently purged")
 
     def _finish_pending_history_purge(self: Any) -> None:

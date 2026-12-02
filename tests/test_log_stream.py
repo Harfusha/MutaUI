@@ -1,3 +1,5 @@
+import io
+import os
 from pathlib import Path
 
 import pytest
@@ -35,6 +37,51 @@ def test_tail_bounds_memory_with_large_file(tmp_path: Path):
     result = tail.poll()
     assert 0 < len(result) < 10000
     assert tail.poll() == []
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX FIFO and nonblocking open")
+def test_tail_rejects_fifo_without_blocking_or_changing_progress(tmp_path: Path, monkeypatch):
+    path = tmp_path / "daemon.log"
+    path.write_bytes(b"before\npartial")
+    tail = FileTail(path)
+    assert tail.poll() == ["before"]
+    previous = (tail.offset, tail._pending, tail._identity)
+    path.unlink()
+    os.mkfifo(path)
+    real_open, real_io_open = os.open, io.open
+    opened = []
+
+    def guarded_open(candidate, flags, *args, **kwargs):
+        if candidate == path:
+            assert flags & os.O_NONBLOCK, "Opening this FIFO must never wait for a writer"
+        descriptor = real_open(candidate, flags, *args, **kwargs)
+        if candidate == path:
+            opened.append(descriptor)
+        return descriptor
+
+    def reject_blocking_open(candidate, *args, **kwargs):
+        if candidate == path:
+            pytest.fail("A buffered pathname open would block before FIFO validation")
+        return real_io_open(candidate, *args, **kwargs)
+
+    monkeypatch.setattr(os, "open", guarded_open)
+    monkeypatch.setattr(io, "open", reject_blocking_open)
+    assert tail.poll() == []
+    assert (tail.offset, tail._pending, tail._identity) == previous
+    assert len(opened) == 1
+    with pytest.raises(OSError):
+        os.fstat(opened[0])
+
+
+def test_tail_still_accepts_symlink_to_regular_log(tmp_path: Path):
+    source, link = tmp_path / "daemon.log", tmp_path / "current.log"
+    source.write_bytes(b"first\n")
+    link.symlink_to(source)
+    tail = FileTail(link)
+    assert tail.poll() == ["first"]
+    with source.open("ab") as stream:
+        stream.write(b"second\n")
+    assert tail.poll() == ["second"]
 
 
 def test_tracked_ring_allows_incremental_rendering_through_wrap_and_clear():

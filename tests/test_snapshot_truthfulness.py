@@ -160,16 +160,18 @@ def test_m05_validation_helpers_identify_exact_field_violations():
 def test_m84_independent_sync_and_forward_combinations(
     window, monkeypatch, sync_fails, fwd_fails, expected_daemon, expected_sync_st, expected_fwd_st
 ):
+    from mutaui.adapters.mutagen_client import validate_session_rows
+
     class DualClient:
         def __init__(self, binary):
             self.binary = binary
 
-        def list_sessions(self, kind):
+        def list_sessions_checked(self, kind):
             if kind == "sync" and sync_fails:
                 raise MutagenError("sync list timed out")
             if kind == "forward" and fwd_fails:
                 raise MutagenError("forward list socket closed")
-            return [{"identifier": f"{kind}-1"}]
+            return validate_session_rows([{"identifier": f"{kind}-1"}])
 
         def get_version(self):
             return "0.18.1"
@@ -234,12 +236,14 @@ def test_m85_parse_mutagen_version_output_scenarios():
 
 
 def test_m85_refresh_with_empty_version_retains_sessions_without_crash(window, monkeypatch):
+    from mutaui.adapters.mutagen_client import validate_session_rows
+
     class EmptyVersionClient:
         def __init__(self, binary):
             self.binary = binary
 
-        def list_sessions(self, kind):
-            return [{"identifier": f"{kind}-id"}]
+        def list_sessions_checked(self, kind):
+            return validate_session_rows([{"identifier": f"{kind}-id"}])
 
         def get_version(self):
             return ""  # Empty output that previously caused IndexError on splitlines()[0]

@@ -535,7 +535,7 @@ def test_project_manager_import_open_and_remove_decisions(tmp_path, monkeypatch)
 @pytest.mark.parametrize(
     ("fail_postcheck", "expected"),
     [
-        (False, "Mutagen returned no project status output."),
+        (False, "Post-check:\n[]"),
         (True, "list verification failed"),
     ],
 )
@@ -552,9 +552,18 @@ def test_project_action_execute_reports_success_and_postcheck_failure(
     class Executor:
         def run(self, argv, *, timeout_seconds, readonly=False):
             calls.append((argv, timeout_seconds, readonly))
-            if fail_postcheck and argv[1:2] == ("list",) and argv[0] == "project":
+            if fail_postcheck and argv[1:2] == ("list",) and argv[0] == "sync":
                 raise OSError("list verification failed")
-            return SimpleNamespace(stdout="", stderr="", returncode=0)
+            if argv[:2] == ("project", "start") and "--help" not in argv:
+                from pathlib import Path
+
+                approved = Path(argv[-1])
+                approved.with_name(approved.name + ".lock").write_text(
+                    "proj_" + "a" * 43, encoding="ascii"
+                )
+            return SimpleNamespace(
+                stdout="[]" if argv[1] == "list" else "", stderr="", returncode=0
+            )
 
     messages = []
     monkeypatch.setattr(
@@ -570,7 +579,7 @@ def test_project_action_execute_reports_success_and_postcheck_failure(
 
     dialog.execute()
 
-    assert len(calls) == 3
+    assert len(calls) == (3 if fail_postcheck else 4)
     assert expected in messages[0]
 
 
@@ -746,6 +755,7 @@ def test_project_action_forwards_optional_exact_confirmation_to_planner(
         load_native_project(project), object(), tmp_path / "audit.jsonl", Planner()
     )
     dialog.current_plan = lambda: plan
+    dialog._preview_plan = plan
     dialog.execute()
 
     assert prompts == ([True] if requires_confirmation else [])
@@ -769,7 +779,9 @@ def test_project_action_execution_failure_warns_and_cancels_created_plan(
     _app()
     project = tmp_path / "mutagen.yml"
     project.write_text("sync: {}\n", encoding="utf-8")
-    plan = SimpleNamespace(read_only=False)
+    from mutaui.projects.project_actions import plan_project_action
+
+    plan = plan_project_action(load_native_project(project), "start")
     action_plan = SimpleNamespace(
         requires_typed_confirmation=False,
         plan_id="plan-failed",
@@ -801,6 +813,7 @@ def test_project_action_execution_failure_warns_and_cancels_created_plan(
         load_native_project(project), object(), tmp_path / "audit.jsonl", planner
     )
     dialog.current_plan = lambda: plan
+    dialog._preview_plan = plan
 
     dialog.execute()
 
@@ -961,3 +974,43 @@ def test_project_manager_opens_viewer_after_successful_project_creation(tmp_path
 
     assert opened == [project]
     assert refreshes == [True]
+
+
+def test_project_recovery_is_visible_and_requires_separate_consent(tmp_path, monkeypatch):
+    from mutaui.projects.project_execution import (
+        ProjectExecutionLease,
+        pending_project_executions,
+        project_lock_path,
+        read_project_identifier,
+    )
+
+    _app()
+    project = tmp_path / "mutagen.yml"
+    project.write_text("sync: {}\n", encoding="utf-8")
+    identifier = "proj_" + "a" * 43
+    with (
+        pytest.raises(RuntimeError),
+        ProjectExecutionLease(project, project.read_bytes(), None, "start") as lease,
+    ):
+        lease.command(("project", "start", "--project-file", str(project)))
+        project_lock_path(lease.snapshot).write_text(identifier, encoding="ascii")
+        raise RuntimeError("interrupted")
+    dialog = NativeProjectActionDialog(
+        load_native_project(project), object(), tmp_path / "audit.jsonl"
+    )
+    dialog.action.setCurrentText("start")
+    assert not dialog.recovery_button.isHidden()
+    assert not dialog.execute_button.isEnabled()
+    monkeypatch.setattr(QMessageBox, "question", lambda *_args: QMessageBox.StandardButton.Cancel)
+    dialog.recover_interrupted_action()
+    assert pending_project_executions(project)
+    monkeypatch.setattr(QMessageBox, "question", lambda *_args: QMessageBox.StandardButton.Yes)
+    messages = []
+    monkeypatch.setattr(QMessageBox, "information", lambda *_args: messages.append(_args[-1]))
+    dialog.recover_interrupted_action()
+    assert not pending_project_executions(project)
+    assert read_project_identifier(project) == identifier
+    assert dialog.recovery_button.isHidden()
+    assert "Project state recovered" in messages[0]
+    assert not dialog.consent.isChecked()
+    assert not dialog._running

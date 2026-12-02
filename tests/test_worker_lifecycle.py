@@ -406,3 +406,43 @@ def test_worker_clears_callable_after_run_and_error(qapp: QApplication) -> None:
     assert w_err.func is None
     gc.collect()
     assert ref_err() is None
+
+
+@pytest.mark.parametrize("failing_callback", ["result", "error", "done"])
+def test_callback_exception_still_releases_dispatcher_and_finishes_shutdown(
+    qapp, monkeypatch, failing_callback
+):
+    scheduled = []
+    events = []
+    monkeypatch.setattr(
+        _app_QTimer, "singleShot", lambda delay, callback: scheduled.append((delay, callback))
+    )
+    host = SimpleNamespace(
+        workers={41},
+        _shutdown_pending=False,
+        _worker_dispatcher=WorkerDispatcher(),
+        _worker_dispatcher_connection=None,
+        _worker_dispatcher_ephemeral=True,
+        report_error=lambda _error: None,
+        close=lambda: events.append("closed"),
+    )
+
+    def fail(*_args):
+        host._shutdown_pending = True
+        raise RuntimeError("callback failed")
+
+    host._worker_callbacks = {
+        41: (
+            fail if failing_callback == "result" else lambda _value: events.append("result"),
+            fail if failing_callback == "error" else lambda _error: events.append("error"),
+            fail if failing_callback == "done" else lambda: events.append("done"),
+        )
+    }
+    with pytest.raises(RuntimeError, match="callback failed"):
+        deliver_worker_completion(host, 41, failing_callback == "error", "payload")
+    assert not host.workers
+    assert not host._worker_callbacks
+    assert host._worker_dispatcher is None
+    assert len(scheduled) == 1 and scheduled[0][0] == 0
+    scheduled[0][1]()
+    assert events[-1] == "closed"

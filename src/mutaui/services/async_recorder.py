@@ -80,7 +80,7 @@ class AsyncRecorder:
                     self.dropped += 1
                     self.dropped_metrics += 1
                 elif is_urgent_event:
-                    # An urgent event can displace an info event or oldest item
+                    # A queued clear is an ordered command, never an eviction candidate.
                     info_idx = next(
                         (
                             i
@@ -92,11 +92,16 @@ class AsyncRecorder:
                         ),
                         None,
                     )
-                    victim = info_idx if info_idx is not None else 0
-                    dropped_kind, dropped_value = self._queue[victim]
+                    victim = info_idx
+                    if victim is None:
+                        victim = next(
+                            (i for i, (k, _) in enumerate(self._queue) if k == "event"), None
+                        )
+                    if victim is None:
+                        self.dropped += 1
+                        self.dropped_events += 1
+                        return False
                     del self._queue[victim]
-                    if dropped_kind == "clear_events":
-                        dropped_value["done"].set()
                     self.dropped += 1
                     self.dropped_events += 1
                 elif kind == "event":
@@ -122,9 +127,10 @@ class AsyncRecorder:
                         self.dropped_events += 1
                         return False
                 else:
-                    # Metric with no metrics left to evict; reject metric to preserve events
+                    # Reject an unaccepted control command without labelling it a metric.
                     self.dropped += 1
-                    self.dropped_metrics += 1
+                    if kind in ("metric", "remote"):
+                        self.dropped_metrics += 1
                     return False
             self._queue.append((kind, value))
             self._condition.notify()
@@ -141,20 +147,33 @@ class AsyncRecorder:
 
     def clear_events(self) -> bool | None:
         result: dict[str, Any] = {"done": threading.Event(), "succeeded": False}
-        if self._pending_clear_result is not None:
+        with self._condition:
+            if self._pending_clear_result is not None:
+                return None
+            self._pending_clear_result = result
+            if not self._submit("clear_events", result):
+                self._pending_clear_result = None
+                return False
             return None
-        self._pending_clear_result = result
-        if not self._submit("clear_events", result):
-            self._pending_clear_result = None
-            return False
-        return None
 
     def take_completed_clear_result(self) -> bool | None:
-        result = self._pending_clear_result
-        if result is None or not result["done"].is_set():
-            return None
-        self._pending_clear_result = None
-        return bool(result["succeeded"])
+        with self._condition:
+            result = self._pending_clear_result
+            if result is None or not result["done"].is_set():
+                return None
+            self._pending_clear_result = None
+            return bool(result["succeeded"])
+
+    def _fail_records(self, records: list[tuple[str, Any]]) -> None:
+        """Account only for records known not to have committed, once."""
+        self.failed += len(records)
+        for kind, value in records:
+            if kind in ("metric", "remote"):
+                self.failed_metrics += 1
+            elif kind == "event":
+                self.failed_events += 1
+            elif kind == "clear_events" and isinstance(value, dict):
+                value["done"].set()
 
     def wait_idle(self, timeout: float = 5.0) -> bool:
         """Testing/shutdown aid, not called during normal GUI rendering."""
@@ -167,25 +186,31 @@ class AsyncRecorder:
                 self._condition.wait(timeout=remaining)
             return True
 
-    def close(self, timeout: float = 10.0) -> bool:
+    def request_close(self) -> None:
+        """Stop accepting records and begin draining without blocking the GUI."""
         with self._condition:
             self._closed = True
             self._condition.notify_all()
+
+    @property
+    def finished(self) -> bool:
+        return not self._thread.is_alive()
+
+    def close(self, timeout: float = 10.0) -> bool:
+        self.request_close()
         self._thread.join(timeout)
         alive = self._thread.is_alive()
         if alive:
             with self._condition:
                 if self._queue:
                     lost_count = len(self._queue)
-                    self.failed += lost_count
-                    for k, _ in self._queue:
-                        if k in ("metric", "remote"):
-                            self.failed_metrics += 1
-                        elif k == "event":
-                            self.failed_events += 1
-                        elif k == "clear_events" and isinstance(_, dict):
-                            _["done"].set()
+                    self._fail_records(list(self._queue))
+                    self._queue.clear()
                     self.last_error = f"Recorder timed out during shutdown; {lost_count} pending items not flushed."
+                elif self._busy:
+                    self.last_error = (
+                        "Recorder shutdown is still waiting for the active transaction."
+                    )
         return not alive
 
     def _run(self) -> None:
@@ -248,39 +273,32 @@ class AsyncRecorder:
                                 store.db.execute("DELETE FROM events")
                             else:
                                 raise ValueError(f"Unknown async recorder record kind: {kind!r}")
+                except (sqlite3.Error, OSError, ValueError) as exc:
+                    with self._condition:
+                        self._fail_records(batch)
+                        self.last_error = str(exc)[:250]
+                else:
+                    self.last_error = ""
                     for kind, value in batch:
                         if kind == "clear_events" and isinstance(value, dict):
                             value["succeeded"] = True
                             value["done"].set()
                     if time.monotonic() - last_prune >= 600:
-                        store.prune()
+                        try:
+                            store.prune()
+                        except (sqlite3.Error, OSError) as exc:
+                            # The batch already committed. Retention failure is separate.
+                            self.last_error = f"History retention failed: {exc}"[:250]
                         last_prune = time.monotonic()
-                except (sqlite3.Error, OSError, ValueError) as exc:
-                    self.failed += len(batch)
-                    for k, value in batch:
-                        if k in ("metric", "remote"):
-                            self.failed_metrics += 1
-                        elif k == "event":
-                            self.failed_events += 1
-                        elif k == "clear_events" and isinstance(value, dict):
-                            value["done"].set()
-                    self.last_error = str(exc)[:250]
                 finally:
                     with self._condition:
                         self._busy = False
                         self._condition.notify_all()
-        except (sqlite3.Error, OSError) as exc:
+        except (sqlite3.Error, OSError, ValueError) as exc:
             self.last_error = str(exc)[:250]
             with self._condition:
-                lost_count = len(self._queue)
-                self.failed += lost_count
-                for k, value in self._queue:
-                    if k in ("metric", "remote"):
-                        self.failed_metrics += 1
-                    elif k == "event":
-                        self.failed_events += 1
-                    elif k == "clear_events" and isinstance(value, dict):
-                        value["done"].set()
+                self._closed = True
+                self._fail_records(list(self._queue))
                 self._queue.clear()
                 self._busy = False
                 self._condition.notify_all()

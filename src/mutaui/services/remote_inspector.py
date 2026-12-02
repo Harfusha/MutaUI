@@ -11,16 +11,97 @@ import os
 import posixpath
 import stat
 import tempfile
+import threading
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path, PurePosixPath
-from typing import Any, Protocol
+from typing import Any, Protocol, TypeVar
 from uuid import uuid4
 
 
 class RemoteInspectionError(ValueError):
     """Raised when remote conflict inspection cannot stay within its trust scope."""
+
+
+class RemoteInspectionCancelled(RemoteInspectionError):
+    """The caller cancelled inspection before receiving a verified copy."""
+
+
+class RemoteInspectionTimeout(RemoteInspectionError):
+    """The complete inspection exceeded its wall-clock budget."""
+
+
+_T = TypeVar("_T")
+
+
+class _InspectionBudget:
+    def __init__(self, timeout: float, cancel_event: threading.Event | None) -> None:
+        self.deadline = time.monotonic() + timeout
+        self.cancel_event = cancel_event
+        self.stopped = threading.Event()
+        self.lock = threading.Lock()
+        self.resources: list[Any] = []
+        self.channel: Any = None
+
+    def remaining(self) -> float:
+        if self.cancel_event is not None and self.cancel_event.is_set():
+            raise RemoteInspectionCancelled("Remote inspection was cancelled.")
+        remaining = self.deadline - time.monotonic()
+        if self.stopped.is_set() or remaining <= 0:
+            raise RemoteInspectionTimeout("Remote inspection exceeded its total time limit.")
+        return remaining
+
+    def register(self, resource: Any) -> None:
+        with self.lock:
+            self.resources.append(resource)
+            stopped = self.stopped.is_set()
+        if stopped:
+            self._close_later(resource)
+        self.remaining()
+
+    def call(self, operation: Callable[[], _T]) -> _T:
+        remaining = self.remaining()
+        if self.channel is not None:
+            self.channel.settimeout(remaining)
+        result = operation()
+        self.remaining()
+        return result
+
+    def acquire(self, operation: Callable[[], _T]) -> _T:
+        remaining = self.remaining()
+        if self.channel is not None:
+            self.channel.settimeout(remaining)
+        resource = operation()
+        # Register a late-created handle before checking the deadline so that
+        # cancellation can close it even when the acquisition itself stalled.
+        self.register(resource)
+        return resource
+
+    @staticmethod
+    def _close_later(resource: Any) -> None:
+        def close() -> None:
+            with contextlib.suppress(Exception):
+                resource.close()
+
+        threading.Thread(target=close, name="remote-inspection-close", daemon=True).start()
+
+    def abort(self) -> None:
+        with self.lock:
+            self.stopped.set()
+            resources = tuple(self.resources)
+        # Closing one unresponsive SFTP handle must not delay transport shutdown.
+        for resource in resources:
+            self._close_later(resource)
+
+
+def _same_remote_metadata(first: Any, second: Any) -> bool:
+    return all(
+        getattr(first, field, None) == getattr(second, field, None)
+        for field in ("st_mode", "st_size", "st_mtime", "st_uid", "st_gid", "st_dev", "st_ino")
+    )
 
 
 class SFTPFile(Protocol):
@@ -132,14 +213,14 @@ class ParamikoRemoteInspector:
         self._client_factory = client_factory
 
     def inspect(
-        self, request: RemoteInspectionRequest, *, consent: bool
+        self,
+        request: RemoteInspectionRequest,
+        *,
+        consent: bool,
+        cancel_event: threading.Event | None = None,
     ) -> RemoteInspectionArtifact:
         if not consent:
             raise RemoteInspectionError("Explicit consent is required before remote file access.")
-        if type(request.port) is not int or not (1 <= request.port <= 65535):
-            raise RemoteInspectionError("SSH port is outside the valid range.")
-        if type(request.max_bytes) is not int or not (1 <= request.max_bytes <= 16 * 1024 * 1024):
-            raise RemoteInspectionError("Remote file size limit must be between 1 byte and 16 MiB.")
         if (
             isinstance(request.timeout_seconds, bool)
             or not isinstance(request.timeout_seconds, (int, float))
@@ -149,6 +230,49 @@ class ParamikoRemoteInspector:
             raise RemoteInspectionError(
                 "Remote inspection timeout must be between 1 and 30 seconds."
             )
+        budget = _InspectionBudget(request.timeout_seconds, cancel_event)
+        budget.remaining()
+        completed = threading.Event()
+        outcome: list[RemoteInspectionArtifact | Exception] = []
+
+        def inspect_in_worker() -> None:
+            try:
+                result: RemoteInspectionArtifact | Exception = self._inspect(request, budget=budget)
+            except Exception as exc:
+                result = exc
+            with budget.lock:
+                stopped = budget.stopped.is_set()
+                if not stopped:
+                    outcome.append(result)
+                completed.set()
+            if stopped and isinstance(result, RemoteInspectionArtifact):
+                result.close()
+
+        threading.Thread(target=inspect_in_worker, name="remote-inspection", daemon=True).start()
+        try:
+            while not completed.wait(min(0.02, budget.remaining())):
+                budget.remaining()
+            budget.remaining()
+            result = outcome.pop()
+            if isinstance(result, Exception):
+                raise result
+            return result
+        except (RemoteInspectionCancelled, RemoteInspectionTimeout):
+            budget.abort()
+            with budget.lock:
+                abandoned = outcome[0] if outcome else None
+                outcome.clear()
+            if isinstance(abandoned, RemoteInspectionArtifact):
+                budget._close_later(abandoned)
+            raise
+
+    def _inspect(
+        self, request: RemoteInspectionRequest, *, budget: _InspectionBudget
+    ) -> RemoteInspectionArtifact:
+        if type(request.port) is not int or not (1 <= request.port <= 65535):
+            raise RemoteInspectionError("SSH port is outside the valid range.")
+        if type(request.max_bytes) is not int or not (1 <= request.max_bytes <= 16 * 1024 * 1024):
+            raise RemoteInspectionError("Remote file size limit must be between 1 byte and 16 MiB.")
         if not request.hostname or request.hostname.startswith("-") or not request.username:
             raise RemoteInspectionError("An explicit SSH host and username are required.")
         if request.audit_path is None:
@@ -201,13 +325,16 @@ class ParamikoRemoteInspector:
             factory = self._client_factory
             reject_policy = _RejectUnknownHostKey()
 
+        budget.remaining()
         client = factory()
         temporary_directory = tempfile.TemporaryDirectory(prefix="mutaui-remote-inspect-")
         artifact: RemoteInspectionArtifact | None = None
         sftp: SFTPClient | None = None
         try:
-            client.load_host_keys(str(known_hosts))
-            client.set_missing_host_key_policy(reject_policy)
+            budget.register(client)
+            budget.call(lambda: client.load_host_keys(str(known_hosts)))
+            budget.call(lambda: client.set_missing_host_key_policy(reject_policy))
+            remaining = budget.remaining()
             client.connect(
                 request.hostname,
                 port=request.port,
@@ -215,11 +342,12 @@ class ParamikoRemoteInspector:
                 key_filename=str(private_key),
                 allow_agent=False,
                 look_for_keys=False,
-                timeout=request.timeout_seconds,
-                banner_timeout=request.timeout_seconds,
-                auth_timeout=request.timeout_seconds,
-                channel_timeout=request.timeout_seconds,
+                timeout=remaining,
+                banner_timeout=remaining,
+                auth_timeout=remaining,
+                channel_timeout=remaining,
             )
+            budget.remaining()
             transport = client.get_transport()
             if transport is None or not transport.is_active():
                 raise RemoteInspectionError("SSH transport is not active.")
@@ -229,24 +357,25 @@ class ParamikoRemoteInspector:
                 .decode("ascii")
                 .rstrip("=")
             )
-            sftp = client.open_sftp()
-            sftp.get_channel().settimeout(request.timeout_seconds)
-            root_stat = sftp.lstat(root)
+            transport.channel_timeout = budget.remaining()
+            sftp = budget.acquire(client.open_sftp)
+            budget.channel = sftp.get_channel()
+            root_stat = budget.call(lambda: sftp.lstat(root))
             if stat.S_ISLNK(root_stat.st_mode) or not stat.S_ISDIR(root_stat.st_mode):
                 raise RemoteInspectionError("Remote endpoint root must be a real directory.")
-            canonical_root = posixpath.normpath(sftp.normalize(root))
+            canonical_root = posixpath.normpath(budget.call(lambda: sftp.normalize(root)))
             current = canonical_root
             for index, part in enumerate(parts):
                 current = posixpath.join(current, part)
-                metadata = sftp.lstat(current)
+                metadata = budget.call(partial(sftp.lstat, current))
                 if stat.S_ISLNK(metadata.st_mode):
                     raise RemoteInspectionError("Remote conflict path crosses a symbolic link.")
                 if index < len(parts) - 1 and not stat.S_ISDIR(metadata.st_mode):
                     raise RemoteInspectionError("Remote conflict path has a non-directory parent.")
-            normalized = posixpath.normpath(sftp.normalize(current))
+            normalized = posixpath.normpath(budget.call(lambda: sftp.normalize(current)))
             if posixpath.commonpath((canonical_root, normalized)) != canonical_root:
                 raise RemoteInspectionError("Resolved remote path escaped the endpoint root.")
-            metadata = sftp.lstat(normalized)
+            metadata = budget.call(lambda: sftp.lstat(normalized))
             if not stat.S_ISREG(metadata.st_mode):
                 raise RemoteInspectionError("Only a regular remote conflict file can be inspected.")
             if metadata.st_size < 0 or metadata.st_size > request.max_bytes:
@@ -257,11 +386,18 @@ class ParamikoRemoteInspector:
             local_path = Path(temporary_directory.name) / "remote-conflict-copy"
             digest = hashlib.sha256()
             total = 0
-            remote_file = sftp.open(normalized, "rb")
+            remote_file = budget.acquire(partial(sftp.open, normalized, "rb"))
             try:
+                opened_stat = getattr(remote_file, "stat", None)
+                handle_metadata = budget.call(opened_stat) if callable(opened_stat) else None
+                if callable(opened_stat) and not _same_remote_metadata(metadata, handle_metadata):
+                    raise RemoteInspectionError(
+                        "Opened remote conflict differs from inspected metadata."
+                    )
                 with local_path.open("xb") as output:
                     while True:
-                        chunk = remote_file.read(min(65536, request.max_bytes - total + 1))
+                        size = min(65536, request.max_bytes - total + 1)
+                        chunk = budget.call(partial(remote_file.read, size))
                         if not chunk:
                             break
                         total += len(chunk)
@@ -273,18 +409,17 @@ class ParamikoRemoteInspector:
                         output.write(chunk)
                     output.flush()
                     os.fsync(output.fileno())
+                if callable(opened_stat) and not _same_remote_metadata(
+                    handle_metadata, budget.call(opened_stat)
+                ):
+                    raise RemoteInspectionError("Opened remote conflict changed during inspection.")
             finally:
                 remote_file.close()
             local_path.chmod(stat.S_IREAD)
             if total != metadata.st_size:
                 raise RemoteInspectionError("Remote conflict changed during inspection.")
-            current_metadata = sftp.lstat(normalized)
-            if (
-                current_metadata.st_size != metadata.st_size
-                or getattr(current_metadata, "st_mtime", None)
-                != getattr(metadata, "st_mtime", None)
-                or current_metadata.st_mode != metadata.st_mode
-            ):
+            current_metadata = budget.call(lambda: sftp.lstat(normalized))
+            if not _same_remote_metadata(current_metadata, metadata):
                 raise RemoteInspectionError("Remote conflict metadata changed during inspection.")
             payload = local_path.read_bytes()
             try:
@@ -292,6 +427,7 @@ class ParamikoRemoteInspector:
                 is_text = b"\x00" not in payload
             except UnicodeDecodeError:
                 is_text = False
+            budget.remaining()
             artifact = RemoteInspectionArtifact(
                 local_path,
                 normalized,
@@ -313,6 +449,7 @@ class ParamikoRemoteInspector:
                     "host_key_sha256": host_key_fingerprint,
                 },
             )
+            budget.remaining()
             return artifact
         except RemoteInspectionError as exc:
             temporary_directory.cleanup()

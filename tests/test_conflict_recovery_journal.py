@@ -10,6 +10,7 @@ import pytest
 from mutaui.services.conflict_recovery_journal import (
     RecoveryJournalError,
     create_recovery_record,
+    inspect_recovery_journal,
     list_recovery_records,
 )
 
@@ -95,6 +96,176 @@ def test_recovery_journal_refuses_malformed_entry(tmp_path):
         create_recovery_record(root, RECORD)
 
 
+def test_recovery_inspection_preserves_valid_entries_beside_corruption(tmp_path):
+    root = tmp_path / "journal"
+    valid = create_recovery_record(root, RECORD)
+    corrupt = create_recovery_record(root, {**RECORD, "session": "other"})
+    (root / corrupt).write_bytes(b'{"session":')
+    (root / "unexpected.txt").write_bytes(b"not a record")
+    inspection = inspect_recovery_journal(root)
+    assert inspection.records == {valid: RECORD}
+    assert {issue.name for issue in inspection.issues} == {corrupt, "unexpected.txt"}
+    assert not inspection.pending
+    with pytest.raises(RecoveryJournalError):
+        list_recovery_records(root)
+    with pytest.raises(RecoveryJournalError):
+        create_recovery_record(root, RECORD)
+
+
+@pytest.mark.parametrize("stage", ["created", "flushed"])
+def test_interrupted_record_publication_preserves_previous_records(tmp_path, stage):
+    root = tmp_path / "journal"
+    existing = create_recovery_record(root, RECORD)
+    script = """
+import json, os, sys
+from pathlib import Path
+from mutaui.services import conflict_recovery_journal as journal
+if sys.argv[3] == 'created':
+    original = os.open
+    def interrupt(path, *args, **kwargs):
+        fd = original(path, *args, **kwargs)
+        if str(path).endswith('.pending'):
+            os._exit(23)
+        return fd
+    os.open = interrupt
+else:
+    journal._publish_posix_record = lambda *args: os._exit(23)
+journal.create_recovery_record(Path(sys.argv[1]), json.loads(sys.argv[2]))
+"""
+    env = {**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src")}
+    result = subprocess.run(
+        [sys.executable, "-c", script, str(root), json.dumps(RECORD), stage],
+        env=env,
+        check=False,
+        timeout=15,
+    )
+    assert result.returncode == 23
+    assert list_recovery_records(root) == {existing: RECORD}
+    inspection = inspect_recovery_journal(root)
+    assert inspection.records == {existing: RECORD}
+    assert len(inspection.pending) == 1
+    assert not inspection.issues
+    # An interrupted publication did not authorize any filesystem mutation and
+    # does not prevent the next independently committed journal entry.
+    created = create_recovery_record(root, {**RECORD, "session": "next"})
+    assert created in list_recovery_records(root)
+
+
+def test_record_publication_never_replaces_existing_record(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from mutaui.services import conflict_recovery_journal as journal
+
+    root = tmp_path / "journal"
+    monkeypatch.setattr(journal, "uuid4", lambda: SimpleNamespace(hex="a" * 32))
+    name = create_recovery_record(root, RECORD)
+    with pytest.raises(RecoveryJournalError):
+        create_recovery_record(root, {**RECORD, "session": "rival"})
+    assert list_recovery_records(root) == {name: RECORD}
+
+
+@pytest.mark.parametrize("suffix", ["json", "pending"])
+def test_recovery_inspection_rejects_hardlinked_entries(tmp_path, suffix):
+    root = tmp_path / "journal"
+    valid = create_recovery_record(root, RECORD)
+    source = tmp_path / "outside"
+    source.write_bytes(json.dumps(RECORD).encode())
+    source.chmod(0o600)
+    name = "a" * 32 + "." + suffix
+    os.link(source, root / name)
+    inspection = inspect_recovery_journal(root)
+    assert inspection.records == {valid: RECORD}
+    assert [issue.name for issue in inspection.issues] == [name]
+    assert not inspection.pending
+    with pytest.raises(RecoveryJournalError):
+        list_recovery_records(root)
+
+
+def test_recovery_inspection_refuses_entry_changed_during_read(tmp_path, monkeypatch):
+    from contextlib import contextmanager
+
+    root = tmp_path / "journal"
+    name = create_recovery_record(root, RECORD)
+    original = os.fdopen
+
+    @contextmanager
+    def change_after_stat(fd, *args, **kwargs):
+        (root / name).write_bytes(json.dumps({**RECORD, "session": "changed"}).encode())
+        with original(fd, *args, **kwargs) as stream:
+            yield stream
+
+    monkeypatch.setattr(os, "fdopen", change_after_stat)
+    inspection = inspect_recovery_journal(root)
+    assert not inspection.records
+    assert len(inspection.issues) == 1
+    assert "changed during reading" in inspection.issues[0].message
+
+
+@pytest.mark.parametrize(
+    "kind", ["invalid_schema", "recursive_json", "oversized_pending", "public_pending"]
+)
+def test_recovery_inspection_reports_unsafe_entries_without_hiding_valid_records(tmp_path, kind):
+    root = tmp_path / "journal"
+    valid = create_recovery_record(root, RECORD)
+    pending = kind.endswith("pending")
+    name = "a" * 32 + (".pending" if pending else ".json")
+    entry = root / name
+    payload = {
+        "invalid_schema": b'{"session":"wrong"}',
+        "recursive_json": b"[" * 2000 + b"]" * 2000,
+        "oversized_pending": b"x" * 65537,
+        "public_pending": b"partial",
+    }[kind]
+    entry.write_bytes(payload)
+    entry.chmod(0o644 if kind == "public_pending" else 0o600)
+    inspection = inspect_recovery_journal(root)
+    assert inspection.records == {valid: RECORD}
+    assert [issue.name for issue in inspection.issues] == [name]
+    assert not inspection.pending
+    with pytest.raises(RecoveryJournalError):
+        create_recovery_record(root, RECORD)
+
+
+def test_recovery_inspection_rejects_directory_permissions_changed_during_read(
+    tmp_path, monkeypatch
+):
+    from mutaui.services import conflict_recovery_journal as journal
+
+    root = tmp_path / "journal"
+    create_recovery_record(root, RECORD)
+    read_entry = journal._read_posix_entry
+
+    def make_public_after_read(directory, name, *, pending):
+        record = read_entry(directory, name, pending=pending)
+        root.chmod(0o707)
+        return record
+
+    monkeypatch.setattr(journal, "_read_posix_entry", make_public_after_read)
+    with pytest.raises(RecoveryJournalError, match="security changed"):
+        inspect_recovery_journal(root)
+
+
+def test_failed_record_flush_never_publishes_recovery_authority(tmp_path, monkeypatch):
+    import stat
+
+    root = tmp_path / "journal"
+    existing = create_recovery_record(root, RECORD)
+    flush = os.fsync
+
+    def fail_record_flush(descriptor):
+        if stat.S_ISREG(os.fstat(descriptor).st_mode):
+            raise OSError("journal disk full")
+        flush(descriptor)
+
+    monkeypatch.setattr(os, "fsync", fail_record_flush)
+    with pytest.raises(RecoveryJournalError):
+        create_recovery_record(root, {**RECORD, "session": "uncommitted"})
+    inspection = inspect_recovery_journal(root)
+    assert inspection.records == {existing: RECORD}
+    assert len(inspection.pending) == 1
+    assert not inspection.issues
+
+
 def test_recovery_journal_refuses_untrusted_directory(tmp_path):
     root = tmp_path / "journal"
     root.mkdir(mode=0o777)
@@ -168,12 +339,16 @@ def test_journaled_install_records_before_first_namespace_change(tmp_path, monke
     }
     journal_root = tmp_path / "journal"
 
-    def interrupt(*_args):
+    import mutaui.services.conflict_resolver as resolver
+
+    rename = resolver._posix_rename_no_replace
+
+    def interrupt(*args):
+        if args[1].endswith(".pending"):
+            return rename(*args)
         assert list(journal.list_recovery_records(journal_root).values()) == [record]
         assert target.read_bytes() == b"old"
         raise RuntimeError("crash before first rename")
-
-    import mutaui.services.conflict_resolver as resolver
 
     monkeypatch.setattr(resolver, "_posix_rename_no_replace", interrupt)
     try:
@@ -330,6 +505,8 @@ calls = 0
 def exit_after_rename(*args):
     global calls
     rename(*args)
+    if args[1].endswith('.pending'):
+        return
     calls += 1
     if calls == int(sys.argv[4]):
         os._exit(23)

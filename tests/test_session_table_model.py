@@ -78,7 +78,8 @@ def test_session_model_invalid_indexes_unknown_colors_and_sort_guards(qapp):
 
     assert model.data(QModelIndex()) is None
     assert model.data(model.index(4, 0)) is None
-    assert model.data(model.index(0, 1), Qt.ItemDataRole.ForegroundRole) is None
+    assert model.data(model.index(0, 1), Qt.ItemDataRole.ForegroundRole) is not None
+    assert "999" in model.data(model.index(0, 1))
     assert model.data(model.index(0, 4), Qt.ItemDataRole.UserRole + 1) == 0
     assert model.rowCount(model.index(0, 0)) == 0
     assert model.columnCount(model.index(0, 0)) == 0

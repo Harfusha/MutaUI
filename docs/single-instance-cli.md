@@ -18,9 +18,22 @@ MutaUI has a small launch CLI implemented in `src/mutaui/services/command_line.p
 
 ## Instance routing
 
-A second ordinary GUI launch sends one bounded JSON request to the first instance and exits after acknowledgement. The local socket is scoped to the OS user. `--version`, `--self-test` and file-manager maintenance are handled before the GUI instance broker. A `--demo` launch shares the GUI socket and will focus an already running instance; close that instance before starting a new demo.
+A second ordinary GUI launch sends one bounded JSON request to the first instance and exits after acknowledgement. The local socket is scoped to the OS user and the normalized profile directory. Independent profiles do not route commands to each other. `--version`, `--self-test` and file-manager maintenance are handled before the GUI instance broker. Demo launches use an isolated temporary profile and do not route to the normal instance.
 
-If the socket exists but cannot be reached, the broker attempts to remove the stale socket and listen again. Failure is reported instead of silently opening another instance. The implementation is in `src/mutaui/services/instance_lifecycle.py`.
+The primary instance holds a separate per-user process lock for its lifetime.
+A connection failure never authorizes removal while another live process owns
+that lock. Only after acquiring it, and observing a refused or missing socket,
+can a new process remove an abandoned socket and listen again. Connection
+timeouts preserve the socket. Dead-owner detection can reclaim a lock after a
+crash; a long-running or suspended process does not lose ownership just because
+time has passed.
+
+Requests and replies are newline-framed, limited to 4 KiB, and share an exact
+request identifier. The acknowledgement means that the validated navigation
+request was delivered to the running application's request signal, not that a
+Mutagen action completed. Incomplete clients expire after three seconds; the
+broker limits simultaneous clients and releases sockets after disconnect.
+The implementation is in `src/mutaui/services/instance_lifecycle.py`.
 
 Folder matching uses the latest non-stale sync snapshot and local paths. Missing IDs, remote paths and stale snapshots do not silently select another session. Multiple overlapping roots remain explicit choices.
 

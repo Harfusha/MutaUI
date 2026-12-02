@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import sys
 import time
 from collections.abc import Mapping
 from contextlib import suppress
 from typing import Any
 
-from PySide6.QtCore import QRectF, Qt
+from PySide6.QtCore import QRectF, Qt, QTimer
 from PySide6.QtGui import (
     QCloseEvent,
     QColor,
@@ -196,7 +197,17 @@ class TrayMixin:
                 event.ignore()
                 return
             if self.recorder is not None:
-                self.recorder.close(timeout=8)
+                started = getattr(self, "_recorder_shutdown_started", None)
+                if started is None:
+                    started = self._recorder_shutdown_started = time.monotonic()
+                    self.recorder.request_close()
+                if not self.recorder.finished and time.monotonic() - started < 8:
+                    self._shutdown_pending = True
+                    event.ignore()
+                    QTimer.singleShot(100, self.close)
+                    return
+                if not self.recorder.close(timeout=0):
+                    print(self.recorder.last_error, file=sys.stderr)
             with suppress(Exception):
                 self.history.close()
             if hasattr(self, "_cleanup_worker_dispatcher"):

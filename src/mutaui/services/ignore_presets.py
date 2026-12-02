@@ -13,6 +13,8 @@ from pathlib import Path
 from typing import Literal
 from uuid import uuid4
 
+from mutaui.adapters.private_files import exclusive_private_write, profile_lock, read_private_bytes
+
 IGNORE_SCHEMA_VERSION = 1
 MAX_IGNORE_FILE_BYTES = 1024 * 1024
 MAX_PRESETS = 1000
@@ -191,7 +193,7 @@ class IgnorePresetStore:
                 "Cannot change invalid ignore presets: " + "; ".join(loaded.warnings)
             )
         self.presets = list(loaded.presets)
-        self._source_bytes = self.path.read_bytes() if self.path.exists() else None
+        self._source_bytes = read_private_bytes(self.path)
 
     def create(self, name: str, patterns: tuple[str, ...], description: str = "") -> IgnorePreset:
         now = _timestamp()
@@ -234,6 +236,10 @@ class IgnorePresetStore:
         self._save(remaining)
 
     def _save(self, presets: list[IgnorePreset]) -> None:
+        with profile_lock(self.path.parent):
+            self._save_locked(presets)
+
+    def _save_locked(self, presets: list[IgnorePreset]) -> None:
         if len(presets) > MAX_PRESETS:
             raise IgnorePresetError(
                 f"Ignore preset store must contain at most {MAX_PRESETS} presets."
@@ -241,7 +247,7 @@ class IgnorePresetStore:
         checked = tuple(_parse_preset(_preset_json(preset)) for preset in presets)
         if len({preset.id for preset in checked}) != len(checked):
             raise IgnorePresetError("Ignore preset IDs must be unique.")
-        current_bytes = self.path.read_bytes() if self.path.exists() else None
+        current_bytes = read_private_bytes(self.path)
         if current_bytes != self._source_bytes:
             raise IgnorePresetError("Ignore preset store changed on disk; reload before editing.")
         payload = (
@@ -268,10 +274,9 @@ class IgnorePresetStore:
                 if backup.exists():
                     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
                     backup = self.path.with_name(f"{self.path.name}.{stamp}.bak")
-                with backup.open("xb") as stream:
-                    stream.write(self.path.read_bytes())
-                    stream.flush()
-                    os.fsync(stream.fileno())
+                exclusive_private_write(backup, self.path.read_bytes())
+            if read_private_bytes(self.path) != self._source_bytes:
+                raise IgnorePresetError("Local data changed during save; reload before editing.")
             os.replace(temporary, self.path)
             if os.name != "nt":
                 directory = os.open(self.path.parent, os.O_RDONLY)
@@ -282,7 +287,7 @@ class IgnorePresetStore:
         finally:
             temporary.unlink(missing_ok=True)
         self.presets = list(checked)
-        self._source_bytes = self.path.read_bytes()
+        self._source_bytes = payload.encode("utf-8")
 
     def search(self, query: str = "") -> tuple[IgnorePreset, ...]:
         needle = query.casefold().strip()

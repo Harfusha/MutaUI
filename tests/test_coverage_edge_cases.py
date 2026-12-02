@@ -200,7 +200,7 @@ def test_conflict_inspector_task_signals():
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(
             "mutaui.ui.conflict_inspector_dialog.ParamikoRemoteInspector.inspect",
-            lambda self, req, consent: "inspected_result",
+            lambda self, req, consent, cancel_event: "inspected_result",
         )
         task.run()
     assert received == [("inspected_result", None)]
@@ -209,7 +209,7 @@ def test_conflict_inspector_task_signals():
     received.clear()
     with pytest.MonkeyPatch.context() as mp:
 
-        def raise_err(self, req, consent):
+        def raise_err(self, req, consent, cancel_event):
             raise RuntimeError("simulated sftp error")
 
         mp.setattr(

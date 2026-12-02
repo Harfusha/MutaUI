@@ -28,14 +28,12 @@ def test_pull_request_ci_exercises_windows_installer_rollback() -> None:
     assert "Rollback version mismatch" in workflow
 
 
-def test_only_release_schedules_the_macos_runners() -> None:
+def test_pull_requests_and_releases_validate_every_supported_platform() -> None:
     ci = Path(".github/workflows/ci.yml").read_text(encoding="utf-8")
     release = Path(".github/workflows/release.yml").read_text(encoding="utf-8")
-    assert "os: [windows-latest, ubuntu-24.04]" in ci
-    assert "macos-15" not in ci
-    assert "macos-15-intel" not in ci
-    assert "macos-15" in release
-    assert "macos-15-intel" in release
+    matrix = "os: [windows-latest, ubuntu-24.04, macos-15, macos-15-intel]"
+    assert matrix in ci
+    assert matrix in release
 
 
 def test_release_workflow_publishes_without_signing_or_provenance() -> None:

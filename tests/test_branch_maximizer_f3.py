@@ -969,6 +969,7 @@ def test_servers_endpoints_controller_branches() -> None:
         dummy.update_endpoint_sessions(dummy.snapshot)
 
         dummy.endpoint_combo = QComboBox()
+        dummy.endpoint_combo.setEditable(True)
         dummy.snapshot.sync = [{"identifier": "s1", "name": "Sync1"}]
         dummy.snapshot.forward = [{"identifier": "f1", "name": "Fwd1"}]
         dummy.update_endpoint_sessions(dummy.snapshot)

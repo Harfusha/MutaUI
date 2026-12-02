@@ -25,7 +25,7 @@ from mutaui.adapters.mutagen_client import Snapshot
 from mutaui.ui.main_window import MainWindow
 from mutaui.ui.widgets.session_table import SessionTableModel
 
-SESSION_SIZES = (0, 1, 10, 100, 500, 1000, 5000)
+SESSION_SIZES = (0, 1, 10, 100, 500, 1000, 5000, 10000)
 REPETITIONS = 30
 
 
@@ -271,9 +271,10 @@ def run_benchmark(repetitions: int = REPETITIONS) -> dict[str, object]:
         for count in SESSION_SIZES
     }
     refresh_cases = {
-        str(count): measure_refresh_cases(count, repetitions) for count in (1000, 5000)
+        str(count): measure_refresh_cases(count, repetitions) for count in (1000, 5000, 10000)
     }
     main_window = measure_main_window(1000, repetitions=repetitions)
+    main_window_large = measure_main_window(10000, repetitions=repetitions)
     memory_after = process.memory_info()
     unique_after = process.memory_full_info().uss
     return {
@@ -300,6 +301,7 @@ def run_benchmark(repetitions: int = REPETITIONS) -> dict[str, object]:
         "results": results,
         "refresh_cases": refresh_cases,
         "main_window_1000_rows": main_window,
+        "main_window_10000_rows": main_window_large,
     }
 
 

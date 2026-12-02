@@ -21,17 +21,20 @@ Settings normalization keeps exact original bytes in a sibling
 `.pre-migration.*.bak`. Successful settings writes also maintain
 `settings.json.last-valid.bak`; if the main JSON is missing or corrupt, loading
 can recover this valid copy and preserve corrupt bytes separately. Invalid or
-newer-schema data that cannot be migrated stops normal startup with an error;
-keep the original profile and investigate the reported problem rather than
-repeatedly overwriting it.
+newer-schema data that cannot be migrated remains untouched; the GUI uses
+validated in-memory values and shows a warning. A newer schema also blocks
+subsequent writes. Inspect the retained original before explicitly saving repaired
+settings. If history cannot be opened, the GUI falls back to in-memory history.
 
 The settings rollback service accepts only a valid sibling migration backup and
 creates a pre-rollback copy. It is a developer recovery API, not an exposed GUI
 command. A subsequent normal launch migrates restored old settings again.
 
-Portable import previews preferences, profiles, and ignore presets before
-writing. It keeps per-file backups and attempts to restore the affected files
-if an import stage fails; the error dialog reports rollback failures. Portable
+Portable import previews preferences, profiles, ignore presets, and optional project references before
+writing. All serialization completes in staging first. A private durable journal
+covers changed files and the settings recovery sidecar; startup can roll back an
+interrupted transaction. Recovery refuses to overwrite a newer external edit and
+retains the journal and backups for review. Portable
 bundles exclude session notes, native Mutagen state, history, and provenance,
 so they are not a full application or endpoint backup.
 
@@ -59,16 +62,19 @@ Normalizace uchová přesné původní bajty v sousední `.pre-migration.*.bak`.
 Úspěšné uložení udržuje také `settings.json.last-valid.bak`; chybějící nebo
 syntakticky poškozený hlavní JSON lze při načtení obnovit z této platné kopie a
 poškozené bajty zachovat zvlášť. Neplatná data nebo novější schéma, které nelze
-migrovat, zastaví běžný start s chybou. Ponechte původní profil a řešte konkrétní
-hlášení místo opakovaného přepisování.
+migrovat, zůstanou beze změny. GUI použije validované hodnoty v paměti a ukáže
+varování; novější schéma také blokuje další zápisy. Před výslovným uložením
+opravených hodnot zkontrolujte původní data. Nedostupnou historii může GUI
+nahradit historií v paměti.
 
 Služba rollbacku přijímá pouze platnou sousední zálohu migrace a nejprve vytvoří
 kopii před obnovou. Jde o vývojářské API, nikoli příkaz dostupný v GUI. Další
 běžný start obnovená stará nastavení znovu migruje.
 
-Přenosný import nejprve ukáže preference, profily a ignore presety. Vytváří
-zálohy jednotlivých souborů a při chybě se pokusí obnovit dotčené soubory;
-případné chyby obnovy uvede dialog. Balíček neobsahuje poznámky relací, nativní
+Přenosný import nejprve ukáže preference, profily, ignore presety a volitelné odkazy na projekty. Vytváří
+nejprve ověřené kopie v pracovním adresáři a před zápisem soukromý trvalý žurnál
+včetně záložní generace nastavení. Start umí přerušenou transakci vrátit. Novější
+externí změny obnova nepřepíše; ponechá žurnál i zálohy pro kontrolu. Balíček neobsahuje poznámky relací, nativní
 stav Mutagenu, historii ani záznamy vytvoření, takže nejde o úplnou zálohu
 aplikace nebo endpointů.
 

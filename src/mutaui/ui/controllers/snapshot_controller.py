@@ -5,7 +5,6 @@ from __future__ import annotations
 import sys
 import time
 from collections.abc import Callable
-from contextlib import suppress
 from datetime import datetime
 from typing import Any, Literal
 
@@ -21,7 +20,6 @@ from mutaui.adapters.mutagen_client import (
     endpoint_text,
     problem_count,
     read_registration,
-    validate_session_rows,
 )
 from mutaui.services.quiet_hours import quiet_hours_active
 from mutaui.services.snapshot_status import (
@@ -109,16 +107,7 @@ class SnapshotLifecycleMixin:
             for kind in ("sync", "forward"):
                 command_started = time.monotonic()
                 try:
-                    use_checked = hasattr(
-                        client, "list_sessions_checked"
-                    ) and "list_sessions" not in getattr(client, "__dict__", {})
-                    parsed = (
-                        client.list_sessions_checked(kind)
-                        if use_checked
-                        else validate_session_rows(
-                            client.list_sessions(kind), allow_all_invalid_error=True
-                        )
-                    )
+                    parsed = client.list_sessions_checked(kind)
                     snap.command_durations[f"{kind} list"] = max(
                         0.0, time.monotonic() - command_started
                     )
@@ -242,6 +231,8 @@ class SnapshotLifecycleMixin:
     def apply_snapshot(self: Any, snap: Snapshot, *, generation: int | None = None) -> None:
         if generation is not None and generation != self._refresh_generation:
             return
+        pending_autosafe = getattr(self, "_pending_autosafe_sessions", ())
+        self._pending_autosafe_sessions = ()
         received_at = time.monotonic()
         if (
             self._last_snapshot_received_monotonic is not None
@@ -437,8 +428,8 @@ class SnapshotLifecycleMixin:
         running_str = overview.metric_values["running"]
         error_str = overview.metric_values["errors"]
         self.session_counts = (
-            int(running_str) if running_str.isdigit() else 0,
-            int(error_str) if error_str.isdigit() else 0,
+            int(running_str) if running_str.isdigit() else None,
+            int(error_str) if error_str.isdigit() else None,
         )
 
         sync_count = len(snap.sync)
@@ -516,21 +507,19 @@ class SnapshotLifecycleMixin:
         page = self.pages.currentIndex()
         if page in (1, 2):
             self.refresh_detail("sync" if page == 1 else "forward")
-        if page == 7:
-            self.update_diagnostics(snap)
-        pending_autosafe = getattr(self, "_pending_autosafe_sessions", None)
         if pending_autosafe:
-            self._pending_autosafe_sessions: list[str] = []
-            succeeded = bool(snap.daemon and not snap.error)
-            now = time.monotonic()
-            for sid in pending_autosafe:
-                with suppress(Exception):
-                    self.health_tracker.record_recovery_attempt(
-                        sid,
-                        action="refresh_status",
-                        now=now,
-                        succeeded=succeeded,
-                    )
+            for ticket in pending_autosafe:
+                matching = [
+                    (kind, row)
+                    for kind, rows in (("sync", snap.sync), ("forward", snap.forward))
+                    for row in rows
+                    if row.get("identifier") == ticket.session_identifier
+                ]
+                succeeded = len(matching) == 1 and (
+                    getattr(snap, f"{matching[0][0]}_status") == "fresh"
+                    and classify(matching[0][1], matching[0][0])[0] in {"active", "busy"}
+                )
+                self.health_tracker.complete_recovery_attempt(ticket, succeeded=succeeded)
         self.update_endpoint_sessions(snap)
         self.update_server_groups()
         footer_text = format_footer_status(snap, demo=bool(self.demo))

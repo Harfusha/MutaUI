@@ -14,6 +14,7 @@ from types import MappingProxyType
 from typing import Any, Literal
 from uuid import uuid4
 
+from mutaui.adapters.private_files import exclusive_private_write, profile_lock, read_private_bytes
 from mutaui.services.forward_configuration import validate_forward_proposal
 from mutaui.services.sync_configuration import validate_sync_proposal
 
@@ -194,6 +195,7 @@ class ConnectionProfileStore:
                 "Cannot change an invalid profile store: " + "; ".join(loaded.warnings)
             )
         self.profiles = list(loaded.profiles)
+        self._source_bytes = read_private_bytes(self.path)
 
     def create(
         self,
@@ -258,6 +260,14 @@ class ConnectionProfileStore:
         )
 
     def _save(self, profiles: list[ConnectionProfile]) -> None:
+        with profile_lock(self.path.parent):
+            self._save_locked(profiles)
+
+    def _save_locked(self, profiles: list[ConnectionProfile]) -> None:
+        if read_private_bytes(self.path) != self._source_bytes:
+            raise ProfileStoreError(
+                "Connection profile store changed on disk; reload before editing."
+            )
         checked = tuple(_parse_profile(_profile_json(profile)) for profile in profiles)
         payload = json.dumps(
             {
@@ -282,10 +292,9 @@ class ConnectionProfileStore:
                         f"{self.path.name}.{_timestamp().replace(':', '-')}.bak"
                     )
                 original = self.path.read_bytes()
-                with backup.open("xb") as stream:
-                    stream.write(original)
-                    stream.flush()
-                    os.fsync(stream.fileno())
+                exclusive_private_write(backup, original)
+            if read_private_bytes(self.path) != self._source_bytes:
+                raise ProfileStoreError("Local data changed during save; reload before editing.")
             os.replace(temporary, self.path)
             if os.name != "nt":
                 directory_fd = os.open(self.path.parent, os.O_RDONLY)
@@ -296,6 +305,7 @@ class ConnectionProfileStore:
         finally:
             temporary.unlink(missing_ok=True)
         self.profiles = list(checked)
+        self._source_bytes = (payload + "\n").encode("utf-8")
 
 
 def duplicate_profile(profile: ConnectionProfile, *, name: str | None = None) -> ConnectionProfile:

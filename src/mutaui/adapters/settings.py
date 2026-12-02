@@ -15,6 +15,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from mutaui.adapters.private_files import (
+    exclusive_private_write,
+    flush_directory,
+    profile_lock,
+    read_private_bytes,
+)
 from mutaui.services.forward_configuration import validate_forward_proposal
 from mutaui.services.sync_configuration import validate_sync_proposal
 from mutaui.services.sync_profiles import PROFILES
@@ -326,6 +332,8 @@ class SettingsMigrationResult:
 
 def _atomic_write_bytes(path: Path, data: bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
+    if path.is_symlink():
+        raise SettingsValidationError("Settings data cannot be a symbolic link.")
     temp_path: Path | None = None
     try:
         with tempfile.NamedTemporaryFile(
@@ -336,6 +344,7 @@ def _atomic_write_bytes(path: Path, data: bytes) -> None:
             stream.flush()
             os.fsync(stream.fileno())
         os.replace(temp_path, path)
+        flush_directory(path.parent)
     finally:
         if temp_path is not None:
             temp_path.unlink(missing_ok=True)
@@ -344,16 +353,18 @@ def _atomic_write_bytes(path: Path, data: bytes) -> None:
 def _exclusive_backup(path: Path, label: str, data: bytes) -> Path:
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
     backup = path.with_name(f"{path.name}.{label}.{stamp}.bak")
-    with backup.open("xb") as stream:
-        stream.write(data)
-        stream.flush()
-        os.fsync(stream.fileno())
+    exclusive_private_write(backup, data)
     return backup
 
 
 def migrate_settings_file(path: str | Path) -> SettingsMigrationResult:
     """Normalize a legacy supported settings file, preserving exact rollback bytes."""
     target = Path(path)
+    with profile_lock(target.parent):
+        return _migrate_settings_file_locked(target)
+
+
+def _migrate_settings_file_locked(target: Path) -> SettingsMigrationResult:
     try:
         original = target.read_bytes()
         raw = json.loads(original.decode("utf-8"))
@@ -374,14 +385,37 @@ def migrate_settings_file(path: str | Path) -> SettingsMigrationResult:
         return SettingsMigrationResult(False, None, "Settings are already current.")
     migrated_values = {key: copy.deepcopy(validated.values[key]) for key in DEFAULT_SETTINGS}
     migrated_values["schema_version"] = CURRENT_SCHEMA_VERSION
+    sidecar = target.with_name(target.name + ".last-valid.bak")
+    previous_sidecar = read_private_bytes(sidecar)
     backup = _exclusive_backup(target, "pre-migration", original)
+    if read_private_bytes(target) != original:
+        raise SettingsValidationError(
+            "Settings changed during migration preparation; original backup retained."
+        )
+    expected = json.dumps(migrated_values, indent=2, ensure_ascii=False).encode("utf-8")
     try:
         write_settings(target, migrated_values)
         checked = load_settings(target)
         if checked.warnings or checked.values != migrated_values:
             raise SettingsValidationError("Migrated settings did not pass read-back validation.")
-    except Exception:
-        _atomic_write_bytes(target, original)
+    except Exception as exc:
+        current_bytes = read_private_bytes(target)
+        current_sidecar = read_private_bytes(sidecar)
+        if current_bytes not in (original, expected) or current_sidecar not in (
+            previous_sidecar,
+            expected,
+        ):
+            raise SettingsValidationError(
+                "Settings changed during migration recovery; newer bytes and the original backup were preserved."
+            ) from exc
+        if current_bytes == expected:
+            _atomic_write_bytes(target, original)
+        if current_sidecar == expected and current_sidecar != previous_sidecar:
+            if previous_sidecar is None:
+                sidecar.unlink()
+                flush_directory(sidecar.parent)
+            else:
+                _atomic_write_bytes(sidecar, previous_sidecar)
         raise
     return SettingsMigrationResult(
         True, backup, "Legacy settings migrated; exact source backup created."
@@ -664,6 +698,11 @@ def _load_last_valid_settings(path: Path) -> tuple[bytes, SettingsLoad] | None:
 
 def write_settings(path: str | Path, data: dict[str, Any]) -> None:
     path = Path(path)
+    with profile_lock(path.parent):
+        _write_settings_locked(path, data)
+
+
+def _write_settings_locked(path: Path, data: dict[str, Any]) -> None:
     if not isinstance(data, dict):
         raise SettingsValidationError("Settings must be a JSON object.")
     if (
@@ -681,18 +720,24 @@ def write_settings(path: str | Path, data: dict[str, Any]) -> None:
         )
 
     path.parent.mkdir(parents=True, exist_ok=True)
-    previous_bytes: bytes | None = None
-    if path.exists():
+    previous_bytes = read_private_bytes(path)
+    if previous_bytes is not None:
         try:
-            previous_bytes = path.read_bytes()
-        except OSError:
-            previous_bytes = None
-        existing = load_settings(path)
-        if existing.warnings:
+            raw = json.loads(previous_bytes)
+        except (UnicodeError, ValueError, RecursionError):
+            raw = None
+        if (
+            isinstance(raw, dict)
+            and type(raw.get("schema_version")) is int
+            and raw["schema_version"] > CURRENT_SCHEMA_VERSION
+        ):
+            raise SettingsValidationError(
+                "Settings on disk were written by a newer application; refusing to overwrite them."
+            )
+        if validate_settings(raw).warnings:
             backup = path.with_name(path.name + ".invalid.bak")
-            if not backup.exists() and previous_bytes is not None:
-                with backup.open("xb") as stream:
-                    stream.write(previous_bytes)
+            if not backup.exists():
+                exclusive_private_write(backup, previous_bytes)
 
     # Write the main settings file first. Only after a successful replace,
     # update the sidecar as the newest confirmed known-good settings generation.

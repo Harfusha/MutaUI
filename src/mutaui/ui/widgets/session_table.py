@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
 )
 
 from mutaui.adapters.mutagen_client import classify, conflict_count, endpoint_text, problem_count
+from mutaui.services.server_groups import session_servers
 from mutaui.ui.preferences import active_language, theme_color, translate_text
 
 TEAL = "#61E0B9"
@@ -92,6 +93,7 @@ class SessionTableModel(QAbstractTableModel):
         self.theme = "dark"
         self._id_to_row: dict[str, int] = {}
         self._presentation_cache: list[SessionRowPresentation] = []
+        self._filter_cache: list[tuple[str, str, str, frozenset[str]]] | None = None
 
     def set_theme(self, theme: str) -> None:
         if theme == self.theme:
@@ -106,6 +108,7 @@ class SessionTableModel(QAbstractTableModel):
 
     def set_ui_language(self, language: str) -> None:
         self.ui_language = language
+        self._filter_cache = None
         if self.rowCount() and self.columnCount():
             self.dataChanged.emit(
                 self.index(0, 0),
@@ -220,6 +223,7 @@ class SessionTableModel(QAbstractTableModel):
         insertions/removals. Reorders, duplicates and large replacements
         conservatively reset the model. No native session state is modified.
         """
+        self._filter_cache = None
         incoming = list(sessions)
         previous = self._presentation_cache
         self.favorites = set(favorites)
@@ -323,6 +327,7 @@ class SessionTableModel(QAbstractTableModel):
         self.endResetModel()
 
     def _rebuild_indices_and_cache(self) -> None:
+        self._filter_cache = None
         self._id_to_row = {
             str(session.get("identifier") or ""): row for row, session in enumerate(self.sessions)
         }
@@ -331,9 +336,27 @@ class SessionTableModel(QAbstractTableModel):
     def row_for_identifier(self, identifier: Any) -> int:
         return self._id_to_row.get(str(identifier or ""), -1)
 
+    def filter_entries(self) -> list[tuple[str, str, str, frozenset[str]]]:
+        """Return cached searchable values without per-cell Qt calls per keystroke."""
+        if self._filter_cache is None:
+            self._filter_cache = [
+                (
+                    pres.identifier,
+                    " ".join(
+                        translate_text(cell, self.ui_language) if index == 1 else cell
+                        for index, cell in enumerate(pres.cells)
+                    ).casefold(),
+                    pres.status,
+                    frozenset(session_servers(session, self.kind)),
+                )
+                for session, pres in zip(self.sessions, self._presentation_cache, strict=True)
+            ]
+        return self._filter_cache
+
     def sort(self, column: int, order: Qt.SortOrder = Qt.SortOrder.AscendingOrder) -> None:
         if not 0 <= column < len(self.headers):
             return
+        self._filter_cache = None
         # Persistent QModelIndex objects exist for *any* column; UserRole
         # exposes the session identifier on column 0 only. Mapping other
         # columns by UserRole would silently invalidate their persistent index.

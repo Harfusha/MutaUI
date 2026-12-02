@@ -19,6 +19,7 @@ from typing import Any, Literal
 
 import psutil
 
+from mutaui.adapters.bounded_process import CommandOutputLimitError, run_bounded_command
 from mutaui.services.action_planner import (
     ActionPlan,
     ActionPlanner,
@@ -275,6 +276,13 @@ def validate_session_entry(item: object) -> str | None:
     identifier = item.get("identifier")
     if not isinstance(identifier, str) or not identifier.strip():
         return "missing_identifier"
+    if (
+        len(identifier) > 256
+        or identifier.startswith("-")
+        or "\x00" in identifier
+        or any(char.isspace() for char in identifier)
+    ):
+        return "invalid_identifier"
     if "name" in item and item["name"] is not None and not isinstance(item["name"], str):
         return "invalid_name"
     if "paused" in item and not isinstance(item["paused"], bool):
@@ -290,7 +298,9 @@ def validate_session_entry(item: object) -> str | None:
             and not isinstance(item[endpoint_key], dict)
         ):
             return "invalid_endpoint"
-    return None
+    from mutaui.adapters.session_validation import known_session_fields_problem
+
+    return known_session_fields_problem(item)
 
 
 def validate_session_rows(
@@ -299,8 +309,15 @@ def validate_session_rows(
     """Separate valid session mappings from malformed rows without hiding corruption."""
     valid: list[dict[str, Any]] = []
     reasons: list[str] = []
+    counts: dict[str, int] = {}
+    for item in items:
+        if isinstance(item, dict) and isinstance(item.get("identifier"), str):
+            identifier = item["identifier"]
+            counts[identifier] = counts.get(identifier, 0) + 1
     for item in items:
         reason = validate_session_entry(item)
+        if reason is None and counts[item["identifier"]] > 1:
+            reason = "duplicate_identifier"
         if reason is None and isinstance(item, dict):
             valid.append(item)
         elif reason is not None:
@@ -319,14 +336,18 @@ def validate_session_rows(
 
 def parse_sessions_checked(output: str) -> SessionListParseResult:
     """Parse and validate Mutagen Go-template JSON list output."""
+    if len(output) > 16 * 1024 * 1024:
+        raise MutagenError("Mutagen session response exceeds the 16 MiB limit.")
     try:
         payload = json.loads(output.strip())
-    except json.JSONDecodeError as exc:
+    except (ValueError, RecursionError) as exc:
         raise MutagenError(
             "Mutagen did not return valid JSON. Check the Mutagen version and --template support."
         ) from exc
     if not isinstance(payload, list):
         raise MutagenError("Unexpected data structure in Mutagen response.")
+    if len(payload) > 10000:
+        raise MutagenError("Mutagen returned more than 10000 sessions; response is incomplete.")
     return validate_session_rows(payload, allow_all_invalid_error=True)
 
 
@@ -419,7 +440,9 @@ def classify(session: dict[str, Any], kind: str) -> tuple[str, str]:
     except (ValueError, TypeError):
         status = -1
     if kind == "sync":
-        text = SYNC_STATUS.get(status, str(raw))
+        if status not in SYNC_STATUS:
+            return "error", f"Unknown status: {raw}"
+        text = SYNC_STATUS[status]
         if status in (1, 2, 3, 8):
             return "error", text
         return (
@@ -430,7 +453,9 @@ def classify(session: dict[str, Any], kind: str) -> tuple[str, str]:
             else "idle",
             text,
         )
-    text = FORWARD_STATUS.get(status, str(raw))
+    if status not in FORWARD_STATUS:
+        return "error", f"Unknown status: {raw}"
+    text = FORWARD_STATUS[status]
     return ("active" if status == 3 else "busy" if status in (1, 2) else "idle", text)
 
 
@@ -1143,18 +1168,17 @@ class MutagenClient:
         env["NO_COLOR"] = "1"
         creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         try:
-            result = subprocess.run(
+            result = run_bounded_command(
                 [self.binary, *args],
-                capture_output=True,
-                text=True,
-                errors="replace",
                 stdin=subprocess.DEVNULL,
                 env=env,
                 timeout=timeout,
                 creationflags=creationflags,
-                check=False,
                 shell=False,
             )
+        except CommandOutputLimitError as exc:
+            self._record_cli_launch()
+            raise MutagenCommandError(str(exc)) from exc
         except subprocess.TimeoutExpired as exc:
             self._record_cli_launch()
             raise MutagenCommandTimeout(

@@ -21,8 +21,11 @@ that were already created from it.
 ## External edits
 
 The project viewer watches the source and shows external changes. The project
-editor binds its preview to the loaded hash; a concurrent change causes preview
-or apply to fail without overwriting the external version. Preserve any draft
+editor binds its preview to the loaded hash; a detected concurrent change causes
+preview or apply to fail. Application writers share a lock and recheck after backup
+IO. External editors can ignore that lock; the final atomic pathname replacement
+is not an identity-conditional compare-and-swap. Stop external writers while
+applying and retain the backup until the result is checked. Preserve any draft
 you need, close the editor, reload the project, and review a fresh edit.
 
 The reload/compare/manual-merge choices in the
@@ -42,3 +45,40 @@ permissions. Inspect them before confirming an action. Project-owned sessions
 stay associated with their native project; they cannot use detached-session
 replacement. See [projects and hooks](advanced/projects-and-hooks.md),
 [action planning](action-planner.md), and [runtime testing](TESTING.md).
+
+## Approved source and native project ownership
+
+Mutating actions use a private copy of the exact reviewed YAML in the same project
+directory. Relative endpoints and the working directory of hooks therefore stay
+unchanged when an external editor changes the source after approval. The source
+file is never temporarily replaced. MutaUI holds the original native project
+lock while Mutagen reads the approved copy, then publishes the resulting native
+project identifier before releasing the lock.
+
+Verification uses `io.mutagen.project` and exact native session identifiers.
+Unrelated sessions with the same display names do not affect the result. Pause
+and resume also check the actual `paused` state. Start checks declared membership
+and endpoints; flush and reset confirm command completion and stable exact scope,
+which is not a guarantee of remote file convergence.
+
+An interrupted action preserves its approved copy and a private recovery receipt
+in the project directory. Further mutations are blocked until **Recover interrupted
+project action…** is reviewed and confirmed in the action dialog. Recovery reconciles
+native project bookkeeping without rerunning hooks or changing sessions. It
+refuses an active native process, replaced lock, changed project identity, or an
+unknown start result. Keep the receipt and inspect native sessions when recovery
+reports uncertainty. External editors do not participate in MutaUI's locks; the
+approved copy protects this action from edits to the original source, not from
+other programs deliberately modifying its private execution artifacts.
+
+### Česky: přerušená akce projektu
+
+Akce používá přesnou schválenou kopii YAML ve složce projektu. Relativní cesty i
+pracovní složka hooků zůstávají stejné. Původní zdrojový soubor se nepřepisuje a
+ověření pracuje s ID projektu a přesnými ID relací.
+
+Po přerušení zůstane uložený záznam obnovy. V dialogu akcí zvolte **Obnovit přerušenou
+akci projektu…** a potvrďte kontrolu uloženého stavu. Obnova opraví evidenci projektu,
+ale znovu nespouští hooky ani nemění relace. Pokud běží původní proces, změnilo se ID
+projektu nebo není znám výsledek vytvoření, obnova se zastaví a uchová podklady ke
+kontrole.

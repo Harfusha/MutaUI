@@ -6,6 +6,12 @@ Mutagen manages SSH transport for sync and forwarding sessions. The SSH profile 
 
 Open **Settings → Connection Profiles → Inspect SSH Profiles…** to inspect aliases from `~/.ssh/config` and bounded `Include` files. MutaUI reads those files without writing them. Select an alias and choose **Resolve with ssh -G** to display effective local options without connecting to the host. The connection test is explicit and uses batch mode with `StrictHostKeyChecking=yes`.
 
+Configuration reads accept regular files only and read at most 1 MiB per file,
+with at most 64 included files and eight nesting levels. A changing or oversized
+file is reported instead of being used as a complete profile. OpenSSH commands
+have closed standard input, a finite execution timeout, and a combined 1 MiB
+output budget; truncated output is not presented as a successful inspection.
+
 ## Host key errors
 
 An unknown host key or a key that changed is a security check, not a setup shortcut. Confirm the host fingerprint with its administrator through a trusted channel and update OpenSSH configuration only after verification. The profile manager does not add keys to `known_hosts`, rewrite SSH configuration, display private-key contents, or disable host-key checking for its connection test. Do not bypass a mismatch to make a test pass.
@@ -26,6 +32,11 @@ SSH transport synchronizačních a přesměrovacích relací spravuje Mutagen. S
 ### Kontrola existujícího profilu
 
 V **Nastavení → Profily připojení** otevřete kontrolu SSH profilů (**Inspect SSH Profiles…** v anglickém rozhraní). Zobrazí aliasy z `~/.ssh/config` a omezeně načítaných souborů `Include`, které nemění. Vyberte alias a spusťte **Resolve with ssh -G** pro zobrazení efektivních místních voleb bez připojení k hostiteli. Test spojení je výslovný a používá batch režim spolu s `StrictHostKeyChecking=yes`.
+
+Načítají se pouze běžné soubory, nejvýše 1 MiB z každého, s limitem 64 souborů
+a osmi úrovní zanoření. Změněný nebo příliš velký soubor se ohlásí místo použití
+jako úplný profil. Příkazy OpenSSH mají uzavřený standardní vstup, časový limit
+a společný limit výstupu 1 MiB; neúplný výstup se nezobrazí jako úspěšná kontrola.
 
 ### Chyba host klíče
 

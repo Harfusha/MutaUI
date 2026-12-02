@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pytest
 
+from mutaui.adapters.bounded_process import CommandOutputLimitError
 from mutaui.services.ssh_profiles import (
     parse_ssh_config,
     parse_ssh_options,
@@ -53,6 +54,46 @@ def test_config_reader_rejects_invalid_utf8_and_never_rewrites_it(tmp_path):
 
     assert not result.valid
     assert config.read_bytes() == b"Host devbox\nUser \xff"
+
+
+def test_config_reader_bounds_memory_before_rejecting_a_large_file(tmp_path):
+    import tracemalloc
+
+    config = tmp_path / "large-config"
+    with config.open("wb") as stream:
+        stream.truncate(8 * 1024 * 1024)
+    tracemalloc.start()
+    try:
+        result = parse_ssh_config(config, max_bytes=1024)
+        _current, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert not result.valid
+    assert any("exceeds" in warning for warning in result.warnings)
+    assert peak < 1024 * 1024
+    assert config.stat().st_size == 8 * 1024 * 1024
+
+
+def test_config_reader_rejects_non_regular_config(tmp_path):
+    result = parse_ssh_config(tmp_path)
+    assert not result.valid
+    assert not result.profiles
+
+
+def test_config_reader_bounds_include_enumeration(tmp_path, monkeypatch):
+    config = tmp_path / "config"
+    config.write_text("Include many/*\n", encoding="utf-8")
+    yielded = []
+
+    def huge_glob(_pattern):
+        for index in range(100000):
+            yielded.append(index)
+            yield str(tmp_path / "many" / f"{index}.conf")
+
+    monkeypatch.setattr("mutaui.services.ssh_profiles.glob.iglob", huge_glob)
+    result = parse_ssh_config(config)
+    assert len(yielded) <= 64
+    assert result.warnings
 
 
 def test_config_reader_stops_processing_includes_at_file_limit(tmp_path, monkeypatch):
@@ -146,6 +187,7 @@ def test_ssh_option_resolution_rejects_invalid_alias_and_missing_binary(monkeypa
     [
         (subprocess.TimeoutExpired("ssh", 1), "timed out"),
         (OSError("denied"), "Could not run"),
+        (CommandOutputLimitError("too large"), "output exceeded"),
     ],
 )
 def test_ssh_option_resolution_reports_execution_failures(monkeypatch, failure, expected):
@@ -206,6 +248,7 @@ def test_ssh_connection_reports_success_and_host_key_failures(
     [
         (subprocess.TimeoutExpired("ssh", 1), "timed out"),
         (OSError("denied"), "Could not run"),
+        (CommandOutputLimitError("too large"), "output exceeded"),
     ],
 )
 def test_ssh_connection_reports_execution_failures(monkeypatch, failure, expected):
@@ -243,7 +286,7 @@ def test_ssh_g_uses_shell_false_and_rejects_option_injection(monkeypatch):
         "mutaui.services.ssh_profiles.shutil.which", lambda _name: "C:/OpenSSH/ssh.exe"
     )
     monkeypatch.setattr(
-        "mutaui.services.ssh_profiles.subprocess.run",
+        "mutaui.services.ssh_profiles.run_bounded_command",
         lambda argv, **kwargs: calls.append((argv, kwargs)) or Completed(),
     )
 
@@ -252,6 +295,8 @@ def test_ssh_g_uses_shell_false_and_rejects_option_injection(monkeypatch):
     assert result.success
     assert result.options["hostname"] == ("host.example",)
     assert calls[0][0] == ["C:/OpenSSH/ssh.exe", "-G", "devbox"]
+    assert calls[0][1]["stdin"] == subprocess.DEVNULL
+    assert calls[0][1]["max_output_bytes"] == 1024 * 1024
     assert calls[0][1]["shell"] is False
     assert calls[0][1]["timeout"] <= 10
     assert not resolve_ssh_options("--config=evil").success
@@ -267,7 +312,7 @@ def test_connection_test_keeps_strict_host_key_and_batch_mode(monkeypatch):
 
     monkeypatch.setattr("mutaui.services.ssh_profiles.shutil.which", lambda _name: "ssh")
     monkeypatch.setattr(
-        "mutaui.services.ssh_profiles.subprocess.run",
+        "mutaui.services.ssh_profiles.run_bounded_command",
         lambda argv, **kwargs: calls.append((argv, kwargs)) or Completed(),
     )
 
@@ -278,6 +323,8 @@ def test_connection_test_keeps_strict_host_key_and_batch_mode(monkeypatch):
     assert "StrictHostKeyChecking=yes" in calls[0][0]
     assert "BatchMode=yes" in calls[0][0]
     assert not any("StrictHostKeyChecking=no" in arg for arg in calls[0][0])
+    assert calls[0][1]["stdin"] == subprocess.DEVNULL
+    assert calls[0][1]["max_output_bytes"] == 1024 * 1024
     assert calls[0][1]["shell"] is False
 
 
@@ -296,7 +343,7 @@ def test_connection_test_identifies_unknown_and_changed_host_keys(monkeypatch, s
     Completed.stderr = stderr
     monkeypatch.setattr("mutaui.services.ssh_profiles.shutil.which", lambda _name: "ssh")
     monkeypatch.setattr(
-        "mutaui.services.ssh_profiles.subprocess.run", lambda *_args, **_kwargs: Completed()
+        "mutaui.services.ssh_profiles.run_bounded_command", lambda *_args, **_kwargs: Completed()
     )
 
     result = test_ssh_connection("devbox")
@@ -315,7 +362,7 @@ def test_connection_test_accepts_only_successful_strict_host_key_check(monkeypat
 
     monkeypatch.setattr("mutaui.services.ssh_profiles.shutil.which", lambda _name: "ssh")
     monkeypatch.setattr(
-        "mutaui.services.ssh_profiles.subprocess.run",
+        "mutaui.services.ssh_profiles.run_bounded_command",
         lambda argv, **kwargs: calls.append((argv, kwargs)) or Completed(),
     )
 
