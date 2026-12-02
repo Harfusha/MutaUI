@@ -488,7 +488,7 @@ def test_rehashed_derived_config_cannot_weaken_thresholds(coverage_project, tmp_
 
 def test_real_manifest_is_explicit_and_canonical_configuration_has_no_native_exclusions():
     policy = Policy.load(Path(__file__).resolve().parents[1])
-    assert len(policy.bodies) == 25
+    assert len(policy.bodies) == 26
     windows = {body["id"] for body in policy.bodies if body["platforms"] == ["win32"]}
     linux = {
         "linux.conflict_recovery_journal.journal_directory",
@@ -499,8 +499,9 @@ def test_real_manifest_is_explicit_and_canonical_configuration_has_no_native_exc
         "posix.conflict_resolver.open_posix_directory_chain",
         "posix.conflict_resolver.posix_rename_no_replace",
     }
-    assert len(windows) == 20
+    assert len(windows) == 21
     assert "win32.conflict_resolver.windows_set_security_descriptor" in windows
+    assert "win32.win32_stdio.write_standard_handle" in windows
     assert set(policy.excluded_ids("windows-x64")) == linux | posix
     assert windows.isdisjoint(policy.excluded_ids("windows-x64"))
     assert set(policy.excluded_ids("linux-x64")) == windows
@@ -509,6 +510,9 @@ def test_real_manifest_is_explicit_and_canonical_configuration_has_no_native_exc
         assert set(policy.excluded_ids(target)) == windows | linux
         assert posix.isdisjoint(policy.excluded_ids(target))
     measured_common = {
+        "write_launch_output",
+        "_LaunchArgumentParser.print_help",
+        "_LaunchArgumentParser.error",
         "_read_windows_record_content",
         "_inspect_windows_records",
         "install_paused_windows_plan",

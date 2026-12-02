@@ -253,6 +253,9 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
+          $version = $env:VERSION.TrimStart('v')
+          ./scripts/ci/verify-windows-version.ps1 -Executable "./dist-fast/MutagenControl/MutagenControl.exe" -ExpectedVersion $version -RequireCli
+          ./scripts/ci/verify-windows-version.ps1 -Executable "./dist/MutagenControl.exe" -ExpectedVersion $version -RequireCli
           ./scripts/run-self-test.ps1 -Executable "./dist-fast/MutagenControl/MutagenControl.exe" -Label "Fast" -RequireProjectHooks
           ./scripts/run-self-test.ps1 -Executable "./dist/MutagenControl.exe" -Label "Single" -RequireProjectHooks
       - name: Select and authenticate genuine previous Windows installer
@@ -290,6 +293,7 @@ jobs:
           $version = $env:VERSION.TrimStart('v')
           $setup = "dist/MutagenControl-$version-windows-x64-setup.exe"
           $installDir = Join-Path $env:LOCALAPPDATA 'Programs\Mutagen Control'
+          $installedExe = Join-Path $installDir 'MutagenControl.exe'
           $profileDir = Join-Path $env:APPDATA 'MutagenControl'
           $marker = Join-Path $profileDir 'upgrade-preservation-smoke.marker'
           New-Item -ItemType Directory -Force -Path $profileDir | Out-Null
@@ -299,10 +303,12 @@ jobs:
             Write-Host "Running genuine previous-release upgrade test..."
             $proc = Start-Process -FilePath $env:BASELINE_SETUP_PATH -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Wait -PassThru
             if ($proc.ExitCode -ne 0) { throw "Baseline installer run failed: $($proc.ExitCode)" }
+            ./scripts/ci/verify-windows-version.ps1 -Executable $installedExe -ExpectedVersion ($env:BASELINE_RELEASE_TAG.TrimStart('v'))
             ./scripts/run-self-test.ps1 -Executable (Join-Path $installDir 'MutagenControl.exe') -Label "Installed-Baseline"
             $proc = Start-Process -FilePath (Convert-Path $setup) -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Wait -PassThru
             if ($proc.ExitCode -ne 0) { throw "Version upgrade run failed: $($proc.ExitCode)" }
             if (-not (Test-Path -LiteralPath $marker)) { throw 'In-place upgrade removed user data.' }
+            ./scripts/ci/verify-windows-version.ps1 -Executable $installedExe -ExpectedVersion $version -RequireCli
             ./scripts/run-self-test.ps1 -Executable (Join-Path $installDir 'MutagenControl.exe') -Label "Upgraded" -RequireProjectHooks
           } else {
             Write-Host "No genuine previous release found; executing initial clean install preservation smoke..."
@@ -310,6 +316,7 @@ jobs:
             $proc = Start-Process -FilePath (Convert-Path $setup) -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Wait -PassThru
             if ($proc.ExitCode -ne 0) { throw "Clean installer run failed: $($proc.ExitCode)" }
             if (-not (Test-Path -LiteralPath $marker)) { throw 'Install removed pre-existing user data.' }
+            ./scripts/ci/verify-windows-version.ps1 -Executable $installedExe -ExpectedVersion $version -RequireCli
             ./scripts/run-self-test.ps1 -Executable (Join-Path $installDir 'MutagenControl.exe') -Label "Installed" -RequireProjectHooks
           }
 

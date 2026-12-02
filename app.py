@@ -81,12 +81,11 @@ __all__ = [
 
 
 def main() -> int:
-    from mutaui.services.command_line import parse_launch_command
+    from mutaui.services.command_line import parse_launch_command, write_launch_output
 
     launch = parse_launch_command(_sys.argv[1:])
     if launch.version:
-        print(_APP_VERSION)
-        return 0
+        return 0 if write_launch_output(f"{_APP_VERSION}\n") else 1
     if launch.linux_file_manager_action:
         from mutaui.services.linux_file_manager_integration import (
             IntegrationError,

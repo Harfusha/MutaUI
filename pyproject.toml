@@ -115,6 +115,7 @@ files = [
     "scripts/gui_capture.py",
     "src/mutaui",
     "scripts/ci/verify_source.py",
+    "scripts/ci/verify_windows_version.py",
     "scripts/ci/coverage_policy.py",
     "scripts/ci/evidence_manifest.py",
     "scripts/ci/aggregate_coverage.py",

@@ -252,6 +252,16 @@
       ],
       "ast_sha256": "c1f6aa37bbfd4bd3db63b4eb31f114e0a600559fedd29af43459aadb78ef2edf",
       "reason": "Linux descriptor-bound restore backend: rechecks pinned file/quarantine inode identity, links the inspected FD to a vacant name and verifies the resulting inode. Callers retain separately measured recovery-authority and consent checks."
+    },
+    {
+      "id": "win32.win32_stdio.write_standard_handle",
+      "path": "src/mutaui/adapters/_win32_stdio.py",
+      "qualname": "write_standard_handle",
+      "platforms": [
+        "win32"
+      ],
+      "ast_sha256": "a249f78b1cd9e4546b1773efe67c58ab3cc3ee3ba96a3ef9f6898a58b800b5f0",
+      "reason": "Writes through a borrowed native standard HANDLE using GetStdHandle and WriteFile with pinned ctypes signatures and complete-write checks. Stream selection, UTF-8 encoding, argument help/errors and launch result handling remain separately measured common code."
     }
   ]
 }

@@ -18,14 +18,34 @@ def test_pull_request_workflow_does_not_request_release_secrets() -> None:
 
 
 def test_pull_request_ci_exercises_windows_installer_rollback() -> None:
+    import yaml
+
     workflow = Path(".github/workflows/ci.yml").read_text(encoding="utf-8")
     assert "Build Windows installer acceptance candidate" in workflow
     assert "Select genuine previous Windows installer" in workflow
     assert "Verify Windows install, upgrade, rollback and uninstall" in workflow
     assert "Rollback installer run failed" in workflow
     assert "Get-FileHash -Algorithm SHA256" in workflow
-    assert "Installed candidate version mismatch" in workflow
-    assert "Rollback version mismatch" in workflow
+    steps = yaml.safe_load(workflow)["jobs"]["checks"]["steps"]
+    installer = next(
+        step
+        for step in steps
+        if step.get("name") == "Verify Windows install, upgrade, rollback and uninstall"
+    )
+    assert installer["if"] == "runner.os == 'Windows'"
+    commands = installer["run"]
+    verifier = "./scripts/ci/verify-windows-version.ps1 -Executable $installedExe -ExpectedVersion "
+    candidate = verifier + "$env:MUTAUI_VERSION -RequireCli"
+    baseline = verifier + "($env:BASELINE_RELEASE_TAG.TrimStart('v'))"
+    assert commands.count(baseline) == 2
+    uninstall = commands.index("$uninstaller =")
+    assert commands.index(candidate) < commands.index("-Label 'Installed-Candidate'") < uninstall
+    rollback = commands.rindex(baseline)
+    assert uninstall < rollback < commands.index("-Label 'Rolled-Back-Baseline'")
+    for section in (commands[commands.index(candidate) : uninstall], commands[rollback:]):
+        assert "./scripts/run-self-test.ps1" in section
+        assert "Confirm-InstallerProfile" in section
+    assert "Rollback removed user data." in commands[uninstall:rollback]
 
 
 def test_pull_requests_and_releases_validate_every_supported_platform() -> None:

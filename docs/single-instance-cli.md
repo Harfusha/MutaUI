@@ -12,9 +12,29 @@ MutaUI has a small launch CLI implemented in `src/mutaui/services/command_line.p
 | `--demo` | Start with synthetic data and session operations disabled |
 | `--self-test` | Run the isolated packaged/demo smoke check and exit |
 | `--version` | Print the application version and exit |
+| `--help` | Print launch-command help and exit |
 | `--install-linux-file-manager-integration` | Install per-user folder actions for a packaged Linux app |
 | `--remove-linux-file-manager-integration` | Remove unchanged folder actions recorded in the ownership manifest |
 | `--migrate-linux-file-manager-integration` | Explicitly migrate a supported older ownership manifest |
+
+`--version` and `--help` write to standard output before starting the GUI. On
+Windows, the graphical package also supports redirected output through an
+inherited pipe or file handle when Python's usual output stream is unavailable.
+These commands do not create a console window. Use a shell pipeline or process
+capture when querying the Windows package; the application does not attach to
+the parent console. A failed or unavailable output destination returns a nonzero
+exit status. Invalid arguments go to standard error and return status 2 when the
+diagnostic is written successfully.
+
+## Výstup příkazů
+
+Volby `--version` a `--help` vypíšou verzi nebo nápovědu před spuštěním GUI.
+Grafický balíček pro Windows podporuje také přesměrování do roury nebo souboru,
+i když Python nemá běžný výstupní proud. Příkazy nevytvářejí konzolové okno
+a nepřipojují se ke konzoli rodičovského procesu; použijte rouru shellu nebo
+zachycení výstupu spuštěného procesu. Nedostupný výstup nebo chyba zápisu vrátí
+nenulový návratový kód. Neplatné argumenty se vypisují na standardní chybový
+výstup a při úspěšném zápisu diagnostiky vracejí kód 2.
 
 ## Instance routing
 

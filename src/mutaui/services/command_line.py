@@ -3,9 +3,45 @@
 from __future__ import annotations
 
 import argparse
+import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING, NoReturn, TextIO
+
+from mutaui.adapters._win32_stdio import write_standard_handle
+
+if TYPE_CHECKING:
+    from _typeshed import SupportsWrite
+
+
+def write_launch_output(message: str, *, error: bool = False, file: TextIO | None = None) -> bool:
+    """Write command output without replacing, closing, or allocating standard streams."""
+    stream = file if file is not None else (sys.stderr if error else sys.stdout)
+    try:
+        if stream is not None:
+            if stream.write(message) != len(message):
+                return False
+            stream.flush()
+        elif sys.platform == "win32":
+            write_standard_handle(message.encode("utf-8"), error=error)
+        else:
+            return False
+    except (OSError, ValueError):
+        return False
+    return True
+
+
+class _LaunchArgumentParser(argparse.ArgumentParser):
+    def print_help(self, file: SupportsWrite[str] | None = None) -> None:
+        if file is not None:
+            super().print_help(file)
+        elif not write_launch_output(self.format_help()):
+            raise SystemExit(1)
+
+    def error(self, message: str) -> NoReturn:
+        output = f"{self.format_usage()}{self.prog}: error: {message}\n"
+        raise SystemExit(2 if write_launch_output(output, error=True) else 1)
 
 
 @dataclass(frozen=True, slots=True)
@@ -32,7 +68,7 @@ class LaunchCommand:
 
 
 def parse_launch_command(arguments: Sequence[str]) -> LaunchCommand:
-    parser = argparse.ArgumentParser(prog="mutagen-control")
+    parser = _LaunchArgumentParser(prog="mutagen-control")
     routes = parser.add_mutually_exclusive_group()
     routes.add_argument("--open-session", metavar="EXACT_ID")
     routes.add_argument("--open-folder", metavar="LOCAL_PATH")
