@@ -16,6 +16,7 @@ from mutaui.services.reconfiguration import build_reconfiguration_preview
 from mutaui.services.replacement import (
     MutagenReplacementBackend,
     ReplacementCreateError,
+    ReplacementReceipt,
     ReplacementRequest,
     replace_non_project_mutagen_session,
     replace_non_project_session,
@@ -85,7 +86,7 @@ class FakeBackend:
         return session_identifier in self.sessions and bool(expected_configuration)
 
 
-def _case():
+def _case(planner=None):
     snapshot = SessionSnapshot(
         identity=SessionIdentity("sync", "sync-exact-123", "source name"),
         native_config={"configuration": {"mode": "two-way-safe"}},
@@ -104,7 +105,7 @@ def _case():
         command_arguments=old_argv,
         command_target_identifier="sync-exact-123",
     )
-    planner = ActionPlanner(now=lambda: 1.0)
+    planner = planner or ActionPlanner(now=lambda: 1.0)
     plan = planner.prepare(
         ActionRequest(
             action="sync_reconfigure",
@@ -520,8 +521,11 @@ def test_replacement_skips_cleanup_when_unverified_id_is_already_absent():
 def test_mutagen_session_wrapper_forwards_to_reviewed_coordinator(monkeypatch, tmp_path):
     import mutaui.services.replacement as replacement_module
 
-    request, _backend = _case()
-    sentinel = object()
+    planner = ActionPlanner(now=lambda: 1.0)
+    request, _backend = _case(planner)
+    sentinel = ReplacementReceipt(
+        request.previous_session_identifier, "sync-created", True, False, None, "", False
+    )
     captured = {}
 
     def fake_coordinator(given_request, backend, *, consent, audit, journal):
@@ -535,7 +539,7 @@ def test_mutagen_session_wrapper_forwards_to_reviewed_coordinator(monkeypatch, t
         return sentinel
 
     monkeypatch.setattr(replacement_module, "replace_non_project_session", fake_coordinator)
-    client = object()
+    client = SimpleNamespace(action_planner=planner)
     audit = lambda _event: None
     result = replace_non_project_mutagen_session(
         request, client, consent=True, audit=audit, journal_root=tmp_path / "journal"
@@ -547,6 +551,12 @@ def test_mutagen_session_wrapper_forwards_to_reviewed_coordinator(monkeypatch, t
     assert captured["backend"]._client is client
     assert captured["consent"] is True
     assert captured["audit"] is audit
+    assert [event.decision for event in planner.audit] == [
+        "planned",
+        "consented",
+        "executing",
+        "finished",
+    ]
 
 
 @pytest.mark.parametrize(

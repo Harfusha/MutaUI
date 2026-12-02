@@ -401,6 +401,7 @@ def test_closed_project_dialog_discards_late_ui_without_cancelling_approved_work
         assert [event.decision for event in planner.audit] == [
             "planned",
             "consented",
+            "executing",
             "stale" if fail_after_effect else "finished",
         ]
         assert (

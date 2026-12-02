@@ -115,6 +115,11 @@ files = [
     "scripts/gui_capture.py",
     "src/mutaui",
     "scripts/ci/verify_source.py",
+    "scripts/ci/coverage_policy.py",
+    "scripts/ci/evidence_manifest.py",
+    "scripts/ci/aggregate_coverage.py",
+    "scripts/ci/run_tests.py",
+    "scripts/ci/generate_acceptance_report.py",
 ]
 follow_imports = "skip"
 mypy_path = "src"

@@ -152,6 +152,7 @@ def test_forward_replacement_checks_expanded_socket_values_on_apply_and_restore(
         return f"Created session {identifier}"
 
     client = SimpleNamespace(
+        action_planner=planner,
         list_sessions=lambda _kind: list(rows.values()),
         command=command,
         execute_many=lambda _kind, _action, identifiers, **_kwargs: resumed.extend(identifiers),

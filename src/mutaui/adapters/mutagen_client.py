@@ -660,6 +660,10 @@ def create_plan_fingerprint(arguments: Sequence[str]) -> str:
     from mutaui.services.sync_configuration import compute_global_config_fingerprint
 
     cfg_hash, cfg_exists = compute_global_config_fingerprint()
+    if cfg_hash == "unreadable":
+        raise MutagenError(
+            "Global Mutagen configuration is unreadable or unsafe; creation is blocked."
+        )
     data = {
         "arguments": list(arguments),
         "global_config": cfg_hash,
@@ -751,6 +755,10 @@ class MutagenClient:
         ).hexdigest()
 
     def prepare_daemon_plan(self, action: str) -> ActionPlan:
+        return self.action_planner.prepare(self.preflight_daemon_request(action))
+
+    def preflight_daemon_request(self, action: str) -> ActionRequest:
+        """Observe daemon preconditions without acquiring a consent-plan lease."""
         allowed = {"start", "stop", "register", "unregister"}
         if action not in allowed:
             raise MutagenError("Invalid daemon command.")
@@ -761,14 +769,12 @@ class MutagenClient:
             raise MutagenError("Mutagen daemon registration is unsupported on this platform.")
         action_key = f"daemon_{action}"
         fingerprint = self._daemon_fingerprint(action)
-        return self.action_planner.prepare(
-            ActionRequest(
-                action=action_key,
-                target_ids=(self._daemon_target_id(),),
-                argv=("daemon", action),
-                preflight_fingerprint=fingerprint,
-                capabilities=(action_key,),
-            )
+        return ActionRequest(
+            action=action_key,
+            target_ids=(self._daemon_target_id(),),
+            argv=("daemon", action),
+            preflight_fingerprint=fingerprint,
+            capabilities=(action_key,),
         )
 
     def _execute_planned_daemon(
@@ -779,6 +785,7 @@ class MutagenClient:
         operator_consent: bool,
         timeout: int,
     ) -> str:
+        planner = self.action_planner
         action_key = f"daemon_{action}"
         target_ids = (self._daemon_target_id(),)
         if (
@@ -790,9 +797,19 @@ class MutagenClient:
             or plan.argv != ("daemon", action)
         ):
             raise MutagenError("A consented exact daemon ActionPlan is required.")
-        if self._daemon_fingerprint(action) != plan.preflight_fingerprint:
-            self.action_planner.finish(
-                plan.plan_id,
+        try:
+            execution = planner.claim_execution(plan)
+        except ActionPlanningError as exc:
+            raise MutagenError(str(exc)) from exc
+        plan = execution.plan
+        try:
+            fingerprint = self._daemon_fingerprint(action)
+        except Exception:
+            planner.cancel_execution(execution)
+            raise
+        if fingerprint != plan.preflight_fingerprint:
+            planner.finish_execution(
+                execution,
                 verified_target_ids=(),
                 outcome="daemon state changed after preview; refresh before retrying",
             )
@@ -808,14 +825,14 @@ class MutagenClient:
             if action == "unregister" and read_registration(self.binary)[0] != "unregistered":
                 raise MutagenError("Native post-check could not verify registration removal.")
         except Exception:
-            self.action_planner.finish(
-                plan.plan_id,
+            planner.finish_execution(
+                execution,
                 verified_target_ids=(),
                 outcome="daemon result or native post-check is uncertain; refresh before retrying",
             )
             raise
-        self.action_planner.finish(
-            plan.plan_id,
+        planner.finish_execution(
+            execution,
             verified_target_ids=target_ids,
             outcome=f"native daemon {action} post-check passed",
         )
@@ -832,6 +849,7 @@ class MutagenClient:
         operator_consent: bool,
         timeout: int,
     ) -> str:
+        planner = self.action_planner
         if not operator_consent:
             raise MutagenError("An explicit operator confirmation is required for this action.")
         current = self.list_sessions(area)
@@ -845,7 +863,7 @@ class MutagenClient:
             )
         action_key = f"{area}_{action}"
         current_fingerprint = self.session_preflight_fingerprint(selected)
-        plan = self.action_planner.prepare(
+        plan = planner.prepare(
             ActionRequest(
                 action=action_key,
                 target_ids=tuple(target_ids),
@@ -854,7 +872,7 @@ class MutagenClient:
                 capabilities=(action_key,),
             )
         )
-        consented = self.action_planner.consent(
+        consented = planner.consent(
             plan.plan_id,
             consent=True,
             current_preflight_fingerprint=current_fingerprint,
@@ -863,6 +881,7 @@ class MutagenClient:
             raise MutagenError(
                 "The selected session changed after its action preview; no command ran."
             )
+        execution = planner.claim_execution(consented)
         try:
             output = self.command(arguments, timeout=timeout)
             after = self.list_sessions(area)
@@ -907,8 +926,8 @@ class MutagenClient:
             elif any(target not in after_ids for target in target_ids):
                 raise MutagenError("Native post-check could not find every selected session.")
         except Exception:
-            self.action_planner.finish(
-                plan.plan_id,
+            planner.finish_execution(
+                execution,
                 verified_target_ids=(),
                 outcome="native result or post-check is uncertain; refresh before retrying",
             )
@@ -921,8 +940,8 @@ class MutagenClient:
             outcome = "native reset command executed; session state present"
         else:
             outcome = f"native exact-ID {action} post-check passed"
-        self.action_planner.finish(
-            plan.plan_id,
+        planner.finish_execution(
+            execution,
             verified_target_ids=target_ids,
             outcome=outcome,
         )
@@ -935,6 +954,23 @@ class MutagenClient:
         *,
         backup_choice: str | None = None,
     ) -> ActionPlan:
+        return self.action_planner.prepare(
+            self.preflight_create_request(area, options, backup_choice=backup_choice)
+        )
+
+    def preflight_create_request(
+        self,
+        area: str,
+        options: list[str],
+        *,
+        backup_choice: str | None = None,
+    ) -> ActionRequest:
+        """Check native creation capabilities without reserving a planner target.
+
+        GUI callers run this potentially blocking phase in a worker, then
+        recheck its exact command/configuration before preparing a consent plan.
+        Abandoned preflight results therefore never leave a target locked.
+        """
         if area not in {"sync", "forward"} or len(options) < 2:
             raise MutagenError("A supported create action needs two exact endpoints.")
         arguments = [area, "create", *options]
@@ -951,17 +987,15 @@ class MutagenClient:
         action_key = _create_action_key(area, options)
         digest = create_plan_fingerprint(arguments)
         target = f"create:{digest}"
-        return self.action_planner.prepare(
-            ActionRequest(
-                action=action_key,
-                target_ids=(target,),
-                argv=tuple(arguments),
-                preflight_fingerprint=digest,
-                capabilities=(action_key, "forward_create")
-                if action_key == "forward_socket_overwrite"
-                else (action_key,),
-                backup_choice=backup_choice,
-            )
+        return ActionRequest(
+            action=action_key,
+            target_ids=(target,),
+            argv=tuple(arguments),
+            preflight_fingerprint=digest,
+            capabilities=(action_key, "forward_create")
+            if action_key == "forward_socket_overwrite"
+            else (action_key,),
+            backup_choice=backup_choice,
         )
 
     def _verify_forward_socket_options(self, options: list[str]) -> None:
@@ -1020,37 +1054,41 @@ class MutagenClient:
         operator_consent: bool,
         timeout: int,
     ) -> str:
-        self.last_created_session = None
+        planner = self.action_planner
         if not operator_consent or plan is None or plan.state != "consented":
             raise MutagenError("A consented create ActionPlan is required.")
-        # Recompute the deterministic plan identity without creating a second lock.
-        digest = create_plan_fingerprint(arguments)
-        action_key = _create_action_key(arguments[0], arguments[2:])
-        if (
-            plan.action != action_key
-            or plan.argv != tuple(arguments)
-            or plan.preflight_fingerprint != digest
-            or plan.target_ids != (f"create:{digest}",)
-        ):
-            if plan.argv == tuple(arguments) and plan.action == action_key:
-                self.action_planner.cancel(plan.plan_id)
-                raise MutagenError(
-                    "Global Mutagen configuration was modified after preflight plan was created; execution aborted."
-                )
-            self.action_planner.cancel(plan.plan_id)
-            raise MutagenError("Create arguments do not match the consented ActionPlan.")
         try:
+            execution = planner.claim_execution(plan)
+        except ActionPlanningError as exc:
+            raise MutagenError(str(exc)) from exc
+        plan = execution.plan
+        self.last_created_session = None
+        # Recompute the deterministic plan identity without creating a second lock.
+        try:
+            digest = create_plan_fingerprint(arguments)
+            action_key = _create_action_key(arguments[0], arguments[2:])
+            if (
+                plan.action != action_key
+                or plan.argv != tuple(arguments)
+                or plan.preflight_fingerprint != digest
+                or plan.target_ids != (f"create:{digest}",)
+            ):
+                if plan.argv == tuple(arguments) and plan.action == action_key:
+                    raise MutagenError(
+                        "Global Mutagen configuration was modified after preflight plan was created; execution aborted."
+                    )
+                raise MutagenError("Create arguments do not match the consented ActionPlan.")
             before = self.list_sessions(arguments[0])
+            before_ids = {str(item.get("identifier") or "") for item in before}
         except Exception:
-            self.action_planner.cancel(plan.plan_id)
+            planner.cancel_execution(execution)
             raise
-        before_ids = {str(item.get("identifier") or "") for item in before}
         try:
             output = self.command(arguments, timeout=timeout)
             after = self.list_sessions(arguments[0])
         except Exception:
-            self.action_planner.finish(
-                plan.plan_id,
+            planner.finish_execution(
+                execution,
                 verified_target_ids=(),
                 outcome="create outcome unknown; refresh native sessions before retrying",
             )
@@ -1077,8 +1115,8 @@ class MutagenClient:
                 item for item in after if str(item.get("identifier") or "") == cli_returned_id
             ]
             if not matching_after or cli_returned_id in before_ids:
-                self.action_planner.finish(
-                    plan.plan_id,
+                planner.finish_execution(
+                    execution,
                     verified_target_ids=(),
                     outcome="created session ID returned by CLI not found in fresh native session list",
                 )
@@ -1089,8 +1127,8 @@ class MutagenClient:
             if created and not any(
                 str(c.get("identifier") or "") == cli_returned_id for c in created
             ):
-                self.action_planner.finish(
-                    plan.plan_id,
+                planner.finish_execution(
+                    execution,
                     verified_target_ids=(),
                     outcome="created session ID returned by CLI does not match observed session",
                 )
@@ -1103,8 +1141,8 @@ class MutagenClient:
                 or not isinstance(created[0].get("identifier"), str)
                 or not created[0].get("identifier")
             ):
-                self.action_planner.finish(
-                    plan.plan_id,
+                planner.finish_execution(
+                    execution,
                     verified_target_ids=(),
                     outcome="could not identify exactly one created session by native ID",
                 )
@@ -1121,16 +1159,16 @@ class MutagenClient:
         ) or (
             req_ep2 and ep2_actual is not None and not _endpoint_matches(ep2_actual, req_ep2, kind)
         ):
-            self.action_planner.finish(
-                plan.plan_id,
+            planner.finish_execution(
+                execution,
                 verified_target_ids=(),
                 outcome="created session endpoints do not match requested arguments",
             )
             raise MutagenError("Created session endpoints do not match the requested targets.")
 
         created_identifier = str(created_item["identifier"])
-        self.action_planner.finish(
-            plan.plan_id,
+        planner.finish_execution(
+            execution,
             verified_target_ids=plan.target_ids,
             outcome=f"native post-check identified new session {created_identifier}",
         )

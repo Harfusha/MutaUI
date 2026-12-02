@@ -84,7 +84,12 @@ def _native_lock(path: Path) -> Iterator[int]:
             raise ProjectExecutionError("Native project lock cannot be a symbolic link.")
         descriptor = os.open(path, os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
         metadata = os.fstat(descriptor)
-        if not stat.S_ISREG(metadata.st_mode) or metadata.st_nlink != 1:
+        if (
+            not stat.S_ISREG(metadata.st_mode)
+            or metadata.st_nlink != 1
+            or getattr(metadata, "st_file_attributes", 0)
+            & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
+        ):
             raise ProjectExecutionError("Native project lock must be a regular, unlinked file.")
         if sys.platform == "win32":
             import msvcrt
@@ -128,14 +133,18 @@ def pending_project_executions(path: Path) -> tuple[Path, ...]:
             continue
         try:
             value = json.loads(raw)
-            if not isinstance(value, dict) or value.get("schema_version") != 1:
+            if (
+                not isinstance(value, dict)
+                or type(value.get("schema_version")) is not int
+                or value["schema_version"] != 1
+            ):
                 raise ValueError("Invalid receipt schema")
             source = value.get("source_path")
             if not isinstance(source, str):
                 raise ValueError("Missing source path")
             if source == str(path.absolute()):
                 receipts.append(candidate)
-        except (ValueError, TypeError, UnicodeError) as exc:
+        except (ValueError, TypeError, UnicodeError, RecursionError) as exc:
             raise ProjectExecutionError(
                 "Interrupted project receipt is invalid; preserve it for review."
             ) from exc

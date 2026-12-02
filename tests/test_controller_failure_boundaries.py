@@ -1,0 +1,670 @@
+"""Controller regressions for rejected plans, stale delivery, and failed local I/O."""
+
+import copy
+import json
+import sys
+import threading
+from types import SimpleNamespace
+
+import pytest
+from PySide6.QtCore import QCoreApplication, QEvent, QThreadPool, QTimer
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import (
+    QDialog,
+    QDialogButtonBox,
+    QFileDialog,
+    QInputDialog,
+    QLineEdit,
+    QMessageBox,
+    QPushButton,
+    QTableWidget,
+)
+from shiboken6 import isValid
+
+import mutaui.adapters.mutagen_client as client_module
+import mutaui.services.sync_configuration as sync_configuration_module
+import mutaui.ui.controllers.command_controller as command_module
+import mutaui.ui.controllers.onboarding_controller as onboarding_module
+import mutaui.ui.controllers.session_actions_controller as session_module
+from mutaui.adapters.mutagen_client import MutagenClient, MutagenError
+from mutaui.services.action_planner import ActionPlanner
+from mutaui.services.sync_configuration import SYNC_CONFIG_FIELDS
+from mutaui.ui.onboarding import CLIDiscovery
+from tests import test_mainwindow_flows as window_fixtures
+
+qapp = window_fixtures.qapp
+window = window_fixtures.window
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        "registration_unavailable",
+        "registration_declined",
+        "registration_consent",
+        "registration_run",
+        "submission",
+    ],
+)
+def test_aborted_create_and_registration_release_every_exact_plan(
+    window, tmp_path, monkeypatch, failure
+):
+    window.demo = False
+    planner = ActionPlanner(now=lambda: 1.0)
+    client = MutagenClient(sys.executable, action_planner=planner)
+    window.action_planner = planner
+    window.client = client
+    options = [str(tmp_path / "alpha"), str(tmp_path / "beta")]
+    commands, errors = [], []
+    monkeypatch.setattr(command_module, "MutagenClient", lambda *_args, **_kwargs: client)
+    monkeypatch.setattr(client, "_daemon_fingerprint", lambda _action: "daemon-state-reviewed")
+    monkeypatch.setattr(
+        client_module,
+        "read_registration",
+        lambda _binary: (
+            "unsupported" if failure == "registration_unavailable" else "unregistered",
+            "fixture registration status",
+        ),
+    )
+    questions = iter(
+        [
+            QMessageBox.StandardButton.Yes,
+            QMessageBox.StandardButton.No
+            if failure == "registration_declined"
+            else QMessageBox.StandardButton.Yes,
+        ]
+    )
+    monkeypatch.setattr(QMessageBox, "question", lambda *_args: next(questions))
+    monkeypatch.setattr(window, "report_error", errors.append)
+    original_consent = client.consent_action_plan
+
+    def consent(plan, **kwargs):
+        if failure == "registration_consent" and plan.action == "daemon_register":
+            raise MutagenError("registration consent failed")
+        return original_consent(plan, **kwargs)
+
+    def command(arguments, **_kwargs):
+        commands.append(tuple(arguments))
+        raise MutagenError("registration command failed")
+
+    def submit(work, on_result, on_error, on_done):
+        if failure == "submission":
+            raise RuntimeError("background pool unavailable")
+        try:
+            on_result(work())
+        except Exception as exc:
+            on_error(str(exc))
+        finally:
+            on_done()
+
+    monkeypatch.setattr(client, "consent_action_plan", consent)
+    monkeypatch.setattr(client, "command", command)
+    monkeypatch.setattr(window, "submit", submit)
+
+    try:
+        window.run_command("sync", "create", options=options, register_before=True)
+        remained_pending = window.pending_action
+    finally:
+        window.pending_action = False
+
+    assert not remained_pending
+    assert commands == ([("daemon", "register")] if failure == "registration_run" else [])
+    assert bool(errors) is (failure != "registration_declined")
+    # A fresh review of the same exact endpoints must work immediately, not
+    # remain blocked until the unused consented plan's TTL expires.
+    retry = client.prepare_create_plan("sync", options)
+    assert retry.state == "planned"
+    planner.cancel(retry.plan_id)
+    if failure != "registration_unavailable":
+        retry_registration = client.prepare_daemon_plan("register")
+        assert retry_registration.state == "planned"
+        planner.cancel(retry_registration.plan_id)
+
+
+@pytest.mark.parametrize("operation", ["daemon", "local_test", "cli_check"])
+@pytest.mark.parametrize("failed", [False, True])
+@pytest.mark.parametrize(
+    "closed_state", ["reopened", "deleted", "hidden", "client_changed", "current"]
+)
+def test_onboarding_worker_delivers_only_to_current_open_wizard(
+    window, qapp, monkeypatch, operation, failed, closed_state
+):
+    entered, release = threading.Event(), threading.Event()
+    effects, errors, qt_errors = [], [], []
+    pool = QThreadPool()
+    window.pool = pool
+    monkeypatch.setattr(window, "report_error", errors.append)
+    monkeypatch.setattr(
+        sys, "excepthook", lambda _type, error, _traceback: qt_errors.append(str(error))
+    )
+
+    def delayed(*_args, **_kwargs):
+        effects.append(operation)
+        entered.set()
+        assert release.wait(5), "test did not release the onboarding worker"
+        if failed:
+            raise OSError("onboarding native reply unavailable")
+        return (
+            CLIDiscovery(binary="reviewed-mutagen", version="0.18.1", capabilities=("sync",))
+            if operation == "cli_check"
+            else "old operation finished"
+        )
+
+    client = SimpleNamespace(binary="reviewed-mutagen", command=delayed)
+    window.client = client
+    monkeypatch.setattr(onboarding_module, "run_isolated_local_sync_test", delayed)
+    monkeypatch.setattr(onboarding_module, "inspect_cli", delayed)
+    window.open_onboarding()
+    old_wizard = window.onboarding_wizard
+    try:
+        getattr(
+            window,
+            {
+                "daemon": "start_onboarding_daemon",
+                "local_test": "run_onboarding_local_test",
+                "cli_check": "check_onboarding_cli",
+            }[operation],
+        )()
+        assert entered.wait(3)
+        current_label = (
+            window.onboarding_cli_status
+            if operation == "cli_check"
+            else window.onboarding_test_status
+        )
+        expected_text = current_label.text()
+        if closed_state in {"reopened", "deleted", "hidden"}:
+            old_wizard.reject()
+        if closed_state == "reopened":
+            window.open_onboarding()
+            current_label = (
+                window.onboarding_cli_status
+                if operation == "cli_check"
+                else window.onboarding_test_status
+            )
+            expected_text = current_label.text()
+        elif closed_state == "deleted":
+            old_wizard.deleteLater()
+        elif closed_state == "client_changed":
+            window._onboarding_pending_client = SimpleNamespace(binary="new-mutagen")
+        if closed_state in {"reopened", "deleted"}:
+            QCoreApplication.sendPostedEvents(old_wizard, QEvent.Type.DeferredDelete)
+            assert not isValid(old_wizard)
+    finally:
+        release.set()
+        assert pool.waitForDone(5000)
+        qapp.processEvents()
+        QTest.qWait(10)
+
+    assert effects == [operation]
+    assert not window.workers
+    assert not errors
+    assert not qt_errors
+    if closed_state == "current":
+        expected_result = (
+            "onboarding native reply unavailable"
+            if failed
+            else {
+                "daemon": "Mutagen daemon started successfully.",
+                "local_test": "old operation finished",
+                "cli_check": "0.18.1",
+            }[operation]
+        )
+        assert expected_result in current_label.text()
+    elif closed_state != "deleted":
+        assert current_label.text() == expected_text
+    if isValid(window.onboarding_wizard):
+        window.onboarding_wizard.reject()
+
+
+@pytest.mark.parametrize("kind", ["sync", "forward"])
+def test_session_note_save_failure_preserves_persisted_and_visible_metadata(
+    window, monkeypatch, kind
+):
+    session = {"identifier": f"{kind}-exact", "name": "Reviewed session"}
+    window.conf["session_prefs"] = {session["identifier"]: {"note": "saved note"}}
+    before = copy.deepcopy(window.conf)
+    errors, refreshes = [], []
+    monkeypatch.setattr(window, "report_error", errors.append)
+    monkeypatch.setattr(window, "refresh_detail", refreshes.append)
+
+    def accept_note(dialog):
+        note = next(field for field in dialog.findChildren(QLineEdit) if not field.isReadOnly())
+        note.setText("new local draft")
+        buttons = dialog.findChild(QDialogButtonBox)
+        buttons.button(QDialogButtonBox.StandardButton.Save).click()
+        return dialog.result()
+
+    def reject_write(_candidate):
+        raise OSError("settings volume unavailable")
+
+    monkeypatch.setattr(QDialog, "exec", accept_note)
+    monkeypatch.setattr(session_module, "write_settings", reject_write)
+
+    window.open_session_preferences(kind, session=session)
+
+    assert errors == ["settings volume unavailable"]
+    assert window.conf == before
+    assert not refreshes
+
+
+@pytest.mark.parametrize(
+    ("existing_rules", "draft", "valid"),
+    [
+        ([], "", True),
+        (["already-ignored/"], "", True),
+        (["already-ignored/"], '["draft-only/"]', True),
+        (["already-ignored/"], '{"invalid":"shape"}', False),
+        (["already-ignored/"], "[null]", False),
+        (["already-ignored/"], "[", False),
+    ],
+)
+def test_quick_ignore_draft_does_not_change_native_snapshot_when_dialog_is_cancelled(
+    window, tmp_path, monkeypatch, existing_rules, draft, valid
+):
+    root = tmp_path / "root"
+    root.mkdir()
+    selected = root / "private.txt"
+    selected.write_text("fixture", encoding="utf-8")
+    session = {
+        "identifier": "sync-exact",
+        "alpha": {"protocol": 0, "path": str(root)},
+        "beta": {"protocol": 1, "host": "example.test", "path": "/target"},
+        "ignore": {"paths": list(existing_rules)},
+    }
+    snapshot_before = copy.deepcopy(session)
+    config_before = copy.deepcopy(window.conf)
+    dialogs = []
+    warnings = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *_args: warnings.append(_args[-1]))
+    monkeypatch.setattr(QDialog, "exec", lambda dialog: dialogs.append(dialog) or 0)
+    monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *_args: (str(selected), ""))
+    monkeypatch.setattr(
+        session_module,
+        "write_settings",
+        lambda *_args: pytest.fail("unaccepted ignore draft must not write settings"),
+    )
+    window.open_session_preferences("sync", session=session)
+    dialog = dialogs.pop()
+    try:
+        quick_ignore = next(
+            control
+            for control in dialog.findChildren(QPushButton)
+            if "Quick Ignore" in control.text()
+        )
+        table = dialog.findChild(QTableWidget)
+        ignore_label = next(
+            field.label for field in SYNC_CONFIG_FIELDS if field.key == "ignore.paths"
+        )
+        row = next(
+            index
+            for index in range(table.rowCount())
+            if table.item(index, 0).text() == ignore_label
+        )
+        table.item(row, 5).setText(draft)
+        quick_ignore.click()
+        if valid:
+            previous = json.loads(draft) if draft else existing_rules
+            assert json.loads(table.item(row, 5).text()) == [*previous, "private.txt"]
+            assert not warnings
+        else:
+            assert table.item(row, 5).text() == draft
+            assert len(warnings) == 1
+        dialog.reject()
+        assert session == snapshot_before
+        assert window.conf == config_before
+    finally:
+        dialog.deleteLater()
+        QCoreApplication.sendPostedEvents(dialog, QEvent.Type.DeferredDelete)
+
+
+@pytest.mark.parametrize(
+    ("operation", "change"),
+    [
+        ("forward_create", "none"),
+        ("forward_create", "client"),
+        ("forward_create", "binary"),
+        ("forward_create", "planner"),
+        ("forward_create", "options"),
+        ("forward_create", "global_config"),
+        ("forward_create", "demo"),
+        ("forward_create", "new_owner"),
+        ("forward_create", "native_error"),
+        ("forward_create", "stale_error"),
+        ("daemon_stop", "none"),
+        ("register_resume", "none"),
+    ],
+)
+def test_command_preflight_keeps_qt_responsive_and_rechecks_context_before_consent(
+    window, qapp, tmp_path, monkeypatch, operation, change
+):
+    window.demo = False
+    pool = QThreadPool()
+    window.pool = pool
+    planner = ActionPlanner(now=lambda: 1.0)
+    client = MutagenClient(sys.executable, action_planner=planner)
+    window.client = client
+    window.action_planner = planner
+    entered, release = threading.Event(), threading.Event()
+    thread_ids, questions, errors, heartbeats = [], [], [], []
+    main_thread = threading.get_ident()
+    config = tmp_path / "global.yml"
+    config.write_text("forward: {}\n", encoding="utf-8")
+    fingerprint = sync_configuration_module.compute_global_config_fingerprint
+    monkeypatch.setattr(
+        sync_configuration_module, "compute_global_config_fingerprint", lambda: fingerprint(config)
+    )
+    monkeypatch.setattr(command_module, "MutagenClient", lambda *_args, **_kwargs: client)
+    monkeypatch.setattr(window, "report_error", errors.append)
+    monkeypatch.setattr(
+        QMessageBox,
+        "question",
+        lambda *_args: questions.append(_args[2]) or QMessageBox.StandardButton.No,
+    )
+    monkeypatch.setattr(
+        client, "execute", lambda *_args, **_kwargs: pytest.fail("no native mutation was approved")
+    )
+    monkeypatch.setattr(
+        client_module, "read_registration", lambda _binary: ("registered", "fixture")
+    )
+
+    def slow_native_read(*_args, **_kwargs):
+        thread_ids.append(threading.get_ident())
+        entered.set()
+        assert release.wait(5), "test did not release the native preflight read"
+        if change in {"native_error", "stale_error"}:
+            raise MutagenError("capability read failed")
+        return (
+            "Options:\n  --socket-owner-source string\n" if operation == "forward_create" else True
+        )
+
+    if operation == "forward_create":
+        monkeypatch.setattr(client, "command", slow_native_read)
+    else:
+        monkeypatch.setattr(client, "_daemon_state", slow_native_read)
+    heartbeat = QTimer(window)
+    heartbeat.timeout.connect(lambda: heartbeats.append(True))
+    heartbeat.start(1)
+    options = ["--socket-owner-source=1000", "unix:/tmp/source.sock", "tcp:localhost:8080"]
+    try:
+        if operation == "forward_create":
+            window.run_command("forward", "create", options=options)
+        elif operation == "daemon_stop":
+            window.run_command("daemon", "stop")
+        else:
+            window.snapshot.sync = [{"identifier": "sync-reviewed", "paused": True}]
+            window.run_command("sync", "resume", target="sync-reviewed", register_before=True)
+        assert entered.wait(3)
+        assert window.pending_action
+        assert not planner.audit, "read-only preflight must not reserve an unattended plan"
+        QTest.qWait(20)
+        assert heartbeats, "native preflight blocked the Qt event loop"
+        assert thread_ids and all(identifier != main_thread for identifier in thread_ids)
+        assert not questions
+        if change in {"client", "stale_error"}:
+            window.client = MutagenClient(sys.executable, action_planner=planner)
+        elif change == "binary":
+            client.binary = "different-mutagen"
+        elif change == "planner":
+            window.action_planner = ActionPlanner(now=lambda: 1.0)
+        elif change == "options":
+            options[-1] = "tcp:localhost:9090"
+        elif change == "demo":
+            window.demo = True
+        elif change == "new_owner":
+            window._command_preparation_token = object()
+        release.set()
+        assert pool.waitForDone(5000)
+        if change == "global_config":
+            # Change after the worker has captured its fingerprint but before
+            # its queued GUI callback can create or show a consent plan.
+            config.write_text("forward:\n  defaults: {}\n", encoding="utf-8")
+        qapp.processEvents()
+        QTest.qWait(10)
+        assert window.pending_action is (change == "new_owner")
+        if change == "none":
+            assert len(questions) == 1
+            assert not errors
+            if operation != "register_resume":
+                assert [event.decision for event in planner.audit] == ["planned", "cancelled"]
+        else:
+            assert not questions
+            assert not planner.audit
+            assert bool(errors) is (change not in {"demo", "new_owner", "stale_error"})
+    finally:
+        release.set()
+        assert pool.waitForDone(5000)
+        heartbeat.stop()
+        window.pending_action = False
+        qapp.processEvents()
+
+
+@pytest.mark.parametrize("failure", ["fingerprint", "preview", "toast", "dispatch"])
+def test_any_exception_before_command_submission_releases_the_reserved_plan(
+    window, tmp_path, monkeypatch, failure
+):
+    window.demo = False
+    planner = ActionPlanner(now=lambda: 1.0)
+    client = MutagenClient(sys.executable, action_planner=planner)
+    window.client = client
+    window.action_planner = planner
+    options = [str(tmp_path / "alpha"), str(tmp_path / "beta")]
+    errors, executions = [], []
+    monkeypatch.setattr(command_module, "MutagenClient", lambda *_args, **_kwargs: client)
+    monkeypatch.setattr(window, "report_error", errors.append)
+    monkeypatch.setattr(client, "execute", lambda *_args, **_kwargs: executions.append(True))
+    current_fingerprint = command_module.create_plan_fingerprint
+    observed = 0
+    submitted = 0
+
+    def fail_second_read(arguments):
+        nonlocal observed
+        observed += 1
+        if failure == "fingerprint" and observed == 2:
+            raise OSError("configuration changed while opening preview")
+        return current_fingerprint(arguments)
+
+    def preview(*_args):
+        if failure == "preview":
+            raise RuntimeError("preview display unavailable")
+        return QMessageBox.StandardButton.Yes
+
+    def submit(work, result, error, done):
+        nonlocal submitted
+        submitted += 1
+        if failure == "dispatch" and submitted == 2:
+            raise RuntimeError("execution pool unavailable")
+        try:
+            result(work())
+        except Exception as exc:
+            error(str(exc))
+        finally:
+            done()
+
+    monkeypatch.setattr(command_module, "create_plan_fingerprint", fail_second_read)
+    monkeypatch.setattr(QMessageBox, "question", preview)
+    monkeypatch.setattr(window, "submit", submit)
+    if failure == "toast":
+        monkeypatch.setattr(
+            window.statusBar(),
+            "showMessage",
+            lambda *_args: (_ for _ in ()).throw(RuntimeError("status bar unavailable")),
+        )
+
+    window.run_command("sync", "create", options=options)
+
+    assert len(errors) == 1
+    assert not executions
+    assert not window.pending_action
+    assert planner.audit[-1].decision == "cancelled"
+    retry = client.prepare_create_plan("sync", options)
+    planner.cancel(retry.plan_id)
+
+
+def test_creation_preflight_handoff_keeps_busy_and_retains_the_consented_native_task(
+    window, qapp, tmp_path, monkeypatch
+):
+    window.demo = False
+    pool = QThreadPool()
+    window.pool = pool
+    planner = ActionPlanner(now=lambda: 1.0)
+    client = MutagenClient(sys.executable, action_planner=planner)
+    window.client = client
+    window.action_planner = planner
+    entered, release = threading.Event(), threading.Event()
+    commands, errors, prompts = [], [], []
+    monkeypatch.setattr(command_module, "MutagenClient", lambda *_args, **_kwargs: client)
+    monkeypatch.setattr(window, "report_error", errors.append)
+    monkeypatch.setattr(
+        QMessageBox,
+        "question",
+        lambda *_args: prompts.append(_args[2]) or QMessageBox.StandardButton.Yes,
+    )
+
+    def complete_fixture_command(kind, action, target, options, *, action_plan, **_kwargs):
+        commands.append((kind, action, target, tuple(options), threading.get_ident()))
+        assert action_plan.state == "consented"
+        entered.set()
+        assert release.wait(5)
+        planner.finish(
+            action_plan.plan_id,
+            verified_target_ids=action_plan.target_ids,
+            outcome="fixture completed",
+        )
+        return "fixture command completed"
+
+    monkeypatch.setattr(client, "execute", complete_fixture_command)
+    options = [str(tmp_path / "alpha"), str(tmp_path / "beta")]
+    try:
+        window.run_command("sync", "create", options=options)
+        assert pool.waitForDone(5000)
+        qapp.processEvents()
+        assert entered.wait(3)
+        qapp.processEvents()
+        assert window.pending_action
+        assert [event.decision for event in planner.audit] == ["planned", "consented"]
+        window.run_command("sync", "create", options=options)
+        assert len(prompts) == 1
+    finally:
+        release.set()
+        assert pool.waitForDone(5000)
+        qapp.processEvents()
+        QTest.qWait(10)
+
+    assert not errors
+    assert not window.pending_action
+    assert len(commands) == 1
+    assert commands[0][:4] == ("sync", "create", "", tuple(options))
+    assert commands[0][-1] != threading.get_ident()
+    assert [event.decision for event in planner.audit] == ["planned", "consented", "finished"]
+
+
+@pytest.mark.parametrize("stage", ["preview", "typed"])
+@pytest.mark.parametrize(
+    "change", ["client", "binary", "planner", "options", "new_owner", "shutdown"]
+)
+def test_modal_consent_rechecks_context_and_preserves_only_its_own_busy_state(
+    window, tmp_path, monkeypatch, stage, change
+):
+    window.demo = False
+    planner = ActionPlanner(now=lambda: 1.0)
+    client = MutagenClient(sys.executable, action_planner=planner)
+    window.client = client
+    window.action_planner = planner
+    options = [str(tmp_path / "alpha"), str(tmp_path / "beta")]
+    if stage == "typed":
+        options.insert(0, "--mode=one-way-replica")
+    original_options = list(options)
+    errors, observed_busy = [], []
+    foreign_owner = object()
+    monkeypatch.setattr(command_module, "MutagenClient", lambda *_args, **_kwargs: client)
+    monkeypatch.setattr(window, "report_error", errors.append)
+    monkeypatch.setattr(
+        client, "execute", lambda *_args, **_kwargs: pytest.fail("changed consent context executed")
+    )
+
+    def mutate_context():
+        observed_busy.append(window.pending_action)
+        if change == "client":
+            window.client = MutagenClient(sys.executable, action_planner=planner)
+        elif change == "binary":
+            client.binary = "different-mutagen"
+        elif change == "planner":
+            window.action_planner = ActionPlanner(now=lambda: 1.0)
+        elif change == "options":
+            options[-1] = str(tmp_path / "changed-target")
+        elif change == "new_owner":
+            window._command_execution_token = foreign_owner
+        else:
+            window._shutdown_pending = True
+
+    def question(*_args):
+        if stage == "preview":
+            mutate_context()
+        return QMessageBox.StandardButton.Yes
+
+    def typed(*_args):
+        mutate_context()
+        target = next(event.target_ids[0] for event in planner.audit if event.decision == "planned")
+        return f"APPLY {target}", True
+
+    def submit(work, result, error, done):
+        try:
+            result(work())
+        except Exception as exc:
+            error(str(exc))
+        finally:
+            done()
+
+    monkeypatch.setattr(QMessageBox, "question", question)
+    monkeypatch.setattr(QInputDialog, "getText", typed)
+    monkeypatch.setattr(window, "submit", submit)
+    try:
+        window.run_command(
+            "sync", "create", options=options, backup_choice="operator-confirmed-backup"
+        )
+        assert observed_busy == [True]
+        assert planner.audit[-1].decision == "cancelled"
+        assert bool(errors) is (change not in {"new_owner", "shutdown"})
+        assert window.pending_action is (change == "new_owner")
+        if change == "new_owner":
+            assert window._command_execution_token is foreign_owner
+        retry = client.prepare_create_plan(
+            "sync", original_options, backup_choice="operator-confirmed-backup"
+        )
+        planner.cancel(retry.plan_id)
+    finally:
+        window._shutdown_pending = False
+        window.pending_action = False
+
+
+@pytest.mark.parametrize("save_fails", [False, True])
+def test_onboarding_candidate_and_committed_client_share_the_window_planner(
+    window, monkeypatch, save_fails
+):
+    window.open_onboarding()
+    original_client = window.client
+    shared = window.action_planner
+    before = copy.deepcopy(window.conf)
+    monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *_args: (sys.executable, ""))
+
+    def write(_candidate):
+        if save_fails:
+            raise OSError("profile is read-only")
+
+    monkeypatch.setattr(onboarding_module, "write_settings", write)
+    window.choose_onboarding_cli()
+    candidate = window._onboarding_pending_client
+    assert candidate is not None and candidate.action_planner is shared
+    # Adoption also repairs a candidate prepared earlier with another client
+    # planner, after (and only after) the settings write succeeds.
+    foreign = ActionPlanner(now=lambda: 1.0)
+    candidate.action_planner = foreign
+    window.complete_onboarding()
+    if save_fails:
+        assert window.client is original_client
+        assert window.conf == before
+        assert candidate.action_planner is foreign
+    else:
+        assert window.client is candidate
+        assert window.client.action_planner is window.action_planner is shared
+    window.onboarding_wizard.reject()

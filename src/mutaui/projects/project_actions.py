@@ -13,7 +13,13 @@ from uuid import uuid4
 
 from mutaui.adapters.cli_executor import CommandExecutor, CommandResult
 from mutaui.adapters.mutagen_client import _endpoint_matches, parse_sessions_checked
-from mutaui.services.action_planner import ActionPlan, ActionPlanner, ActionRequest
+from mutaui.services.action_planner import (
+    ActionExecution,
+    ActionPlan,
+    ActionPlanner,
+    ActionPlanningError,
+    ActionRequest,
+)
 
 from .native_project import NativeProjectSnapshot, load_native_project
 from .project_execution import (
@@ -160,6 +166,7 @@ def execute_project_action(
         raise ProjectActionError(
             "Explicit consent is required for project hooks or shell commands."
         )
+    execution: ActionExecution | None = None
     if not plan.read_only and action_planner is not None:
         expected_action = f"project_{plan.action}"
         if (
@@ -171,13 +178,17 @@ def execute_project_action(
             or action_plan.preflight_fingerprint != plan.project_sha256
         ):
             raise ProjectActionError("A consented matching ActionPlanner plan is required.")
+        try:
+            execution = action_planner.claim_execution(action_plan)
+        except ActionPlanningError as exc:
+            raise ProjectActionError(str(exc)) from exc
 
     def close_planner(outcome: str, *, verified: bool = False) -> None:
-        if action_planner is None or action_plan is None or plan.read_only:
+        if action_planner is None or execution is None:
             return
-        action_planner.finish(
-            action_plan.plan_id,
-            verified_target_ids=action_plan.target_ids if verified else (),
+        action_planner.finish_execution(
+            execution,
+            verified_target_ids=execution.plan.target_ids if verified else (),
             outcome=outcome,
         )
 
@@ -185,7 +196,11 @@ def execute_project_action(
     if not plan.read_only and audit_target is None:
         close_planner("local audit path is unavailable")
         raise ProjectActionError("A local audit path is required before a project mutation.")
-    current = load_native_project(plan.path)
+    try:
+        current = load_native_project(plan.path)
+    except Exception:
+        close_planner("project file could not be read before execution")
+        raise
     if not current.valid or current.sha256 != plan.project_sha256:
         close_planner("project file changed before execution")
         raise ProjectActionError(

@@ -74,6 +74,7 @@ import mutaui.ui.session_dialog as session_dialog_module
 import mutaui.ui.ssh_profile_manager as ssh_dialog_module
 import mutaui.ui.tray_status as tray_status_module
 from mutaui import __version__ as _app_APP_VERSION
+from mutaui.adapters.mutagen_client import MutagenClient as _app_MutagenClient
 from mutaui.adapters.mutagen_client import MutagenError as _app_MutagenError
 from mutaui.adapters.mutagen_client import Snapshot as _app_Snapshot
 from mutaui.adapters.mutagen_client import example_snapshot as _app_example_snapshot
@@ -81,6 +82,7 @@ from mutaui.adapters.mutagen_client import (
     session_preflight_fingerprint as _app_session_preflight_fingerprint,
 )
 from mutaui.adapters.settings import load_settings as _app_load_settings
+from mutaui.services.action_planner import ActionRequest as _app_ActionRequest
 from mutaui.services.connection_profiles import ConnectionProfile as _app_ConnectionProfile
 from mutaui.services.connection_profiles import (
     ConnectionProfileStore as _app_ConnectionProfileStore,
@@ -120,6 +122,16 @@ from mutaui.ui.support_bundle_dialog import SupportBundleDialog
 from mutaui.ui.widgets.graph import Graph as _app_Graph
 from mutaui.ui.widgets.health_ring import HealthRing as _app_HealthRing
 from mutaui.ui.worker import Worker as _app_Worker
+
+
+def _daemon_preflight_request(action):
+    return _app_ActionRequest(
+        action=f"daemon_{action}",
+        target_ids=("daemon:reviewed-fixture",),
+        argv=("daemon", action),
+        preflight_fingerprint="fixture-native-daemon-state",
+        capabilities=(f"daemon_{action}",),
+    )
 
 
 @pytest.fixture
@@ -994,36 +1006,20 @@ def test_refresh_resources_uses_demo_values_and_localizes_worker_errors(monkeypa
     assert tooltips == ["Process monitoring: unavailable"]
 
 
-def test_onboarding_local_test_error_uses_translated_prefix(monkeypatch):
+def test_onboarding_local_test_error_uses_translated_prefix(window, monkeypatch):
     monkeypatch.setattr(preferences_module, "active_language", lambda: "en")
-
-    class Label:
-        text = ""
-
-        def __init__(self):
-            self.properties = {}
-
-        def setProperty(self, key, value):
-            self.properties[key] = value
-
-        def property(self, key):
-            return self.properties.get(key)
-
-        def setText(self, value):
-            self.text = value
-
+    window.open_onboarding()
+    window.client = SimpleNamespace(binary="mutagen")
     callbacks = []
-    window = SimpleNamespace(
-        _onboarding_pending_client=None,
-        client=SimpleNamespace(binary="mutagen"),
-        onboarding_test_status=Label(),
-        submit=lambda _work, _result, on_error=None, on_done=None: callbacks.append(on_error),
+    monkeypatch.setattr(
+        window,
+        "submit",
+        lambda _work, _result, on_error=None, on_done=None: callbacks.append(on_error),
     )
-
-    app_module.MainWindow.run_onboarding_local_test(window)
+    window.run_onboarding_local_test()
     callbacks[0]("permission denied")
 
-    assert window.onboarding_test_status.text == "Test failed: permission denied"
+    assert window.onboarding_test_status.text() == "Test failed: permission denied"
 
 
 @pytest.mark.parametrize(
@@ -4434,12 +4430,13 @@ def test_daemon_stop_requires_successful_preview_and_typed_confirmation(
         def __init__(self, _binary, *, action_planner):
             self.action_planner = action_planner
 
-        def prepare_daemon_plan(self, _action):
+        def preflight_daemon_request(self, _action):
             if scenario == "prepare_error":
                 raise ValueError("daemon plan unavailable")
-            return plan
+            return _daemon_preflight_request(_action)
 
     monkeypatch.setattr(command_controller_module, "MutagenClient", FakeClient)
+    monkeypatch.setattr(window.action_planner, "prepare", lambda _request: plan)
     monkeypatch.setattr(window.action_planner, "cancel", cancellations.append)
     monkeypatch.setattr(window, "report_error", errors.append)
     monkeypatch.setattr(
@@ -4452,11 +4449,21 @@ def test_daemon_stop_requires_successful_preview_and_typed_confirmation(
         ),
     )
     monkeypatch.setattr(_app_QInputDialog, "getText", lambda *_args: ("STOP", False))
-    monkeypatch.setattr(window, "submit", lambda *args, **kwargs: submissions.append(args))
+
+    def preflight_only(work, result, error, done):
+        submissions.append(work)
+        try:
+            result(work())
+        except Exception as exc:
+            error(str(exc))
+        finally:
+            done()
+
+    monkeypatch.setattr(window, "submit", preflight_only)
 
     window.run_command("daemon", "stop")
 
-    assert submissions == []
+    assert len(submissions) == 1
     if scenario == "prepare_error":
         assert errors == ["daemon plan unavailable"]
         assert cancellations == []
@@ -4490,9 +4497,9 @@ def test_daemon_actions_use_preview_and_required_confirmation(
         def __init__(self, _binary, *, action_planner):
             pass
 
-        def prepare_daemon_plan(self, action):
+        def preflight_daemon_request(self, action):
             calls.append(("prepare", action))
-            return plan
+            return _daemon_preflight_request(action)
 
         def consent_action_plan(self, candidate, **kwargs):
             calls.append(("consent", kwargs))
@@ -4503,6 +4510,7 @@ def test_daemon_actions_use_preview_and_required_confirmation(
             return "daemon started"
 
     monkeypatch.setattr(command_controller_module, "MutagenClient", FakeClient)
+    monkeypatch.setattr(window.action_planner, "prepare", lambda _request: plan)
     monkeypatch.setattr(
         QMessageBox,
         "question",
@@ -4573,12 +4581,14 @@ def test_create_obeys_daemon_registration_confirmation(window, monkeypatch, regi
         def __init__(self, _binary, *, action_planner):
             pass
 
-        def prepare_create_plan(self, _kind, _options, *, backup_choice=None):
-            return create_plan
+        def preflight_create_request(self, _kind, _options, *, backup_choice=None):
+            return _app_MutagenClient("").preflight_create_request(
+                _kind, _options, backup_choice=backup_choice
+            )
 
-        def prepare_daemon_plan(self, action):
+        def preflight_daemon_request(self, action):
             assert action == "register"
-            return register_plan
+            return _daemon_preflight_request(action)
 
         def consent_action_plan(self, plan, **kwargs):
             calls.append(("consent", plan.plan_id, kwargs))
@@ -4589,6 +4599,11 @@ def test_create_obeys_daemon_registration_confirmation(window, monkeypatch, regi
             return f"{kind} {action} completed"
 
     monkeypatch.setattr(command_controller_module, "MutagenClient", FakeClient)
+    monkeypatch.setattr(
+        window.action_planner,
+        "prepare",
+        lambda request: register_plan if request.action == "daemon_register" else create_plan,
+    )
     monkeypatch.setattr(
         QMessageBox,
         "question",
@@ -4630,7 +4645,7 @@ def test_create_obeys_daemon_registration_confirmation(window, monkeypatch, regi
         assert cancellations == []
     else:
         assert calls == list(create_consent)
-        assert cancellations == ["daemon-register-plan"]
+        assert cancellations == ["daemon-register-plan", "sync-create-plan"]
 
 
 def test_create_session_demo_mode_never_opens_the_wizard(window, monkeypatch):
@@ -4875,11 +4890,13 @@ def test_create_action_uses_action_plan_and_explicit_preview(window, monkeypatch
         def __init__(self, _binary, *, action_planner=None):
             assert action_planner is window.action_planner
 
-        def prepare_create_plan(self, kind, actual_options, *, backup_choice):
+        def preflight_create_request(self, kind, actual_options, *, backup_choice):
             assert kind == "sync"
             assert actual_options == options
             assert backup_choice is None
-            return plan
+            return _app_MutagenClient("").preflight_create_request(
+                kind, actual_options, backup_choice=backup_choice
+            )
 
         def consent_action_plan(self, actual_plan, **kwargs):
             assert actual_plan is plan
@@ -4895,6 +4912,7 @@ def test_create_action_uses_action_plan_and_explicit_preview(window, monkeypatch
             return "created"
 
     monkeypatch.setattr(command_controller_module, "MutagenClient", FakeClient)
+    monkeypatch.setattr(window.action_planner, "prepare", lambda _request: plan)
 
     def run_worker(func, on_result, on_error=None, on_done=None):
         on_result(func())
@@ -4948,9 +4966,11 @@ def test_replica_create_requires_backup_choice_and_typed_plan_phrase(window, mon
         def __init__(self, _binary, *, action_planner=None):
             pass
 
-        def prepare_create_plan(self, _kind, _options, *, backup_choice):
+        def preflight_create_request(self, _kind, _options, *, backup_choice):
             assert backup_choice == backup_choice_value
-            return plan
+            return _app_MutagenClient("").preflight_create_request(
+                _kind, _options, backup_choice=backup_choice
+            )
 
         def consent_action_plan(self, _plan, **kwargs):
             consents.append(kwargs)
@@ -4961,6 +4981,7 @@ def test_replica_create_requires_backup_choice_and_typed_plan_phrase(window, mon
 
     backup_choice_value = backup_choice
     monkeypatch.setattr(command_controller_module, "MutagenClient", FakeClient)
+    monkeypatch.setattr(window.action_planner, "prepare", lambda _request: plan)
     monkeypatch.setattr(
         window,
         "submit",
@@ -5015,9 +5036,11 @@ def test_replica_create_cancellation_never_executes(
         def __init__(self, _binary, *, action_planner=None):
             pass
 
-        def prepare_create_plan(self, _kind, _options, *, backup_choice):
+        def preflight_create_request(self, _kind, _options, *, backup_choice):
             assert backup_choice == "verified-backup"
-            return plan
+            return _app_MutagenClient("").preflight_create_request(
+                _kind, _options, backup_choice=backup_choice
+            )
 
         def consent_action_plan(self, *_args, **_kwargs):
             raise AssertionError("cancelled replica plan must not be consented")
@@ -5026,6 +5049,7 @@ def test_replica_create_cancellation_never_executes(
             executions.append(True)
 
     monkeypatch.setattr(command_controller_module, "MutagenClient", FakeClient)
+    monkeypatch.setattr(window.action_planner, "prepare", lambda _request: plan)
     monkeypatch.setattr(QMessageBox, "question", lambda *_args: confirmation)
     typed_prompts = []
     monkeypatch.setattr(
@@ -5034,12 +5058,18 @@ def test_replica_create_cancellation_never_executes(
         lambda *_args: typed_prompts.append(True) or ("", False),
     )
     submissions = []
-    monkeypatch.setattr(window, "submit", lambda *args, **kwargs: submissions.append(args))
+
+    def preflight_only(work, result, error, done):
+        submissions.append(work)
+        result(work())
+        done()
+
+    monkeypatch.setattr(window, "submit", preflight_only)
 
     window.run_command("sync", "create", options=options, backup_choice="verified-backup")
 
     assert executions == []
-    assert submissions == []
+    assert len(submissions) == 1
     assert cancelled_plans == [plan.plan_id]
     assert not window.pending_action
     assert typed_prompts == ([True] if expect_typed_prompt else [])
@@ -7980,7 +8010,7 @@ def test_daemon_stop_never_runs_without_both_confirmations(
         typed_confirmation="STOP",
         plan_id="stop-plan",
     )
-    planner = SimpleNamespace(cancel=cancelled.append)
+    planner = SimpleNamespace(cancel=cancelled.append, prepare=lambda _request: plan)
     window.action_planner = planner
 
     class Client:
@@ -7988,8 +8018,8 @@ def test_daemon_stop_never_runs_without_both_confirmations(
         action_planner = planner
 
         @staticmethod
-        def prepare_daemon_plan(_action):
-            return plan
+        def preflight_daemon_request(_action):
+            return _daemon_preflight_request(_action)
 
         @staticmethod
         def consent_action_plan(*_args, **_kwargs):
@@ -8011,6 +8041,8 @@ def test_daemon_stop_never_runs_without_both_confirmations(
     )
 
     window.run_command("daemon", "stop")
+    assert window.pool.waitForDone(5000)
+    QApplication.instance().processEvents()
 
     assert "interrupts all sync and forwarding sessions" in preview_texts[0]
     assert cancelled == ["stop-plan"]
@@ -8027,7 +8059,7 @@ def test_bulk_action_registration_prompt_scopes_impact_and_honors_cancel(window,
         argv=("daemon", "register"),
         plan_id="register-plan",
     )
-    planner = SimpleNamespace(cancel=cancelled.append)
+    planner = SimpleNamespace(cancel=cancelled.append, prepare=lambda _request: register_plan)
     window.action_planner = planner
 
     class Client:
@@ -8035,9 +8067,9 @@ def test_bulk_action_registration_prompt_scopes_impact_and_honors_cancel(window,
         action_planner = planner
 
         @staticmethod
-        def prepare_daemon_plan(action):
+        def preflight_daemon_request(action):
             assert action == "register"
-            return register_plan
+            return _daemon_preflight_request(action)
 
         @staticmethod
         def consent_action_plan(*_args, **_kwargs):
@@ -8056,6 +8088,8 @@ def test_bulk_action_registration_prompt_scopes_impact_and_honors_cancel(window,
     )
 
     window.run_command("sync", "flush", register_before=True)
+    assert window.pool.waitForDone(5000)
+    QApplication.instance().processEvents()
 
     assert "Registration affects every unpaused Mutagen session" in questions[0]
     assert cancelled == ["register-plan"]
@@ -8934,15 +8968,14 @@ def test_sync_replacement_migrates_verified_provenance_preferences_and_favorite(
     # never writes its stale snapshot or creates a second provenance record.
     assert provenance == []
     assert saved_settings == []
+    assert finishes == [], "the service owns execution completion, including failures"
     if verified:
         assert window.conf["session_prefs"] == committed["session_prefs"]
         assert window.favorites["sync"] == {"sync-new"}
-        assert finishes[0][1]["verified_target_ids"] == (identifier,)
         assert any("Replaced exact session" in message for message in logs)
     else:
         assert window.conf["session_prefs"][identifier]["configuration_proposal"]
         assert window.favorites["sync"] == {identifier}
-        assert finishes[0][1]["verified_target_ids"] == ()
         assert any("Restore session: sync-restored" in message for message in logs)
     assert refreshes == [{"force": True}]
     assert errors == []
@@ -9168,7 +9201,7 @@ def test_forward_replacement_applies_proposal_and_migrates_verified_metadata(
 
     assert plan_requests[0].action == "forward_reconfigure"
     assert plan_requests[0].argv == new_arguments
-    assert finish_calls[-1][1]["verified_target_ids"] == ((identifier,) if verified else ())
+    assert finish_calls == [], "the service owns execution completion, including failures"
     assert refreshes == [{"force": True}]
     assert fake_window.pending_action is False
     assert provenance == []

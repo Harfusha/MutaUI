@@ -132,7 +132,9 @@ def ensure_conflict_observer_isolation(
         raise ConflictResolutionError("Session path isolation could not be verified.") from exc
 
 
-def _windows_last_error() -> OSError:
+def _windows_last_error() -> (
+    OSError
+):  # mutaui-native-body: win32.conflict_resolver.windows_last_error
     import ctypes
 
     return cast(OSError, vars(ctypes)["WinError"](vars(ctypes)["get_last_error"]()))
@@ -197,7 +199,11 @@ class ManualResolutionReceipt:
         )
 
 
-def _open_posix_directory_chain(path: Path) -> tuple[list[int], tuple[tuple[int, int], ...]]:
+def _open_posix_directory_chain(
+    path: Path,
+) -> tuple[
+    list[int], tuple[tuple[int, int], ...]
+]:  # mutaui-native-body: posix.conflict_resolver.open_posix_directory_chain
     nofollow = getattr(os, "O_NOFOLLOW", None)
     directory_flag = getattr(os, "O_DIRECTORY", None)
     if not path.is_absolute() or nofollow is None or directory_flag is None:
@@ -290,7 +296,9 @@ def _file_evidence_posix(path: Path, *, capture: list[bytes] | None = None) -> F
             os.close(descriptor)
 
 
-def _open_windows_inspection_fd(path: Path) -> int:
+def _open_windows_inspection_fd(
+    path: Path,
+) -> int:  # mutaui-native-body: win32.conflict_resolver.open_windows_inspection_fd
     import ctypes
     import msvcrt
     from ctypes import wintypes
@@ -525,7 +533,9 @@ def _open_windows_directory_chain(
     *,
     expected_identities: tuple[tuple[int, int], ...] = (),
     add_file: bool = False,
-) -> tuple[list[int], tuple[tuple[int, int], ...]]:
+) -> tuple[
+    list[int], tuple[tuple[int, int], ...]
+]:  # mutaui-native-body: win32.conflict_resolver.open_windows_directory_chain
     """Open and pin every non-reparse directory in an absolute path."""
     import ctypes
     from ctypes import wintypes
@@ -618,7 +628,9 @@ def _open_windows_directory_chain(
     return handles, tuple(identities)
 
 
-def _close_windows_directory_handles(handles: list[int]) -> None:
+def _close_windows_directory_handles(
+    handles: list[int],
+) -> None:  # mutaui-native-body: win32.conflict_resolver.close_windows_directory_handles
     import ctypes
     from ctypes import wintypes
 
@@ -635,14 +647,16 @@ def _windows_directory_identities(path: Path) -> tuple[tuple[int, int], ...]:
     return identities
 
 
-def _windows_flush_file(flush_file: Callable[..., int], handle: int) -> None:
+def _windows_flush_file(
+    flush_file: Callable[..., int], handle: int
+) -> None:  # mutaui-native-body: win32.conflict_resolver.windows_flush_file
     if not flush_file(handle):
         raise _windows_last_error()
 
 
 def _windows_rename_file(
     set_info: Callable[..., int], handle: int, target: Path, *, replace_existing: bool = False
-) -> None:
+) -> None:  # mutaui-native-body: win32.conflict_resolver.windows_rename_file
     import ctypes
     from ctypes import wintypes
 
@@ -668,7 +682,9 @@ def _windows_rename_file(
         raise _windows_last_error()
 
 
-def _windows_link_open_file(handle: int, target: Path) -> None:
+def _windows_link_open_file(
+    handle: int, target: Path
+) -> None:  # mutaui-native-body: win32.conflict_resolver.windows_link_open_file
     """Link a synchronously opened file to a vacant local path.
 
     The caller must pin directories and deny concurrent writes and deletion.
@@ -727,7 +743,9 @@ def _windows_link_open_file(handle: int, target: Path) -> None:
         raise cast(OSError, vars(ctypes)["WinError"](translate(status & 0xFFFFFFFF)))
 
 
-def _windows_security_descriptor(handle: int) -> bytes:
+def _windows_security_descriptor(
+    handle: int,
+) -> bytes:  # mutaui-native-body: win32.conflict_resolver.windows_security_descriptor
     import ctypes
     from ctypes import wintypes
 
@@ -764,7 +782,9 @@ def _windows_security_descriptor(handle: int) -> bytes:
         local_free(descriptor)
 
 
-def _windows_require_default_stream_only(handle: int) -> None:
+def _windows_require_default_stream_only(
+    handle: int,
+) -> None:  # mutaui-native-body: win32.conflict_resolver.windows_require_default_stream_only
     import ctypes
     import struct
     from ctypes import wintypes
@@ -794,6 +814,56 @@ def _windows_require_default_stream_only(handle: int) -> None:
     raise ConflictResolutionError("Windows stream information exceeds the safe limit.")
 
 
+def _windows_set_security_descriptor(
+    handle: int, descriptor: bytes
+) -> None:  # mutaui-native-body: win32.conflict_resolver.windows_set_security_descriptor
+    """Restore a descriptor captured from a held file, with exact readback.
+
+    NtSetSecurityObject accepts the complete self-relative descriptor without
+    re-inheriting the staging directory's DACL. The handle must already grant
+    WRITE_OWNER, WRITE_DAC and READ_CONTROL; no privilege is enabled here.
+    """
+    import ctypes
+    from ctypes import wintypes
+
+    if len(descriptor) < 20 or len(descriptor) > MAX_CONFLICT_BYTES:
+        raise ConflictResolutionError("Invalid Windows security descriptor.")
+    native = vars(ctypes)["WinDLL"]("ntdll", use_last_error=True)
+    security = vars(ctypes)["WinDLL"]("advapi32", use_last_error=True)
+    get_control = security.GetSecurityDescriptorControl
+    get_control.argtypes = [
+        wintypes.LPVOID,
+        ctypes.POINTER(wintypes.WORD),
+        ctypes.POINTER(wintypes.DWORD),
+    ]
+    get_control.restype = wintypes.BOOL
+    set_control = security.SetSecurityDescriptorControl
+    set_control.argtypes = [wintypes.LPVOID, wintypes.WORD, wintypes.WORD]
+    set_control.restype = wintypes.BOOL
+    set_security = native.NtSetSecurityObject
+    set_security.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPVOID]
+    set_security.restype = ctypes.c_int32
+    buffer = ctypes.create_string_buffer(descriptor)
+    control, revision = wintypes.WORD(), wintypes.DWORD()
+    if not get_control(buffer, ctypes.byref(control), ctypes.byref(revision)):
+        raise cast(OSError, vars(ctypes)["WinError"]())
+    # The set-only AUTO_INHERIT_REQ bit preserves an existing AUTO_INHERITED
+    # flag during a native descriptor write. Change only the input copy; the
+    # original snapshot remains the exact required readback, including ACEs.
+    if control.value & 0x400 and not set_control(buffer, 0x100, 0x100):
+        raise cast(OSError, vars(ctypes)["WinError"]())
+    # OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION |
+    # DACL_SECURITY_INFORMATION; the descriptor also preserves DACL control.
+    status = set_security(handle, 0x7, buffer)
+    if status != 0:
+        translate = native.RtlNtStatusToDosError
+        translate.argtypes = [wintypes.DWORD]
+        translate.restype = wintypes.DWORD
+        raise cast(OSError, vars(ctypes)["WinError"](translate(status & 0xFFFFFFFF)))
+    if _windows_security_descriptor(handle) != descriptor:
+        raise ConflictResolutionError("Windows security descriptor was not preserved exactly.")
+
+
 def _windows_quarantine_install(
     set_info: Callable[..., int],
     original_handle: int,
@@ -802,7 +872,7 @@ def _windows_quarantine_install(
     quarantine: Path,
     *,
     persist_movement: Callable[[], None] | None = None,
-) -> None:
+) -> None:  # mutaui-native-body: win32.conflict_resolver.windows_quarantine_install
     """Move an exclusively held original and install only into an empty name.
 
     The caller must persist recovery information and pause all observers first.
@@ -893,7 +963,7 @@ def _atomic_replace_windows(
     expected_existing_sha256: str,
     expected_parent_identity: tuple[int, int],
     expected_parent_chain: tuple[tuple[int, int], ...],
-) -> None:
+) -> None:  # mutaui-native-body: win32.conflict_resolver.atomic_replace_windows
     """Atomically replace a file while its full directory chain stays pinned."""
     import ctypes
     from ctypes import wintypes
@@ -1069,7 +1139,7 @@ def _validate_rename_components(*names: str) -> None:
 
 def _posix_rename_no_replace(
     source_directory: int, source_name: str, target_directory: int, target_name: str
-) -> None:
+) -> None:  # mutaui-native-body: posix.conflict_resolver.posix_rename_no_replace
     """Rename relative to held directories, refusing an occupied destination."""
     import ctypes
     import errno
@@ -1100,7 +1170,9 @@ def _posix_rename_no_replace(
         raise OSError(error, os.strerror(error))
 
 
-def _linux_link_open_file(descriptor: int, directory: int, name: str) -> None:
+def _linux_link_open_file(
+    descriptor: int, directory: int, name: str
+) -> None:  # mutaui-native-body: linux.conflict_resolver.linux_link_open_file
     import ctypes
     import errno
 
@@ -1125,7 +1197,7 @@ def _linux_restore_quarantined(
     original_fd: int,
     target_directory: int,
     target_name: str,
-) -> None:
+) -> None:  # mutaui-native-body: linux.conflict_resolver.linux_restore_quarantined
     """Link an inspected original into a vacant target while retaining quarantine.
 
     The caller must validate recovery authority and isolate sync observers.

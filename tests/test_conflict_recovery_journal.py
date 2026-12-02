@@ -125,6 +125,35 @@ def test_restore_requires_an_available_record_inside_the_journal(tmp_path, name,
     assert list_recovery_records(root) == {existing: RECORD}
 
 
+@pytest.mark.parametrize("zero_field", ["proposal_device", "proposal_inode"])
+def test_restore_refuses_preparation_authority_without_namespace_changes(
+    prepared_journal_install, zero_field
+):
+    from mutaui.services.conflict_recovery_journal import restore_journaled_original
+
+    operation = prepared_journal_install
+    operation.target.rename(operation.quarantine)
+    record = {**operation.record, zero_field: "0"}
+    name = create_recovery_record(operation.root, record)
+    saved_bytes = (operation.root / name).read_bytes()
+    original = operation.quarantine.stat()
+
+    with pytest.raises(RecoveryJournalError, match="preparation record cannot restore"):
+        restore_journaled_original(operation.root, name)
+
+    assert not operation.target.exists()
+    assert operation.quarantine.read_bytes() == b"old"
+    assert operation.proposal.read_bytes() == b"new"
+    retained = operation.quarantine.stat()
+    assert (retained.st_dev, retained.st_ino, retained.st_nlink) == (
+        original.st_dev,
+        original.st_ino,
+        original.st_nlink,
+    )
+    assert (operation.root / name).read_bytes() == saved_bytes
+    assert list_recovery_records(operation.root) == {name: record}
+
+
 def test_completed_journal_install_flushes_both_directories_and_preserves_original(
     prepared_journal_install, monkeypatch
 ):

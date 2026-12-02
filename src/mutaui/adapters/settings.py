@@ -26,6 +26,7 @@ from mutaui.services.sync_configuration import validate_sync_proposal
 from mutaui.services.sync_profiles import PROFILES
 
 CURRENT_SCHEMA_VERSION = 1
+MAX_SETTINGS_BYTES = 16 * 1024 * 1024
 
 
 def settings_path() -> Path:
@@ -102,16 +103,25 @@ def migrate_legacy_profile() -> tuple[Path, ...]:
     receipt: dict[str, dict[str, str]] = {}
     if receipt_path.is_symlink():
         raise SettingsValidationError("Cannot follow a linked profile migration receipt.")
-    if receipt_path.is_file():
-        try:
-            data = json.loads(receipt_path.read_text(encoding="utf-8"))
-            if data.get("schema_version") not in (1, 2) or not isinstance(
-                data.get("sources"), dict
+    try:
+        receipt_bytes = read_private_bytes(receipt_path)
+        if receipt_bytes is not None:
+            data = json.loads(receipt_bytes.decode("utf-8"))
+            if not isinstance(data, dict):
+                raise ValueError("Unsupported profile migration receipt")
+            version = data.get("schema_version")
+            expected_fields = {"schema_version", "sources"}
+            if version == 2:
+                expected_fields.add("completed")
+            if (
+                type(version) is not int
+                or version not in (1, 2)
+                or set(data) != expected_fields
+                or not isinstance(data.get("sources"), dict)
+                or (version == 2 and type(data.get("completed")) is not bool)
             ):
                 raise ValueError("Unsupported profile migration receipt")
             receipt = data["sources"]
-            if data.get("schema_version") == 2 and data.get("completed") is True:
-                return ()
             if any(
                 not isinstance(source_root, str)
                 or not isinstance(entries, dict)
@@ -125,7 +135,9 @@ def migrate_legacy_profile() -> tuple[Path, ...]:
                 for source_root, entries in receipt.items()
             ):
                 raise ValueError("Malformed profile migration receipt")
-            if data.get("schema_version") == 1:
+            if version == 2 and data["completed"]:
+                return ()
+            if version == 1:
                 _atomic_write_bytes(
                     receipt_path,
                     json.dumps(
@@ -136,8 +148,8 @@ def migrate_legacy_profile() -> tuple[Path, ...]:
                     + b"\n",
                 )
                 return ()
-        except (OSError, UnicodeError, json.JSONDecodeError, AttributeError, ValueError) as exc:
-            raise SettingsValidationError(f"Profile migration receipt is invalid: {exc}") from exc
+    except (OSError, UnicodeError, ValueError, RecursionError) as exc:
+        raise SettingsValidationError(f"Profile migration receipt is invalid: {exc}") from exc
     sources = tuple(
         source
         for source in _legacy_config_directories()
@@ -364,9 +376,11 @@ def migrate_settings_file(path: str | Path) -> SettingsMigrationResult:
 
 def _migrate_settings_file_locked(target: Path) -> SettingsMigrationResult:
     try:
-        original = target.read_bytes()
+        original = read_private_bytes(target)
+        if original is None:
+            raise FileNotFoundError("Settings source is missing.")
         raw = json.loads(original.decode("utf-8"))
-    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+    except (OSError, UnicodeError, ValueError, RecursionError) as exc:
         raise SettingsValidationError(f"Settings cannot be migrated safely: {exc}") from exc
     if not isinstance(raw, dict):
         raise SettingsValidationError("Settings root is not an object; source was left unchanged.")
@@ -424,6 +438,16 @@ def rollback_settings_migration(path: str | Path, backup_path: str | Path) -> Pa
     """Restore an exact migration backup after validating both current and backup data."""
     target = Path(path)
     backup = Path(backup_path)
+    try:
+        with profile_lock(target.parent):
+            return _rollback_settings_migration_locked(target, backup)
+    except OSError as exc:
+        raise SettingsValidationError(
+            f"Settings rollback could not complete safely: {exc}"
+        ) from exc
+
+
+def _rollback_settings_migration_locked(target: Path, backup: Path) -> Path:
     prefix = target.name + ".pre-migration."
     if (
         backup.parent.resolve() != target.parent.resolve()
@@ -431,18 +455,30 @@ def rollback_settings_migration(path: str | Path, backup_path: str | Path) -> Pa
         or not backup.name.endswith(".bak")
     ):
         raise SettingsValidationError("Rollback backup must be a sibling pre-migration backup.")
-    current = load_settings(target)
+    current_bytes = read_private_bytes(target)
+    if current_bytes is None:
+        raise SettingsValidationError("Current settings are missing; rollback refused.")
+    try:
+        current = validate_settings(json.loads(current_bytes.decode("utf-8")))
+    except (UnicodeError, ValueError, RecursionError) as exc:
+        raise SettingsValidationError("Current settings are invalid; rollback refused.") from exc
     if current.warnings:
         raise SettingsValidationError("Current settings are invalid; refusing rollback overwrite.")
     try:
-        original = backup.read_bytes()
+        original = read_private_bytes(backup)
+        if original is None:
+            raise FileNotFoundError("Migration backup is missing.")
         raw = json.loads(original.decode("utf-8"))
-    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+    except (OSError, UnicodeError, ValueError, RecursionError) as exc:
         raise SettingsValidationError(f"Migration backup is unreadable: {exc}") from exc
     previous = _validate_settings(raw, allow_legacy=True)
     if previous.warnings:
         raise SettingsValidationError("Migration backup is invalid; rollback refused.")
-    _exclusive_backup(target, "pre-rollback", target.read_bytes())
+    _exclusive_backup(target, "pre-rollback", current_bytes)
+    if read_private_bytes(target) != current_bytes or read_private_bytes(backup) != original:
+        raise SettingsValidationError(
+            "Settings or backup changed during rollback preparation; all generations were retained."
+        )
     _atomic_write_bytes(target, original)
     return target
 
@@ -650,44 +686,63 @@ def _validate_settings(raw: Any, *, allow_legacy: bool) -> SettingsLoad:
 def load_settings(path: str | Path) -> SettingsLoad:
     path = Path(path)
     try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        backup = _load_last_valid_settings(path)
-        if backup is not None:
-            _atomic_write_bytes(path, backup[0])
-            return SettingsLoad(
-                backup[1].values, ("Settings restored from the last valid settings backup.",)
-            )
-        return SettingsLoad(copy.deepcopy(DEFAULT_SETTINGS))
-    except (UnicodeError, json.JSONDecodeError):
-        try:
-            corrupt_source = path.read_bytes()
-        except OSError:
-            corrupt_source = None
-        backup = _load_last_valid_settings(path)
-        if backup is not None:
-            if corrupt_source is not None:
-                _exclusive_backup(path, "corrupt", corrupt_source)
-            _atomic_write_bytes(path, backup[0])
-            return SettingsLoad(
-                backup[1].values, ("Settings restored from the last valid settings backup.",)
-            )
+        source = read_private_bytes(path, limit=MAX_SETTINGS_BYTES)
+    except OSError:
         return SettingsLoad(
             copy.deepcopy(DEFAULT_SETTINGS), ("Settings file is unreadable; safe defaults loaded.",)
         )
-    except OSError:
+    if source is None:
+        restored = _restore_last_valid_settings(path, source)
+        if restored is not None:
+            return restored
+        return SettingsLoad(copy.deepcopy(DEFAULT_SETTINGS))
+    try:
+        raw = json.loads(source.decode("utf-8"))
+    except (UnicodeError, ValueError, RecursionError):
+        restored = _restore_last_valid_settings(path, source)
+        if restored is not None:
+            return restored
         return SettingsLoad(
             copy.deepcopy(DEFAULT_SETTINGS), ("Settings file is unreadable; safe defaults loaded.",)
         )
     return _validate_settings(raw, allow_legacy=False)
 
 
+def _restore_last_valid_settings(path: Path, source: bytes | None) -> SettingsLoad | None:
+    backup = _load_last_valid_settings(path)
+    if backup is None:
+        return None
+    backup_path = path.with_name(path.name + ".last-valid.bak")
+    try:
+        with profile_lock(path.parent):
+            changed_warning = (
+                "Settings changed during recovery; current data was left untouched.",
+            )
+            if read_private_bytes(path) != source or read_private_bytes(backup_path) != backup[0]:
+                return SettingsLoad(copy.deepcopy(DEFAULT_SETTINGS), changed_warning)
+            if source is not None:
+                _exclusive_backup(path, "corrupt", source)
+            if read_private_bytes(path) != source or read_private_bytes(backup_path) != backup[0]:
+                return SettingsLoad(copy.deepcopy(DEFAULT_SETTINGS), changed_warning)
+            _atomic_write_bytes(path, backup[0])
+            return SettingsLoad(
+                backup[1].values, ("Settings restored from the last valid settings backup.",)
+            )
+    except OSError:
+        return SettingsLoad(
+            copy.deepcopy(DEFAULT_SETTINGS),
+            ("Settings recovery failed; inspect current settings and retained backups.",),
+        )
+
+
 def _load_last_valid_settings(path: Path) -> tuple[bytes, SettingsLoad] | None:
     backup_path = path.with_name(path.name + ".last-valid.bak")
     try:
-        payload = backup_path.read_bytes()
+        payload = read_private_bytes(backup_path, limit=MAX_SETTINGS_BYTES)
+        if payload is None:
+            return None
         loaded = validate_settings(json.loads(payload.decode("utf-8")))
-    except (OSError, UnicodeError, json.JSONDecodeError, TypeError):
+    except (OSError, UnicodeError, ValueError, TypeError, RecursionError):
         return None
     if loaded.warnings:
         return None
@@ -716,6 +771,9 @@ def _write_settings_locked(path: Path, data: dict[str, Any]) -> None:
         raise SettingsValidationError(
             "Refusing to save invalid settings: " + "; ".join(validated.warnings)
         )
+    payload = json.dumps(validated.values, indent=2, ensure_ascii=False).encode("utf-8")
+    if len(payload) > MAX_SETTINGS_BYTES:
+        raise SettingsValidationError("Settings exceed the size limit; current data was retained.")
 
     path.parent.mkdir(parents=True, exist_ok=True)
     previous_bytes = read_private_bytes(path)
@@ -739,7 +797,6 @@ def _write_settings_locked(path: Path, data: dict[str, Any]) -> None:
 
     # Write the main settings file first. Only after a successful replace,
     # update the sidecar as the newest confirmed known-good settings generation.
-    payload = json.dumps(validated.values, indent=2, ensure_ascii=False).encode("utf-8")
     _atomic_write_bytes(path, payload)
     with contextlib.suppress(OSError):
         _atomic_write_bytes(path.with_name(path.name + ".last-valid.bak"), payload)

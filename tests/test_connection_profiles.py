@@ -297,7 +297,7 @@ def test_profile_store_reports_read_errors_and_missing_store(tmp_path, monkeypat
     def denied(_self, **_kwargs):
         raise PermissionError("denied")
 
-    monkeypatch.setattr(type(path), "read_text", denied)
+    monkeypatch.setattr("mutaui.services.connection_profiles.read_private_bytes", denied)
     result = load_profile_store(path)
     assert not result.valid and "PermissionError" in result.warnings[0]
 

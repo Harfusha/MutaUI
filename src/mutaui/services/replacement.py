@@ -653,16 +653,40 @@ def replace_non_project_mutagen_session(
     from mutaui.adapters.settings import settings_path
     from mutaui.services.replacement_journal import ReplacementJournal
 
-    root = (
-        Path(journal_root)
-        if journal_root is not None
-        else settings_path().with_name("replacement-journal")
-    )
-    with ReplacementJournal(root, request.previous_session_identifier) as journal:
-        return replace_non_project_session(
-            request,
-            MutagenReplacementBackend(client, kind),
-            consent=consent,
-            audit=audit,
-            journal=journal,
+    if not consent or kind != request.kind:
+        raise ValueError("An explicitly consented matching replacement kind is required.")
+    planner = client.action_planner
+    # Claim before creating any durable evidence. A failed replay must never
+    # close the first invocation's lease or overwrite its recovery journal.
+    execution = planner.claim_execution(request.plan)
+    try:
+        root = (
+            Path(journal_root)
+            if journal_root is not None
+            else settings_path().with_name("replacement-journal")
         )
+        with ReplacementJournal(root, request.previous_session_identifier) as journal:
+            receipt = replace_non_project_session(
+                request,
+                MutagenReplacementBackend(client, kind),
+                consent=consent,
+                audit=audit,
+                journal=journal,
+            )
+    except Exception:
+        planner.finish_execution(
+            execution,
+            verified_target_ids=(),
+            outcome="replacement execution failed; inspect exact-ID audit and refresh",
+        )
+        raise
+    planner.finish_execution(
+        execution,
+        verified_target_ids=execution.plan.target_ids if receipt.verified else (),
+        outcome=(
+            f"replacement verified as {receipt.new_session_identifier}"
+            if receipt.verified
+            else "replacement did not verify; inspect restore status and exact-ID audit"
+        ),
+    )
+    return receipt

@@ -99,7 +99,9 @@ def _valid_record(record: object) -> bool:
 
 
 @contextmanager
-def _journal_directory(root: Path, *, create: bool) -> Iterator[int]:
+def _journal_directory(
+    root: Path, *, create: bool
+) -> Iterator[int]:  # mutaui-native-body: linux.conflict_recovery_journal.journal_directory
     from mutaui.services.conflict_resolver import _open_posix_directory_chain
 
     if sys.platform != "linux" or not root.is_absolute() or not root.name:
@@ -397,6 +399,8 @@ def restore_journaled_original(root: Path, name: str) -> None:
         if name not in records:
             raise RecoveryJournalError("Recovery record is unavailable.")
         record = records[name]
+        if record["proposal_device"] == "0" or record["proposal_inode"] == "0":
+            raise RecoveryJournalError("A preparation record cannot restore files.")
         target, quarantine = Path(record["target"]), Path(record["quarantine"])
         try:
             target_chain, _ = _open_posix_directory_chain(target.parent)

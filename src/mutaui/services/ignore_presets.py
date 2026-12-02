@@ -154,16 +154,21 @@ def _parse_preset(raw: object) -> IgnorePreset:
 
 
 def load_ignore_presets(path: str | Path) -> IgnorePresetLoad:
-    target = Path(path)
+    return _load_ignore_presets_snapshot(Path(path))[0]
+
+
+def _load_ignore_presets_snapshot(target: Path) -> tuple[IgnorePresetLoad, bytes | None]:
+    """Bind parsed rows and the edit generation to the same bounded read."""
     try:
-        if target.stat().st_size > 5 * MAX_IGNORE_FILE_BYTES:
-            raise IgnorePresetError("Ignore preset store exceeds its size limit.")
-        raw_bytes = target.read_bytes()
+        raw_bytes = read_private_bytes(target, limit=5 * MAX_IGNORE_FILE_BYTES)
+        if raw_bytes is None:
+            return IgnorePresetLoad((), True, IGNORE_SCHEMA_VERSION), None
         raw = json.loads(raw_bytes.decode("utf-8"))
-    except FileNotFoundError:
-        return IgnorePresetLoad((), True, IGNORE_SCHEMA_VERSION)
-    except (OSError, UnicodeError, json.JSONDecodeError, IgnorePresetError) as exc:
-        return IgnorePresetLoad((), False, None, (f"Ignore preset store could not be read: {exc}",))
+    except (OSError, UnicodeError, ValueError, RecursionError) as exc:
+        return (
+            IgnorePresetLoad((), False, None, (f"Ignore preset store could not be read: {exc}",)),
+            None,
+        )
     try:
         if not isinstance(raw, dict) or set(raw) != {"schema_version", "presets"}:
             raise IgnorePresetError("Ignore preset store has unknown or missing fields.")
@@ -178,22 +183,22 @@ def load_ignore_presets(path: str | Path) -> IgnorePresetLoad:
         presets = tuple(_parse_preset(entry) for entry in entries)
         if len({preset.id for preset in presets}) != len(presets):
             raise IgnorePresetError("Ignore preset IDs must be unique.")
-        return IgnorePresetLoad(presets, True, version)
+        return IgnorePresetLoad(presets, True, version), raw_bytes
     except IgnorePresetError as exc:
         version = raw.get("schema_version") if isinstance(raw, dict) else None
-        return IgnorePresetLoad((), False, version, (str(exc),))
+        return IgnorePresetLoad((), False, version, (str(exc),)), raw_bytes
 
 
 class IgnorePresetStore:
     def __init__(self, path: str | Path):
         self.path = Path(path)
-        loaded = load_ignore_presets(self.path)
+        loaded, source_bytes = _load_ignore_presets_snapshot(self.path)
         if not loaded.valid:
             raise IgnorePresetError(
                 "Cannot change invalid ignore presets: " + "; ".join(loaded.warnings)
             )
         self.presets = list(loaded.presets)
-        self._source_bytes = read_private_bytes(self.path)
+        self._source_bytes = source_bytes
 
     def create(self, name: str, patterns: tuple[str, ...], description: str = "") -> IgnorePreset:
         now = _timestamp()
@@ -261,6 +266,9 @@ class IgnorePresetStore:
             )
             + "\n"
         )
+        payload_bytes = payload.encode("utf-8")
+        if len(payload_bytes) > 5 * MAX_IGNORE_FILE_BYTES:
+            raise IgnorePresetError("Ignore preset store exceeds the size limit.")
         self.path.parent.mkdir(parents=True, exist_ok=True)
         fd, name = tempfile.mkstemp(prefix=".ignore-presets-", suffix=".tmp", dir=self.path.parent)
         temporary = Path(name)
@@ -274,7 +282,8 @@ class IgnorePresetStore:
                 if backup.exists():
                     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
                     backup = self.path.with_name(f"{self.path.name}.{stamp}.bak")
-                exclusive_private_write(backup, self.path.read_bytes())
+                if self._source_bytes is not None:
+                    exclusive_private_write(backup, self._source_bytes)
             if read_private_bytes(self.path) != self._source_bytes:
                 raise IgnorePresetError("Local data changed during save; reload before editing.")
             os.replace(temporary, self.path)
@@ -287,7 +296,7 @@ class IgnorePresetStore:
         finally:
             temporary.unlink(missing_ok=True)
         self.presets = list(checked)
-        self._source_bytes = payload.encode("utf-8")
+        self._source_bytes = payload_bytes
 
     def search(self, query: str = "") -> tuple[IgnorePreset, ...]:
         needle = query.casefold().strip()

@@ -625,7 +625,9 @@ class NativeProjectActionDialog(QDialog):
             self.consent.setEnabled(True)
             self.shell_consent.setEnabled(True)
             self.refresh_preview()
-            QMessageBox.warning(self, "Native Mutagen Project", str(err_str))
+            QMessageBox.warning(
+                self, "Native Mutagen Project", translate_text(str(err_str), active_language())
+            )
 
         if not async_execution:
             try:

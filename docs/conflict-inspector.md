@@ -30,6 +30,10 @@ Interrupted `.pending` files are retained for review; they never authorize a
 restore. An invalid published entry blocks writes and restores even though the
 other valid entries remain available in the read-only review.
 
+A published preparation record with a zero proposal device or inode identifier
+remains visible for review and cannot authorize recovery on Linux or Windows.
+Preserve the record and all current files when preparation was interrupted.
+
 Change kinds come from native `old`/`new` fields. Missing fields remain unknown.
 Opening the inspector reads the loaded metadata; it does not fetch remote files
 or choose a winning copy. A stale snapshot or one without a successful

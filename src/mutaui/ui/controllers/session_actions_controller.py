@@ -482,6 +482,10 @@ class SessionActionsMixin:
                         not isinstance(value, str) for value in patterns
                     ):
                         raise ValueError("The current ignore paths are not a known list.")
+                    # Native snapshot values remain evidence of applied state.
+                    # Quick Ignore edits only the local proposal, including when
+                    # its starting rules came directly from that snapshot.
+                    patterns = list(patterns)
                     if pattern not in patterns:
                         patterns.append(pattern)
                     cast(QTableWidgetItem, config_table.item(ignore_row, 5)).setText(
@@ -840,28 +844,7 @@ class SessionActionsMixin:
 
         def execute_replacement() -> ReplacementReceipt:
             audit = partial(append_replacement_audit, audit_path)
-
-            try:
-                receipt = replace_non_project_mutagen_session(
-                    request, client, consent=True, audit=audit
-                )
-            except Exception:
-                self.client.action_planner.finish(
-                    plan.plan_id,
-                    verified_target_ids=(),
-                    outcome="replacement execution failed; inspect exact-ID audit and refresh",
-                )
-                raise
-            self.client.action_planner.finish(
-                plan.plan_id,
-                verified_target_ids=plan.target_ids if receipt.verified else (),
-                outcome=(
-                    f"replacement verified as {receipt.new_session_identifier}"
-                    if receipt.verified
-                    else "replacement did not verify; inspect restore status and exact-ID audit"
-                ),
-            )
-            return receipt
+            return replace_non_project_mutagen_session(request, client, consent=True, audit=audit)
 
         def replaced(receipt: ReplacementReceipt) -> None:
             if receipt.error:
@@ -1058,28 +1041,9 @@ class SessionActionsMixin:
 
         def execute_replacement() -> ReplacementReceipt:
             audit = partial(append_replacement_audit, audit_path)
-
-            try:
-                receipt = replace_non_project_mutagen_session(
-                    request, client, consent=True, audit=audit, kind="forward"
-                )
-            except Exception:
-                self.client.action_planner.finish(
-                    plan.plan_id,
-                    verified_target_ids=(),
-                    outcome="forward replacement failed; inspect exact-ID audit and refresh",
-                )
-                raise
-            self.client.action_planner.finish(
-                plan.plan_id,
-                verified_target_ids=plan.target_ids if receipt.verified else (),
-                outcome=(
-                    f"forward replacement verified as {receipt.new_session_identifier}"
-                    if receipt.verified
-                    else "forward replacement did not verify; inspect restore status and audit"
-                ),
+            return replace_non_project_mutagen_session(
+                request, client, consent=True, audit=audit, kind="forward"
             )
-            return receipt
 
         def replaced(receipt: ReplacementReceipt) -> None:
             if receipt.error:

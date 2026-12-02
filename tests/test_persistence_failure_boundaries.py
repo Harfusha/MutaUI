@@ -162,14 +162,14 @@ def test_unreadable_settings_load_warns_without_replacing_source(tmp_path, monke
     target = tmp_path / "settings.json"
     original = b'{"schema_version": 1, "theme": "dark"}'
     target.write_bytes(original)
-    real_read = Path.read_text
+    real_read = settings.read_private_bytes
 
     def denied(path, *args, **kwargs):
         if path == target:
             raise PermissionError("settings temporarily unavailable")
         return real_read(path, *args, **kwargs)
 
-    monkeypatch.setattr(Path, "read_text", denied)
+    monkeypatch.setattr(settings, "read_private_bytes", denied)
     loaded = settings.load_settings(target)
     assert loaded.values == settings.DEFAULT_SETTINGS
     assert any("unreadable" in warning for warning in loaded.warnings)

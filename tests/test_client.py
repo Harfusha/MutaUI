@@ -468,6 +468,7 @@ def test_execute_uses_exact_target_no_shell(monkeypatch, tmp_path):
     assert [event.decision for event in client.action_planner.audit] == [
         "planned",
         "consented",
+        "executing",
         "finished",
     ]
 

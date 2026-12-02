@@ -54,6 +54,8 @@ unchanged when an external editor changes the source after approval. The source
 file is never temporarily replaced. MutaUI holds the original native project
 lock while Mutagen reads the approved copy, then publishes the resulting native
 project identifier before releasing the lock.
+Lock metadata must describe a regular file with one link and no reparse attribute;
+rejected locks release both the descriptor and the application mutex.
 
 Verification uses `io.mutagen.project` and exact native session identifiers.
 Unrelated sessions with the same display names do not affect the result. Pause
@@ -70,6 +72,8 @@ unknown start result. Keep the receipt and inspect native sessions when recovery
 reports uncertainty. External editors do not participate in MutaUI's locks; the
 approved copy protects this action from edits to the original source, not from
 other programs deliberately modifying its private execution artifacts.
+Recovery receipts require the exact supported integer schema version and a string
+source path. Invalid evidence is retained for inspection before any native mutation.
 
 A start without a verified native project ID remains pending even when the CLI
 returns success. Closing the action dialog during execution requires confirmation,
@@ -83,12 +87,16 @@ results are not delivered to a closed dialog.
 Akce používá přesnou schválenou kopii YAML ve složce projektu. Relativní cesty i
 pracovní složka hooků zůstávají stejné. Původní zdrojový soubor se nepřepisuje a
 ověření pracuje s ID projektu a přesnými ID relací.
+Zámek musí být běžný soubor s jediným odkazem bez příznaku reparse; při odmítnutí
+se uvolní jeho descriptor i aplikační zámek.
 
 Po přerušení zůstane uložený záznam obnovy. V dialogu akcí zvolte **Obnovit
 přerušenou akci projektu…** a potvrďte kontrolu uloženého stavu. Obnova opraví
 evidenci projektu, ale znovu nespouští hooky ani nemění relace. Pokud běží původní
 proces, změnilo se ID projektu nebo není znám výsledek vytvoření, obnova se
 zastaví a uchová podklady ke kontrole.
+Záznam obnovy vyžaduje přesnou podporovanou celočíselnou verzi schématu a zdrojovou
+cestu jako řetězec. Neplatné podklady zůstanou zachované a zastaví nativní změny.
 
 Vytvoření bez ověřeného nativního ID projektu zůstane nedokončené i po úspěšném
 návratu CLI. Zavření dialogu během akce vyžaduje potvrzení také při použití tlačítka

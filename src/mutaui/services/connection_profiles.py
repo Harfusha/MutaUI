@@ -19,6 +19,7 @@ from mutaui.services.forward_configuration import validate_forward_proposal
 from mutaui.services.sync_configuration import validate_sync_proposal
 
 CURRENT_SCHEMA_VERSION = 1
+MAX_PROFILE_STORE_BYTES = 16 * 1024 * 1024
 ProfileKind = Literal["sync", "forward"]
 _PROFILE_FIELDS = {
     "id",
@@ -143,14 +144,22 @@ def _parse_profile(raw: Any) -> ConnectionProfile:
 
 
 def load_profile_store(path: str | Path) -> ProfileStoreLoad:
-    target = Path(path)
+    return _load_profile_store_snapshot(Path(path))[0]
+
+
+def _load_profile_store_snapshot(target: Path) -> tuple[ProfileStoreLoad, bytes | None]:
+    """Bind parsed rows and the edit generation to the same bounded read."""
     try:
-        raw = json.loads(target.read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        return ProfileStoreLoad((), True, CURRENT_SCHEMA_VERSION)
-    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
-        return ProfileStoreLoad(
-            (), False, None, (f"Profile file could not be read: {type(exc).__name__}.",)
+        payload = read_private_bytes(target, limit=MAX_PROFILE_STORE_BYTES)
+        if payload is None:
+            return ProfileStoreLoad((), True, CURRENT_SCHEMA_VERSION), None
+        raw = json.loads(payload.decode("utf-8"))
+    except (OSError, UnicodeError, ValueError, RecursionError) as exc:
+        return (
+            ProfileStoreLoad(
+                (), False, None, (f"Profile file could not be read: {type(exc).__name__}.",)
+            ),
+            None,
         )
     try:
         if not isinstance(raw, dict) or set(raw) != {"schema_version", "profiles"}:
@@ -165,10 +174,10 @@ def load_profile_store(path: str | Path) -> ProfileStoreLoad:
         ids = [profile.id for profile in profiles]
         if len(ids) != len(set(ids)):
             raise ProfileStoreError("Profile IDs must be unique.")
-        return ProfileStoreLoad(profiles, True, version)
+        return ProfileStoreLoad(profiles, True, version), payload
     except ProfileStoreError as exc:
         version = raw.get("schema_version") if isinstance(raw, dict) else None
-        return ProfileStoreLoad((), False, version, (str(exc),))
+        return ProfileStoreLoad((), False, version, (str(exc),)), payload
 
 
 def _profile_json(profile: ConnectionProfile) -> dict[str, Any]:
@@ -189,13 +198,13 @@ def _profile_json(profile: ConnectionProfile) -> dict[str, Any]:
 class ConnectionProfileStore:
     def __init__(self, path: str | Path) -> None:
         self.path = Path(path)
-        loaded = load_profile_store(self.path)
+        loaded, source_bytes = _load_profile_store_snapshot(self.path)
         if not loaded.valid:
             raise ProfileStoreError(
                 "Cannot change an invalid profile store: " + "; ".join(loaded.warnings)
             )
         self.profiles = list(loaded.profiles)
-        self._source_bytes = read_private_bytes(self.path)
+        self._source_bytes = source_bytes
 
     def create(
         self,
@@ -277,6 +286,9 @@ class ConnectionProfileStore:
             ensure_ascii=False,
             indent=2,
         )
+        payload_bytes = (payload + "\n").encode("utf-8")
+        if len(payload_bytes) > MAX_PROFILE_STORE_BYTES:
+            raise ProfileStoreError("Connection profile store exceeds the size limit.")
         self.path.parent.mkdir(parents=True, exist_ok=True)
         fd, temp_name = tempfile.mkstemp(prefix=".profiles-", suffix=".tmp", dir=self.path.parent)
         temporary = Path(temp_name)
@@ -291,8 +303,8 @@ class ConnectionProfileStore:
                     backup = self.path.with_name(
                         f"{self.path.name}.{_timestamp().replace(':', '-')}.bak"
                     )
-                original = self.path.read_bytes()
-                exclusive_private_write(backup, original)
+                if self._source_bytes is not None:
+                    exclusive_private_write(backup, self._source_bytes)
             if read_private_bytes(self.path) != self._source_bytes:
                 raise ProfileStoreError("Local data changed during save; reload before editing.")
             os.replace(temporary, self.path)
@@ -305,7 +317,7 @@ class ConnectionProfileStore:
         finally:
             temporary.unlink(missing_ok=True)
         self.profiles = list(checked)
-        self._source_bytes = (payload + "\n").encode("utf-8")
+        self._source_bytes = payload_bytes
 
 
 def duplicate_profile(profile: ConnectionProfile, *, name: str | None = None) -> ConnectionProfile:

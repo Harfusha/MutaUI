@@ -12,6 +12,31 @@ not an acceptance test for enabling writes.
 
 Do not treat an accepted native flush as proof of healthy convergence. Remote endpoints, directory conflicts, deletion, mass resolution, and replica mode also remain unsupported. Re-enable writes only after a platform-specific design and concurrent-replacement acceptance test prove that a concurrent destination is preserved or the operation fails without changing it.
 
+## Experimental Windows candidate / Experimentální kandidát pro Windows
+
+The separate journaled candidate keeps backups and the proposed file private
+during preparation. After verifying the exact file identities and the proposal's
+private security snapshot, it applies the target's owner, group and DACL to the
+exclusively held proposal. The native setter requires `WRITE_OWNER`, `WRITE_DAC`
+and `READ_CONTROL`, preserves the DACL inheritance control, and requires exact
+descriptor readback. The no-replace backend still rejects unequal descriptors.
+If installation stops while the proposal remains staged, its private descriptor
+is restored and flushed before releasing the handle. An installed proposal keeps
+the target descriptor even if a later directory barrier fails. This uses the
+documented [native security setter](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/ntifs/nf-ntifs-zwsetsecurityobject)
+and [descriptor control flags](https://learn.microsoft.com/en-us/windows/win32/secauthz/security-descriptor-control).
+Native NTFS acceptance remains necessary; portable policy tests do not establish
+ACL, sharing or rename safety, and manual writes remain disabled.
+
+Samostatný experimentální kandidát s žurnálem uchovává zálohy i navržený soubor
+během přípravy se soukromými oprávněními. Po ověření totožnosti souborů a původního
+soukromého deskriptoru přenese vlastníka, skupinu a DACL cíle na výlučně držený
+návrh. Vyžaduje potřebná přístupová práva a přesnou shodu zpětně přečteného
+deskriptoru včetně příznaků dědění. Kontrola shody před přesunem zůstává přísná.
+Při zastavení před instalací návrhu obnoví jeho soukromá oprávnění; již instalovaný
+soubor si ponechá oprávnění cíle i při pozdější chybě zápisu adresáře. Nativní
+akceptace na NTFS je stále nutná a ruční zápis zůstává vypnutý.
+
 ## Historical outcomes
 
 The prototype's receipt format distinguishes preview-only, verified resolution, verified rollback, and uncertain state. Those labels are not evidence that production manual writes are enabled or accepted.

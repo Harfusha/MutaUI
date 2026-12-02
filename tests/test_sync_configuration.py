@@ -175,10 +175,10 @@ def test_no_global_configuration_ignores_broken_yaml_and_load_reports_file_error
     missing = load_effective_sync_configuration(tmp_path / "missing.yml", [])
     assert missing.valid
 
-    def denied(_self):
+    def denied(_path, *, limit):
         raise PermissionError("denied")
 
-    monkeypatch.setattr(type(tmp_path / "denied.yml"), "read_bytes", denied)
+    monkeypatch.setattr(sync_configuration_module, "read_private_bytes", denied)
     denied_result = load_effective_sync_configuration(tmp_path / "denied.yml", [])
     assert not denied_result.valid and "Could not read" in denied_result.error
 
@@ -210,17 +210,17 @@ def test_effective_forward_configuration_reports_global_validation_and_nested_de
 
 
 def test_forward_configuration_load_reports_unreadable_file(tmp_path, monkeypatch):
-    def denied(_self):
+    def denied(_path, *, limit):
         raise PermissionError("denied")
 
-    monkeypatch.setattr(type(tmp_path / "denied.yml"), "read_bytes", denied)
+    monkeypatch.setattr(sync_configuration_module, "read_private_bytes", denied)
     result = load_effective_forward_configuration(tmp_path / "denied.yml", [])
     assert not result.valid and "Could not read" in result.error
 
-    def no_error_detail(_self):
+    def no_error_detail(_path, *, limit):
         raise OSError()
 
-    monkeypatch.setattr(type(tmp_path / "denied.yml"), "read_bytes", no_error_detail)
+    monkeypatch.setattr(sync_configuration_module, "read_private_bytes", no_error_detail)
     fallback = load_effective_forward_configuration(tmp_path / "denied.yml", [])
     assert not fallback.valid and "OSError" in fallback.error
 

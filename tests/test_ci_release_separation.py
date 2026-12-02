@@ -69,3 +69,46 @@ def test_each_powershell_crash_recovery_process_stops_on_failure() -> None:
         for index, line in enumerate(lines):
             if "python scripts/run_crash_recovery_self_test.py --executable" in line:
                 assert lines[index + 1].strip() == guard
+
+
+def test_native_workflows_upload_raw_arcs_and_require_same_attempt_aggregation() -> None:
+    import yaml
+
+    for workflow in ("ci.yml", "release.yml"):
+        document = yaml.safe_load(Path(".github/workflows", workflow).read_text())
+        jobs = document["jobs"]
+        native = jobs["checks" if workflow == "ci.yml" else "build"]
+        assert {row["coverage-target"] for row in native["strategy"]["matrix"]["include"]} == {
+            "windows-x64",
+            "linux-x64",
+            "macos-arm64",
+            "macos-x64",
+        }
+        assert native["env"]["MUTAUI_COVERAGE_TARGET"] == "${{ matrix.coverage-target }}"
+        uploads = [
+            step
+            for step in native["steps"]
+            if "evidence.json" in str(step.get("with", {}).get("path", ""))
+        ]
+        assert len(uploads) == 1
+        uploaded = uploads[0]["with"]
+        assert "test-results/coverage-data.sqlite" in uploaded["path"]
+        assert "test-results/coverage.raw.xml" in uploaded["path"]
+        assert "test-results/coverage.platform.toml" in uploaded["path"]
+        assert "${{ github.run_attempt }}" in uploaded["name"]
+        aggregate = jobs["coverage-union"]
+        download = next(
+            step
+            for step in aggregate["steps"]
+            if step.get("uses", "").startswith("actions/download-artifact@")
+        )
+        assert download["with"]["path"] == "test-results/native-inputs"
+        assert download["with"]["merge-multiple"] is False
+        assert "${{ github.run_attempt }}" in download["with"]["pattern"]
+        assert any("aggregate_coverage.py" in step.get("run", "") for step in aggregate["steps"])
+        if workflow == "release.yml":
+            assert "coverage-union" in jobs["publish"]["needs"]
+            assert (
+                aggregate["env"]["MUTAUI_EXPECTED_SOURCE_SHA"]
+                == "${{ needs.security.outputs.source_sha }}"
+            )
