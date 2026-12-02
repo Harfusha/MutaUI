@@ -774,7 +774,13 @@ def test_real_paused_session_survives_windows_journaled_install(
                 gap_state = {}
                 original_conflict_install = candidate.install_windows_conflict
 
-                def track_install_check(root, record, winner, *, check_before_install):
+                def track_install_check(
+                    root, record, winner, *, check_before_install, private_proposal_security
+                ):
+                    assert (
+                        isinstance(private_proposal_security, bytes) and private_proposal_security
+                    )
+
                     def check():
                         gap_state["checked_before_install"] = True
                         check_before_install()
@@ -784,6 +790,7 @@ def test_real_paused_session_survives_windows_journaled_install(
                         record,
                         winner,
                         check_before_install=check,
+                        private_proposal_security=private_proposal_security,
                     )
 
                 monkeypatch.setattr(candidate, "install_windows_conflict", track_install_check)

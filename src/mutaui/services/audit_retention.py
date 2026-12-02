@@ -88,6 +88,7 @@ def _append_locked(audit_path: Path, payload: bytes, *, max_bytes: int, max_back
         os.O_WRONLY
         | os.O_CREAT
         | os.O_APPEND
+        | getattr(os, "O_BINARY", 0)
         | getattr(os, "O_NOFOLLOW", 0)
         | getattr(os, "O_NONBLOCK", 0)
     )

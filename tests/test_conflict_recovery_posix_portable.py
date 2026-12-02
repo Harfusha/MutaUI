@@ -162,7 +162,13 @@ def ports(files, monkeypatch):
     def entry_stat(name, *, dir_fd, follow_symlinks):
         assert follow_symlinks is False
         path = resolve(name, dir_fd)
-        return reported(path.lstat(), path, entry=True)
+        # Use the same host timestamp API for both explicit POSIX metadata
+        # reports. On Windows CPython 3.12, path stat/lstat reports birth time
+        # as ctime while fstat reports change time. Opening the name separately
+        # still reports its own device/inode/link count/size; injected entry
+        # changes remain independent of the already-held descriptor's report.
+        with path.open("rb") as entry:
+            return reported(os.fstat(entry.fileno()), path, entry=True)
 
     def sync(value):
         path = value.path if isinstance(value, DirectoryPort) else state.descriptors[value]
@@ -335,18 +341,22 @@ def test_posix_entry_metadata_policy_rejects_unsafe_authority_before_read(files,
     assert not [event for event in ports.events if event[0] == "read"]
 
 
-@pytest.mark.parametrize("changed", ["content", "owner", "name_identity", "oversized_read"])
+@pytest.mark.parametrize(
+    "changed", ["content", "owner", "change_time", "name_identity", "oversized_read"]
+)
 def test_posix_reader_rechecks_reported_metadata_name_binding_and_content_bound(
     files, ports, changed
 ):
     path = _entry(files, json.dumps(files.record).encode("utf-8"))
 
-    def intervene(_descriptor, payload, requested):
+    def intervene(descriptor, payload, requested):
         assert requested == journal._MAX_RECORD_BYTES + 1
         if changed == "content":
             path.write_bytes(payload + b" ")
         elif changed == "owner":
             ports.metadata[path] = {"st_uid": 1001}
+        elif changed == "change_time":
+            ports.metadata[path] = {"st_ctime_ns": os.fstat(descriptor).st_ctime_ns + 1}
         elif changed == "name_identity":
             ports.entry_metadata[path] = {"st_ino": path.stat().st_ino + 1}
         else:

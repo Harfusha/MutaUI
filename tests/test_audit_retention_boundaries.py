@@ -18,9 +18,39 @@ from mutaui.services.audit_retention import (
 
 
 def test_oversize_audit_record_is_rejected_before_creating_files(tmp_path):
+    value_size = MAX_AUDIT_RECORD_BYTES - len(b'{"event":""}\n') + 1
     with pytest.raises(AuditRetentionError, match="record exceeds"):
-        safe_append_audit_record(tmp_path / "audit.jsonl", {"event": "x" * MAX_AUDIT_RECORD_BYTES})
+        safe_append_audit_record(tmp_path / "audit.jsonl", {"event": "x" * value_size})
     assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize("unit", ["x", "é"])
+def test_maximum_audit_record_preserves_exact_encoded_byte_limit(tmp_path, unit):
+    available = MAX_AUDIT_RECORD_BYTES - len(b'{"event":""}\n')
+    encoded_unit = unit.encode("utf-8")
+    repeats, padding = divmod(available, len(encoded_unit))
+    value = encoded_unit * repeats + b"x" * padding
+    expected = b'{"event":"' + value + b'"}\n'
+    assert len(expected) == MAX_AUDIT_RECORD_BYTES
+    audit = tmp_path / "audit.jsonl"
+
+    safe_append_audit_record(audit, {"event": value.decode("utf-8")})
+
+    assert audit.read_bytes() == expected
+    status = audit_file_status(audit)
+    assert status["bytes"] == MAX_AUDIT_RECORD_BYTES
+    assert status["records"] == 1
+
+
+def test_append_preserves_existing_crlf_record_and_writes_one_lf_terminator(tmp_path):
+    audit = tmp_path / "audit.jsonl"
+    original = b'{"event":"existing"}\r\n'
+    audit.write_bytes(original)
+
+    safe_append_audit_record(audit, {"event": "next"})
+
+    assert audit.read_bytes() == original + b'{"event":"next"}\n'
+    assert audit_file_status(audit)["records"] == 2
 
 
 @pytest.mark.parametrize("suffix", ["", ".1", ".3"])
