@@ -1170,6 +1170,12 @@ def test_apply_resource_metrics_shows_alerts_only_when_enabled_and_tray_visible(
     assert logs == ["WARNING: CPU limit exceeded"]
 
 
+def _wait_for_ssh_operation(manager):
+    assert _app_QThreadPool.globalInstance().waitForDone(3000)
+    QApplication.processEvents()
+    assert not manager._running
+
+
 def test_ssh_profile_manager_resolves_alias_safely(window, monkeypatch, tmp_path):
     profile = SimpleNamespace(alias="deploy", unsupported=("Match exec",))
     parsed = SimpleNamespace(valid=True, profiles=(profile,), warnings=("Wildcard ignored",))
@@ -1191,6 +1197,7 @@ def test_ssh_profile_manager_resolves_alias_safely(window, monkeypatch, tmp_path
     )
 
     manager.resolve_selected()
+    _wait_for_ssh_operation(manager)
 
     details = manager.details.toPlainText()
     assert "Alias: deploy" in details
@@ -1250,6 +1257,7 @@ def test_ssh_profile_manager_reports_failed_resolution_and_connection(
     )
 
     manager.resolve_selected()
+    _wait_for_ssh_operation(manager)
     assert "ssh -G failed" in manager.details.toPlainText()
     assert "bad config" in manager.details.toPlainText()
 
@@ -1285,6 +1293,7 @@ def test_ssh_profile_manager_reports_failed_resolution_and_connection(
     )
 
     manager.test_selected()
+    _wait_for_ssh_operation(manager)
 
     assert len(messages) == 1
     assert "connection failed" in messages[0]
@@ -1318,6 +1327,7 @@ def test_ssh_profile_manager_reports_successful_connection(window, monkeypatch, 
     )
 
     manager.test_selected()
+    _wait_for_ssh_operation(manager)
 
     assert messages == ["Connected"]
     manager.close()
@@ -1484,7 +1494,9 @@ def test_sync_replacement_rejects_noop_and_replica_proposals(
     errors = []
     monkeypatch.setattr(window, "report_error", errors.append)
 
-    window.review_sync_replacement(identifier)
+    window._review_sync_replacement(
+        identifier, help_text="--mode string (two-way-safe|one-way-replica)"
+    )
 
     assert errors == [expected]
     assert window.pending_action is False
@@ -1551,7 +1563,9 @@ def test_sync_replacement_cancels_prepared_plan_without_consent(qapp, monkeypatc
         lambda *_args: _app_QMessageBox.StandardButton.No,
     )
 
-    app_module.MainWindow.review_sync_replacement(fake_window, "sync-1")
+    app_module.MainWindow._review_sync_replacement(
+        fake_window, "sync-1", help_text="Options:\n  --sync-mode=<mode>\n"
+    )
 
     assert cancellations == ["plan-1"]
     assert fake_window.pending_action is False
@@ -8318,6 +8332,16 @@ def test_dynamic_event_count_survives_language_switch(window):
     assert window.log_count_label.text() == "1 entry"
 
 
+def test_unknown_session_counts_stay_unknown_after_language_change(window):
+    window.session_counts = (None, None)
+    window.last_metrics = {"gui_cpu": 0.0, "gui_memory": 0}
+    for language in ("cs", "en"):
+        window.apply_ui_language(language)
+        text = window.monitor_labels["sessions"].text()
+        assert text.count("—") == 2
+        assert "None" not in text
+
+
 def test_memory_csv_read_error_reports_without_starting_export(window, tmp_path, monkeypatch):
     errors = []
     monkeypatch.setattr(
@@ -9272,7 +9296,9 @@ def test_forward_replacement_rejects_unreproducible_or_cancelled_plans(tmp_path,
         ),
     )
 
-    app_module.MainWindow.review_forward_replacement(fake_window, identifier)
+    app_module.MainWindow._review_forward_replacement(
+        fake_window, identifier, help_text="forward create help"
+    )
 
     if mode == "cancel_review":
         assert cancelled == ["forward-plan"]

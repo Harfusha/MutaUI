@@ -405,6 +405,84 @@ def test_remote_inspection_cancellation_before_start_performs_no_io(tmp_path):
     assert not request.audit_path.exists()
 
 
+@pytest.mark.parametrize("completion", ["after_cancel", "before_cancel"])
+def test_cancelled_remote_artifact_is_removed_on_either_side_of_worker_completion(
+    tmp_path, monkeypatch, completion
+):
+    import tempfile
+    from pathlib import Path
+
+    from mutaui.services import remote_inspector as module
+
+    cancelled, entered, released, cleaned = (threading.Event() for _ in range(4))
+    directory = tempfile.TemporaryDirectory(prefix="cancelled-inspection-", dir=tmp_path)
+    temporary_root = Path(directory.name)
+    local = temporary_root / "copy.txt"
+    local.write_bytes(b"private remote copy")
+
+    class ObservedArtifact(module.RemoteInspectionArtifact):
+        def close(self):
+            super().close()
+            cleaned.set()
+
+    artifact = ObservedArtifact(
+        local, "/srv/copy.txt", local.stat().st_size, "digest", True, 0, "host-key", directory
+    )
+
+    class ControlledInspector(ParamikoRemoteInspector):
+        def _inspect(self, request, *, budget):
+            entered.set()
+            if completion == "after_cancel":
+                assert released.wait(2)
+            return artifact
+
+    trigger = None
+    if completion == "after_cancel":
+
+        def cancel_started_worker():
+            assert entered.wait(2)
+            cancelled.set()
+
+        trigger = threading.Thread(target=cancel_started_worker, daemon=True)
+        trigger.start()
+    else:
+
+        class CompletedBeforeCallerResumes(threading.Thread):
+            def start(self):
+                super().start()
+                if self.name == "remote-inspection":
+                    self.join(2)
+                    assert not self.is_alive()
+                    cancelled.set()
+
+        # Control only thread scheduling: the real worker and artifact cleanup
+        # still run. This makes the result-handoff race deterministic, without SSH.
+        monkeypatch.setattr(
+            module,
+            "threading",
+            SimpleNamespace(
+                Thread=CompletedBeforeCallerResumes,
+                Event=threading.Event,
+                Lock=threading.Lock,
+            ),
+        )
+    try:
+        try:
+            with pytest.raises(RemoteInspectionCancelled):
+                ControlledInspector().inspect(
+                    _request(tmp_path), consent=True, cancel_event=cancelled
+                )
+        finally:
+            released.set()
+            if trigger is not None:
+                trigger.join(2)
+                assert not trigger.is_alive()
+        assert cleaned.wait(2)
+        assert not temporary_root.exists()
+    finally:
+        directory.cleanup()
+
+
 @pytest.mark.parametrize("stage", ["connect", "channel"])
 def test_remote_cancellation_closes_transport_during_setup(tmp_path, stage):
     cancelled, entered, released, finished = (threading.Event() for _ in range(4))

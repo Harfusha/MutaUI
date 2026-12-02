@@ -1,3 +1,4 @@
+import os
 import subprocess
 from pathlib import Path
 
@@ -80,6 +81,76 @@ def test_config_reader_rejects_non_regular_config(tmp_path):
     assert not result.profiles
 
 
+@pytest.mark.parametrize("limit", [0, -1, True, 1.5])
+def test_config_reader_rejects_invalid_limits_before_opening_files(tmp_path, limit):
+    with pytest.raises(ValueError, match="positive integer"):
+        parse_ssh_config(tmp_path / "missing", max_bytes=limit)
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX FIFO and nonblocking open")
+def test_config_reader_rejects_fifo_without_waiting_for_a_writer(tmp_path, monkeypatch):
+    config = tmp_path / "config"
+    os.mkfifo(config)
+    real_open = os.open
+
+    def guarded_open(path, flags, *args, **kwargs):
+        if path == config:
+            assert flags & os.O_NONBLOCK, "SSH config must never wait for a FIFO writer"
+        return real_open(path, flags, *args, **kwargs)
+
+    monkeypatch.setattr(os, "open", guarded_open)
+    parsed = parse_ssh_config(config)
+    assert not parsed.valid
+    assert not parsed.profiles
+    assert parsed.sha256 is None
+    assert any("regular file" in warning for warning in parsed.warnings)
+
+
+def test_config_reader_refuses_a_concurrent_edit_instead_of_trusting_partial_options(
+    tmp_path, monkeypatch
+):
+    from contextlib import contextmanager
+
+    config = tmp_path / "config"
+    config.write_bytes(b"Host original\nUser old\n")
+    real_fdopen = os.fdopen
+
+    @contextmanager
+    def edit_while_open(fd, *args, **kwargs):
+        with real_fdopen(fd, *args, **kwargs) as stream:
+
+            class ConcurrentRead:
+                def fileno(self):
+                    return stream.fileno()
+
+                def read(self, limit):
+                    value = stream.read(limit)
+                    with config.open("ab") as writer:
+                        writer.write(b"Host changed\nUser other\n")
+                    return value
+
+            yield ConcurrentRead()
+
+    monkeypatch.setattr(os, "fdopen", edit_while_open)
+    parsed = parse_ssh_config(config)
+    assert not parsed.valid
+    assert not parsed.profiles
+    assert parsed.sha256 is None
+    assert any("changed during reading" in warning for warning in parsed.warnings)
+    assert config.read_bytes().endswith(b"Host changed\nUser other\n")
+
+
+def test_config_reader_preserves_explicit_absolute_include_order(tmp_path):
+    included, config = tmp_path / "absolute include", tmp_path / "config"
+    included.write_text("Host included\nUser deploy\n", encoding="utf-8")
+    config.write_text(f'Include "{included.as_posix()}"\nHost local\n', encoding="utf-8")
+    parsed = parse_ssh_config(config)
+    assert parsed.valid
+    assert [profile.alias for profile in parsed.profiles] == ["included", "local"]
+    assert parsed.profiles[0].directives["user"] == ("deploy",)
+
+
 def test_config_reader_bounds_include_enumeration(tmp_path, monkeypatch):
     config = tmp_path / "config"
     config.write_text("Include many/*\n", encoding="utf-8")
@@ -104,7 +175,7 @@ def test_config_reader_stops_processing_includes_at_file_limit(tmp_path, monkeyp
             f"Host alias-{index}\n  User deploy\n", encoding="utf-8"
         )
     config = tmp_path / "config"
-    config.write_text("Include includes/*.conf\n", encoding="utf-8")
+    config.write_text("Include includes/*.conf includes/*.conf\n", encoding="utf-8")
 
     resolve_calls = []
     original_resolve = Path.resolve
@@ -180,6 +251,16 @@ def test_ssh_option_resolution_rejects_invalid_alias_and_missing_binary(monkeypa
     monkeypatch.setattr("mutaui.services.ssh_profiles._find_ssh", lambda _executable=None: None)
     assert "not found" in resolve_ssh_options("safe").message
     assert "not found" in test_ssh_connection("safe").message
+
+
+def test_connection_test_rejects_option_injection_before_binary_lookup(monkeypatch):
+    monkeypatch.setattr(
+        "mutaui.services.ssh_profiles._find_ssh",
+        lambda *_args: pytest.fail("Invalid alias must never start OpenSSH resolution"),
+    )
+    result = test_ssh_connection("-oProxyCommand=untrusted")
+    assert not result.success
+    assert result.message == "Invalid SSH alias."
 
 
 @pytest.mark.parametrize(

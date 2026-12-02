@@ -16,6 +16,7 @@ from mutaui.adapters.mutagen_snapshot import from_session_dict
 from mutaui.services import conflict_resolver as resolver
 from mutaui.services.conflict_inspector import conflicts_for_snapshot
 from mutaui.services.conflict_recovery_windows import (
+    _create_private_journal_directory,
     _flush_windows_directory,
     _open_windows_record,
     _require_fixed_ntfs,
@@ -35,6 +36,13 @@ class PendingWindowsResolution:
     backup_directory: Path
     quarantine: Path
     journal_name: str
+
+
+def _create_windows_backup_directory(path: Path) -> None:
+    """Require a newly created, exact-user-owned directory before any backup write."""
+    if not _create_private_journal_directory(path):
+        raise resolver.ConflictResolutionError("The conflict backup directory already exists.")
+    _flush_windows_directory(path.parent)
 
 
 def install_paused_windows_plan(
@@ -162,8 +170,7 @@ def install_paused_windows_plan(
                     != loser
                 ):
                     raise resolver.ConflictResolutionError("The losing file changed after preview.")
-                backup_dir.mkdir(mode=0o700)
-                _flush_windows_directory(plan.backup_parent)
+                _create_windows_backup_directory(backup_dir)
                 with require_private_journal_directory(backup_dir):
                     alpha_bytes, beta_bytes = (
                         (winner_content, captured[0])

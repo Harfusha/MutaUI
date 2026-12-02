@@ -71,14 +71,27 @@ reports uncertainty. External editors do not participate in MutaUI's locks; the
 approved copy protects this action from edits to the original source, not from
 other programs deliberately modifying its private execution artifacts.
 
+A start without a verified native project ID remains pending even when the CLI
+returns success. Closing the action dialog during execution requires confirmation,
+including the Cancel button and Escape key; closing the dialog does not stop the
+native operation. Approved work continues even if it is still queued, including
+verification, durable execution evidence, and action-plan finalization. Later
+results are not delivered to a closed dialog.
+
 ### Česky: přerušená akce projektu
 
 Akce používá přesnou schválenou kopii YAML ve složce projektu. Relativní cesty i
 pracovní složka hooků zůstávají stejné. Původní zdrojový soubor se nepřepisuje a
 ověření pracuje s ID projektu a přesnými ID relací.
 
-Po přerušení zůstane uložený záznam obnovy. V dialogu akcí zvolte **Obnovit přerušenou
-akci projektu…** a potvrďte kontrolu uloženého stavu. Obnova opraví evidenci projektu,
-ale znovu nespouští hooky ani nemění relace. Pokud běží původní proces, změnilo se ID
-projektu nebo není znám výsledek vytvoření, obnova se zastaví a uchová podklady ke
-kontrole.
+Po přerušení zůstane uložený záznam obnovy. V dialogu akcí zvolte **Obnovit
+přerušenou akci projektu…** a potvrďte kontrolu uloženého stavu. Obnova opraví
+evidenci projektu, ale znovu nespouští hooky ani nemění relace. Pokud běží původní
+proces, změnilo se ID projektu nebo není znám výsledek vytvoření, obnova se
+zastaví a uchová podklady ke kontrole.
+
+Vytvoření bez ověřeného nativního ID projektu zůstane nedokončené i po úspěšném
+návratu CLI. Zavření dialogu během akce vyžaduje potvrzení také při použití tlačítka
+Zrušit nebo klávesy Escape. Schválená operace po zavření dialogu pokračuje, i když
+teprve čeká ve frontě, včetně ověření, trvalé evidence a uzavření plánu akce.
+Zavřený dialog už nezobrazuje pozdější výsledky.

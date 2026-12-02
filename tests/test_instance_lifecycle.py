@@ -1,6 +1,7 @@
 import json
 import os
 import sys
+from types import SimpleNamespace
 from uuid import uuid4
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -47,6 +48,30 @@ def test_single_instance_socket_namespace_includes_normalized_profile(tmp_path):
     assert str(tmp_path) not in first
 
 
+@pytest.mark.parametrize("replacement", ["file", "symlink"])
+def test_instance_lock_refuses_preexisting_untrusted_runtime_path(
+    tmp_path, monkeypatch, replacement
+):
+    monkeypatch.setattr(
+        lifecycle_module, "tempfile", SimpleNamespace(gettempdir=lambda: str(tmp_path))
+    )
+    directory = lifecycle_module._instance_lock_path("test-socket").parent
+    directory.rmdir()
+    if replacement == "file":
+        directory.write_bytes(b"existing data")
+    else:
+        external = tmp_path / "external"
+        external.mkdir()
+        directory.symlink_to(external, target_is_directory=True)
+    with pytest.raises(InstanceLifecycleError, match="lock directory"):
+        lifecycle_module._instance_lock_path("test-socket")
+    if replacement == "file":
+        assert directory.read_bytes() == b"existing data"
+    else:
+        assert directory.is_symlink()
+        assert not list(external.iterdir())
+
+
 @pytest.mark.parametrize(
     ("message", "expected"),
     [
@@ -91,6 +116,7 @@ def test_primary_server_acknowledges_and_emits_one_validated_request():
     name = instance_socket_name(user_identity="test-" + uuid4().hex)
     primary = SingleInstanceBroker(name)
     received = []
+    assert primary.start_or_forward({"command": "focus"})
     assert primary.start_or_forward({"command": "focus"})
     primary.request_received.connect(received.append)
     client = QLocalSocket()
@@ -245,6 +271,8 @@ class _ForwardSocket:
         (_ForwardSocket(readable=False), "did not acknowledge"),
         (_ForwardSocket(response=b"not-json\n"), "invalid acknowledgement"),
         (_ForwardSocket(response=b"\xff\n"), "invalid acknowledgement"),
+        (_ForwardSocket(response=b"{}\n{}\n"), "invalid acknowledgement"),
+        (_ForwardSocket(response=b"{}\ntrailing"), "invalid acknowledgement"),
         (_ForwardSocket(response=b"{}\n"), "refused"),
         (_ForwardSocket(response=b"[]\n"), "refused"),
         (
@@ -288,6 +316,15 @@ def test_forwarder_waits_for_complete_split_acknowledgement(monkeypatch):
     monkeypatch.setattr(lifecycle_module, "QLockFile", _HeldLock)
 
     class SplitSocket(_ForwardSocket):
+        waiting = True
+
+        def bytesAvailable(self):
+            return 0 if self.waiting else super().bytesAvailable()
+
+        def waitForReadyRead(self, timeout):
+            self.waiting = False
+            return super().waitForReadyRead(timeout)
+
         def read(self, length):
             return super().read(min(length, 7))
 
@@ -536,8 +573,13 @@ def test_primary_waits_for_newline_before_accepting_a_split_request():
     broker._read_request(socket)
     assert socket.writes == []
     broker._read_request(socket)
+    # A queued readyRead after the reply cannot dispatch a second command on
+    # the same client or recreate its already released request buffer.
+    socket.chunks.append(request)
+    broker._read_request(socket)
 
     assert received == [{"command": "focus"}]
+    assert socket.chunks == [request]
     assert [json.loads(response) for response in socket.writes] == [
         {"accepted": True, "request_id": "0123456789abcdef0123456789abcdef"}
     ]

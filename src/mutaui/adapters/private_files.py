@@ -8,11 +8,11 @@ from __future__ import annotations
 
 import os
 import stat
-import sys
 import tempfile
 import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
+from importlib import import_module
 from pathlib import Path
 
 _LOCKS: dict[str, threading.RLock] = {}
@@ -149,15 +149,16 @@ def profile_lock(directory: Path) -> Iterator[None]:
         metadata = os.fstat(descriptor)
         if not stat.S_ISREG(metadata.st_mode) or metadata.st_nlink != 1:
             raise OSError("The application profile lock is not a private regular file.")
-        if sys.platform == "win32":
-            import msvcrt
+        # Lock primitives must match the running OS API.
+        if os.name == "nt":
+            msvcrt = import_module("msvcrt")
 
             if metadata.st_size == 0:
                 os.write(descriptor, b"\0")
             os.lseek(descriptor, 0, os.SEEK_SET)
             msvcrt.locking(descriptor, msvcrt.LK_NBLCK, 1)
         else:
-            import fcntl
+            fcntl = import_module("fcntl")
 
             fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
         held.add(key)

@@ -13,7 +13,7 @@ from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
-from PySide6.QtCore import QPoint, Qt
+from PySide6.QtCore import QPoint, Qt, QThreadPool
 from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import (
     QApplication,
@@ -342,6 +342,12 @@ def test_connection_profiles_dialog_edit_and_duplicate_branches(
 # -----------------------------------------------------------------------------
 # 4. SSHProfileManagerDialog closeEvent, error handling, and branches
 # -----------------------------------------------------------------------------
+def _complete_ssh_operation(dialog):
+    assert QThreadPool.globalInstance().waitForDone(3000)
+    _get_app().processEvents()
+    assert not dialog._running
+
+
 def test_ssh_profile_manager_dialog_branches(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -362,7 +368,8 @@ def test_ssh_profile_manager_dialog_branches(
     ev2 = QCloseEvent()
     dlg.closeEvent(ev2)
     assert ev2.isAccepted()
-    dlg._running = False
+    dlg.deleteLater()
+    dlg = SSHProfileManagerDialog(None, cfg)
 
     # 3. reload_config with invalid config
     monkeypatch.setattr(
@@ -392,6 +399,7 @@ def test_ssh_profile_manager_dialog_branches(
         ),
     )
     dlg.resolve_selected()
+    _complete_ssh_operation(dlg)
     details = dlg.details.toPlainText()
     assert "Unexpanded directives" in details
     assert "WARNING: effective config disables strict host-key checking" in details
@@ -418,6 +426,7 @@ def test_ssh_profile_manager_dialog_branches(
     warns = []
     monkeypatch.setattr(QMessageBox, "warning", lambda *args: warns.append(str(args[-1])))
     dlg.test_selected()
+    _complete_ssh_operation(dlg)
     assert len(warns) == 1
     assert "Remote host identification has changed" in warns[0]
 
@@ -427,6 +436,7 @@ def test_ssh_profile_manager_dialog_branches(
 
     monkeypatch.setattr("mutaui.ui.ssh_profile_manager.resolve_ssh_options", _raise_resolve)
     dlg.resolve_selected()
+    _complete_ssh_operation(dlg)
     assert "SSH boom" in dlg.details.toPlainText()
 
     # 8. test_selected on_error branch
@@ -436,6 +446,7 @@ def test_ssh_profile_manager_dialog_branches(
     monkeypatch.setattr("mutaui.ui.ssh_profile_manager.test_ssh_connection", _raise_test)
     warns.clear()
     dlg.test_selected()
+    _complete_ssh_operation(dlg)
     assert len(warns) == 1
     assert "Conn refused" in warns[0]
 

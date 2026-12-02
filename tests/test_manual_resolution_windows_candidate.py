@@ -39,6 +39,26 @@ def test_candidate_rejects_disabled_manual_writes(tmp_path):
     assert not (tmp_path / "journal").exists()
 
 
+def test_candidate_backup_directory_has_private_owner_and_refuses_collision(tmp_path):
+    from mutaui.services.conflict_recovery_windows import require_private_journal_directory
+    from mutaui.services.conflict_resolver import ConflictResolutionError
+    from mutaui.services.manual_resolution_windows import _create_windows_backup_directory
+
+    backup = tmp_path / "backup"
+    _create_windows_backup_directory(backup)
+    # This verifies actual TokenUser ownership/DACL, including elevated Windows
+    # runners whose ordinary mkdir may default to the Administrators owner.
+    with require_private_journal_directory(backup):
+        marker = backup / "existing-data"
+        marker.write_bytes(b"preserve existing backup")
+        before = backup.stat()
+        with pytest.raises(ConflictResolutionError, match="already exists"):
+            _create_windows_backup_directory(backup)
+        after = backup.stat()
+        assert (before.st_dev, before.st_ino) == (after.st_dev, after.st_ino)
+        assert marker.read_bytes() == b"preserve existing backup"
+
+
 @pytest.mark.parametrize(
     "scenario",
     [
@@ -172,6 +192,10 @@ def test_candidate_backs_up_both_sides_and_leaves_exact_session_paused(
             install_paused_windows_plan(plan, client, tmp_path / "journal", **args)
         assert client.actions == [("sync", "pause", "sync-exact")]
         assert client.row["paused"] is (not scenario.startswith("resumed_"))
+        if scenario.startswith("observer_"):
+            # An unrelated failure before the injected observer is not evidence
+            # that the install checks for a newly competing session.
+            assert [row["identifier"] for row in client.observers] == ["sync-other"]
         assert (alpha / "item.txt").read_bytes() == (
             b"newer winner" if scenario == "winner_changed" else b"winner"
         )

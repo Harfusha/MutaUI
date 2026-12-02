@@ -237,7 +237,11 @@ class ProjectExecutionLease:
         try:
             if self._started:
                 self.publish()
-            if exc_type is None or not self._started:
+            # A successful CLI exit cannot prove that an unidentified start
+            # had no native effect. Retain its evidence and block duplicate
+            # starts just as we do after a lost or failed command response.
+            unidentified_start = self.action == "start" and self.identifier is None
+            if not self._started or exc_type is None and not unidentified_start:
                 _cleanup(self.snapshot, self.receipt)
             else:
                 self._metadata["phase"] = "interrupted"

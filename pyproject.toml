@@ -89,16 +89,18 @@ show_missing = true
 skip_covered = true
 fail_under = 95
 exclude_lines = [
-    "pragma: no cover",
-    "def __repr__",
-    "raise AssertionError",
-    "raise NotImplementedError",
-    "if __name__ == .__main__.:",
-    "if TYPE_CHECKING:",
-    "@abstractmethod",
-    "@overload",
-    "\\.\\.\\.",
-    "class .*\\bProtocol\\):",
+    # Match comments/statements, not string literals or longer identifier names.
+    # The pragma prefix skips quoted single-line strings before a real comment.
+    "^\\s*(?:[^'\"\\n#]|\"(?:[^\"\\\\\\n]|\\\\.)*\"|'(?:[^'\\\\\\n]|\\\\.)*')*#\\s*pragma:\\s*no\\s+cover\\b",
+    "^\\s*(?:async\\s+)?def\\s+__repr__\\s*\\(",
+    "^\\s*raise\\s+AssertionError\\b",
+    "^\\s*raise\\s+NotImplementedError\\b",
+    "^\\s*if\\s+__name__\\s*==\\s*['\"]__main__['\"]\\s*:",
+    "^\\s*if\\s+TYPE_CHECKING\\s*:",
+    "^\\s*@abstractmethod\\s*(?:#.*)?$",
+    "^\\s*@overload\\s*(?:#.*)?$",
+    "^\\s*\\.\\.\\.\\s*(?:#.*)?$",
+    "^\\s*class\\s+\\w+\\s*\\([^#\\n)]*\\bProtocol\\s*\\)\\s*:",
 ]
 
 [tool.pytest.ini_options]

@@ -85,16 +85,14 @@ def _backup_sqlite_file(source: Path, destination: Path) -> None:
 
 
 def _same_sqlite_snapshot(source: Path, destination: Path) -> bool:
-    descriptor, temporary_name = tempfile.mkstemp(
-        prefix=".profile-compare-", dir=destination.parent
-    )
-    os.close(descriptor)
-    temporary = Path(temporary_name)
-    try:
-        _backup_sqlite_file(source, temporary)
-        return _file_sha256(destination) == _file_sha256(temporary)
-    finally:
-        temporary.unlink(missing_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".profile-compare-", dir=destination.parent) as folder:
+        source_snapshot = Path(folder) / "source.sqlite3"
+        destination_snapshot = Path(folder) / "destination.sqlite3"
+        _backup_sqlite_file(source, source_snapshot)
+        # A second process may have committed changes only to the destination WAL.
+        # Comparing its main file alone would incorrectly accept a stale snapshot.
+        _backup_sqlite_file(destination, destination_snapshot)
+        return _file_sha256(source_snapshot) == _file_sha256(destination_snapshot)
 
 
 def migrate_legacy_profile() -> tuple[Path, ...]:

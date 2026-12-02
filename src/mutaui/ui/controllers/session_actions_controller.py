@@ -7,7 +7,7 @@ from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtWidgets import (
@@ -637,6 +637,55 @@ class SessionActionsMixin:
 
     def review_sync_replacement(self: Any, session_identifier: str) -> None:
         """Preview and, after explicit consent, replace one eligible sync session."""
+        SessionActionsMixin._review_sync_replacement(self, session_identifier, help_text=None)
+
+    def _request_replacement_help(
+        self: Any, kind: Literal["sync", "forward"], session_identifier: str
+    ) -> None:
+        """Load native capabilities without blocking Qt; recheck state before consent."""
+        client = self.client
+        self.pending_action = True
+        delivered = False
+
+        def loaded(help_text: str) -> None:
+            nonlocal delivered
+            delivered = True
+            self.pending_action = False
+            if self.client is not client:
+                self.report_error(
+                    translate_text(
+                        "Mutagen executable changed while preparing replacement. Review it again.",
+                        active_language(),
+                    )
+                )
+                return
+            review = (
+                SessionActionsMixin._review_sync_replacement
+                if kind == "sync"
+                else SessionActionsMixin._review_forward_replacement
+            )
+            review(self, session_identifier, help_text=help_text)
+
+        def finished() -> None:
+            # A successful callback can hand ownership to the replacement worker.
+            # Its completion, rather than this earlier help task, clears busy state.
+            if not delivered:
+                self.pending_action = False
+
+        try:
+            self.submit(
+                lambda: client.command([kind, "create", "--help"], timeout=12, readonly=True),
+                loaded,
+                lambda error: self.report_error(str(error)),
+                finished,
+            )
+        except Exception:
+            self.pending_action = False
+            raise
+
+    def _review_sync_replacement(
+        self: Any, session_identifier: str, *, help_text: str | None
+    ) -> None:
         if self.demo or self.pending_action or self.snapshot.sessions_stale:
             QMessageBox.warning(
                 self,
@@ -690,7 +739,9 @@ class SessionActionsMixin:
             native_configuration = extract_sync_configuration(session)
             if not native_configuration:
                 raise ValueError("Native configuration is missing or has an unknown shape.")
-            help_text = self.client.command(["sync", "create", "--help"], timeout=12, readonly=True)
+            if help_text is None:
+                SessionActionsMixin._request_replacement_help(self, "sync", session_identifier)
+                return
             fields = {field.key: field for field in SYNC_CONFIG_FIELDS}
             effective_values = {}
             for key, field in fields.items():
@@ -860,6 +911,11 @@ class SessionActionsMixin:
         )
 
     def review_forward_replacement(self: Any, session_identifier: str) -> None:
+        SessionActionsMixin._review_forward_replacement(self, session_identifier, help_text=None)
+
+    def _review_forward_replacement(
+        self: Any, session_identifier: str, *, help_text: str | None
+    ) -> None:
         if self.demo or self.pending_action or self.snapshot.sessions_stale:
             QMessageBox.warning(
                 self,
@@ -919,9 +975,9 @@ class SessionActionsMixin:
             native_configuration = extract_forward_configuration(session)
             if not native_configuration:
                 raise ValueError("Native forwarding configuration is missing or unknown.")
-            help_text = self.client.command(
-                ["forward", "create", "--help"], timeout=12, readonly=True
-            )
+            if help_text is None:
+                SessionActionsMixin._request_replacement_help(self, "forward", session_identifier)
+                return
             fields = {field.key: field for field in FORWARD_CONFIG_FIELDS}
             effective_values = forward_replacement_values(session)
             old_arguments = render_forward_replacement_arguments(

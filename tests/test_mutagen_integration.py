@@ -73,6 +73,36 @@ def _mutagen_binary():
     )
 
 
+def _close_gui_window(window):
+    """Complete the GUI lifecycle even when startup single-shot timers are disabled."""
+    from PySide6.QtCore import QCoreApplication, QEvent
+
+    window._allow_exit = True
+    window._shutdown_pending = True
+    window._refresh_again = False
+    window.timer.stop()
+    window.metric_timer.stop()
+    window.tail_timer.stop()
+    assert window.pool.waitForDone(10000), "GUI worker did not finish during test cleanup"
+    dispatcher = window._worker_dispatcher
+    if dispatcher is not None:
+        # waitForDone joins native work, not the queued GUI completion that
+        # removes task IDs and callbacks. Drain that bridge before closing.
+        QCoreApplication.sendPostedEvents(dispatcher, QEvent.Type.MetaCall)
+    assert not window.workers
+    assert not window._worker_callbacks
+    if window.recorder is not None:
+        assert window.recorder.close(timeout=10), window.recorder.last_error
+    # The tests replace QTimer.singleShot to suppress startup jobs. An initial
+    # asynchronous recorder close would otherwise suppress its own retry too.
+    assert window.close(), "GUI did not accept close after workers and recorder finished"
+    assert window._worker_dispatcher is None
+    if dispatcher is not None:
+        QCoreApplication.sendPostedEvents(dispatcher, QEvent.Type.DeferredDelete)
+    window.deleteLater()
+    QCoreApplication.sendPostedEvents(window, QEvent.Type.DeferredDelete)
+
+
 def _mutagen_process_ids(binary: str | Path, data_directory: Path) -> set[int]:
     import psutil
 
@@ -257,13 +287,7 @@ def test_real_mutagen_safe_report_export_uses_isolated_cli_snapshot(
         assert str(daemon_data) not in payload
     finally:
         if window is not None:
-            window.timer.stop()
-            window.metric_timer.stop()
-            window.tail_timer.stop()
-            window.pool.waitForDone(10000)
-            window._allow_exit = True
-            window.close()
-            window.history.close()
+            _close_gui_window(window)
         if daemon_started:
             with suppress(Exception):
                 client.command(["daemon", "stop"], timeout=20)
@@ -298,6 +322,7 @@ def test_frozen_real_mutagen_refresh_does_not_spawn_process_storm(
         daemon_pid = new_daemons.pop()
         daemon = psutil.Process(daemon_pid)
         qapp = QApplication.instance() or QApplication([])
+        assert qapp is not None
         monkeypatch.setenv("MUTAGEN_CONTROL_CONFIG_DIR", str(tmp_path))
         monkeypatch.setattr(QTimer, "singleShot", lambda *_args: None)
         import mutaui.adapters.mutagen_client as mutagen_client_module
@@ -407,14 +432,7 @@ def test_frozen_real_mutagen_refresh_does_not_spawn_process_storm(
                 if daemon.status() == psutil.STATUS_STOPPED:
                     daemon.resume()
         if window is not None:
-            window.timer.stop()
-            window.metric_timer.stop()
-            window.tail_timer.stop()
-            window.pool.waitForDone(10000)
-            qapp.processEvents()
-            window._allow_exit = True
-            window.close()
-            window.history.close()
+            _close_gui_window(window)
         with suppress(Exception):
             client.command(["daemon", "stop"], timeout=20)
 

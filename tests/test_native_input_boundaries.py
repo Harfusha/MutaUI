@@ -38,9 +38,12 @@ from mutaui.adapters.mutagen_client import (
         ("alpha", {"scanProblems": [{"path": [], "error": "failed"}]}),
         ("beta", {"transitionProblems": [{"path": "file", "error": {}}]}),
         ("alpha", {"scanned": "yes"}),
+        ("alpha", {"protocol": True}),
+        ("source", {"protocol": []}),
         ("alpha", {"totalFileSize": None}),
         ("alpha", {"excludedScanProblems": "bad"}),
         ("beta", {"stagingProgress": {"receivedSize": "bad"}}),
+        ("beta", {"stagingProgress": []}),
         ("beta", {"stagingProgress": {"receivedSize": None, "expectedSize": None}}),
         ("conflicts", [{"alphaChanges": [{"path": []}]}]),
         ("conflicts", [{"betaChanges": [{"path": {}, "new": {}}]}]),
@@ -111,6 +114,28 @@ def test_uint64_maximum_is_accepted_but_its_successor_is_rejected():
     )
 
 
+def test_native_nullable_changes_and_valid_staging_counters_are_preserved():
+    row = {
+        "identifier": "native-session",
+        "alpha": {
+            "protocol": 0,
+            "scanProblems": [{"path": "blocked", "error": "permission denied"}],
+        },
+        "beta": {"stagingProgress": {"expectedSize": 123, "receivedSize": 0}},
+        "conflicts": [
+            {
+                "root": "item.txt",
+                "alphaChanges": [{"path": "item.txt", "old": None, "new": {}}],
+                "betaChanges": [{"path": "item.txt", "old": {}, "new": None}],
+            }
+        ],
+    }
+    parsed = parse_sessions_checked(json.dumps([row]))
+    assert parsed.sessions == [row]
+    assert not parsed.incomplete
+    assert not parsed.rejected_reasons
+
+
 def test_cli_output_uses_utf8_independently_of_host_codepage():
     result = run_bounded_command(
         [sys.executable, "-c", "import os; os.write(1, 'Příliš žluťoučký'.encode('utf-8'))"],
@@ -130,6 +155,20 @@ def test_cli_capture_limit_stops_a_noisy_process():
             max_output_bytes=65536,
         )
     assert time.monotonic() - started < 3
+
+
+def test_cli_capture_limit_includes_stderr_from_a_process_that_exits_successfully():
+    with pytest.raises(CommandOutputLimitError, match="incomplete"):
+        run_bounded_command(
+            [
+                sys.executable,
+                "-c",
+                "import os; os.write(1, b'x'*40000); os.write(2, b'y'*40000)",
+            ],
+            env=os.environ.copy(),
+            timeout=5,
+            max_output_bytes=65536,
+        )
 
 
 def test_cli_deadline_does_not_wait_for_slow_output():

@@ -86,7 +86,9 @@ def _record_name(identifier: str) -> str:
 
 def _identifier(value: object, *, optional: bool = False) -> bool:
     return (optional and value is None) or (
-        isinstance(value, str) and bool(re.fullmatch(r"[A-Za-z0-9_-]{1,256}", value))
+        isinstance(value, str)
+        and not value.startswith("-")
+        and bool(re.fullmatch(r"[A-Za-z0-9_-]{1,256}", value))
     )
 
 
@@ -375,6 +377,7 @@ def recover_replacement(
     """Reconcile a restart with fresh consent; never guess a lost created ID."""
     from mutaui.services.replacement import (
         ReplacementAuditEvent,
+        ReplacementCreateError,
         ReplacementReceipt,
         _argv_fingerprint,
     )
@@ -485,12 +488,30 @@ def recover_replacement(
             )
         except Exception as exc:
             current = journal.record or record
+            created_identifier = (
+                exc.created_identifier
+                if isinstance(exc, ReplacementCreateError)
+                and current.operation_phase == "restoring"
+                else None
+            )
+            error = f"Restart recovery remains uncertain: {exc}"
+            if created_identifier:
+                try:
+                    journal.advance(
+                        "restore-unverified",
+                        restored_identifier=created_identifier,
+                        outcome_uncertain=True,
+                        error=error,
+                    )
+                except OSError as journal_exc:
+                    error += f" Recovery journal update failed: {journal_exc}"
+                current = journal.record or current
             return ReplacementReceipt(
                 session_identifier,
                 current.new_identifier,
                 False,
                 current.operation_phase == "restoring",
-                current.restored_identifier,
-                f"Restart recovery remains uncertain: {exc}",
+                current.restored_identifier or created_identifier,
+                error,
                 True,
             )

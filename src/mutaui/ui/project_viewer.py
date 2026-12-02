@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from contextlib import suppress
 from functools import partial
 from pathlib import Path
 
-from PySide6.QtCore import QFileSystemWatcher, Qt, QThreadPool, QTimer
+from PySide6.QtCore import QFileSystemWatcher, QMetaObject, QObject, Qt, QThreadPool, QTimer, Slot
 from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import (
     QComboBox,
@@ -27,6 +28,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from shiboken6 import isValid
 
 from mutaui.adapters.cli_executor import CommandExecutor
 from mutaui.projects.native_project import (
@@ -185,6 +187,11 @@ class NativeProjectActionDialog(QDialog):
         self.audit_path = Path(audit_path)
         self.action_planner = action_planner
         self._running = False
+        self._closed = False
+        self._active_worker: Worker | None = None
+        self._worker_connections: list[QMetaObject.Connection] = []
+        self._worker_result_callback: Callable[[object], None] | None = None
+        self._worker_error_callback: Callable[[str], None] | None = None
         self._preview_plan: ProjectActionPlan | None = None
         set_localized_title(self, "Preview Native Mutagen Project Action")
         available = self.screen().availableGeometry()
@@ -253,19 +260,90 @@ class NativeProjectActionDialog(QDialog):
         self.refresh_preview()
         self.action.setFocus()
 
-    def closeEvent(self, event: QCloseEvent) -> None:
-        if self._running:
-            answer = QMessageBox.question(
-                self,
-                "Project Action in Progress",
+    def _confirm_close(self) -> bool:
+        if self._closed or not self._running:
+            return True
+        answer = QMessageBox.question(
+            self,
+            translate_text("Project Action in Progress", active_language()),
+            translate_text(
                 "A native project action is currently executing. Closing now leaves the execution and verification status unverified. Close anyway?",
-                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                QMessageBox.StandardButton.No,
-            )
-            if answer != QMessageBox.StandardButton.Yes:
-                event.ignore()
-                return
-        event.accept()
+                active_language(),
+            ),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        return bool(answer == QMessageBox.StandardButton.Yes)
+
+    def closeEvent(self, event: QCloseEvent) -> None:
+        if self._confirm_close():
+            self._closed = True
+            self._disconnect_worker_ui()
+            super().closeEvent(event)
+        else:
+            event.ignore()
+
+    def done(self, result: int) -> None:
+        if self._confirm_close():
+            self._closed = True
+            self._disconnect_worker_ui()
+            super().done(result)
+
+    def accept(self) -> None:
+        self.done(QDialog.DialogCode.Accepted)
+
+    def reject(self) -> None:
+        # Escape and the Cancel button bypass closeEvent in QDialog.
+        self.done(QDialog.DialogCode.Rejected)
+
+    def _disconnect_worker_ui(self) -> None:
+        for connection in self._worker_connections:
+            with suppress(RuntimeError, TypeError):
+                QObject.disconnect(connection)
+        self._worker_connections.clear()
+        self._active_worker = None
+        self._worker_result_callback = None
+        self._worker_error_callback = None
+        # The pool still owns a queued/running Worker. Never clear its func or
+        # signals: confirmed close dismisses UI delivery, not approved work or
+        # the service's durable receipt and planner finalization.
+
+    def _start_worker(
+        self,
+        work: Callable[[], object],
+        on_result: Callable[[object], None],
+        on_error: Callable[[str], None],
+    ) -> None:
+        worker = Worker(work)
+        self._active_worker = worker
+        self._worker_result_callback = on_result
+        self._worker_error_callback = on_error
+        assert worker.signals is not None
+        # Bound Qt slots use this dialog as their receiver. Qt drops queued
+        # delivery after deletion; _closed also discards already queued signals
+        # for a hidden dialog after its connections have been disconnected.
+        self._worker_connections = [
+            worker.signals.result.connect(self._worker_succeeded),
+            worker.signals.error.connect(self._worker_failed),
+        ]
+        try:
+            QThreadPool.globalInstance().start(worker)
+        except Exception as exc:
+            self._worker_failed(str(exc))
+
+    @Slot(object)
+    def _worker_succeeded(self, receipt: object) -> None:
+        callback = self._worker_result_callback
+        self._disconnect_worker_ui()
+        if callback is not None and not self._closed and isValid(self):
+            callback(receipt)
+
+    @Slot(str)
+    def _worker_failed(self, error: str) -> None:
+        callback = self._worker_error_callback
+        self._disconnect_worker_ui()
+        if callback is not None and not self._closed and isValid(self):
+            callback(error)
 
     def selection_changed(self) -> None:
         self.consent.setChecked(False)
@@ -367,7 +445,7 @@ class NativeProjectActionDialog(QDialog):
         )
 
     def recover_interrupted_action(self, *, async_execution: bool = False) -> None:
-        if self._running:
+        if self._closed or self._running:
             return
         tr = partial(translate_text, language=active_language())
         answer = QMessageBox.question(
@@ -386,23 +464,25 @@ class NativeProjectActionDialog(QDialog):
         self.action.setEnabled(False)
         self.command.setEnabled(False)
         self._update_execute_enabled()
+        source = self.snapshot.path
+        audit_path = self.audit_path
 
         def recover() -> int:
             safe_append_audit_record(
-                self.audit_path,
+                audit_path,
                 {
                     "phase": "project-recovery-prepared",
-                    "project_path": str(self.snapshot.path),
+                    "project_path": str(source),
                     "consent": True,
                 },
             )
-            count = recover_project_execution(self.snapshot.path, consent=True)
+            count = recover_project_execution(source, consent=True)
             try:
                 safe_append_audit_record(
-                    self.audit_path,
+                    audit_path,
                     {
                         "phase": "project-recovery-completed",
-                        "project_path": str(self.snapshot.path),
+                        "project_path": str(source),
                         "receipts": count,
                     },
                 )
@@ -438,14 +518,10 @@ class NativeProjectActionDialog(QDialog):
             else:
                 finished()
             return
-        worker = Worker(recover)
-        if worker.signals is not None:
-            worker.signals.result.connect(lambda _count: finished())
-            worker.signals.error.connect(finished)
-            QThreadPool.globalInstance().start(worker)
+        self._start_worker(recover, lambda _count: finished(), finished)
 
     def execute(self, checked: bool = False, *, async_execution: bool = False) -> None:
-        if self._running:
+        if self._closed or self._running:
             return
         action_plan = None
         plan = None
@@ -491,17 +567,37 @@ class NativeProjectActionDialog(QDialog):
 
         consent_checked = self.consent.isChecked()
         shell_consent_checked = self.shell_consent.isChecked()
+        executor = self.executor
+        audit_path = self.audit_path
+        action_planner = self.action_planner
+        plan_cleanup_attempted = False
+
+        def cancel_unfinished_plan() -> None:
+            nonlocal plan_cleanup_attempted
+            if plan_cleanup_attempted:
+                return
+            plan_cleanup_attempted = True
+            if action_plan is not None and action_planner is not None:
+                with suppress(ValueError):
+                    action_planner.cancel(action_plan.plan_id)
 
         def do_action() -> ProjectActionReceipt:
-            return execute_project_action(
-                plan,
-                self.executor,
-                consent=consent_checked,
-                shell_consent=shell_consent_checked,
-                audit_path=self.audit_path,
-                action_planner=self.action_planner,
-                action_plan=action_plan,
-            )
+            try:
+                return execute_project_action(
+                    plan,
+                    executor,
+                    consent=consent_checked,
+                    shell_consent=shell_consent_checked,
+                    audit_path=audit_path,
+                    action_planner=action_planner,
+                    action_plan=action_plan,
+                )
+            except Exception:
+                # Finalize even when the UI has been dismissed or destroyed.
+                # Normally the service has already finished the exact plan;
+                # this also releases failures before its execution boundary.
+                cancel_unfinished_plan()
+                raise
 
         def on_success(receipt: object) -> None:
             self._running = False
@@ -521,15 +617,14 @@ class NativeProjectActionDialog(QDialog):
             self.accept()
 
         def on_error(err_str: str) -> None:
+            # Includes submission failure, before the worker can run.
+            cancel_unfinished_plan()
             self._running = False
             self.action.setEnabled(True)
             self.command.setEnabled(self.action.currentText() == "run" and self.command.count() > 0)
             self.consent.setEnabled(True)
             self.shell_consent.setEnabled(True)
             self.refresh_preview()
-            if action_plan is not None and self.action_planner is not None:
-                with suppress(ValueError):
-                    self.action_planner.cancel(action_plan.plan_id)
             QMessageBox.warning(self, "Native Mutagen Project", str(err_str))
 
         if not async_execution:
@@ -540,11 +635,7 @@ class NativeProjectActionDialog(QDialog):
                 on_error(str(exc))
             return
 
-        worker = Worker(do_action)
-        if worker.signals is not None:
-            worker.signals.result.connect(on_success)
-            worker.signals.error.connect(on_error)
-            QThreadPool.globalInstance().start(worker)
+        self._start_worker(do_action, on_success, on_error)
 
 
 class NativeProjectViewerDialog(QDialog):

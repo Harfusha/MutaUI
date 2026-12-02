@@ -1,9 +1,11 @@
 from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from threading import Event, get_ident
+from weakref import ref
 
 import pytest
-from PySide6.QtCore import QProcess
+from PySide6.QtCore import QCoreApplication, QEvent, QProcess
 from PySide6.QtGui import QCloseEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
@@ -57,6 +59,13 @@ def _dialog(tmp_path: Path, **kwargs):
     return ConflictInspectorDialog((_snapshot(tmp_path, **kwargs),))
 
 
+def _finish_recovery_scan(dialog):
+    assert dialog._inspection_pool.waitForDone(5000), "Recovery scan did not finish"
+    _app().processEvents()
+    assert dialog._recovery_task is None, "Finished recovery scan did not deliver its result"
+    assert dialog._recovery_connection is None
+
+
 def test_interrupted_recovery_is_visible_with_paths(tmp_path, monkeypatch):
     _app()
     journal = tmp_path / "journal"
@@ -82,11 +91,7 @@ def test_interrupted_recovery_is_visible_with_paths(tmp_path, monkeypatch):
         lambda instance: messages.append(instance.findChild(QPlainTextEdit).toPlainText()),
     )
     dialog = ConflictInspectorDialog((_snapshot(tmp_path),), recovery_path=journal)
-    for _ in range(100):
-        if dialog._recovery_task is None:
-            break
-        QTest.qWait(10)
-    assert dialog._recovery_task is None
+    _finish_recovery_scan(dialog)
     assert not dialog.recovery_button.isHidden()
     dialog.recovery_button.click()
     assert "sync-id" in messages[0]
@@ -106,11 +111,7 @@ def test_unreadable_recovery_journal_shows_warning(tmp_path, monkeypatch):
 
     monkeypatch.setattr(dialog_module, "inspect_recovery_journal", fail)
     dialog = ConflictInspectorDialog((_snapshot(tmp_path),), recovery_path=journal)
-    for _ in range(100):
-        if dialog._recovery_task is None:
-            break
-        QTest.qWait(10)
-    assert dialog._recovery_task is None
+    _finish_recovery_scan(dialog)
     assert not dialog.recovery_status.isHidden()
     assert str(journal) in dialog.recovery_status.text()
     assert dialog.recovery_button.isHidden()
@@ -140,13 +141,64 @@ def test_closing_waits_for_recovery_scan(tmp_path, monkeypatch):
         assert not dialog.close()
     finally:
         release.set()
-    for _ in range(100):
-        if dialog._recovery_task is None:
-            break
-        QTest.qWait(10)
-    assert dialog._recovery_task is None
+    _finish_recovery_scan(dialog)
     assert worker_threads and worker_threads[0] != main_thread
     assert not dialog.isVisible()
+
+
+@pytest.mark.parametrize("outcome", ["success", "error"])
+def test_recovery_task_survives_until_gui_delivery_then_releases_signals(
+    tmp_path, monkeypatch, outcome
+):
+    app = _app()
+    journal = tmp_path / "journal"
+    journal.mkdir()
+    started, release = Event(), Event()
+    worker_threads, callback_threads = [], []
+    gui_thread = get_ident()
+    completed = ConflictInspectorDialog._recovery_completed
+
+    def scan(_path):
+        worker_threads.append(get_ident())
+        started.set()
+        assert release.wait(3)
+        if outcome == "error":
+            raise OSError("controlled recovery scan error")
+        return dialog_module.RecoveryJournalInspection({}, (), ())
+
+    def receive(dialog, records, error):
+        callback_threads.append(get_ident())
+        completed(dialog, records, error)
+
+    monkeypatch.setattr(dialog_module, "inspect_recovery_journal", scan)
+    monkeypatch.setattr(ConflictInspectorDialog, "_recovery_completed", receive)
+    dialog = ConflictInspectorDialog((), recovery_path=journal)
+    task_reference = ref(dialog._recovery_task)
+    signals_reference = ref(dialog._recovery_task.signals)
+    try:
+        assert started.wait(2)
+        release.set()
+        # Finish the real worker before pumping the GUI. Only the dialog holds
+        # the task alive while its queued result is waiting for delivery.
+        assert dialog._inspection_pool.waitForDone(5000)
+        assert task_reference() is not None
+        assert callback_threads == []
+        app.processEvents()
+        assert dialog._recovery_task is None
+        assert dialog._recovery_connection is None
+        assert worker_threads and worker_threads[0] != gui_thread
+        assert callback_threads == [gui_thread]
+        assert dialog.recovery_status.isHidden() == (outcome == "success")
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        assert task_reference() is None
+        assert signals_reference() is None
+    finally:
+        release.set()
+        assert dialog._inspection_pool.waitForDone(5000)
+        app.processEvents()
+        dialog.close()
+        dialog.deleteLater()
+        QCoreApplication.sendPostedEvents(dialog, QEvent.Type.DeferredDelete)
 
 
 def test_empty_conflict_dialog_and_recommendation_status_paths(tmp_path):

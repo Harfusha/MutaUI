@@ -4,6 +4,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -42,6 +43,185 @@ def _proposal_fields(path):
         "proposal_inode": str(info.st_ino),
         "proposal_sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
     }
+
+
+@pytest.fixture
+def prepared_journal_install(tmp_path):
+    """Real descriptor-bound files, without pretending to isolate a Mutagen daemon."""
+    live, held, backup = (tmp_path / name for name in ("live", "held", "backup"))
+    for directory in (live, held, backup):
+        directory.mkdir()
+    target, proposal, quarantine = live / "item", live / "proposal", held / "original"
+    target.write_bytes(b"old")
+    proposal.write_bytes(b"new")
+    directory = os.open(live, os.O_RDONLY | os.O_DIRECTORY)
+    quarantine_directory = os.open(held, os.O_RDONLY | os.O_DIRECTORY)
+    original = os.open(target, os.O_RDONLY)
+    replacement = os.open(proposal, os.O_RDONLY)
+    source_info, target_info, held_info = (
+        os.fstat(original),
+        os.fstat(directory),
+        os.fstat(quarantine_directory),
+    )
+    record = {
+        **RECORD,
+        **_proposal_fields(proposal),
+        "target": str(target),
+        "proposal": str(proposal),
+        "quarantine": str(quarantine),
+        "backup": str(backup),
+        "original_device": str(source_info.st_dev),
+        "original_inode": str(source_info.st_ino),
+        "original_sha256": hashlib.sha256(b"old").hexdigest(),
+        "target_directory_device": str(target_info.st_dev),
+        "target_directory_inode": str(target_info.st_ino),
+        "quarantine_directory_device": str(held_info.st_dev),
+        "quarantine_directory_inode": str(held_info.st_ino),
+    }
+    try:
+        yield SimpleNamespace(
+            root=tmp_path / "journal",
+            record=record,
+            target=target,
+            proposal=proposal,
+            quarantine=quarantine,
+            arguments=(directory, original, quarantine_directory, replacement),
+        )
+    finally:
+        for descriptor in (replacement, original, quarantine_directory, directory):
+            os.close(descriptor)
+
+
+@pytest.mark.parametrize("value", ["", "embedded\0nul", None], ids=["empty", "nul", "null"])
+def test_invalid_record_text_cannot_create_a_journal(tmp_path, value):
+    with pytest.raises(RecoveryJournalError, match="Invalid recovery record"):
+        create_recovery_record(tmp_path / "journal", {**RECORD, "session": value})
+    assert not list(tmp_path.iterdir())
+
+
+def test_oversized_record_cannot_create_a_journal(tmp_path):
+    with pytest.raises(RecoveryJournalError, match="too large"):
+        create_recovery_record(tmp_path / "journal", {**RECORD, "native_digest": "x" * 65536})
+    assert not list(tmp_path.iterdir())
+
+
+def test_relative_journal_root_is_rejected_before_access():
+    with pytest.raises(RecoveryJournalError, match="safe Linux journal directory"):
+        inspect_recovery_journal(Path("relative-journal"))
+
+
+@pytest.mark.parametrize(
+    "name,message",
+    [("../outside.json", "Invalid recovery record name"), ("0" * 32 + ".json", "unavailable")],
+    ids=["outside", "missing"],
+)
+def test_restore_requires_an_available_record_inside_the_journal(tmp_path, name, message):
+    from mutaui.services.conflict_recovery_journal import restore_journaled_original
+
+    root = tmp_path / "journal"
+    existing = create_recovery_record(root, RECORD)
+    with pytest.raises(RecoveryJournalError, match=message):
+        restore_journaled_original(root, name)
+    assert list_recovery_records(root) == {existing: RECORD}
+
+
+def test_completed_journal_install_flushes_both_directories_and_preserves_original(
+    prepared_journal_install, monkeypatch
+):
+    from mutaui.services.conflict_recovery_journal import journaled_posix_quarantine_install
+
+    operation = prepared_journal_install
+    target_directory, _, held_directory, _ = operation.arguments
+    flushes = []
+    real_flush = os.fsync
+
+    def observe_flush(descriptor):
+        real_flush(descriptor)
+        if descriptor in (target_directory, held_directory):
+            flushes.append((descriptor, operation.target.exists(), operation.quarantine.exists()))
+
+    monkeypatch.setattr(os, "fsync", observe_flush)
+    name = journaled_posix_quarantine_install(
+        operation.root, operation.record, *operation.arguments
+    )
+    assert operation.target.read_bytes() == b"new"
+    assert operation.quarantine.read_bytes() == b"old"
+    assert not operation.proposal.exists()
+    assert list_recovery_records(operation.root) == {name: operation.record}
+    assert flushes == [
+        (target_directory, False, True),
+        (held_directory, False, True),
+        (target_directory, True, True),
+        (held_directory, True, True),
+    ]
+
+
+@pytest.mark.parametrize("changed", ["directory_path", "record_directory", "original_inode"])
+def test_journal_install_refuses_stale_authority_before_creating_records(
+    prepared_journal_install, changed
+):
+    from mutaui.services.conflict_recovery_journal import journaled_posix_quarantine_install
+
+    operation = prepared_journal_install
+    if changed == "directory_path":
+        held = operation.quarantine.parent
+        held.rename(held.with_name("moved-held"))
+        held.mkdir()
+    else:
+        key = "target_directory_inode" if changed == "record_directory" else "original_inode"
+        operation.record[key] = str(int(operation.record[key]) + 1)
+    with pytest.raises(RecoveryJournalError):
+        journaled_posix_quarantine_install(operation.root, operation.record, *operation.arguments)
+    assert not operation.root.exists()
+    assert operation.target.read_bytes() == b"old"
+    assert operation.proposal.read_bytes() == b"new"
+    assert not operation.quarantine.exists()
+
+
+def test_journal_install_rechecks_original_after_record_publication(
+    prepared_journal_install, monkeypatch
+):
+    from mutaui.services import conflict_recovery_journal as journal
+
+    operation = prepared_journal_install
+    create = journal.create_recovery_record
+
+    def change_after_record(root, record):
+        name = create(root, record)
+        operation.target.write_bytes(b"a competing edit")
+        return name
+
+    monkeypatch.setattr(journal, "create_recovery_record", change_after_record)
+    with pytest.raises(RecoveryJournalError, match="Original file no longer matches"):
+        journal.journaled_posix_quarantine_install(
+            operation.root, operation.record, *operation.arguments
+        )
+    assert operation.target.read_bytes() == b"a competing edit"
+    assert operation.proposal.read_bytes() == b"new"
+    assert not operation.quarantine.exists()
+    assert list(list_recovery_records(operation.root).values()) == [operation.record]
+
+
+def test_original_flush_failure_retains_both_files_and_the_record(
+    prepared_journal_install, monkeypatch
+):
+    from mutaui.services.conflict_recovery_journal import journaled_posix_quarantine_install
+
+    operation = prepared_journal_install
+    real_flush = os.fsync
+
+    def fail_original_flush(descriptor):
+        if descriptor == operation.arguments[1]:
+            raise OSError("source flush failed")
+        real_flush(descriptor)
+
+    monkeypatch.setattr(os, "fsync", fail_original_flush)
+    with pytest.raises(RecoveryJournalError, match="Cannot verify the recovery operation"):
+        journaled_posix_quarantine_install(operation.root, operation.record, *operation.arguments)
+    assert operation.target.read_bytes() == b"old"
+    assert operation.proposal.read_bytes() == b"new"
+    assert not operation.quarantine.exists()
+    assert list(list_recovery_records(operation.root).values()) == [operation.record]
 
 
 def test_recovery_journal_rejects_incomplete_operation(tmp_path):

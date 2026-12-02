@@ -12,6 +12,12 @@ file is reported instead of being used as a complete profile. OpenSSH commands
 have closed standard input, a finite execution timeout, and a combined 1 MiB
 output budget; truncated output is not presented as a successful inspection.
 
+Resolution and connection tests run in the background. **Done**, **Esc**, and
+the window close control all ask for confirmation while an operation is running.
+After the dialog closes, late results are discarded without reopening a message
+box. An OpenSSH process already running can continue until it completes or reaches
+its execution timeout.
+
 ## Host key errors
 
 An unknown host key or a key that changed is a security check, not a setup shortcut. Confirm the host fingerprint with its administrator through a trusted channel and update OpenSSH configuration only after verification. The profile manager does not add keys to `known_hosts`, rewrite SSH configuration, display private-key contents, or disable host-key checking for its connection test. Do not bypass a mismatch to make a test pass.
@@ -37,6 +43,11 @@ Načítají se pouze běžné soubory, nejvýše 1 MiB z každého, s limitem 64
 a osmi úrovní zanoření. Změněný nebo příliš velký soubor se ohlásí místo použití
 jako úplný profil. Příkazy OpenSSH mají uzavřený standardní vstup, časový limit
 a společný limit výstupu 1 MiB; neúplný výstup se nezobrazí jako úspěšná kontrola.
+
+Načtení efektivních voleb a test spojení běží na pozadí. **Hotovo**, **Esc** i křížek
+okna během operace vyžadují potvrzení zavření. Po zavření se pozdní výsledky zahodí
+a neotevřou další zprávu. Již běžící proces OpenSSH může pokračovat do dokončení
+nebo vypršení svého časového limitu.
 
 ### Chyba host klíče
 

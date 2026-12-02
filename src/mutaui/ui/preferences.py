@@ -134,6 +134,8 @@ _ROUTE_CATALOG = {
 }
 
 _TEXT_CATALOG = {
+    "Project Action in Progress": "Probíhá akce projektu",
+    "A native project action is currently executing. Closing now leaves the execution and verification status unverified. Close anyway?": "Právě probíhá nativní akce projektu. Při zavření zůstane stav spuštění a ověření nepotvrzený. Přesto zavřít?",
     "Verified native result; committed local metadata could not be reloaded: {error}": "Nativní výsledek byl ověřen, ale uložená místní metadata se nepodařilo znovu načíst: {error}",
     "Replacement recovery remains pending; review Diagnostics.": "Obnova náhrady stále čeká na dokončení. Zkontrolujte Diagnostiku.",
     "Recover interrupted project action…": "Obnovit přerušenou akci projektu…",
@@ -884,6 +886,8 @@ _TEXT_CATALOG = {
     "History: saving continuously": "Historie: průběžné ukládání",
     "History: write error": "Historie: chyba zápisu",
     "Loading statistics for the selected period…": "Načítám statistiky za vybrané období…",
+    "Graph history: {error}": "Historie grafu: {error}",
+    "Mutagen executable changed while preparing replacement. Review it again.": "Během přípravy nahrazení se změnil spustitelný soubor Mutagenu. Zkontrolujte nahrazení znovu.",
     "Log monitoring stopped.": "Sledování protokolu bylo zastaveno.",
     "Mutagen CLI was not found. Select its executable or open the official installation guide.": "Mutagen CLI nebylo nalezeno. Vyberte spustitelný soubor nebo otevřete oficiální průvodce instalací.",
     "No active file transfer is currently reported.": "Momentálně není hlášen žádný aktivní přenos souborů.",

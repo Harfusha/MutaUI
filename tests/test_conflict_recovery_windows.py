@@ -735,7 +735,7 @@ def test_windows_journaled_install_retains_files_on_flush_failure(tmp_path, monk
 
 
 def test_windows_conflict_inspector_shows_real_recovery_record(tmp_path, monkeypatch):
-    from PySide6.QtTest import QTest
+    from PySide6.QtCore import QCoreApplication, QEvent
     from PySide6.QtWidgets import QApplication, QDialog, QPlainTextEdit
 
     from mutaui.ui.conflict_inspector_dialog import ConflictInspectorDialog
@@ -752,13 +752,20 @@ def test_windows_conflict_inspector_shows_real_recovery_record(tmp_path, monkeyp
         lambda instance: messages.append(instance.findChild(QPlainTextEdit).toPlainText()),
     )
     dialog = ConflictInspectorDialog((), recovery_path=root)
-    for _ in range(100):
-        if dialog._recovery_task is None:
-            break
-        QTest.qWait(10)
-    assert dialog._recovery_task is None
-    assert not dialog.recovery_button.isHidden()
-    dialog.recovery_button.click()
-    assert record["session"] in messages[0]
-    assert record["quarantine"] in messages[0]
-    assert record["target"] in messages[0]
+    try:
+        # A native ACL scan may outlast the old one-second GUI polling window.
+        # Separate worker completion from queued GUI delivery so either failure
+        # identifies the responsible boundary without changing journal trust.
+        assert dialog._inspection_pool.waitForDone(5000), "Native recovery scan did not finish"
+        app.processEvents()
+        assert dialog._recovery_task is None, "Finished native scan did not deliver its result"
+        assert dialog._recovery_connection is None
+        assert not dialog.recovery_button.isHidden()
+        dialog.recovery_button.click()
+        assert record["session"] in messages[0]
+        assert record["quarantine"] in messages[0]
+        assert record["target"] in messages[0]
+    finally:
+        dialog.close()
+        dialog.deleteLater()
+        QCoreApplication.sendPostedEvents(dialog, QEvent.Type.DeferredDelete)

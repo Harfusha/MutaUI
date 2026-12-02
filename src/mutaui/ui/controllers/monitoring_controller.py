@@ -306,10 +306,21 @@ class MonitoringMixin:
                         self._chart_monitor_gate.reset()
                         self.refresh_charts(force=True)
 
+                def query_failed(error: str) -> None:
+                    if (
+                        self.pages.currentIndex() == 6
+                        and float(self.monitor_range.currentData()) == hours
+                    ):
+                        self.stats_label.setToolTip(
+                            translate_text("Graph history: {error}", active_language()).format(
+                                error=str(error)[:150]
+                            )
+                        )
+
                 self.submit(
                     lambda: query_metrics_from_file(path, hours=hours),
                     lambda rows: self.apply_monitor_chart_data(rows, hours),
-                    lambda error: self.stats_label.setToolTip("Graph history: " + str(error)[:150]),
+                    query_failed,
                     on_done=finished_query,
                 )
             else:
@@ -327,12 +338,23 @@ class MonitoringMixin:
                 self._stats_pending = True
                 set_localized_text(self.stats_label, "Loading statistics for the selected period…")
                 path = self.history.path
+
+                def statistics_failed(error: str) -> None:
+                    if (
+                        self.pages.currentIndex() == 6
+                        and float(self.monitor_range.currentData()) == hours
+                    ):
+                        message = str(error)[:140]
+                        set_localized_text(
+                            self.stats_label,
+                            f"Could not load statistics: {message}",
+                            czech=f"Statistiky se nepodařilo načíst: {message}",
+                        )
+
                 self.submit(
                     lambda: statistics_from_file(path, hours=hours),
                     lambda data: self.apply_statistics(data, hours),
-                    lambda error: self.stats_label.setText(
-                        "Could not load statistics: " + str(error)[:140]
-                    ),
+                    statistics_failed,
                     on_done=lambda: setattr(self, "_stats_pending", False),
                 )
         except sqlite3.Error:

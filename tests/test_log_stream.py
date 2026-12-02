@@ -84,6 +84,50 @@ def test_tail_still_accepts_symlink_to_regular_log(tmp_path: Path):
     assert tail.poll() == ["second"]
 
 
+def test_tail_skips_one_unterminated_oversize_chunk_and_resumes_complete_lines(tmp_path):
+    path = tmp_path / "long.log"
+    path.write_bytes(b"x" * 16384)
+    tail = FileTail(path, max_chunk=4096, annotate_gaps=True)
+    assert tail.poll() == ["[... skipped 12288 bytes ...]"]
+    assert tail.offset == 16384
+    assert not tail._pending
+    assert tail.poll() == []
+    with path.open("ab") as stream:
+        stream.write(b"\nresumed\n")
+    assert "resumed" in tail.poll()
+
+
+def test_tail_retains_only_bounded_suffix_after_complete_lines(tmp_path):
+    path = tmp_path / "mixed.log"
+    path.write_bytes(b"complete\n" + b"x" * 6000)
+    tail = FileTail(path, max_chunk=8192, annotate_gaps=True)
+    lines = tail.poll()
+    assert "complete" in lines
+    assert any("long log line truncated" in line for line in lines)
+    assert len(tail._pending) == 4096
+    with path.open("ab") as stream:
+        stream.write(b" end\nnext\n")
+    assert tail.poll() == ["x" * 4096 + " end", "next"]
+
+
+@pytest.mark.parametrize("change", ["prefix", "anchor"])
+def test_tail_detects_same_inode_rewrite_even_when_the_file_does_not_shrink(tmp_path, change):
+    path = tmp_path / "rewritten.log"
+    prefix = b"a" * 64
+    path.write_bytes(prefix + b"\nold\n")
+    tail = FileTail(path, annotate_gaps=True)
+    assert tail.poll() == [prefix.decode(), "old"]
+    identity = path.stat().st_ino
+    replacement = (b"b" * 64 if change == "prefix" else prefix) + b"\nnew\n"
+    path.write_bytes(replacement)
+    assert path.stat().st_ino == identity
+    assert tail.poll() == [
+        "[Log file rotated / replaced; resuming from start]",
+        replacement[:64].decode(),
+        "new",
+    ]
+
+
 def test_tracked_ring_allows_incremental_rendering_through_wrap_and_clear():
     from mutaui.adapters.log_stream import TrackedLogLines
 

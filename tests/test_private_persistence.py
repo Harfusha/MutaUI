@@ -370,7 +370,7 @@ def test_windows_lock_adapter_locks_first_byte_on_every_open(tmp_path, monkeypat
     from mutaui.adapters import private_files
 
     calls = []
-    monkeypatch.setattr(private_files, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(private_files, "os", SimpleNamespace(**{**vars(os), "name": "nt"}))
     monkeypatch.setitem(
         sys.modules,
         "msvcrt",
