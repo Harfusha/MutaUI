@@ -149,6 +149,19 @@ def _wait_project_creation(dialog):
     QApplication.processEvents()
 
 
+def _run_project_creation_work_inline(dialog, monkeypatch):
+    def run(work, on_result, on_error):
+        try:
+            result = work()
+        except Exception as exc:
+            on_error(str(exc))
+        else:
+            on_result(result)
+        dialog._worker_finished()
+
+    monkeypatch.setattr(dialog, "_start_worker", run)
+
+
 def test_project_viewer_shows_hooks_without_running_or_rewriting(tmp_path):
     _app()
     project = tmp_path / "mutagen.yml"
@@ -411,28 +424,25 @@ def test_replica_project_start_typed_confirmation_cancel_never_runs(tmp_path, mo
     assert planner.audit[-1].decision == "cancelled"
 
 
-def test_project_creation_preview_requires_valid_new_file_path(tmp_path):
+def test_project_creation_preview_requires_valid_new_file_path(tmp_path, monkeypatch):
     _app()
     dialog = NativeProjectCreationDialog(tmp_path / "audit.jsonl")
+    _run_project_creation_work_inline(dialog, monkeypatch)
 
     dialog.preview()
-    _wait_project_creation(dialog)
     assert not dialog.create_button.isEnabled()
     assert "Choose the new project file path." in dialog.status.text()
 
     dialog.path.setText(str(tmp_path / "wrong-name.yml"))
     dialog.preview()
-    _wait_project_creation(dialog)
     assert "must be named mutagen.yml" in dialog.status.text()
 
     dialog.path.setText(str(tmp_path / "missing" / "mutagen.yml"))
     dialog.preview()
-    _wait_project_creation(dialog)
     assert "directory must already exist" in dialog.status.text()
 
     dialog.path.setText(str(tmp_path / "mutagen.yml"))
     dialog.preview()
-    _wait_project_creation(dialog)
     assert not dialog.create_button.isEnabled()
     assert dialog.consent.isEnabled()
     dialog.consent.setChecked(True)
@@ -441,23 +451,99 @@ def test_project_creation_preview_requires_valid_new_file_path(tmp_path):
 
     (tmp_path / "mutagen.yml").write_text("sync: {}\n", encoding="utf-8")
     dialog.preview()
-    _wait_project_creation(dialog)
     assert not dialog.create_button.isEnabled()
     assert "never overwrites" in dialog.status.text()
 
 
-def test_project_creation_preview_rejects_audit_path_collision(tmp_path):
+def test_project_creation_preview_rejects_audit_path_collision(tmp_path, monkeypatch):
     _app()
     audit_path = tmp_path / "mutagen.yml"
     dialog = NativeProjectCreationDialog(audit_path)
+    _run_project_creation_work_inline(dialog, monkeypatch)
     dialog.path.setText(str(audit_path))
 
     dialog.preview()
-    _wait_project_creation(dialog)
 
     assert not dialog.create_button.isEnabled()
     assert not dialog.consent.isEnabled()
     assert "Project audit must be stored in a separate local file." in dialog.status.text()
+
+
+def test_closed_project_dialogs_ignore_late_callbacks(tmp_path):
+    _app()
+    project = tmp_path / "mutagen.yml"
+    project.write_text("sync: {}\n", encoding="utf-8")
+
+    creation = NativeProjectCreationDialog(tmp_path / "audit.jsonl")
+    creation._creation_finished(None)
+    creation._writing = True
+    close_event = QCloseEvent()
+    creation.closeEvent(close_event)
+    assert not close_event.isAccepted()
+    creation._writing = False
+    creation.close()
+    creation.reject()
+    creation.preview()
+    creation.create_file()
+    creation._worker_failed("late failure")
+    creation._creation_finished(None)
+    assert not creation._preview_valid
+
+    action = NativeProjectActionDialog(
+        load_native_project(project), object(), tmp_path / "actions.jsonl"
+    )
+    _wait_action_preview(action)
+    action.refresh_preview()
+    _wait_action_preview(action)
+    generation = action._preview_generation
+    action._preview_plan = None
+    with pytest.raises(project_viewer_module.ProjectActionError):
+        action.current_plan()
+    assert action._preview_key_for(generation - 1) is None
+    assert not action._finish_preview(generation - 1, None, None, None, False, "")
+    action._preview_succeeded(None)
+    action._preview_succeeded(())
+    action._preview_succeeded(("generation", None, None, False, None, None))
+    action._preview_succeeded((generation, None, None, False, None, None))
+    assert action._finish_preview(generation, None, None, None, False, "preview missing")
+    action._preview_failed("no active worker")
+    action.reject()
+    action.refresh_preview()
+    action._preview_succeeded((action._preview_generation, None, None, False, None, None))
+    action._preview_failed("late failure")
+    assert not action._preview_pending
+
+    viewer = _viewer(project)
+    snapshot = viewer.current
+    watch_generation = viewer._watch_generation
+    callbacks = []
+    viewer._worker_result_callback = lambda value: callbacks.append(("result", value))
+    viewer._load_succeeded((viewer._load_generation, snapshot))
+    viewer._load_succeeded((viewer._load_generation, snapshot))
+    viewer._worker_error_callback = lambda value: callbacks.append(("error", value))
+    viewer._load_succeeded((viewer._load_generation, "late error"))
+    viewer._show_actions()
+    viewer._load_succeeded((viewer._load_generation, object()))
+    viewer.reject()
+    viewer._load_project(project, purpose="initial")
+    viewer._load_succeeded(object())
+    viewer._load_succeeded((viewer._load_generation - 1, None))
+    viewer._load_succeeded((viewer._load_generation, None))
+    viewer._watch_ready(watch_generation)
+    viewer._watch_changed(watch_generation - 1)
+    viewer._watch_changed(watch_generation)
+    viewer._watch_failed(watch_generation)
+    viewer._poll_project()
+    viewer._schedule_external_refresh()
+    viewer._refresh_external_change()
+    assert viewer.current is snapshot
+
+    class Executor:
+        def run(self, _argv, *, timeout_seconds, readonly=False):
+            raise AssertionError("Missing audit path must block action opening.")
+
+    no_audit_viewer = _viewer(project, executor=Executor())
+    no_audit_viewer._show_actions()
 
 
 def test_project_creation_chooser_cancel_and_create_success(tmp_path, monkeypatch):
