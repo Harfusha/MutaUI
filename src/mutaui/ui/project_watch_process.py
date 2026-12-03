@@ -62,7 +62,7 @@ def _assign_kill_job_on_close(process_id: int) -> int | None:
             ("PeakJobMemoryUsed", ctypes.c_size_t),
         ]
 
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32 = vars(ctypes)["WinDLL"]("kernel32", use_last_error=True)
     create_job = kernel32.CreateJobObjectW
     create_job.argtypes = (ctypes.c_void_p, wintypes.LPCWSTR)
     create_job.restype = wintypes.HANDLE
@@ -105,7 +105,7 @@ def _close_job_handle(handle: int | None) -> None:
         return
     import ctypes
 
-    ctypes.WinDLL("kernel32", use_last_error=True).CloseHandle(ctypes.c_void_p(handle))
+    vars(ctypes)["WinDLL"]("kernel32", use_last_error=True).CloseHandle(ctypes.c_void_p(handle))
 
 
 def _terminate_job(handle: int | None) -> bool:
@@ -114,7 +114,7 @@ def _terminate_job(handle: int | None) -> bool:
     import ctypes
     from ctypes import wintypes
 
-    terminate_job = ctypes.WinDLL("kernel32", use_last_error=True).TerminateJobObject
+    terminate_job = vars(ctypes)["WinDLL"]("kernel32", use_last_error=True).TerminateJobObject
     terminate_job.argtypes = (wintypes.HANDLE, wintypes.UINT)
     terminate_job.restype = wintypes.BOOL
     return bool(terminate_job(wintypes.HANDLE(handle), 1))

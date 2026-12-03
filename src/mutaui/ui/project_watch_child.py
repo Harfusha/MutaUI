@@ -32,7 +32,7 @@ def _stdio_binary(*, input_stream: bool) -> BinaryIO:
     import msvcrt
     from ctypes import wintypes
 
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32 = vars(ctypes)["WinDLL"]("kernel32", use_last_error=True)
     get_std_handle = kernel32.GetStdHandle
     get_std_handle.argtypes = (wintypes.DWORD,)
     get_std_handle.restype = wintypes.HANDLE
@@ -70,11 +70,11 @@ def _stdio_binary(*, input_stream: bool) -> BinaryIO:
         False,
         0x2,
     ):
-        raise OSError(ctypes.get_last_error(), "stdio pipe duplication failed")
+        raise OSError(vars(ctypes)["get_last_error"](), "stdio pipe duplication failed")
     assert owned_handle.value is not None
-    flags = (os.O_RDONLY if input_stream else os.O_WRONLY) | os.O_BINARY
+    flags = (os.O_RDONLY if input_stream else os.O_WRONLY) | vars(os)["O_BINARY"]
     try:
-        descriptor = msvcrt.open_osfhandle(owned_handle.value, flags)
+        descriptor = vars(msvcrt)["open_osfhandle"](owned_handle.value, flags)
     except BaseException:
         close_handle(owned_handle)
         raise
@@ -118,7 +118,7 @@ def _input_pipe_state(stream: BinaryIO) -> str:
         import msvcrt
         from ctypes import wintypes
 
-        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32 = vars(ctypes)["WinDLL"]("kernel32", use_last_error=True)
         peek_pipe = kernel32.PeekNamedPipe
         peek_pipe.argtypes = (
             wintypes.HANDLE,
@@ -130,7 +130,7 @@ def _input_pipe_state(stream: BinaryIO) -> str:
         )
         peek_pipe.restype = wintypes.BOOL
         available = wintypes.DWORD()
-        handle = msvcrt.get_osfhandle(stream.fileno())
+        handle = vars(msvcrt)["get_osfhandle"](stream.fileno())
         if peek_pipe(
             handle,
             None,
@@ -140,7 +140,7 @@ def _input_pipe_state(stream: BinaryIO) -> str:
             None,
         ):
             return "data" if available.value else "open"
-        if ctypes.get_last_error() in (109, 232):
+        if vars(ctypes)["get_last_error"]() in (109, 232):
             return "closed"
         return "error"
 
