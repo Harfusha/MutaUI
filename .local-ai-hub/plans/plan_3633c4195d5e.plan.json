@@ -174,7 +174,7 @@
       "depends_on": [],
       "description": "Dokončit repo audit z původního master 799ff1d a všechna repo-level doplnění; oddělené platformní a release brány zůstávají u vlastních úloh.",
       "kind": "code",
-      "next_action": "Reconcile coverage scope with platform-specific implementations without lowering thresholds or masking failures. Use separate native coverage receipts for Windows and POSIX; exclude only genuinely opposite-platform-only paths, preserve shared paths, and prove each config against current full suite reports before updating CI.",
+      "next_action": "Run bounded review of current source/acceptance evidence; write a detailed current audit document listing every unfinished local and external gate; commit only that document on master, preserving all other dirty paths.",
       "title": "Repo audit and complete acceptance crosswalk",
       "work_status": "in_progress"
     },
