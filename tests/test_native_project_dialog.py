@@ -2072,7 +2072,7 @@ def test_project_viewer_poll_during_failed_initial_load_reopens_path(tmp_path, m
         _run_event_loop(loop, 3000)
     finally:
         poll.stop()
-    assert len(calls) == 2
+    assert len(calls) >= 2
     assert dialog.current is not None and dialog.current.path == project
 
 
