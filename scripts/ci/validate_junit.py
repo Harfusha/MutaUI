@@ -44,6 +44,8 @@ PLATFORM_SKIPS = {
         "tests/test_conflict_recovery_journal.py::test_journal_install_rechecks_original_after_record_publication",
         "tests/test_conflict_recovery_journal.py::test_original_flush_failure_retains_both_files_and_the_record",
         "tests/test_log_stream.py::test_tail_rejects_fifo_without_blocking_or_changing_progress",
+        "tests/test_log_stream.py::test_tail_still_accepts_symlink_to_regular_log",
+        "tests/test_instance_lifecycle.py::test_instance_lock_refuses_preexisting_untrusted_runtime_path[symlink]",
         "tests/test_conflict_recovery_journal.py::test_journaled_install_refuses_proposal_changed_after_capture",
         "tests/test_conflict_recovery_journal.py::test_recovery_record_survives_abrupt_process_exit",
         "tests/test_conflict_recovery_journal.py::test_recovery_journal_refuses_malformed_entry",
