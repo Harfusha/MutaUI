@@ -391,7 +391,7 @@ def test_ssh_profile_manager_dialog_branches(
     dlg.reload_config()
     monkeypatch.setattr(
         "mutaui.ui.ssh_profile_manager.resolve_ssh_options",
-        lambda _alias: SimpleNamespace(
+        lambda _alias, **_kwargs: SimpleNamespace(
             success=True,
             message="ok",
             stderr="",
@@ -431,7 +431,7 @@ def test_ssh_profile_manager_dialog_branches(
     assert "Remote host identification has changed" in warns[0]
 
     # 7. resolve_selected on_error branch
-    def _raise_resolve(_alias):
+    def _raise_resolve(_alias, **_kwargs):
         raise RuntimeError("SSH boom")
 
     monkeypatch.setattr("mutaui.ui.ssh_profile_manager.resolve_ssh_options", _raise_resolve)
@@ -1049,6 +1049,7 @@ def test_snapshot_controller_branches() -> None:
         MutagenLaunchError,
         Snapshot,
     )
+    from mutaui.services.monitoring import ForwardTrafficMeter
     from mutaui.ui.controllers.snapshot_controller import SnapshotLifecycleMixin
 
     class DummySnapshot(SnapshotLifecycleMixin):
@@ -1062,6 +1063,10 @@ def test_snapshot_controller_branches() -> None:
                 binary=str(Path(sys.executable)), list_sessions=MagicMock()
             )
             self.snapshot = Snapshot(sync=[], forward=[], binary=str(Path(sys.executable)))
+            self.traffic_meter = ForwardTrafficMeter()
+            self.traffic_rates = (None, None)
+            self._traffic_sample_pending = False
+            self.session_counts = (None, None)
             self._version_cache = ("0.18.1", time.monotonic(), str(Path(sys.executable)))
             self._last_snapshot_received_monotonic = None
             self._poll_started_at = 0.0

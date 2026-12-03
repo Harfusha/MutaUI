@@ -130,6 +130,67 @@ def test_onboarding_cli_result_distinguishes_partial_help_failure() -> None:
     assert "Some help checks failed:" not in status.value
 
 
+@pytest.mark.parametrize(
+    ("language", "labels"),
+    [
+        (
+            "en",
+            (
+                "Selected CLI:",
+                "Path:",
+                "Not found",
+                "Unknown",
+                "No session commands confirmed.",
+                "Capabilities:",
+                "Some help checks failed:",
+            ),
+        ),
+        (
+            "cs",
+            (
+                "Vybrané CLI:",
+                "Cesta:",
+                "Nenalezeno",
+                "Neznámé",
+                "Nebyly potvrzeny žádné příkazy relace.",
+                "Možnosti:",
+                "Některé kontroly nápovědy selhaly:",
+            ),
+        ),
+    ],
+)
+def test_onboarding_cli_status_labels_follow_language(monkeypatch, language, labels):
+    monkeypatch.setattr(onboarding_controller_module, "active_language", lambda: language)
+    monkeypatch.setattr(
+        _app_QFileDialog,
+        "getOpenFileName",
+        lambda *_args: ("selected-mutagen", ""),
+    )
+    monkeypatch.setattr(
+        onboarding_controller_module,
+        "MutagenClient",
+        lambda path, *, action_planner: SimpleNamespace(binary=path, action_planner=action_planner),
+    )
+    status = TextRecorder()
+    dialog = SimpleNamespace(
+        onboarding_cli_status=status,
+        _onboarding_pending_client=None,
+        action_planner=ActionPlanner(now=lambda: 1.0),
+    )
+    app_module.MainWindow.choose_onboarding_cli(dialog)
+    assert labels[0] in status.value
+
+    result = SimpleNamespace(
+        capabilities=(),
+        architectures=(),
+        version="Mutagen version 0.18.1",
+        error="forward help unavailable",
+        binary="",
+    )
+    app_module.MainWindow.show_onboarding_cli_result(dialog, result)
+    assert all(label in status.value for label in labels[1:])
+
+
 def test_onboarding_completion_updates_and_rolls_back_settings(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

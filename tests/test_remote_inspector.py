@@ -486,9 +486,12 @@ def test_cancelled_remote_artifact_is_removed_on_either_side_of_worker_completio
 @pytest.mark.parametrize("stage", ["connect", "channel"])
 def test_remote_cancellation_closes_transport_during_setup(tmp_path, stage):
     cancelled, entered, released, finished = (threading.Event() for _ in range(4))
+    closes_lock = threading.Lock()
 
     class BlockingClient(FakeClient):
-        closes = 0
+        def __init__(self):
+            super().__init__()
+            self.closes = 0
 
         def connect(self, hostname, **kwargs):
             super().connect(hostname, **kwargs)
@@ -504,9 +507,10 @@ def test_remote_cancellation_closes_transport_during_setup(tmp_path, stage):
         def close(self):
             super().close()
             released.set()
-            self.closes += 1
-            if self.closes >= 2:
-                finished.set()
+            with closes_lock:
+                self.closes += 1
+                if self.closes >= 2:
+                    finished.set()
 
     def cancel_when_started():
         assert entered.wait(1)
@@ -589,6 +593,7 @@ def test_deadline_is_shared_by_all_remote_metadata_operations(tmp_path):
 
 def test_remote_channel_timeouts_use_only_the_remaining_budget(tmp_path):
     timeouts = []
+    timeout_budget = 10
 
     class ObservedSFTP(FakeSFTP):
         def get_channel(self):
@@ -596,11 +601,11 @@ def test_remote_channel_timeouts_use_only_the_remaining_budget(tmp_path):
 
     client = FakeClient(ObservedSFTP())
     with ParamikoRemoteInspector(lambda: client).inspect(
-        _request(tmp_path, timeout_seconds=1), consent=True
+        _request(tmp_path, timeout_seconds=timeout_budget), consent=True
     ):
         pass
     connect = next(call for call in client.calls if call[0] == "connect")
-    assert 0 < connect[2]["timeout"] <= 1
+    assert 0 < connect[2]["timeout"] <= timeout_budget
     assert timeouts and all(0 < value <= connect[2]["timeout"] for value in timeouts)
     assert timeouts == sorted(timeouts, reverse=True)
 

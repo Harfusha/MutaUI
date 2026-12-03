@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import copy
+import ipaddress
 import re
 import stat
 from collections.abc import Mapping
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -211,7 +213,10 @@ def classify_forward_listener(endpoint: str) -> ForwardListenerClassification:
     if normalized_host.startswith("[") and normalized_host.endswith("]"):
         normalized_host = normalized_host[1:-1].strip().lower()
 
-    if normalized_host in {"127.0.0.1", "::1", "localhost"} or normalized_host.startswith("127."):
+    is_loopback = normalized_host == "localhost"
+    with suppress(ValueError):
+        is_loopback = is_loopback or ipaddress.ip_address(normalized_host).is_loopback
+    if is_loopback:
         return ForwardListenerClassification(
             scope="loopback",
             is_loopback=True,

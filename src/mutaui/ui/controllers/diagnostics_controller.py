@@ -85,6 +85,8 @@ class DiagnosticsMixin:
         if self.demo:
             set_localized_text(self.replacement_recovery_status, "No interrupted replacements.")
             return
+        if getattr(self, "_shutdown_pending", False):
+            return
         if getattr(self, "_replacement_recovery_pending", False):
             return
         self._replacement_recovery_pending = True
@@ -125,7 +127,7 @@ class DiagnosticsMixin:
         self.refresh_replacement_recovery(review=True)
 
     def recover_interrupted_replacement(self: Any, record: ReplacementRecoveryRecord) -> None:
-        if self.demo or self.pending_action:
+        if self.demo or self.pending_action or getattr(self, "_shutdown_pending", False):
             return
         answer = QMessageBox.question(
             self,
@@ -139,6 +141,13 @@ class DiagnosticsMixin:
             QMessageBox.StandardButton.No,
         )
         if answer != QMessageBox.StandardButton.Yes:
+            return
+        if getattr(self, "_shutdown_pending", False):
+            self.report_error(
+                translate_text(
+                    "Application is closing; action was not submitted.", active_language()
+                )
+            )
             return
         self.pending_action = True
         root = settings_path().with_name("replacement-journal")
@@ -178,18 +187,22 @@ class DiagnosticsMixin:
             self.pending_action = False
             self.refresh(force=True)
 
-        self.submit(
-            lambda: recover_replacement(
-                root,
-                record.session_identifier,
-                backend,
-                consent=True,
-                reviewed_record=record,
-                audit=partial(append_replacement_audit, audit_path),
-            ),
-            completed,
-            on_done=finished,
-        )
+        try:
+            self.submit(
+                lambda: recover_replacement(
+                    root,
+                    record.session_identifier,
+                    backend,
+                    consent=True,
+                    reviewed_record=record,
+                    audit=partial(append_replacement_audit, audit_path),
+                ),
+                completed,
+                on_done=finished,
+            )
+        except Exception as exc:
+            self.pending_action = False
+            self.report_error(str(exc))
 
     def diagnostics_page(self: Any) -> QScrollArea:
         root = QWidget()
@@ -694,25 +707,78 @@ class DiagnosticsMixin:
         findings: list[str] = []
         health_notes: list[str] = []
         affected: dict[str, int] = {}
+        ambiguous_name = object()
+        session_names: dict[str, object] = {}
+        for rows in (snap.sync, snap.forward):
+            for raw in rows:
+                if not isinstance(raw, dict):
+                    continue
+                identifier = raw.get("identifier")
+                if not isinstance(identifier, str):
+                    continue
+                if identifier in session_names:
+                    session_names[identifier] = ambiguous_name
+                else:
+                    session_names[identifier] = raw.get("name")
         for issue in report.issues:
             name = issue.session_identifier or "Mutagen / global"
             affected[name] = affected.get(name, 0) + 1
             stamp = (
                 issue.observed_at.isoformat(timespec="seconds") if issue.observed_at else "unknown"
             )
-            finding_heading = (
-                f"[{issue.severity.upper()} / {issue.certainty}] {issue.code} — {name}"
+            is_czech = language == "cs"
+            severity_label = {
+                "critical": "Kritické" if is_czech else "Critical",
+                "error": "Chyba" if is_czech else "Error",
+                "warning": "Upozornění" if is_czech else "Warning",
+                "info": "Informace" if is_czech else "Information",
+            }.get(issue.severity, issue.severity)
+            certainty_label = {
+                "confirmed": "Potvrzeno" if is_czech else "Confirmed",
+                "suspected": "Podezření" if is_czech else "Suspected",
+            }.get(issue.certainty, issue.certainty)
+            finding_heading = " · ".join(
+                html_escape(translate_text(label, language))
+                for label in (severity_label, certainty_label)
             )
             explanation = html_escape(translate_text(issue.explanation, language))
             observed = translate_text("Observed {time}", language).format(time=stamp)
             finding_lines = [
-                f"<b>{html_escape(finding_heading)}</b>",
-                explanation,
-                f"<small>{html_escape(observed)}</small>",
+                f"<b>{finding_heading}</b>",
             ]
+            if issue.session_identifier:
+                matching_name = session_names.get(issue.session_identifier)
+                if (
+                    matching_name is not ambiguous_name
+                    and isinstance(matching_name, str)
+                    and matching_name.strip()
+                ):
+                    session_label = "Relace" if is_czech else "Session"
+                    finding_lines.append(
+                        f"<b>{html_escape(session_label)}: {html_escape(matching_name)}</b>"
+                    )
+            finding_lines.extend((explanation, f"<small>{html_escape(observed)}</small>"))
+            details_label = "Technické podrobnosti" if is_czech else "Technical details"
+            code_label = "Diagnostický kód" if is_czech else "Diagnostic code"
+            identifier_label = "Identifikátor relace" if is_czech else "Session identifier"
+            context_label = "Kontext" if is_czech else "Context"
+            details = [
+                f"{html_escape(code_label)}: {html_escape(issue.code)}",
+            ]
+            if issue.session_identifier:
+                details.append(
+                    f"{html_escape(identifier_label)}: {html_escape(issue.session_identifier)}"
+                )
+            else:
+                global_context = (
+                    "Globální (bez ID relace)" if is_czech else "Global (no session identifier)"
+                )
+                details.append(f"{html_escape(context_label)}: {html_escape(global_context)}")
             if issue.technical_detail:
-                details = html_escape(issue.technical_detail[:500]).replace("\n", "<br>")
-                finding_lines.append(f"<code>{details}</code>")
+                details.append(html_escape(issue.technical_detail[:500]).replace("\n", "<br>"))
+            finding_lines.append(
+                f"<small><b>{html_escape(details_label)}</b><br>{'<br>'.join(details)}</small>"
+            )
             findings.append(f"<p>{'<br>'.join(finding_lines)}</p>")
             if issue.suggested_actions:
                 actions = "".join(
@@ -1055,7 +1121,7 @@ class DiagnosticsMixin:
         """Export sanitized diagnostic report allowlist as JSON."""
         path, _ = QFileDialog.getSaveFileName(
             self,
-            translate_text("Export bezpečné diagnostiky", active_language()),
+            translate_text("Export Safe Diagnostics", active_language()),
             "mutagen-safe-diagnostics.json",
             translate_text("JSON (*.json)", active_language()),
         )

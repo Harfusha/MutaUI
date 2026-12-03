@@ -1,7 +1,16 @@
 import json
 
 import pytest
-from PySide6.QtWidgets import QApplication, QDialog, QLineEdit, QMessageBox, QPlainTextEdit
+from PySide6.QtWidgets import (
+    QApplication,
+    QComboBox,
+    QDialog,
+    QFormLayout,
+    QLabel,
+    QLineEdit,
+    QMessageBox,
+    QPlainTextEdit,
+)
 
 from mutaui.services.connection_profiles import (
     CURRENT_SCHEMA_VERSION,
@@ -12,6 +21,9 @@ from mutaui.services.connection_profiles import (
 )
 from mutaui.ui.connection_profiles_dialog import (
     ConnectionProfilesDialog as _app_ConnectionProfilesDialog,
+)
+from mutaui.ui.connection_profiles_dialog import (
+    _bind_endpoint_labels,
 )
 
 
@@ -39,6 +51,25 @@ def test_profile_store_creates_versioned_profiles_with_tags_and_favorites(tmp_pa
     assert loaded.profiles == (profile,)
     assert profile.favorite
     assert profile.tags == ("work", "python")
+
+
+def test_profile_endpoint_labels_follow_selected_type():
+    _app()
+    kind = QComboBox()
+    kind.addItem("Sync", "sync")
+    kind.addItem("Forward", "forward")
+    form = QFormLayout()
+    endpoint_a, endpoint_b = QLineEdit(), QLineEdit()
+    form.addRow(QLabel(), endpoint_a)
+    form.addRow(QLabel(), endpoint_b)
+
+    _bind_endpoint_labels(form, kind, endpoint_a, endpoint_b)
+    assert form.labelForField(endpoint_a).property("mutauiSourceText") == "Endpoint A"
+    assert form.labelForField(endpoint_b).property("mutauiSourceText") == "Endpoint B"
+
+    kind.setCurrentIndex(1)
+    assert form.labelForField(endpoint_a).property("mutauiSourceText") == "Endpoint A / Source"
+    assert form.labelForField(endpoint_b).property("mutauiSourceText") == "Endpoint B / Destination"
 
 
 def test_profile_manager_preserves_identity_when_toggling_favorite(tmp_path):
@@ -185,6 +216,37 @@ def test_profile_manager_reports_local_store_failures(tmp_path, monkeypatch):
     assert len(warnings) == 3
     assert all("profile store is read-only" in message for message in warnings)
     assert store.profiles == [profile]
+
+
+def test_stale_profile_edit_explains_lost_input_and_close_reopen_in_czech(tmp_path, monkeypatch):
+    _app()
+    path = tmp_path / "profiles.json"
+    store = ConnectionProfileStore(path)
+    profile = store.create("Build", "./source", "dev@example:/srv", kind="sync")
+    stale_writer = ConnectionProfileStore(path)
+    dialog = _app_ConnectionProfilesDialog(None, store)
+    dialog.table.selectRow(0)
+    stale_writer.create("Other", "./other", "dev@example:/other", kind="sync")
+    warnings = []
+    editors = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *_args: warnings.append(_args[-1]))
+    monkeypatch.setattr("mutaui.ui.connection_profiles_dialog.active_language", lambda: "cs")
+
+    def accept_with_edit(editor):
+        editors.append(editor)
+        editor.findChild(QLineEdit).setText("Changed")
+        editor.done(QDialog.DialogCode.Accepted)
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(QDialog, "exec", accept_with_edit)
+
+    dialog.edit_selected()
+
+    assert store.profiles == [profile]
+    assert editors[0].result() == QDialog.DialogCode.Accepted
+    assert "zavřete a znovu otevřete" in warnings[0].casefold()
+    assert "změna nebyla uložena" in warnings[0].casefold()
+    assert "zadejte změny znovu" in warnings[0].casefold()
 
 
 def test_duplicate_gets_new_identity_and_can_change_name(tmp_path):

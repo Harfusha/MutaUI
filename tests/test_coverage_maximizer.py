@@ -67,6 +67,9 @@ def test_global_config_editor_branches(monkeypatch: pytest.MonkeyPatch, tmp_path
         def setText(self, val: str) -> None:
             self._text = val
 
+        def setEnabled(self, _enabled: bool) -> None:
+            pass
+
     class FakeEditor:
         def __init__(self) -> None:
             self._text = ""
@@ -94,6 +97,19 @@ def test_global_config_editor_branches(monkeypatch: pytest.MonkeyPatch, tmp_path
         global_yaml_recovery_button=FakeButton(),
         global_config_status=FakeInput(""),
         _global_config_snapshot=None,
+        _global_yaml_tracking_ready=True,
+        _global_yaml_busy=False,
+        _global_yaml_request=0,
+    )
+
+    def immediate_background_task(_host: Any, work: Any, on_result: Any, on_error: Any) -> None:
+        try:
+            on_result(work())
+        except Exception as exc:
+            on_error(str(exc))
+
+    monkeypatch.setattr(
+        "mutaui.ui.global_config_editor.submit_background_task", immediate_background_task
     )
 
     # 2.1 browse_global_config

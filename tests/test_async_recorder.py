@@ -317,6 +317,45 @@ def test_database_write_failure_is_counted_and_close_remains_nonblocking(tmp_pat
     assert stores[0].closed
 
 
+def test_successful_write_clears_error_but_preserves_failed_record_count(tmp_path, monkeypatch):
+    class RecoveringDatabase:
+        fail_next = True
+
+        def __enter__(self):
+            if self.fail_next:
+                self.fail_next = False
+                raise sqlite3.OperationalError("disk full")
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def execute(self, *_args):
+            return None
+
+    class Store:
+        db = RecoveringDatabase()
+
+        def __init__(self, *_args, **_kwargs):
+            pass
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(async_recorder, "HistoryStore", Store)
+    recorder = AsyncRecorder(tmp_path / "recovered.db", batch_size=1)
+    assert recorder.add(Sample(ts=time.time()))
+    assert recorder.wait_idle(timeout=1)
+    assert recorder.last_error == "disk full"
+    assert recorder.failed == recorder.failed_metrics == 1
+
+    assert recorder.add(Sample(ts=time.time() + 1))
+    assert recorder.wait_idle(timeout=1)
+    assert recorder.last_error == ""
+    assert recorder.failed == recorder.failed_metrics == 1
+    assert recorder.close()
+
+
 def test_idle_wakeup_and_batch_coalescing_timeout_paths(tmp_path, monkeypatch):
     class TrackingCondition(threading.Condition):
         def __init__(self):

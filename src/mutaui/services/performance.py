@@ -10,6 +10,7 @@ import bisect
 import math
 import time
 from collections.abc import Callable, Iterable, Sequence
+from typing import cast
 
 type PerformanceRow = tuple[float, float | None, float | None]
 
@@ -23,7 +24,8 @@ def envelope_downsample(
     first and last measurement. This prevents the average-only artefact where
     a short CPU spike disappears when the history is zoomed out.
 
-    Data are never interpolated across gaps. The caller handles missing periods.
+    A bucket containing a missing value is unknown for that metric, so a
+    short gap cannot become a continuous line. Other metrics remain independent.
     """
     points = list(rows)
     max_points = max(8, int(max_points))
@@ -41,6 +43,13 @@ def envelope_downsample(
         if not chunk:
             continue
         selected = {0, len(chunk) - 1}
+        gaps = [
+            any(
+                not isinstance(row[j], (int, float)) or not math.isfinite(cast(float, row[j]))
+                for row in chunk
+            )
+            for j in range(1, columns + 1)
+        ]
         for j in range(1, columns + 1):
             valid: list[tuple[int, float]] = []
             for idx, row in enumerate(chunk):
@@ -50,7 +59,16 @@ def envelope_downsample(
             if valid:
                 selected.add(min(valid, key=lambda pair: pair[1])[0])
                 selected.add(max(valid, key=lambda pair: pair[1])[0])
-        output.extend(chunk[i] for i in sorted(selected))
+        output.extend(
+            cast(
+                PerformanceRow,
+                (
+                    chunk[i][0],
+                    *(None if gaps[j - 1] else chunk[i][j] for j in range(1, len(chunk[i]))),
+                ),
+            )
+            for i in sorted(selected)
+        )
     output.append(points[-1])
     # Rare bucket-size rounding can exceed the requested bound by up to two.
     # Recurse once if necessary, keeping temporal extrema from stage one.

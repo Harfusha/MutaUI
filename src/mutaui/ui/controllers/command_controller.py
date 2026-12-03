@@ -173,6 +173,13 @@ class CommandExecutionMixin:
         client: MutagenClient,
         context_current: Callable[[], bool],
     ) -> None:
+        if self._shutdown_pending:
+            self.report_error(
+                translate_text(
+                    "Application is closing; action was not submitted.", active_language()
+                )
+            )
+            return
         source_client = self.client
         source_binary = source_client.binary
         source_planner = self.action_planner

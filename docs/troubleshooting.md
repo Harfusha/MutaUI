@@ -20,6 +20,14 @@ Pause before making further changes. Do not reset, replace, or terminate the ses
 
 Record the OS version and architecture, MutaUI release, Mutagen version, and the exact error. Verify the release checksum and use an artifact for the matching OS and architecture. Check the current capability and acceptance pages for the tested platform and package combinations. See the [installation guide](installation.md) and [acceptance traceability](acceptance-traceability.md).
 
+## Startup coordination or profile preparation fails
+
+On an ordinary desktop launch and the GUI routes `--open-session`, `--open-folder`, and `--open-project`, MutaUI shows an error dialog if it cannot safely establish single-instance coordination or prepare its profile. A coordination error does not prove that another instance is running. These failures still return code 2 and write to stderr where available. Keep the dialog details with any support report.
+
+The CLI and preview routes `--doctor` and `--demo` do not show a blocking startup dialog. Check stderr where available and the process exit code; startup failures return code 2. `--self-test` also avoids dialogs and reports through its self-test result/log.
+
+A profile-preparation failure stops startup before the main window opens. Migration and recovery paths preserve originals and create backups where needed, but a failed preparation does not guarantee that every profile file stayed unchanged. Keep the profile and all backups intact while diagnosing; do not replace them with defaults.
+
 ## Share diagnostics safely
 
 Use the app’s diagnostics or the relevant session status and local logs only when needed. Remove private paths, hostnames, account names, tokens, and key material before sharing output. Never share private key contents. Report reproducible issues through the project issue tracker with the versions and steps needed to reproduce them.
@@ -43,6 +51,14 @@ Než provedete další změny, pozastavte práci. Nepoužívejte reset, nahrazen
 ## Aplikace se neotevře nebo se po aktualizaci chová jinak
 
 Zaznamenejte verzi a architekturu OS, vydání MutaUI, verzi Mutagenu a přesnou chybu. Ověřte kontrolní součet vydání a použijte balíček pro odpovídající OS a architekturu. Ověřené kombinace platforem a balíčků uvádí aktuální přehled schopností a akceptace. Viz [instalace](installation.md) a [přehled akceptace](acceptance-traceability.md).
+
+## Selže koordinace při spuštění nebo příprava profilu
+
+Při běžném spuštění z plochy i při GUI trasách `--open-session`, `--open-folder` a `--open-project` MutaUI zobrazí chybu, pokud nedokáže bezpečně zajistit koordinaci jediné instance nebo připravit profil. Chyba koordinace sama o sobě nedokazuje, že jiná instance běží. Tyto chyby přesto vrací kód 2 a zapisují do stderr, pokud je dostupné. Text dialogu přiložte k případnému hlášení podpory.
+
+CLI a ukázková trasa `--doctor` a `--demo` nezobrazují blokující dialog. Sledujte stderr, pokud je dostupné, a návratový kód procesu; chyba při spuštění vrací kód 2. `--self-test` také nezobrazuje dialog a výsledek zapisuje do svého výstupu nebo logu.
+
+Při chybě přípravy se hlavní okno neotevře. Migrační a obnovovací postupy podle potřeby zachovávají originály a vytvářejí zálohy, ale neúspěšná příprava nezaručuje, že všechny soubory profilu zůstaly beze změny. Při diagnostice ponechte profil i všechny zálohy nedotčené; nenahrazujte je výchozím nastavením.
 
 ## Bezpečné sdílení diagnostiky
 

@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 from PySide6.QtCore import QCoreApplication, QEvent, QThreadPool, QTimer
-from PySide6.QtTest import QTest
+from PySide6.QtTest import QSignalSpy, QTest
 from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
@@ -24,6 +24,7 @@ from shiboken6 import isValid
 import mutaui.adapters.mutagen_client as client_module
 import mutaui.services.sync_configuration as sync_configuration_module
 import mutaui.ui.controllers.command_controller as command_module
+import mutaui.ui.controllers.diagnostics_controller as diagnostics_module
 import mutaui.ui.controllers.onboarding_controller as onboarding_module
 import mutaui.ui.controllers.session_actions_controller as session_module
 from mutaui.adapters.mutagen_client import MutagenClient, MutagenError
@@ -34,6 +35,215 @@ from tests import test_mainwindow_flows as window_fixtures
 
 qapp = window_fixtures.qapp
 window = window_fixtures.window
+
+
+@pytest.mark.parametrize(
+    (
+        "language",
+        "severity",
+        "heading",
+        "details_heading",
+        "code_label",
+        "context_line",
+        "session_identifier",
+    ),
+    [
+        (
+            "en",
+            "info",
+            "Information · Confirmed",
+            "Technical details",
+            "Diagnostic code",
+            "Session identifier: sync_demo_gamma<&>",
+            "sync_demo_gamma<&>",
+        ),
+        (
+            "cs",
+            "info",
+            "Informace · Potvrzeno",
+            "Technické podrobnosti",
+            "Diagnostický kód",
+            "Identifikátor relace: sync_demo_gamma<&>",
+            "sync_demo_gamma<&>",
+        ),
+        (
+            "en",
+            "critical",
+            "Critical · Confirmed",
+            "Technical details",
+            "Diagnostic code",
+            "Context: Global (no session identifier)",
+            None,
+        ),
+        (
+            "cs",
+            "critical",
+            "Kritické · Potvrzeno",
+            "Technické podrobnosti",
+            "Diagnostický kód",
+            "Kontext: Globální (bez ID relace)",
+            None,
+        ),
+    ],
+)
+def test_diagnostics_localizes_finding_and_keeps_escaped_support_identifiers(
+    window,
+    monkeypatch,
+    language,
+    severity,
+    heading,
+    details_heading,
+    code_label,
+    context_line,
+    session_identifier,
+):
+    issue = SimpleNamespace(
+        severity=severity,
+        certainty="confirmed",
+        code="intentional_pause<&>",
+        session_identifier=session_identifier,
+        explanation="A paused session.",
+        observed_at=None,
+        technical_detail='<script>alert("x")</script>',
+        suggested_actions=(),
+        article_url=None,
+    )
+    report = SimpleNamespace(authoritative=True, session_count=1, issue_count=1, issues=(issue,))
+    monkeypatch.setattr(diagnostics_module, "active_language", lambda: language)
+    monkeypatch.setattr(diagnostics_module, "diagnose_sessions", lambda _context: report)
+
+    window.update_diagnostics(window_fixtures._app_Snapshot(binary="mutagen", daemon=True))
+
+    rendered = window.diagnostics_view.toPlainText()
+    html = window.diagnostics_view.toHtml()
+    assert heading in rendered
+    assert f"{details_heading}\n{code_label}: intentional_pause<&>" in rendered
+    assert context_line in rendered
+    if session_identifier is None:
+        assert "Session identifier:" not in rendered
+    assert "&lt;script&gt;" in html
+    assert "<script>alert" not in html
+
+
+@pytest.mark.parametrize(
+    ("language", "rows", "expected_session_label"),
+    [
+        (
+            "en",
+            [{"identifier": "sync<&>", "name": "<Gamma & Co>"}],
+            "Session: <Gamma & Co>",
+        ),
+        (
+            "cs",
+            [{"identifier": "sync<&>", "name": "<Gamma & Co>"}],
+            "Relace: <Gamma & Co>",
+        ),
+        (
+            "en",
+            [
+                {"identifier": "sync<&>", "name": "Gamma"},
+                {"identifier": "sync<&>", "name": "Other"},
+            ],
+            None,
+        ),
+        (
+            "cs",
+            [
+                {"identifier": "sync<&>", "name": "Gamma"},
+                {"identifier": "sync<&>", "name": "Other"},
+            ],
+            None,
+        ),
+        ("en", [{"identifier": "sync<&>", "name": "  "}], None),
+        ("cs", [{"identifier": "sync<&>", "name": 42}], None),
+        ("en", [{"identifier": "another-session", "name": "Gamma"}], None),
+        ("cs", [], None),
+    ],
+)
+def test_diagnostics_shows_name_only_for_unique_exact_snapshot_match(
+    window, monkeypatch, language, rows, expected_session_label
+):
+    issue = SimpleNamespace(
+        severity="info",
+        certainty="confirmed",
+        code="session_state",
+        session_identifier="sync<&>",
+        explanation="A paused session.",
+        observed_at=None,
+        technical_detail="",
+        suggested_actions=(),
+        article_url=None,
+    )
+    report = SimpleNamespace(authoritative=True, session_count=1, issue_count=1, issues=(issue,))
+    monkeypatch.setattr(diagnostics_module, "active_language", lambda: language)
+    monkeypatch.setattr(diagnostics_module, "diagnose_sessions", lambda _context: report)
+
+    snapshot = window_fixtures._app_Snapshot(binary="mutagen", daemon=True, sync=rows)
+    window.update_diagnostics(snapshot)
+
+    rendered = window.diagnostics_view.toPlainText()
+    html = window.diagnostics_view.toHtml()
+    if expected_session_label:
+        assert expected_session_label in rendered
+        assert rendered.index(expected_session_label) < rendered.index("A paused session.")
+        assert "&lt;Gamma &amp; Co&gt;" in html
+    else:
+        assert "Session:" not in rendered
+        assert "Relace:" not in rendered
+    identifier_detail = (
+        "Identifikátor relace: sync<&>" if language == "cs" else "Session identifier: sync<&>"
+    )
+    assert identifier_detail in rendered
+    assert "sync&lt;&amp;&gt;" in html
+
+
+def test_diagnostics_indexes_session_names_once_and_rejects_ambiguous_or_invalid_names(
+    window, monkeypatch
+):
+    class CountingRows(list):
+        iterations = 0
+
+        def __iter__(self):
+            self.iterations += 1
+            return super().__iter__()
+
+    sync_rows = CountingRows(
+        [
+            {"identifier": "duplicate<&>", "name": "Gamma"},
+            {"identifier": "duplicate<&>", "name": "Other"},
+            {"identifier": "invalid-name", "name": 42},
+        ]
+    )
+    forward_rows = CountingRows([])
+    issues = tuple(
+        SimpleNamespace(
+            severity="info",
+            certainty="confirmed",
+            code="session_state",
+            session_identifier=identifier,
+            explanation="A paused session.",
+            observed_at=None,
+            technical_detail="",
+            suggested_actions=(),
+            article_url=None,
+        )
+        for identifier in ("duplicate<&>", "invalid-name")
+    )
+    report = SimpleNamespace(authoritative=True, session_count=3, issue_count=2, issues=issues)
+    monkeypatch.setattr(diagnostics_module, "active_language", lambda: "en")
+    monkeypatch.setattr(diagnostics_module, "diagnose_sessions", lambda _context: report)
+
+    snapshot = window_fixtures._app_Snapshot(
+        binary="mutagen", daemon=True, sync=sync_rows, forward=forward_rows
+    )
+    window.update_diagnostics(snapshot)
+
+    rendered = window.diagnostics_view.toPlainText()
+    assert "Session:" not in rendered
+    assert "Session identifier: duplicate<&>" in rendered
+    assert "Session identifier: invalid-name" in rendered
+    assert sync_rows.iterations == 2  # parse once, then build the name index once
+    assert forward_rows.iterations == 2
 
 
 @pytest.mark.parametrize(
@@ -345,7 +555,7 @@ def test_command_preflight_keeps_qt_responsive_and_rechecks_context_before_conse
     window.client = client
     window.action_planner = planner
     entered, release = threading.Event(), threading.Event()
-    thread_ids, questions, errors, heartbeats = [], [], [], []
+    thread_ids, questions, errors = [], [], []
     main_thread = threading.get_ident()
     config = tmp_path / "global.yml"
     config.write_text("forward: {}\n", encoding="utf-8")
@@ -382,7 +592,7 @@ def test_command_preflight_keeps_qt_responsive_and_rechecks_context_before_conse
     else:
         monkeypatch.setattr(client, "_daemon_state", slow_native_read)
     heartbeat = QTimer(window)
-    heartbeat.timeout.connect(lambda: heartbeats.append(True))
+    heartbeat_spy = QSignalSpy(heartbeat.timeout)
     heartbeat.start(1)
     options = ["--socket-owner-source=1000", "unix:/tmp/source.sock", "tcp:localhost:8080"]
     try:
@@ -396,8 +606,9 @@ def test_command_preflight_keeps_qt_responsive_and_rechecks_context_before_conse
         assert entered.wait(3)
         assert window.pending_action
         assert not planner.audit, "read-only preflight must not reserve an unattended plan"
-        QTest.qWait(20)
-        assert heartbeats, "native preflight blocked the Qt event loop"
+        assert heartbeat_spy.count() > 0 or heartbeat_spy.wait(1000), (
+            "native preflight blocked the Qt event loop"
+        )
         assert thread_ids and all(identifier != main_thread for identifier in thread_ids)
         assert not questions
         if change in {"client", "stale_error"}:

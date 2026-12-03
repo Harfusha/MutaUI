@@ -49,6 +49,20 @@ from mutaui.ui.preferences import active_language, translate_text
 from mutaui.ui.project_viewer import NativeProjectManagerDialog
 from mutaui.ui.ssh_profile_manager import SSHProfileManagerDialog
 
+_SETTINGS_RECOVERED_WARNING = "Settings restored from the last valid settings backup."
+_PORTABLE_SETTINGS_INCOMPLETE = "Local settings are incomplete or unavailable; portable operation stopped before exporting or applying settings."
+
+
+def _load_portable_settings(path: Path) -> Any:
+    loaded = load_settings(path)
+    if loaded.warnings and loaded.warnings != (_SETTINGS_RECOVERED_WARNING,):
+        raise PortableBundleError(
+            translate_text(_PORTABLE_SETTINGS_INCOMPLETE, active_language())
+            + "\n\n"
+            + "\n".join(translate_text(warning, active_language()) for warning in loaded.warnings)
+        )
+    return loaded
+
 
 class SettingsBundleMixin:
     def export_portable_bundle(self: Any) -> None:
@@ -105,9 +119,18 @@ class SettingsBundleMixin:
                 + "\n".join(project_refs.warnings),
             )
             return
+        try:
+            settings_load = _load_portable_settings(settings_path())
+        except PortableBundleError as exc:
+            QMessageBox.warning(
+                self,
+                translate_text("Portable Export Unavailable", active_language()),
+                str(exc),
+            )
+            return
         result = build_bundle(
             list(loaded.profiles),
-            load_settings(settings_path()).values,
+            settings_load.values,
             app_version=__version__,
             include_local_paths=answer == QMessageBox.StandardButton.Yes,
             ignore_presets=[preset_to_record(preset) for preset in ignore_store.presets],
@@ -155,6 +178,11 @@ class SettingsBundleMixin:
                 + (
                     "\n".join(result.warnings)
                     or "Absolute local paths were redacted; secrets were excluded."
+                )
+                + (
+                    "\n" + translate_text(_SETTINGS_RECOVERED_WARNING, active_language())
+                    if settings_load.warnings
+                    else ""
                 ),
             )
         except OSError as exc:
@@ -244,10 +272,14 @@ class SettingsBundleMixin:
         ignore_choices = preview.ignore_choices()
         project_choices = preview.project_choices()
         project_paths = preview.project_paths()
+        recovered_settings = False
         try:
-            merged_settings = selected_preferences(
-                load_settings(settings_path()).values, prefs, selected
-            )
+            if selected:
+                settings_load = _load_portable_settings(settings_path())
+                merged_settings = selected_preferences(settings_load.values, prefs, selected)
+                recovered_settings = bool(settings_load.warnings)
+            else:
+                merged_settings = {}
         except PortableBundleError as exc:
             QMessageBox.warning(
                 self, translate_text("Portable Import", active_language()), str(exc)
@@ -272,6 +304,15 @@ class SettingsBundleMixin:
             translate_text(
                 "Apply selected local profiles, ignore presets, project references, and preferences? Existing files get backups. Project file contents and hooks are not changed or executed.",
                 active_language(),
+            )
+            + (
+                "\n\n"
+                + translate_text(
+                    "Local settings were restored from the last valid backup. Review before continuing.",
+                    active_language(),
+                )
+                if recovered_settings
+                else ""
             ),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
             QMessageBox.StandardButton.Cancel,
@@ -304,9 +345,12 @@ class SettingsBundleMixin:
                     )
                 staged_profiles = ConnectionProfileStore(stage / profile_path.name)
                 staged_ignores = IgnorePresetStore(stage / ignore_path.name)
-                merged_settings = selected_preferences(
-                    load_settings(stage / settings_file_path.name).values, prefs, selected
-                )
+                if selected:
+                    merged_settings = selected_preferences(
+                        _load_portable_settings(stage / settings_file_path.name).values,
+                        prefs,
+                        selected,
+                    )
                 if any(value != "skip" for value in ignore_choices.values()):
                     apply_preset_import(
                         staged_ignores, bundle.data["items"]["ignore_presets"], ignore_choices
@@ -346,7 +390,10 @@ class SettingsBundleMixin:
             self,
             translate_text("Portable Import", active_language()),
             f"Profiles: {outcomes.count('create')} created, {outcomes.count('merge')} merged, {outcomes.count('skip')} skipped.\n"
-            f"Ignore presets: {sum(value == 'create' for value in ignore_choices.values())} selected for create/replace.\n"
+            + translate_text(
+                "Ignore presets: {count} selected for create/replace.", active_language()
+            ).format(count=sum(value in {"create", "merge"} for value in ignore_choices.values()))
+            + "\n"
             + translate_text(
                 "Project references: {created} created, {merged} replaced, {skipped} skipped.",
                 active_language(),

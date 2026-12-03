@@ -104,6 +104,72 @@ from mutaui.ui.widgets.flow_layout import FlowLayout
 
 
 class SessionActionsMixin:
+    def _warn_replacement_failure(self: Any, receipt: ReplacementReceipt) -> None:
+        language = active_language()
+        restore_result = (
+            translate_text("Restore operation returned session ID: {identifier}.", language).format(
+                identifier=receipt.restored_session_identifier
+            )
+            if receipt.restored_session_identifier
+            else translate_text("Restore operation returned no session ID.", language)
+        )
+        recovery_state = translate_text(
+            "Recovery is uncertain; review Diagnostics before continuing."
+            if receipt.recovery_uncertain
+            else "No recovery uncertainty was recorded.",
+            language,
+        )
+        message = [
+            translate_text("Replacement was not verified.", language),
+            restore_result,
+            recovery_state,
+        ]
+        if receipt.error:
+            message.append(
+                translate_text("Technical details were recorded in Action History.", language)
+            )
+        QMessageBox.warning(
+            self,
+            translate_text("Replacement not verified", language),
+            "\n\n".join(message),
+        )
+
+    def _submit_mutating_action(
+        self: Any,
+        work: Any,
+        on_result: Any,
+        on_error: Any,
+        on_done: Any,
+        *,
+        plan_id: str | None = None,
+    ) -> None:
+        """Recover UI and consent state when a worker cannot be queued."""
+        if getattr(self, "_shutdown_pending", False):
+            try:
+                if plan_id:
+                    self.client.action_planner.cancel(plan_id)
+            except Exception as cancel_error:
+                self.report_error(str(cancel_error))
+            finally:
+                self.pending_action = False
+            self.report_error(
+                translate_text(
+                    "Application is closing; action was not submitted.", active_language()
+                )
+            )
+            return
+        try:
+            self.submit(work, on_result, on_error, on_done)
+        except Exception as exc:
+            try:
+                if plan_id:
+                    self.client.action_planner.cancel(plan_id)
+            except Exception as cancel_error:
+                self.report_error(str(cancel_error))
+            finally:
+                self.pending_action = False
+            self.report_error(str(exc))
+
     def refresh_detail(self: Any, kind: str) -> None:
         sess = self.selected_session(kind)
         selection_actions = getattr(self, f"{kind}_selection_actions", None)
@@ -332,7 +398,7 @@ class SessionActionsMixin:
         general_form.setContentsMargins(16, 16, 16, 16)
         general_form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
         general_form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
-        notifications = localized_checkbox("Notify about new errors in this session")
+        notifications = localized_checkbox("Notify about session issues and recovery")
         notifications.setChecked(bool(prefs.get("notifications", True)))
         note = QLineEdit(str(prefs.get("note", "")))
         note.setMaxLength(180)
@@ -647,6 +713,14 @@ class SessionActionsMixin:
         self: Any, kind: Literal["sync", "forward"], session_identifier: str
     ) -> None:
         """Load native capabilities without blocking Qt; recheck state before consent."""
+        if getattr(self, "_shutdown_pending", False):
+            self.pending_action = False
+            self.report_error(
+                translate_text(
+                    "Application is closing; action was not submitted.", active_language()
+                )
+            )
+            return
         client = self.client
         self.pending_action = True
         delivered = False
@@ -884,13 +958,16 @@ class SessionActionsMixin:
                     + "; recovery uncertain: "
                     + str(receipt.recovery_uncertain)
                 )
+                SessionActionsMixin._warn_replacement_failure(self, receipt)
             self.refresh(force=True)
 
-        self.submit(
+        SessionActionsMixin._submit_mutating_action(
+            self,
             execute_replacement,
             replaced,
             lambda error: self.report_error(str(error)),
             lambda: setattr(self, "pending_action", False),
+            plan_id=plan.plan_id,
         )
 
     def review_forward_replacement(self: Any, session_identifier: str) -> None:
@@ -1083,13 +1160,16 @@ class SessionActionsMixin:
                     + "; recovery uncertain: "
                     + str(receipt.recovery_uncertain)
                 )
+                SessionActionsMixin._warn_replacement_failure(self, receipt)
             self.refresh(force=True)
 
-        self.submit(
+        SessionActionsMixin._submit_mutating_action(
+            self,
             execute_replacement,
             replaced,
             lambda error: self.report_error(str(error)),
             lambda: setattr(self, "pending_action", False),
+            plan_id=plan.plan_id,
         )
 
     def new_current_session(self: Any) -> None:
@@ -1252,7 +1332,14 @@ class SessionActionsMixin:
         menu.exec(table.viewport().mapToGlobal(point))
 
     def bulk_action(self: Any, kind: str, action: str, scope: str = "all") -> None:
-        if self.demo or self.pending_action:
+        if self.demo:
+            QMessageBox.information(
+                self,
+                translate_text("Demo", active_language()),
+                translate_text("Actions are disabled in demo mode.", active_language()),
+            )
+            return
+        if self.pending_action:
             return
         if (
             scope != "all"
@@ -1379,7 +1466,8 @@ class SessionActionsMixin:
             self.pending_action = False
             self.refresh(force=True)
 
-        self.submit(
+        SessionActionsMixin._submit_mutating_action(
+            self,
             lambda: client.execute_many(
                 kind,
                 action,
@@ -1434,7 +1522,7 @@ class SessionActionsMixin:
         if needs_registration:
             response = QMessageBox.question(
                 self,
-                translate_text("Registrovat start Mutagen daemonu?", active_language()),
+                translate_text("Register Mutagen Daemon Start?", active_language()),
                 translate_text(
                     "For sessions to resume at sign-in, the Mutagen daemon itself must be registered. Registration also affects other unpaused sessions. Register the daemon and resume this sync now?",
                     active_language(),

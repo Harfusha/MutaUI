@@ -8,6 +8,15 @@ from collections import deque
 from collections.abc import Iterable, Iterator
 from pathlib import Path
 
+_MAX_LOG_LINE_BYTES = 4096
+
+
+def _bounded_utf8_suffix(value: bytes) -> bytes:
+    suffix = value[-_MAX_LOG_LINE_BYTES:]
+    while suffix and suffix[0] & 0xC0 == 0x80:
+        suffix = suffix[1:]
+    return suffix
+
 
 class FileTail:
     def __init__(
@@ -21,6 +30,7 @@ class FileTail:
         self.offset = 0
         self.max_chunk = max(4096, min(int(max_chunk), 1_048_576))
         self._pending = b""
+        self._pending_truncated = False
         self._identity: tuple[int, int] | None = None
         self._prefix_sample = b""
         self._anchor_sample = b""
@@ -56,6 +66,7 @@ class FileTail:
                 if replaced or truncated:
                     self.offset = 0
                     self._pending = b""
+                    self._pending_truncated = False
                     self._prefix_sample = b""
                     self._anchor_sample = b""
                     self._gap(
@@ -70,6 +81,7 @@ class FileTail:
                 if skipped_bytes:
                     self.offset += skipped_bytes
                     self._pending = b""
+                    self._pending_truncated = False
                     self._gap(f"[... skipped {skipped_bytes} bytes ...]", gap_lines)
                 if not self._prefix_sample:
                     stream.seek(0)
@@ -89,15 +101,28 @@ class FileTail:
             return gap_lines
         incoming = self._pending + data
         if b"\n" not in incoming:
-            self._pending = incoming[-4096:]
-            if len(incoming) > 4096:
+            if len(incoming) > _MAX_LOG_LINE_BYTES:
+                self._pending = _bounded_utf8_suffix(incoming)
+            else:
+                self._pending = incoming
+            if len(incoming) > _MAX_LOG_LINE_BYTES and not self._pending_truncated:
+                self._pending_truncated = True
                 self._gap("[... long log line truncated to its last 4096 bytes ...]", gap_lines)
             return gap_lines
+        pending_truncated = self._pending_truncated
         *lines, self._pending = incoming.split(b"\n")
-        if len(self._pending) > 4096:
-            self._pending = self._pending[-4096:]
+        self._pending_truncated = False
+        if len(self._pending) > _MAX_LOG_LINE_BYTES:
+            self._pending = _bounded_utf8_suffix(self._pending)
+            self._pending_truncated = True
             self._gap("[... long log line truncated to its last 4096 bytes ...]", gap_lines)
-        decoded = [line.decode("utf-8", "replace").rstrip("\r") for line in lines]
+        decoded = []
+        for index, line in enumerate(lines):
+            if len(line) > _MAX_LOG_LINE_BYTES:
+                line = _bounded_utf8_suffix(line)
+                if index != 0 or not pending_truncated:
+                    self._gap("[... long log line truncated to its last 4096 bytes ...]", gap_lines)
+            decoded.append(line.decode("utf-8", "replace").rstrip("\r"))
         return gap_lines + decoded
 
 

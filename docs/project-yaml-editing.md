@@ -11,7 +11,12 @@ The in-place editor validates the proposed project structure and shows a unified
 diff. The YAML adapter retains comments and unknown values. Choose **Validate
 and preview diff**, review the change, check the consent control, then choose
 **Apply with backup** and confirm the write. The writer checks the source hash,
-keeps a backup, and records a local JSONL audit event.
+keeps a backup, and records a local JSONL audit event. Validation and saving run
+in the background; once saving starts, wait for it to finish before closing the
+editor.
+
+Ověření a uložení běží na pozadí. Po zahájení ukládání vyčkejte na jeho
+dokončení, než editor zavřete.
 
 Saving YAML does not recreate sessions or run project hooks. After saving, the
 viewer reloads the file. Review a separate native project action when you want
@@ -21,7 +26,14 @@ that were already created from it.
 ## External edits
 
 The project viewer watches the source and shows external changes. The project
-editor binds its preview to the loaded hash; a detected concurrent change causes
+viewer rechecks the file after monitoring starts. If real-time monitoring is
+unavailable, it warns and periodically checks instead; changes may appear with
+a delay. A failed read does not establish that the displayed snapshot is current.
+Prohlížeč po zahájení sledování soubor znovu načte. Není-li sledování v reálném
+čase dostupné, upozorní a provádí pravidelné kontroly; změny se mohou objevit se
+zpožděním. Neúspěšné načtení nepotvrzuje aktuálnost zobrazeného stavu.
+
+The project editor binds its preview to the loaded hash; a detected concurrent change causes
 preview or apply to fail. Application writers share a lock and recheck after backup
 IO. External editors can ignore that lock; the final atomic pathname replacement
 is not an identity-conditional compare-and-swap. Stop external writers while
@@ -39,6 +51,14 @@ selected project's exact file identity. The action preview shows native CLI
 arguments and applicable hooks. Start, terminate, and custom commands use typed
 high-risk confirmation; hooks and custom commands also require explicit shell
 consent. A changed source hash invalidates the reviewed action.
+
+Action previews load the current project in the background. Wait for the preview
+to finish, review it and grant consent again after any refresh. If recovery
+finishes but the subsequent reload fails, the warning distinguishes these steps.
+
+Náhled akce načítá aktuální projekt na pozadí. Počkejte na dokončení náhledu;
+po každém obnovení jej znovu zkontrolujte a potvrďte. Upozornění rozlišuje
+dokončenou obnovu od následné chyby při načítání.
 
 Hooks and custom commands can execute arbitrary shell code with the user's
 permissions. Inspect them before confirming an action. Project-owned sessions

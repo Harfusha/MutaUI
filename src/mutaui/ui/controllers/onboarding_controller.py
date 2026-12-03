@@ -218,11 +218,12 @@ class OnboardingMixin:
         QDesktopServices.openUrl(QUrl("https://mutagen.io/documentation/introduction/installation"))
 
     def choose_onboarding_cli(self: Any) -> None:
+        language = active_language()
         path, _ = QFileDialog.getOpenFileName(
             self,
-            translate_text("Select Mutagen executable", active_language()),
+            translate_text("Select Mutagen executable", language),
             str(Path.home()),
-            translate_text("All files (*)", active_language()),
+            translate_text("All files (*)", language),
         )
         if not path:
             return
@@ -235,8 +236,9 @@ class OnboardingMixin:
         self._onboarding_check_seq = getattr(self, "_onboarding_check_seq", 0) + 1
         self._onboarding_pending_client = candidate
         self.onboarding_cli_status.setText(
-            f"Selected CLI: {candidate.binary} ({translate_text('Unverified', active_language())}). "
-            f"{translate_text('Choose Check detected CLI to read its version and capabilities.', active_language())}"
+            f"{translate_text('Selected CLI:', language)} {candidate.binary} "
+            f"({translate_text('Unverified', language)}). "
+            f"{translate_text('Choose Check detected CLI to read its version and capabilities.', language)}"
         )
 
     def check_onboarding_cli(self: Any) -> None:
@@ -280,17 +282,21 @@ class OnboardingMixin:
                 return  # Discard stale check result for non-matching or superseded selection
         else:
             result = result_payload
-        capabilities = ", ".join(result.capabilities) or "no session commands confirmed"
-        binary_architecture = ", ".join(result.architectures) or "Unknown"
+        language = active_language()
+        capabilities = ", ".join(result.capabilities) or translate_text(
+            "No session commands confirmed.", language
+        )
+        binary_architecture = ", ".join(result.architectures) or translate_text("Unknown", language)
         detail = (
             f"{result.version or result.error}\n"
-            f"Path: {result.binary or 'not found'}\n"
-            f"{translate_text('Binary architecture', active_language())}: {binary_architecture}\n"
-            f"{translate_text('Host architecture', active_language())}: {host_architecture()}\n"
-            f"Capabilities: {capabilities}"
+            f"{translate_text('Path:', language)} "
+            f"{result.binary or translate_text('Not found', language)}\n"
+            f"{translate_text('Binary architecture', language)}: {binary_architecture}\n"
+            f"{translate_text('Host architecture', language)}: {host_architecture()}\n"
+            f"{translate_text('Capabilities:', language)} {capabilities}"
         )
         if result.error and result.version:
-            detail += f"\nSome help checks failed: {result.error}"
+            detail += f"\n{translate_text('Some help checks failed:', language)} {result.error}"
         self.onboarding_cli_status.setText(detail)
 
     def run_onboarding_local_test(self: Any) -> None:

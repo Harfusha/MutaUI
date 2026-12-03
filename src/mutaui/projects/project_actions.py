@@ -130,12 +130,17 @@ def plan_project_action(
     )
 
 
-def prepare_action_plan(plan: ProjectActionPlan, action_planner: ActionPlanner) -> ActionPlan:
+def prepare_action_plan(
+    plan: ProjectActionPlan,
+    action_planner: ActionPlanner,
+    *,
+    target_id: str | None = None,
+) -> ActionPlan:
     action_key = f"project_{plan.action}"
     return action_planner.prepare(
         ActionRequest(
             action=action_key,
-            target_ids=(project_target_id(plan.path),),
+            target_ids=(target_id or project_target_id(plan.path),),
             argv=plan.argv,
             preflight_fingerprint=plan.project_sha256,
             affected_paths=(str(plan.path),),
@@ -167,7 +172,9 @@ def execute_project_action(
             "Explicit consent is required for project hooks or shell commands."
         )
     execution: ActionExecution | None = None
-    if not plan.read_only and action_planner is not None:
+    if not plan.read_only:
+        if action_planner is None:
+            raise ProjectActionError("A shared ActionPlanner is required for project mutations.")
         expected_action = f"project_{plan.action}"
         if (
             action_plan is None

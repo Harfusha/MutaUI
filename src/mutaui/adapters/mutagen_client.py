@@ -174,6 +174,13 @@ def _create_action_key(area: str, options: list[str]) -> str:
     return f"{area}_create"
 
 
+def _create_endpoints(arguments: list[str]) -> tuple[str, str]:
+    positional = [argument for argument in arguments[2:] if not argument.startswith("-")]
+    if len(positional) != 2:
+        raise MutagenError("Create preview must contain exactly two endpoints.")
+    return positional[0], positional[1]
+
+
 def session_preflight_fingerprint(sessions: list[dict[str, Any]]) -> str:
     """Fingerprint exact native rows for consent-to-execution freshness checks."""
     stable_rows = [without_runtime_session_fields(session) for session in sessions]
@@ -982,6 +989,7 @@ class MutagenClient:
             for value in arguments
         ):
             raise MutagenError("Create preview contains an invalid or broad argument.")
+        _create_endpoints(arguments)
         if area == "forward":
             self._verify_forward_socket_options(options)
         action_key = _create_action_key(area, options)
@@ -1067,6 +1075,7 @@ class MutagenClient:
         try:
             digest = create_plan_fingerprint(arguments)
             action_key = _create_action_key(arguments[0], arguments[2:])
+            req_ep1, req_ep2 = _create_endpoints(arguments)
             if (
                 plan.action != action_key
                 or plan.argv != tuple(arguments)
@@ -1105,10 +1114,6 @@ class MutagenClient:
         cli_returned_id = cli_match.group(1).strip() if cli_match else None
 
         # Positional arguments after subcommands are target endpoints
-        positional = [arg for arg in arguments[2:] if not arg.startswith("-")]
-        req_ep1 = positional[0] if len(positional) > 0 else ""
-        req_ep2 = positional[1] if len(positional) > 1 else ""
-
         if cli_returned_id:
             # M07: Bind to exact ID returned by supported Mutagen CLI output
             matching_after = [
@@ -1154,10 +1159,8 @@ class MutagenClient:
         kind = arguments[0]
         ep1_actual = created_item.get("alpha" if kind == "sync" else "source")
         ep2_actual = created_item.get("beta" if kind == "sync" else "destination")
-        if (
-            req_ep1 and ep1_actual is not None and not _endpoint_matches(ep1_actual, req_ep1, kind)
-        ) or (
-            req_ep2 and ep2_actual is not None and not _endpoint_matches(ep2_actual, req_ep2, kind)
+        if (not _endpoint_matches(ep1_actual, req_ep1, kind)) or (
+            not _endpoint_matches(ep2_actual, req_ep2, kind)
         ):
             planner.finish_execution(
                 execution,
@@ -1449,9 +1452,12 @@ class ProcessSampler:
 
 
 def example_snapshot() -> Snapshot:
+    observed_at = datetime.now().astimezone()
     return Snapshot(
         binary=r"C:\Program Files\Mutagen\mutagen.exe",
         daemon=True,
+        sync_observed_at=observed_at,
+        forward_observed_at=observed_at,
         cpu=4.8,
         memory=126_877_696,
         processes=2,

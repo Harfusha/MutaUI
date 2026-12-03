@@ -174,12 +174,16 @@ class ForwardTrafficMeter:
     def __init__(self) -> None:
         self.previous: dict[str, tuple[float, int | None, int | None]] = {}
 
+    def reset(self) -> None:
+        self.previous.clear()
+
     def update(
         self, sessions: list[dict[str, Any]], now: float | None = None
-    ) -> tuple[float, float]:
+    ) -> tuple[float | None, float | None]:
         now = time.monotonic() if now is None else now
         current: dict[str, tuple[float, int | None, int | None]] = {}
         outgoing = incoming = 0.0
+        known_outgoing = known_incoming = True
         for session in sessions:
             identifier = str(session.get("identifier") or "")
             if not identifier:
@@ -189,17 +193,31 @@ class ForwardTrafficMeter:
             out_total = max(0, int(raw_out)) if raw_out is not None else None
             in_total = max(0, int(raw_in)) if raw_in is not None else None
             previous = self.previous.get(identifier)
-            if previous and now > previous[0]:
+            if previous is None or now <= previous[0]:
+                known_outgoing = known_incoming = False
+            else:
                 dt = now - previous[0]
                 prev_out = previous[1]
                 prev_in = previous[2]
-                if out_total is not None and prev_out is not None and out_total >= prev_out:
+                if out_total is None or prev_out is None or out_total < prev_out:
+                    known_outgoing = False
+                else:
                     outgoing += (out_total - prev_out) / dt
-                if in_total is not None and prev_in is not None and in_total >= prev_in:
+                if in_total is None or prev_in is None or in_total < prev_in:
+                    known_incoming = False
+                else:
                     incoming += (in_total - prev_in) / dt
             current[identifier] = (now, out_total, in_total)
+        membership_changed = current.keys() != self.previous.keys()
         self.previous = current
-        return round(outgoing, 2), round(incoming, 2)
+        if membership_changed:
+            known_outgoing = known_incoming = False
+        if not current and not membership_changed:
+            return 0.0, 0.0
+        return (
+            round(outgoing, 2) if known_outgoing else None,
+            round(incoming, 2) if known_incoming else None,
+        )
 
 
 class HistoryStore:
@@ -253,7 +271,9 @@ class HistoryStore:
         now = time.time() if now is None else now
         start_ts = now - hours * 3600
         interval = max(1.0, (hours * 3600) / max_points)
-        cols = ", ".join(f"AVG({col})" for col in METRIC_COLUMNS)
+        cols = ", ".join(
+            f"CASE WHEN COUNT({col}) = COUNT(*) THEN AVG({col}) END" for col in METRIC_COLUMNS
+        )
         cursor = self.db.execute(
             f"SELECT AVG(ts), {cols} FROM metrics WHERE ts >= ? AND ts <= ? "
             "GROUP BY MIN(?, CAST(MAX(0.0, (ts - ?)) / ? AS INTEGER)) "
@@ -344,7 +364,10 @@ class HistoryStore:
         bounded_max = max(10, min(1000, int(max_points)))
         start_ts = now - hours * 3600
         interval = max(1.0, (hours * 3600) / bounded_max)
-        columns = ", ".join("AVG(" + col + ")" for col in REMOTE_COLUMNS)
+        columns = ", ".join(
+            "CASE WHEN COUNT(" + col + ") = COUNT(*) THEN AVG(" + col + ") END"
+            for col in REMOTE_COLUMNS
+        )
         cursor = self.db.execute(
             f"SELECT AVG(ts), {columns} FROM remote_metrics WHERE host=? AND ts>=? AND ts<=? "
             "GROUP BY MIN(?, CAST(MAX(0.0, (ts - ?)) / ? AS INTEGER)) "
@@ -503,7 +526,9 @@ def query_metrics_from_file(
     uri = path.resolve().as_uri() + "?mode=ro"
     connection = sqlite3.connect(uri, uri=True, timeout=5)
     try:
-        cols = ", ".join(f"AVG({col})" for col in METRIC_COLUMNS)
+        cols = ", ".join(
+            f"CASE WHEN COUNT({col}) = COUNT(*) THEN AVG({col}) END" for col in METRIC_COLUMNS
+        )
         cursor = connection.execute(
             f"SELECT AVG(ts), {cols} FROM metrics WHERE ts >= ? AND ts <= ? "
             "GROUP BY MIN(?, CAST(MAX(0.0, (ts - ?)) / ? AS INTEGER)) "

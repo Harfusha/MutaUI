@@ -45,6 +45,36 @@ from mutaui.ui.widgets.basic import (
 from mutaui.ui.widgets.flow_layout import FlowLayout
 
 
+def _bind_endpoint_labels(
+    form: QFormLayout, kind: QComboBox, endpoint_a: QLineEdit, endpoint_b: QLineEdit
+) -> None:
+    def update(_index: int = -1) -> None:
+        labels = (
+            ("Endpoint A / Source", "Endpoint B / Destination")
+            if kind.currentData() == "forward"
+            else ("Endpoint A", "Endpoint B")
+        )
+        for field, text in zip((endpoint_a, endpoint_b), labels, strict=True):
+            caption = form.labelForField(field)
+            if caption is not None:
+                set_localized_text(caption, text)
+
+    kind.currentIndexChanged.connect(update)
+    update()
+
+
+def _profile_error_message(error: Exception) -> str:
+    message = str(error)
+    if "reload before editing" in message:
+        return translate_text(
+            "Connection profile data changed on disk. The attempted change was not saved. "
+            "Close and reopen Connection Profiles to load the latest data. If you were editing "
+            "a profile, open its editor again and re-enter your changes.",
+            active_language(),
+        )
+    return message
+
+
 def _editor_form(dialog: QDialog) -> QFormLayout:
     dialog.resize(620, 420)
     form = QFormLayout(dialog)
@@ -99,10 +129,6 @@ class ConnectionProfilesDialog(QDialog):
         self.table.setHorizontalHeaderLabels(
             [translate_text(text, active_language()) for text in columns]
         )
-        for column, tooltip in ((2, "Endpoint A / Source"), (3, "Endpoint B / Destination")):
-            header_item = self.table.horizontalHeaderItem(column)
-            if header_item is not None:
-                header_item.setToolTip(translate_text(tooltip, active_language()))
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
@@ -224,8 +250,9 @@ class ConnectionProfilesDialog(QDialog):
         defaults.setMaximumHeight(100)
         add_localized_row(form, "Name", name)
         add_localized_row(form, "Type", kind)
-        add_localized_row(form, "Endpoint A / Source", endpoint_a)
-        add_localized_row(form, "Endpoint B / Destination", endpoint_b)
+        add_localized_row(form, "Endpoint A", endpoint_a)
+        add_localized_row(form, "Endpoint B", endpoint_b)
+        _bind_endpoint_labels(form, kind, endpoint_a, endpoint_b)
         add_localized_row(form, "Tags (comma-separated)", tags)
         add_localized_row(form, "Default settings (JSON)", defaults)
         form.addRow("", favorite)
@@ -254,7 +281,9 @@ class ConnectionProfilesDialog(QDialog):
             )
         except (ProfileStoreError, json.JSONDecodeError, ValueError, OSError) as exc:
             QMessageBox.warning(
-                self, translate_text("Invalid Profile", active_language()), str(exc)
+                self,
+                translate_text("Invalid Profile", active_language()),
+                _profile_error_message(exc),
             )
             return
         self.refresh()
@@ -290,8 +319,9 @@ class ConnectionProfilesDialog(QDialog):
         defaults.setMaximumHeight(100)
         add_localized_row(form, "Name", name)
         add_localized_row(form, "Type", kind)
-        add_localized_row(form, "Endpoint A / Source", endpoint_a)
-        add_localized_row(form, "Endpoint B / Destination", endpoint_b)
+        add_localized_row(form, "Endpoint A", endpoint_a)
+        add_localized_row(form, "Endpoint B", endpoint_b)
+        _bind_endpoint_labels(form, kind, endpoint_a, endpoint_b)
         add_localized_row(form, "Tags (comma-separated)", tags)
         add_localized_row(form, "Default settings (JSON)", defaults)
         form.addRow("", favorite)
@@ -328,7 +358,9 @@ class ConnectionProfilesDialog(QDialog):
             self.store.update(updated_profile)
         except (ProfileStoreError, json.JSONDecodeError, ValueError, OSError) as exc:
             QMessageBox.warning(
-                self, translate_text("Invalid Profile", active_language()), str(exc)
+                self,
+                translate_text("Invalid Profile", active_language()),
+                _profile_error_message(exc),
             )
             return
         self.refresh()
@@ -347,7 +379,9 @@ class ConnectionProfilesDialog(QDialog):
             self.store.add(duplicate)
         except (ProfileStoreError, OSError) as exc:
             QMessageBox.warning(
-                self, translate_text("Could not duplicate profile", active_language()), str(exc)
+                self,
+                translate_text("Could not duplicate profile", active_language()),
+                _profile_error_message(exc),
             )
             return
         self.refresh()
@@ -360,7 +394,9 @@ class ConnectionProfilesDialog(QDialog):
             self.store.update(replace(profile, favorite=not profile.favorite))
         except (ProfileStoreError, OSError) as exc:
             QMessageBox.warning(
-                self, translate_text("Could not update profile", active_language()), str(exc)
+                self,
+                translate_text("Could not update profile", active_language()),
+                _profile_error_message(exc),
             )
             return
         self.refresh()
@@ -385,6 +421,8 @@ class ConnectionProfilesDialog(QDialog):
             self.store.delete(profile.id)
         except (ProfileStoreError, OSError, KeyError) as exc:
             QMessageBox.warning(
-                self, translate_text("Could not delete profile", active_language()), str(exc)
+                self,
+                translate_text("Could not delete profile", active_language()),
+                _profile_error_message(exc),
             )
         self.refresh()

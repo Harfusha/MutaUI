@@ -22,6 +22,7 @@ from mutaui.adapters.mutagen_client import (
     read_registration,
 )
 from mutaui.services.quiet_hours import quiet_hours_active
+from mutaui.services.session_doctor import FRESHNESS_SECONDS
 from mutaui.services.snapshot_status import (
     compute_daemon_controls,
     compute_overview_scope,
@@ -63,6 +64,12 @@ class SnapshotLifecycleMixin:
         if not self.demo and not self.poll_backoff.can_retry(force):
             return
         if self.demo:
+            observed_at = datetime.now().astimezone()
+            self.snapshot.sync_observed_at = observed_at
+            self.snapshot.forward_observed_at = observed_at
+            self.snapshot.sync_status = "fresh"
+            self.snapshot.forward_status = "fresh"
+            self.snapshot.sessions_stale = False
             self.apply_snapshot(self.snapshot)
             return
         if self.pending_poll:
@@ -231,6 +238,16 @@ class SnapshotLifecycleMixin:
     def apply_snapshot(self: Any, snap: Snapshot, *, generation: int | None = None) -> None:
         if generation is not None and generation != self._refresh_generation:
             return
+        if self.demo:
+            now = datetime.now().astimezone()
+            for kind in ("sync", "forward"):
+                observed_at = getattr(snap, f"{kind}_observed_at")
+                fresh = (
+                    observed_at is not None
+                    and 0 <= (now - observed_at.astimezone()).total_seconds() <= FRESHNESS_SECONDS
+                )
+                setattr(snap, f"{kind}_status", "fresh" if fresh else "stale")
+            snap.sessions_stale = snap.sync_status != "fresh" or snap.forward_status != "fresh"
         pending_autosafe = getattr(self, "_pending_autosafe_sessions", ())
         self._pending_autosafe_sessions = ()
         received_at = time.monotonic()
@@ -292,9 +309,13 @@ class SnapshotLifecycleMixin:
                 or time.monotonic() - cached_at >= 600
             ):
                 self._version_cache = (snap.version, time.monotonic(), snap.binary)
-        if not self.demo and snap.daemon and snap.forward_status in ("fresh", "incomplete"):
+        if not self.demo and snap.daemon and snap.forward_status == "fresh":
             self.traffic_rates = self.traffic_meter.update(snap.forward)
             self._traffic_sample_pending = True
+        elif not self.demo:
+            self.traffic_meter.reset()
+            self.traffic_rates = (None, None)
+            self._traffic_sample_pending = False
         if not self.demo:
             self.check_alerts(snap)
         if not self.demo:
@@ -340,7 +361,7 @@ class SnapshotLifecycleMixin:
         self._version_label_text = snap.version or "Version: unavailable"
         if hasattr(self, "version_label"):
             if snap.version:
-                self.version_label.setText(self._version_label_text)
+                set_localized_text(self.version_label, self._version_label_text)
             else:
                 set_localized_text(self.version_label, "Version: unavailable")
             if snap.version_error:
@@ -367,7 +388,7 @@ class SnapshotLifecycleMixin:
         set_localized_text(self.hero_sub, hero_sub.en, czech=hero_sub.cs)
         if hasattr(self, "hero_badge"):
             if snap.version:
-                self.hero_badge.setText(snap.version)
+                set_localized_text(self.hero_badge, snap.version)
                 self.hero_badge.setVisible(True)
             else:
                 self.hero_badge.setVisible(False)
@@ -428,8 +449,12 @@ class SnapshotLifecycleMixin:
         running_str = overview.metric_values["running"]
         error_str = overview.metric_values["errors"]
         self.session_counts = (
-            int(running_str) if running_str.isdigit() else None,
-            int(error_str) if error_str.isdigit() else None,
+            (
+                int(running_str) if running_str.isdigit() else None,
+                int(error_str) if error_str.isdigit() else None,
+            )
+            if snap.daemon and snap.sync_status == "fresh" and snap.forward_status == "fresh"
+            else (None, None)
         )
 
         sync_count = len(snap.sync)

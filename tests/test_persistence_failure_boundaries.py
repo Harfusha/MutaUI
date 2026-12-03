@@ -1,5 +1,6 @@
 """Late persistence races preserve other writers and original recovery evidence."""
 
+import hashlib
 import json
 import os
 import sqlite3
@@ -108,6 +109,197 @@ def test_interrupted_sqlite_profile_copy_reconciles_snapshot_before_recording_re
         if other_writer is not None:
             other_writer.close()
         database.close()
+
+
+def test_partial_history_receipt_does_not_skip_newer_legacy_wal_pages(tmp_path, monkeypatch):
+    legacy, current = tmp_path / "legacy", tmp_path / "current"
+    legacy.mkdir()
+    current.mkdir()
+    source = legacy / "metrics.sqlite3"
+    destination = current / source.name
+    receipt = current / ".mutagen-profile-migration.json"
+    monkeypatch.setattr(settings, "_config_directory", lambda: current)
+    monkeypatch.setattr(settings, "_legacy_config_directories", lambda: (legacy,))
+
+    database = sqlite3.connect(source)
+    try:
+        database.execute("PRAGMA journal_mode=WAL")
+        database.execute("CREATE TABLE retained (value TEXT)")
+        database.execute("INSERT INTO retained VALUES ('first committed row')")
+        database.commit()
+        original_main = source.read_bytes()
+        settings._backup_sqlite_file(source, destination)
+        source_digest = hashlib.sha256(original_main).hexdigest()
+        receipt.write_text(
+            json.dumps(
+                {
+                    "schema_version": 2,
+                    "completed": False,
+                    "sources": {str(legacy.resolve()): {"metrics.sqlite3": source_digest}},
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        database.execute("INSERT INTO retained VALUES ('newer committed WAL row')")
+        database.commit()
+        assert source.read_bytes() == original_main
+        original_destination = destination.read_bytes()
+        original_receipt = receipt.read_bytes()
+
+        with pytest.raises(settings.SettingsValidationError, match="Conflicting current"):
+            settings.migrate_legacy_profile()
+
+        assert source.read_bytes() == original_main
+        assert destination.read_bytes() == original_destination
+        assert receipt.read_bytes() == original_receipt
+        with closing(sqlite3.connect(destination)) as checked:
+            rows = checked.execute("SELECT value FROM retained ORDER BY rowid").fetchall()
+        assert rows == [("first committed row",)]
+        assert not list(current.glob(".profile-compare-*"))
+    finally:
+        database.close()
+
+
+def test_history_write_during_snapshot_does_not_mark_legacy_migration_complete(
+    tmp_path, monkeypatch
+):
+    legacy, current = tmp_path / "legacy", tmp_path / "current"
+    legacy.mkdir()
+    current.mkdir()
+    source = legacy / "metrics.sqlite3"
+    destination = current / source.name
+    receipt = current / ".mutagen-profile-migration.json"
+    monkeypatch.setattr(settings, "_config_directory", lambda: current)
+    monkeypatch.setattr(settings, "_legacy_config_directories", lambda: (legacy,))
+
+    database = sqlite3.connect(source)
+    real_backup = settings._backup_sqlite_file
+    updated = False
+    try:
+        database.execute("PRAGMA journal_mode=WAL")
+        database.execute("CREATE TABLE retained (value TEXT)")
+        database.execute("INSERT INTO retained VALUES ('snapshot row')")
+        database.commit()
+
+        def backup_then_commit_source_write(source_path, destination_path):
+            nonlocal updated
+            real_backup(source_path, destination_path)
+            if not updated and Path(source_path) == source:
+                updated = True
+                database.execute("INSERT INTO retained VALUES ('new WAL row')")
+                database.commit()
+
+        monkeypatch.setattr(settings, "_backup_sqlite_file", backup_then_commit_source_write)
+        with pytest.raises(settings.SettingsValidationError, match="Conflicting current"):
+            settings.migrate_legacy_profile()
+
+        assert updated
+        assert not receipt.exists()
+        with closing(sqlite3.connect(source)) as checked_source:
+            source_rows = checked_source.execute(
+                "SELECT value FROM retained ORDER BY rowid"
+            ).fetchall()
+        with closing(sqlite3.connect(destination)) as checked_destination:
+            destination_rows = checked_destination.execute(
+                "SELECT value FROM retained ORDER BY rowid"
+            ).fetchall()
+        assert source_rows == [("snapshot row",), ("new WAL row",)]
+        assert destination_rows == [("snapshot row",)]
+    finally:
+        database.close()
+
+
+def test_checkpoint_between_main_and_wal_copy_does_not_complete_migration(tmp_path, monkeypatch):
+    legacy, current = tmp_path / "legacy", tmp_path / "current"
+    legacy.mkdir()
+    current.mkdir()
+    source = legacy / "metrics.sqlite3"
+    destination = current / source.name
+    receipt = current / ".mutagen-profile-migration.json"
+    monkeypatch.setattr(settings, "_config_directory", lambda: current)
+    monkeypatch.setattr(settings, "_legacy_config_directories", lambda: (legacy,))
+
+    database = sqlite3.connect(source)
+    real_copy2 = settings.shutil.copy2
+    checkpointed = False
+    try:
+        database.execute("PRAGMA journal_mode=WAL")
+        database.execute("CREATE TABLE retained (value TEXT)")
+        database.execute("INSERT INTO retained VALUES ('snapshot row')")
+        database.commit()
+
+        def copy_then_checkpoint(source_path, destination_path, *args, **kwargs):
+            nonlocal checkpointed
+            copied = real_copy2(source_path, destination_path, *args, **kwargs)
+            if (
+                not checkpointed
+                and Path(source_path) == source
+                and Path(destination_path).name == source.name
+                and Path(destination_path).parent.parent.name.startswith(".profile-compare-")
+            ):
+                checkpointed = True
+                database.execute("INSERT INTO retained VALUES ('checkpointed row')")
+                database.commit()
+                assert database.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0] == 0
+            return copied
+
+        monkeypatch.setattr(settings.shutil, "copy2", copy_then_checkpoint)
+        with pytest.raises(settings.SettingsValidationError, match="History database changed"):
+            settings.migrate_legacy_profile()
+
+        assert checkpointed
+        assert not receipt.exists()
+        assert destination.exists()
+        with closing(sqlite3.connect(source)) as checked_source:
+            source_rows = checked_source.execute(
+                "SELECT value FROM retained ORDER BY rowid"
+            ).fetchall()
+        with closing(sqlite3.connect(destination)) as checked_destination:
+            destination_rows = checked_destination.execute(
+                "SELECT value FROM retained ORDER BY rowid"
+            ).fetchall()
+        assert source_rows == [("snapshot row",), ("checkpointed row",)]
+        assert destination_rows == [("snapshot row",)]
+    finally:
+        database.close()
+
+
+def test_hot_journal_is_recovered_from_private_copy_without_changing_source(tmp_path, monkeypatch):
+    import subprocess
+    import sys
+
+    source_root, target = tmp_path / "legacy", tmp_path / "current"
+    source_root.mkdir()
+    target.mkdir()
+    receipt = target / ".mutagen-profile-migration.json"
+    monkeypatch.setattr(settings, "_config_directory", lambda: target)
+    monkeypatch.setattr(settings, "_legacy_config_directories", lambda: (source_root,))
+    source = source_root / "metrics.sqlite3"
+    with closing(sqlite3.connect(source)) as database:
+        database.execute("CREATE TABLE retained (value TEXT)")
+        database.execute("INSERT INTO retained VALUES ('committed row')")
+        database.commit()
+
+    crash = (
+        "import os, sqlite3, sys\n"
+        "db = sqlite3.connect(sys.argv[1])\n"
+        "db.execute('PRAGMA journal_mode=DELETE')\n"
+        "db.execute('BEGIN IMMEDIATE')\n"
+        "db.execute(\"UPDATE retained SET value='uncommitted row'\")\n"
+        "os._exit(0)\n"
+    )
+    subprocess.run([sys.executable, "-c", crash, str(source)], check=True)
+    journal = source.with_name(source.name + "-journal")
+    assert journal.is_file()
+    original_main, original_journal = source.read_bytes(), journal.read_bytes()
+
+    assert settings.migrate_legacy_profile() == (target / source.name,)
+    assert receipt.exists()
+    assert source.read_bytes() == original_main
+    assert journal.read_bytes() == original_journal
+    with closing(sqlite3.connect(target / source.name)) as migrated:
+        assert migrated.execute("SELECT value FROM retained").fetchall() == [("committed row",)]
 
 
 def test_settings_migration_rechecks_after_backup_and_preserves_external_generation(

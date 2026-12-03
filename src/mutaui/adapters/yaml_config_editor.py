@@ -116,15 +116,18 @@ def preview_yaml_edit(snapshot: YAMLReadResult, changes: Mapping[str, Any]) -> Y
 
 def preview_yaml_text(snapshot: YAMLReadResult, proposed_text: str) -> YAMLPreview:
     """Validate edited YAML text and produce a provenance-bound diff preview."""
-    provenance = _provenance(snapshot)
+    return _preview_with_provenance(_provenance(snapshot), proposed_text)
+
+
+def _preview_with_provenance(provenance: YAMLProvenance, proposed_text: str) -> YAMLPreview:
     if not isinstance(proposed_text, str):
         raise InvalidConfigForWrite("Staged YAML must be text.")
     rendered = proposed_text
     # QTextEdit exposes normalized LF text; restore the source's dominant style.
     if provenance.newline != "\n":
         rendered = rendered.replace("\r\n", "\n").replace("\n", provenance.newline)
-    if provenance.encoding == "utf-8-sig" and not rendered.startswith("\ufeff"):
-        rendered = "\ufeff" + rendered
+    if provenance.encoding == "utf-8-sig":
+        rendered = rendered.removeprefix("\ufeff")
     try:
         output = rendered.encode(provenance.encoding)
     except (UnicodeError, LookupError) as exc:
@@ -172,8 +175,54 @@ def _flush_directory(directory: Path) -> None:
         os.close(descriptor)
 
 
+def _check_source_mode(path: Path, expected_mode: int | None) -> None:
+    if os.name == "nt" or expected_mode is None:
+        return
+    try:
+        current_mode = stat.S_IMODE(path.lstat().st_mode)
+    except OSError as exc:
+        raise InvalidConfigForWrite(f"Could not inspect YAML file permissions: {exc}.") from exc
+    if current_mode != stat.S_IMODE(expected_mode):
+        raise InvalidConfigForWrite("YAML file permissions changed since preview; write cancelled.")
+
+
+def validate_yaml_preview(preview: YAMLPreview) -> None:
+    """Reject altered or invalid preview data before any write-side effects."""
+    if not isinstance(preview, YAMLPreview) or not isinstance(preview.provenance, YAMLProvenance):
+        raise InvalidConfigForWrite("Invalid YAML preview; stage it again.")
+    provenance = preview.provenance
+    if not all(
+        isinstance(value, expected)
+        for value, expected in (
+            (provenance.path, Path),
+            (provenance.sha256, str),
+            (provenance.raw_bytes, bytes),
+            (provenance.encoding, str),
+            (provenance.newline, str),
+        )
+    ):
+        raise InvalidConfigForWrite("Invalid YAML preview provenance; stage it again.")
+    if hashlib.sha256(provenance.raw_bytes).hexdigest() != provenance.sha256:
+        raise InvalidConfigForWrite("YAML preview source fingerprint does not match its bytes.")
+    if (
+        not isinstance(preview.yaml_text, str)
+        or not isinstance(preview.yaml_bytes, bytes)
+        or not isinstance(preview.diff, str)
+    ):
+        raise InvalidConfigForWrite("Invalid YAML preview; stage it again.")
+    original = parse_yaml_bytes(provenance.raw_bytes, source_path=str(provenance.path))
+    if not original.valid:
+        raise InvalidConfigForWrite("YAML preview source is no longer valid; stage it again.")
+    if original.encoding != provenance.encoding or (original.newline or "\n") != provenance.newline:
+        raise InvalidConfigForWrite("YAML preview provenance does not match its source bytes.")
+    expected = _preview_with_provenance(provenance, preview.yaml_text)
+    if expected.yaml_bytes != preview.yaml_bytes or expected.diff != preview.diff:
+        raise InvalidConfigForWrite("YAML preview diff does not match its content; stage it again.")
+
+
 def apply_yaml_edit(preview: YAMLPreview, *, backup_suffix: str | None = None) -> YAMLWriteResult:
     """Write a reviewed preview only if its exact source bytes are still current."""
+    validate_yaml_preview(preview)
     with profile_lock(preview.provenance.path.parent):
         return _apply_yaml_edit_locked(preview, backup_suffix=backup_suffix)
 
@@ -186,6 +235,7 @@ def _apply_yaml_edit_locked(preview: YAMLPreview, *, backup_suffix: str | None) 
     current = load_yaml_file(path)
     if not current.valid or current.sha256 != provenance.sha256:
         raise ConcurrentConfigChange(current)
+    _check_source_mode(path, provenance.mode)
 
     backup = _backup_name(path, backup_suffix)
     fd, temp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
@@ -215,6 +265,7 @@ def _apply_yaml_edit_locked(preview: YAMLPreview, *, backup_suffix: str | None) 
             current = load_yaml_file(path)
             if not current.valid or current.sha256 != provenance.sha256:
                 raise ConcurrentConfigChange(current)
+            _check_source_mode(path, provenance.mode)
             os.replace(temporary, path)
         _flush_directory(path.parent)
     finally:

@@ -503,6 +503,18 @@ def test_windows_quarantine_race_cases_are_skipped_only_on_posix() -> None:
     assert cases.isdisjoint(platform_skips("windows"))
 
 
+def test_windows_watcher_stdio_cases_are_skipped_only_on_posix() -> None:
+    cases = {
+        "tests/test_project_watch_child.py::test_pythonw_stdio_duplicates_full_width_handle_without_closing_original[True]",
+        "tests/test_project_watch_child.py::test_pythonw_stdio_duplicates_full_width_handle_without_closing_original[False]",
+        "tests/test_project_watch_child.py::test_pythonw_stdio_rejects_pointer_width_invalid_handle",
+    }
+
+    assert cases <= platform_skips("linux")
+    assert cases <= platform_skips("darwin")
+    assert cases.isdisjoint(platform_skips("windows"))
+
+
 @pytest.mark.parametrize(
     "options",
     [
@@ -547,3 +559,12 @@ def test_native_ci_refuses_environment_options(tmp_path, monkeypatch, variable):
         runner.run_tests(junit_xml=tmp_path / "pytest.xml", coverage_xml=tmp_path / "coverage.xml")
         == 1
     )
+
+
+def test_windows_platform_skip_set_includes_posix_yaml_cases() -> None:
+    assert {
+        "tests/test_yaml_config.py::test_yaml_fifo_load_returns_without_waiting_for_writer",
+        "tests/test_yaml_config.py::test_yaml_file_loader_preserves_regular_file_symlink_support",
+        "tests/test_yaml_config_editor.py::test_apply_rejects_source_mode_change_since_preview",
+        "tests/test_yaml_config_editor.py::test_apply_rechecks_source_mode_at_replace_boundary",
+    } <= platform_skips("windows")

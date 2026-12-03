@@ -20,6 +20,7 @@ from mutaui.ui.preferences import (
     translate_route,
     translate_text,
 )
+from mutaui.ui.settings_registry import setting_tooltip
 from mutaui.ui.widgets.health_ring import HealthRing
 from mutaui.ui.widgets.session_table import SessionTableModel
 from mutaui.ui.widgets.stroke_icons import stroke_icon
@@ -92,6 +93,25 @@ class PreferencesController:
     def apply_ui_language(self, language: str) -> None:
         window = self.window
         window.ui_language = set_active_language(language)
+        if hasattr(window, "theme_input"):
+            for key, name in (
+                ("theme", "theme_input"),
+                ("language", "language_input"),
+                ("binary", "binary_edit"),
+                ("interval", "interval_input"),
+                ("metric_interval", "metric_interval_input"),
+                ("adaptive_poll", "adaptive_input"),
+                ("adaptive_fast", "fast_interval_input"),
+                ("adaptive_idle", "idle_interval_input"),
+                ("adaptive_quiet", "quiet_after_input"),
+                ("new_sync_profile", "new_sync_profile_input"),
+                ("eco_tray", "eco_tray_input"),
+                ("tray", "tray_input"),
+                ("alerts", "alert_input"),
+            ):
+                setting_widget = getattr(window, name, None)
+                if setting_widget is not None:
+                    setting_widget.setToolTip(setting_tooltip(key, window.ui_language))
         for health_ring in window.findChildren(HealthRing):
             health_ring.set_ui_language(window.ui_language)
         for widget in (window, *window.findChildren(QWidget)):
@@ -187,11 +207,12 @@ class PreferencesController:
         if hasattr(window, "_last_monitor_stats") and window._stats_cache_range is not None:
             window.apply_statistics(window._last_monitor_stats, window._stats_cache_range)
         if hasattr(window, "monitor_labels") and hasattr(window, "last_metrics"):
+            outbound_rate, inbound_rate = window.traffic_rates
             window.monitor_labels["traffic"].setText(
                 f"{translate_text('outbound', window.ui_language)} "
-                f"{human_bytes(window.traffic_rates[0])}/s · "
+                f"{human_bytes(outbound_rate) if outbound_rate is not None else '—'}/s · "
                 f"{translate_text('inbound', window.ui_language)} "
-                f"{human_bytes(window.traffic_rates[1])}/s"
+                f"{human_bytes(inbound_rate) if inbound_rate is not None else '—'}/s"
             )
             active, problems = window.session_counts
             window.monitor_labels["sessions"].setText(
@@ -213,3 +234,6 @@ class PreferencesController:
             )
             window.language_input.setItemText(1, translate("appearance.czech", window.ui_language))
         window.update_endpoint_sessions(window.snapshot)
+        refresh_resource_alert_label = getattr(window, "refresh_resource_alert_label", None)
+        if callable(refresh_resource_alert_label):
+            refresh_resource_alert_label()

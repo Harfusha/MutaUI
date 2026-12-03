@@ -208,12 +208,29 @@ class TrayMixin:
                     return
                 if not self.recorder.close(timeout=0):
                     print(self.recorder.last_error, file=sys.stderr)
+            app_inst = QApplication.instance()
+            if app_inst is not None:
+                from mutaui.ui.project_watch_process import close_project_watchers
+
+                pending_watchers = close_project_watchers(app_inst)
+                if pending_watchers:
+                    already_waiting = getattr(self, "_project_watch_shutdown_pending", False)
+                    self._project_watch_shutdown_pending = True
+                    self.statusBar().showMessage(
+                        "Čekání na ukončení sledování souborů projektů…"
+                        if active_language() == "cs"
+                        else "Waiting for project file watchers to stop…"
+                    )
+                    if not already_waiting:
+                        for watcher in pending_watchers:
+                            watcher.finished.connect(lambda: QTimer.singleShot(0, self.close))
+                    event.ignore()
+                    return
             with suppress(Exception):
                 self.history.close()
             if hasattr(self, "_cleanup_worker_dispatcher"):
                 self._cleanup_worker_dispatcher()
             self._shutdown_pending = False
             event.accept()
-            app_inst = QApplication.instance()
             if app_inst is not None:
                 app_inst.quit()

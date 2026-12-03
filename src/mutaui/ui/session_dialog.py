@@ -451,7 +451,9 @@ class SessionDialog(QDialog):
             QMessageBox.warning(
                 self,
                 translate_text("Ignore Import", active_language()),
-                f"Could not read rules: {exc}",
+                translate_text("Could not read ignore rules: {error}", active_language()).format(
+                    error=exc
+                ),
             )
             return
         dialog = IgnoreConversionDialog(preview, self)
@@ -494,7 +496,13 @@ class SessionDialog(QDialog):
                 session_rules=session_rules,
             )
         except IgnorePresetError as exc:
-            QMessageBox.warning(self, translate_text("Ignore Preview", active_language()), str(exc))
+            QMessageBox.warning(
+                self,
+                translate_text("Ignore Preview", active_language()),
+                translate_text(
+                    "Could not explain this ignore path: {error}", active_language()
+                ).format(error=exc),
+            )
             return
         status = (
             "Known rules indicate ignored" if result.ignored else "Known rules indicate not ignored"
@@ -828,7 +836,7 @@ class SessionDialog(QDialog):
                 response = QMessageBox.warning(
                     self,
                     translate_text("Risky Mode", active_language()),
-                    warning,
+                    translate_text(warning, active_language()),
                     QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                     QMessageBox.StandardButton.No,
                 )

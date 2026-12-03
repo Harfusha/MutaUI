@@ -1,3 +1,4 @@
+import hashlib
 import os
 import sys
 from dataclasses import replace
@@ -39,15 +40,24 @@ def test_preview_preserves_utf8_bom_and_crlf(tmp_path):
     path.write_bytes(b"\xef\xbb\xbf" + b"sync:\r\n  defaults:\r\n    watch: true\r\n")
     preview = preview_yaml_edit(load_yaml_file(path), {"sync": {"defaults": {"watch": False}}})
     assert preview.yaml_bytes.startswith(b"\xef\xbb\xbf")
+    assert not preview.yaml_bytes.startswith(b"\xef\xbb\xbf\xef\xbb\xbf")
     assert b"\r\n" in preview.yaml_bytes
     assert b"\n" not in preview.yaml_bytes.replace(b"\r\n", b"")
 
 
 def test_preview_text_restores_missing_source_bom(tmp_path):
     path = tmp_path / "mutagen.yml"
-    path.write_bytes(b"\xef\xbb\xbf" + b"sync:\n  defaults: {}\n")
-    preview = preview_yaml_text(load_yaml_file(path), "sync:\n  defaults: {}\n")
+    original = b"\xef\xbb\xbf" + b"sync:\n  defaults:\n    watch: true\n"
+    path.write_bytes(original)
+    preview = preview_yaml_text(load_yaml_file(path), "sync:\n  defaults:\n    watch: false\n")
     assert preview.yaml_bytes.startswith(b"\xef\xbb\xbf")
+    assert preview.yaml_bytes.count(b"\xef\xbb\xbf") == 1
+
+    result = apply_yaml_edit(preview)
+
+    assert path.read_bytes() == preview.yaml_bytes
+    assert load_yaml_file(path).valid
+    assert result.backup_path.read_bytes() == original
 
 
 def test_preview_preserves_carriage_return_only_newlines(tmp_path):
@@ -85,6 +95,58 @@ def test_apply_makes_backup_atomically_and_preserves_mode(tmp_path):
         assert os.stat(path).st_mode & 0o777 == 0o640
     assert result.sha256 == snapshot.sha256
     assert result.new_sha256 != snapshot.sha256
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX permission bits are not available on Windows")
+def test_apply_rejects_source_mode_change_since_preview(tmp_path):
+    path = tmp_path / "mutagen.yml"
+    original = b"sync: {}\n"
+    path.write_bytes(original)
+    os.chmod(path, 0o640)
+    preview = preview_yaml_edit(load_yaml_file(path), {"sync": {"defaults": {"watch": True}}})
+    os.chmod(path, 0o600)
+
+    with pytest.raises(InvalidConfigForWrite, match="permissions changed"):
+        apply_yaml_edit(preview)
+
+    assert path.read_bytes() == original
+    assert os.stat(path).st_mode & 0o777 == 0o600
+    assert not list(tmp_path.glob("*.bak"))
+
+
+def test_apply_accepts_yaml_without_terminal_newline(tmp_path):
+    path = tmp_path / "mutagen.yml"
+    path.write_bytes(b"sync: {}")
+    preview = preview_yaml_edit(load_yaml_file(path), {"sync": {"defaults": {"watch": True}}})
+
+    result = apply_yaml_edit(preview)
+
+    assert load_yaml_file(path).valid
+    assert path.read_bytes() == preview.yaml_bytes
+    assert result.backup_path.read_bytes() == b"sync: {}"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX permission bits are not available on Windows")
+def test_apply_rechecks_source_mode_at_replace_boundary(tmp_path, monkeypatch):
+    path = tmp_path / "mutagen.yml"
+    original = b"sync: {}\n"
+    path.write_bytes(original)
+    os.chmod(path, 0o640)
+    preview = preview_yaml_edit(load_yaml_file(path), {"sync": {"defaults": {"watch": True}}})
+    exclusive_write = yaml_editor.exclusive_private_write
+
+    def chmod_during_backup(backup, contents):
+        exclusive_write(backup, contents)
+        os.chmod(path, 0o600)
+
+    monkeypatch.setattr(yaml_editor, "exclusive_private_write", chmod_during_backup)
+
+    with pytest.raises(InvalidConfigForWrite, match="permissions changed"):
+        apply_yaml_edit(preview, backup_suffix=".bak")
+
+    assert path.read_bytes() == original
+    assert os.stat(path).st_mode & 0o777 == 0o600
+    assert (tmp_path / "mutagen.yml.bak").read_bytes() == original
 
 
 def test_posix_atomic_replace_path_is_exercised_on_any_host(tmp_path, monkeypatch):
@@ -232,6 +294,57 @@ def test_external_change_rejects_write_and_returns_reload_merge_cancel_options(t
     assert exc_info.value.latest.raw_bytes == external
     assert exc_info.value.options == ("reload", "merge", "cancel")
     assert path.read_bytes() == external
+
+
+def test_apply_rejects_yaml_bytes_changed_after_preview(tmp_path):
+    path = tmp_path / "mutagen.yml"
+    original = b"sync: {}\n"
+    path.write_bytes(original)
+    preview = preview_yaml_edit(load_yaml_file(path), {"sync": {"defaults": {"watch": True}}})
+    tampered = replace(preview, yaml_bytes=b"sync:\n  defaults:\n    watch: false\n")
+
+    with pytest.raises(InvalidConfigForWrite, match="diff does not match"):
+        apply_yaml_edit(tampered)
+
+    assert path.read_bytes() == original
+    assert not list(tmp_path.glob("*.bak"))
+
+
+@pytest.mark.parametrize(
+    "corruption", ["preview", "provenance", "path", "hash", "source", "encoding", "text"]
+)
+def test_apply_rejects_corrupted_preview_without_writing(tmp_path, corruption):
+    path = tmp_path / "mutagen.yml"
+    original = b"sync: {}\n"
+    path.write_bytes(original)
+    preview = preview_yaml_edit(load_yaml_file(path), {"sync": {"defaults": {"watch": True}}})
+    provenance = preview.provenance
+    if corruption == "preview":
+        preview = None
+    elif corruption == "provenance":
+        preview = replace(preview, provenance=None)
+    elif corruption == "path":
+        preview = replace(preview, provenance=replace(provenance, path=str(path)))
+    elif corruption == "hash":
+        preview = replace(preview, provenance=replace(provenance, sha256="0" * 64))
+    elif corruption == "source":
+        invalid = b"sync: [broken\n"
+        preview = replace(
+            preview,
+            provenance=replace(
+                provenance, raw_bytes=invalid, sha256=hashlib.sha256(invalid).hexdigest()
+            ),
+        )
+    elif corruption == "encoding":
+        preview = replace(preview, provenance=replace(provenance, encoding="utf-16"))
+    else:
+        preview = replace(preview, yaml_text=None)
+
+    with pytest.raises(InvalidConfigForWrite):
+        apply_yaml_edit(preview)
+
+    assert path.read_bytes() == original
+    assert not list(tmp_path.glob("*.bak"))
 
 
 def test_invalid_source_cannot_be_previewed_or_written(tmp_path):

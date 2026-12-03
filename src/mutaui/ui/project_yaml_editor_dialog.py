@@ -2,11 +2,17 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from contextlib import suppress
 from pathlib import Path
+from typing import cast
 
+from PySide6.QtCore import QMetaObject, QObject, QThreadPool, Slot
+from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import (
     QDialog,
     QFormLayout,
+    QLabel,
     QLineEdit,
     QMessageBox,
     QPlainTextEdit,
@@ -17,7 +23,6 @@ from PySide6.QtWidgets import (
 
 from mutaui.projects.native_project import NativeProjectSnapshot
 from mutaui.projects.project_editor import (
-    ProjectEditError,
     ProjectEditPreview,
     ProjectEditReceipt,
     apply_project_yaml_edit,
@@ -26,8 +31,10 @@ from mutaui.projects.project_editor import (
 from mutaui.ui.localization import (
     set_localized_accessible_name,
     set_localized_placeholder,
+    set_localized_text,
     set_localized_title,
 )
+from mutaui.ui.preferences import active_language, translate_text
 from mutaui.ui.widgets.basic import (
     add_localized_row,
     add_localized_tab,
@@ -36,6 +43,7 @@ from mutaui.ui.widgets.basic import (
     localized_checkbox,
 )
 from mutaui.ui.widgets.flow_layout import FlowLayout
+from mutaui.ui.worker import Worker
 
 
 class ProjectYamlEditorDialog(QDialog):
@@ -50,6 +58,12 @@ class ProjectYamlEditorDialog(QDialog):
         self.audit_path = Path(audit_path)
         self.preview: ProjectEditPreview | None = None
         self.receipt: ProjectEditReceipt | None = None
+        self._active_worker: Worker | None = None
+        self._worker_connections: list[QMetaObject.Connection] = []
+        self._on_result: Callable[[object], None] | None = None
+        self._on_error: Callable[[str], None] | None = None
+        self._closed = False
+        self._applying = False
         set_localized_title(self, "Edit Native Mutagen Project")
         available = self.screen().availableGeometry()
         self.resize(min(920, available.width() - 48), min(700, available.height() - 72))
@@ -92,6 +106,9 @@ class ProjectYamlEditorDialog(QDialog):
         controls.addWidget(self.apply_button)
         controls.addWidget(button("Close", self.reject))
         layout.addLayout(controls)
+        self.status = QLabel()
+        self.status.setVisible(False)
+        layout.addWidget(self.status)
         self.consent.toggled.connect(self._update_apply_enabled)
         self.editor.textChanged.connect(self.invalidate_preview)
         self.invalidate_preview()
@@ -108,16 +125,138 @@ class ProjectYamlEditorDialog(QDialog):
         self.apply_button.setEnabled(checked and self.preview is not None)
 
     def stage_edit(self) -> None:
-        self.invalidate_preview()
-        try:
-            self.preview = preview_project_yaml_edit(self.snapshot, self.editor.toPlainText())
-        except ProjectEditError as exc:
-            QMessageBox.warning(self, "Native Mutagen Project", str(exc))
+        if self._active_worker is not None:
             return
+        self.invalidate_preview()
+        text = self.editor.toPlainText()
+        self._set_busy(True, "Validating project YAML…")
+        try:
+            self._start_worker(
+                lambda: preview_project_yaml_edit(self.snapshot, text),
+                self._preview_ready,
+                self._operation_failed,
+            )
+        except Exception as exc:
+            self._operation_failed(str(exc))
+
+    def _preview_ready(self, result: object) -> None:
+        self._set_busy(False)
+        self.preview = cast(ProjectEditPreview, result)
         self.diff.setPlainText(self.preview.yaml_preview.diff or "No changes.")
         self.tabs.setCurrentWidget(self.diff)
         self.diff.setFocus()
         self.consent.setEnabled(True)
+
+    def _set_busy(self, busy: bool, message: str = "") -> None:
+        self.editor.setEnabled(not busy)
+        self.stage_button.setEnabled(not busy)
+        self.consent.setEnabled(not busy and self.preview is not None)
+        if not self._applying:
+            self.apply_button.setEnabled(
+                not busy and self.consent.isChecked() and self.preview is not None
+            )
+        set_localized_text(self.status, message)
+        self.status.setVisible(bool(message))
+
+    def _start_worker(
+        self,
+        work: Callable[[], object],
+        on_result: Callable[[object], None],
+        on_error: Callable[[str], None],
+    ) -> None:
+        worker = Worker(work)
+        self._active_worker = worker
+        self._on_result = on_result
+        self._on_error = on_error
+        assert worker.signals is not None
+        self._worker_connections = [
+            worker.signals.result.connect(self._worker_succeeded),
+            worker.signals.error.connect(self._worker_failed),
+        ]
+        try:
+            QThreadPool.globalInstance().start(worker)
+        except Exception as exc:
+            self._worker_failed(str(exc))
+
+    @Slot(object)
+    def _worker_succeeded(self, value: object) -> None:
+        callback = self._on_result
+        self._disconnect_worker()
+        if callback is not None and not self._closed:
+            callback(value)
+
+    @Slot(str)
+    def _worker_failed(self, error: str) -> None:
+        callback = self._on_error
+        self._disconnect_worker()
+        if callback is not None and not self._closed:
+            callback(error)
+
+    def _disconnect_worker(self) -> None:
+        for connection in self._worker_connections:
+            with suppress(RuntimeError, TypeError):
+                QObject.disconnect(connection)
+        self._worker_connections.clear()
+        self._active_worker = None
+        self._on_result = None
+        self._on_error = None
+
+    def _operation_failed(self, error: str) -> None:
+        self._applying = False
+        self._set_busy(False)
+        QMessageBox.warning(self, "Native Mutagen Project", error)
+
+    def closeEvent(self, event: QCloseEvent) -> None:
+        if self._applying:
+            QMessageBox.information(
+                self,
+                translate_text("Project save in progress", active_language()),
+                translate_text(
+                    "Please wait for the project file save to finish before closing.",
+                    active_language(),
+                ),
+            )
+            event.ignore()
+            return
+        self._closed = True
+        self._disconnect_worker()
+        super().closeEvent(event)
+
+    def done(self, result: int) -> None:
+        if self._applying:
+            QMessageBox.information(
+                self,
+                translate_text("Project save in progress", active_language()),
+                translate_text(
+                    "Please wait for the project file save to finish before closing.",
+                    active_language(),
+                ),
+            )
+            return
+        self._closed = True
+        self._disconnect_worker()
+        super().done(result)
+
+    def reject(self) -> None:
+        self.done(QDialog.DialogCode.Rejected)
+
+    def _apply_ready(self, result: object) -> None:
+        self._applying = False
+        self.receipt = cast(ProjectEditReceipt, result)
+        self._set_busy(False)
+        self._show_success()
+
+    def _show_success(self) -> None:
+        receipt = self.receipt
+        assert receipt is not None
+        suffix = " Audit completion could not be recorded." if not receipt.audit_complete else ""
+        QMessageBox.information(
+            self,
+            "Native Mutagen Project",
+            f"Project YAML saved. Backup: {receipt.write.backup_path}.{suffix}\n"
+            "Use the separate project action preview to apply project-owned changes.",
+        )
+        self.accept()
 
     def apply_edit(self) -> None:
         if self.preview is None or not self.consent.isChecked():
@@ -131,20 +270,13 @@ class ProjectYamlEditorDialog(QDialog):
         )
         if answer != QMessageBox.StandardButton.Yes:
             return
-        try:
-            self.receipt = apply_project_yaml_edit(
-                self.preview, consent=True, audit_path=self.audit_path
-            )
-        except (ProjectEditError, OSError, ValueError) as exc:
-            QMessageBox.warning(self, "Native Mutagen Project", str(exc))
-            return
-        suffix = (
-            " Audit completion could not be recorded." if not self.receipt.audit_complete else ""
+        preview = self.preview
+        self._applying = True
+        self.consent.setChecked(False)
+        self.apply_button.setEnabled(False)
+        self._set_busy(True, "Saving project YAML and backup…")
+        self._start_worker(
+            lambda: apply_project_yaml_edit(preview, consent=True, audit_path=self.audit_path),
+            self._apply_ready,
+            self._operation_failed,
         )
-        QMessageBox.information(
-            self,
-            "Native Mutagen Project",
-            f"Project YAML saved. Backup: {self.receipt.write.backup_path}.{suffix}\n"
-            "Use the separate project action preview to apply project-owned changes.",
-        )
-        self.accept()

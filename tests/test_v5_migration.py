@@ -31,5 +31,9 @@ def test_v4_remote_schema_migrates_without_data_loss(tmp_path):
         dict(cpu=30, root_total=2000, root_used=1000, uptime_sec=3600, load1=1.8),
     )
     result = store.query_remote("user@server:22", hours=1, now=1010, max_points=1000)
-    assert sum(r["root_used"] or 0 for r in result) == 1000
+    assert store.db.execute(
+        "SELECT ts, cpu, root_used FROM remote_metrics WHERE host=? ORDER BY ts",
+        ("user@server:22",),
+    ).fetchall() == [(1000, 20, None), (1001, 30, 1000)]
+    assert len(result) == 1 and result[0]["root_used"] is None
     store.close()

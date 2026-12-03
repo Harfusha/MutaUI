@@ -49,6 +49,23 @@ def test_recovery_is_reported_after_confirmed_incident():
     assert event.session_keys == (("sync", "one"),)
 
 
+@pytest.mark.parametrize("excluded_field", ["terminated_keys", "paused_keys"])
+def test_excluded_session_is_not_reported_as_recovered_even_if_observed_healthy(excluded_field):
+    gate = SessionNotificationGate(debounce_seconds=0)
+    key = ("sync", "one")
+    assert gate.update({key: "One"}, now=1)[0].kind == "issue"
+
+    assert gate.update({}, now=2, healthy_keys={key}, **{excluded_field: {key}}) == ()
+    assert gate.update({}, now=3, healthy_keys={key}) == ()
+
+
+@pytest.mark.parametrize("excluded_field", ["terminated_keys", "paused_keys"])
+def test_stale_error_cannot_notify_for_excluded_session(excluded_field):
+    gate = SessionNotificationGate(debounce_seconds=0)
+    key = ("sync", "one")
+    assert gate.update({key: "One"}, now=1, **{excluded_field: {key}}) == ()
+
+
 def test_recovery_survives_a_scanning_transition():
     gate = SessionNotificationGate(debounce_seconds=0)
     key = ("sync", "one")
@@ -162,3 +179,29 @@ def test_recovery_uses_latest_title_for_a_continuing_incident():
     (event,) = gate.update({}, now=3)
     assert event.kind == "recovery"
     assert event.titles == ("Updated",)
+
+
+def test_last_notified_cache_evicts_only_old_vanished_sessions():
+    gate = SessionNotificationGate(debounce_seconds=0, throttle_seconds=60)
+    old, recent, live = ("sync", "old"), ("sync", "recent"), ("sync", "live")
+
+    assert gate.update({old: "Old"}, now=0)[0].kind == "issue"
+    assert gate.update({}, now=1)[0].kind == "recovery"
+    assert gate.update({recent: "Recent"}, now=100)[0].kind == "issue"
+    assert gate.update({}, now=101)[0].kind == "recovery"
+    assert gate.update({live: "Live"}, now=399)[0].kind == "issue"
+
+    gate.update({live: "Live"}, now=400)
+
+    assert gate._last_notified == {recent: 100, live: 399}
+
+
+def test_terminated_session_drops_incident_without_recovery_notification():
+    gate = SessionNotificationGate(debounce_seconds=0)
+    key, never_notified = ("sync", "terminated"), ("sync", "unseen")
+
+    assert gate.update({key: "Terminated"}, now=1)[0].kind == "issue"
+    assert gate.update({}, now=2, terminated_keys={key, never_notified}) == ()
+
+    assert gate._notified == {}
+    assert gate.update({}, now=3) == ()

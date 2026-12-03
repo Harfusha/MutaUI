@@ -37,6 +37,35 @@ def running_project(path):
     path.with_name(path.name + ".lock").write_text(PROJECT_ID, encoding="ascii")
 
 
+def approved_action_arguments(plan):
+    planner = ActionPlanner(now=lambda: 1.0)
+    action_plan = prepare_action_plan(plan, planner)
+    action_plan = planner.consent(
+        action_plan.plan_id,
+        consent=True,
+        current_preflight_fingerprint=plan.project_sha256,
+        typed_confirmation=action_plan.typed_confirmation,
+    )
+    return {"action_planner": planner, "action_plan": action_plan}
+
+
+def test_prepare_action_plan_accepts_cached_target_identity_without_resolving_path(
+    tmp_path, monkeypatch
+):
+    import mutaui.projects.project_actions as actions
+
+    project = tmp_path / "mutagen.yml"
+    project.write_text("sync: {}\n", encoding="utf-8")
+    plan = plan_project_action(load_native_project(project), "start")
+    monkeypatch.setattr(
+        actions.os.path, "realpath", lambda *_args: (_ for _ in ()).throw(AssertionError())
+    )
+    action_plan = prepare_action_plan(
+        plan, ActionPlanner(now=lambda: 1.0), target_id="project:cached-review-target"
+    )
+    assert action_plan.target_ids == ("project:cached-review-target",)
+
+
 class FakeExecutor:
     def __init__(self):
         self.calls = []
@@ -141,7 +170,12 @@ def test_project_action_requires_consent_and_verifies_after_operation(tmp_path):
     assert executor.calls == []
 
     receipt = execute_project_action(
-        plan, executor, consent=True, shell_consent=True, audit_path=audit
+        plan,
+        executor,
+        consent=True,
+        shell_consent=True,
+        audit_path=audit,
+        **approved_action_arguments(plan),
     )
 
     assert receipt.verified
@@ -158,6 +192,23 @@ def test_project_action_requires_consent_and_verifies_after_operation(tmp_path):
     assert "docker compose up -d" not in audit.read_text(encoding="utf-8")
 
 
+def test_project_mutation_without_action_planner_never_reaches_executor(tmp_path):
+    path = tmp_path / "mutagen.yml"
+    path.write_text(PROJECT_TEXT, encoding="utf-8")
+    plan = plan_project_action(load_native_project(path), "pause")
+    executor = FakeExecutor()
+
+    with pytest.raises(ProjectActionError, match="shared ActionPlanner"):
+        execute_project_action(
+            plan,
+            executor,
+            consent=True,
+            audit_path=tmp_path / "audit.jsonl",
+        )
+
+    assert executor.calls == []
+
+
 def test_project_action_rejects_stale_file_before_cli(tmp_path):
     path = tmp_path / "mutagen.yml"
     path.write_text(PROJECT_TEXT, encoding="utf-8")
@@ -172,6 +223,7 @@ def test_project_action_rejects_stale_file_before_cli(tmp_path):
             consent=True,
             shell_consent=True,
             audit_path=tmp_path / "project-actions.jsonl",
+            **approved_action_arguments(plan),
         )
     assert executor.calls == []
 
@@ -243,7 +295,11 @@ def test_project_terminate_requires_a_reviewed_running_project_identity(tmp_path
     executor = FakeExecutor()
     with pytest.raises(ProjectActionError, match="not running"):
         execute_project_action(
-            project_plan, executor, consent=True, audit_path=tmp_path / "audit.jsonl"
+            project_plan,
+            executor,
+            consent=True,
+            audit_path=tmp_path / "audit.jsonl",
+            **approved_action_arguments(project_plan),
         )
     assert executor.calls == [(("project", "terminate", "--help"), 15, True)]
 
@@ -316,6 +372,7 @@ def test_project_action_rechecks_file_after_preflight_before_mutation(tmp_path):
             consent=True,
             shell_consent=True,
             audit_path=tmp_path / "audit.jsonl",
+            **approved_action_arguments(plan),
         )
 
     assert len(executor.calls) == 1
@@ -339,6 +396,7 @@ def test_project_action_wraps_preflight_errors_without_running_mutation(tmp_path
             executor,
             consent=True,
             audit_path=tmp_path / "audit.jsonl",
+            **approved_action_arguments(plan),
         )
 
     assert executor.calls == []
@@ -351,7 +409,7 @@ def test_project_action_rejects_missing_audit_and_mismatched_shared_plan(tmp_pat
     executor = FakeExecutor()
 
     with pytest.raises(ProjectActionError, match="audit path is required"):
-        execute_project_action(plan, executor, consent=True)
+        execute_project_action(plan, executor, consent=True, **approved_action_arguments(plan))
     assert executor.calls == []
 
     planner = ActionPlanner(now=lambda: 1.0)
@@ -383,6 +441,7 @@ def test_project_action_postcheck_failure_is_reported_as_unverified(tmp_path):
         consent=True,
         shell_consent=True,
         audit_path=tmp_path / "audit.jsonl",
+        **approved_action_arguments(plan),
     )
 
     assert not receipt.verified
@@ -406,10 +465,37 @@ def test_project_action_postcheck_requires_every_project_session(tmp_path):
         consent=True,
         shell_consent=True,
         audit_path=tmp_path / "audit.jsonl",
+        **approved_action_arguments(plan),
     )
 
     assert not receipt.verified
     assert "app" in receipt.postcheck_error
+
+
+def test_project_action_postcheck_rejects_duplicate_owned_session_ids(tmp_path):
+    path = tmp_path / "mutagen.yml"
+    path.write_text(PROJECT_TEXT, encoding="utf-8")
+    plan = plan_project_action(load_native_project(path), "start")
+
+    class DuplicateOwnedSession(FakeExecutor):
+        def run(self, argv, *, timeout_seconds, readonly=False):
+            result = super().run(argv, timeout_seconds=timeout_seconds, readonly=readonly)
+            if tuple(argv[:2]) == ("sync", "list") and self.sessions:
+                self.sessions.append(dict(self.sessions[0]))
+                result = CommandResult(tuple(argv), 0, json.dumps(self.sessions), "", 0.01)
+            return result
+
+    receipt = execute_project_action(
+        plan,
+        DuplicateOwnedSession(),
+        consent=True,
+        shell_consent=True,
+        audit_path=tmp_path / "audit.jsonl",
+        **approved_action_arguments(plan),
+    )
+
+    assert not receipt.verified
+    assert "malformed session entries" in receipt.postcheck_error
 
 
 @pytest.mark.parametrize("action", ["start", "list"])
@@ -426,7 +512,11 @@ def test_project_action_records_mutation_failure_but_keeps_list_read_only(tmp_pa
 
     audit = tmp_path / "audit.jsonl"
     executor = FailedAction()
-    kwargs = {} if action == "list" else {"consent": True, "shell_consent": True}
+    kwargs = (
+        {}
+        if action == "list"
+        else {"consent": True, "shell_consent": True, **approved_action_arguments(plan)}
+    )
     with pytest.raises(OSError, match="native action failed"):
         execute_project_action(plan, executor, audit_path=audit, **kwargs)
 
@@ -471,6 +561,7 @@ def test_project_terminate_reports_sessions_that_remain(tmp_path):
         RemainingSession(),
         consent=True,
         audit_path=tmp_path / "audit.jsonl",
+        **approved_action_arguments(plan),
     )
 
     assert not receipt.verified
@@ -492,7 +583,11 @@ def test_project_terminate_does_not_verify_incomplete_session_listing(tmp_path):
 
     with pytest.raises(ProjectActionError, match="incomplete"):
         execute_project_action(
-            plan, IncompleteSessionList(), consent=True, audit_path=tmp_path / "audit.jsonl"
+            plan,
+            IncompleteSessionList(),
+            consent=True,
+            audit_path=tmp_path / "audit.jsonl",
+            **approved_action_arguments(plan),
         )
 
 
@@ -524,7 +619,11 @@ def test_terminate_verification_ignores_unrelated_session_with_identical_name(tm
             return result
 
     receipt = execute_project_action(
-        plan, SharedName(), consent=True, audit_path=tmp_path / "audit.jsonl"
+        plan,
+        SharedName(),
+        consent=True,
+        audit_path=tmp_path / "audit.jsonl",
+        **approved_action_arguments(plan),
     )
     assert receipt.verified
 
@@ -558,7 +657,11 @@ def test_pause_postcheck_requires_actual_paused_state_for_exact_project_ids(tmp_
             return result
 
     receipt = execute_project_action(
-        plan, Unpaused(), consent=True, audit_path=tmp_path / "audit.jsonl"
+        plan,
+        Unpaused(),
+        consent=True,
+        audit_path=tmp_path / "audit.jsonl",
+        **approved_action_arguments(plan),
     )
     assert not receipt.verified
     assert "paused state" in receipt.postcheck_error

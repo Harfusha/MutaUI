@@ -17,7 +17,12 @@ from mutaui.projects.project_execution import (
     read_project_identifier,
     recover_project_execution,
 )
-from tests.test_project_actions import PROJECT_ID, PROJECT_TEXT, FakeExecutor
+from tests.test_project_actions import (
+    PROJECT_ID,
+    PROJECT_TEXT,
+    FakeExecutor,
+    approved_action_arguments,
+)
 
 
 def test_execution_uses_reviewed_bytes_when_source_changes_at_command_boundary(tmp_path):
@@ -42,6 +47,7 @@ def test_execution_uses_reviewed_bytes_when_source_changes_at_command_boundary(t
         consent=True,
         shell_consent=True,
         audit_path=tmp_path / "audit.jsonl",
+        **approved_action_arguments(plan),
     )
     assert receipt.verified
     assert path.read_text(encoding="utf-8") == changed

@@ -753,7 +753,12 @@ def test_create_requires_reviewed_plan_and_verifies_new_native_id():
             return "created"
 
     options = ["--name=created-exact", "--mode=two-way-safe", "/alpha", "/beta"]
-    created = {"identifier": "sync-new-exact", "name": "created-exact"}
+    created = {
+        "identifier": "sync-new-exact",
+        "name": "created-exact",
+        "alpha": {"protocol": 0, "path": "/alpha"},
+        "beta": {"protocol": 0, "path": "/beta"},
+    }
     client = CreateClient([[], [created]])
     plan = client.prepare_create_plan("sync", options)
     plan = client.consent_action_plan(plan, consent=True)
@@ -987,6 +992,8 @@ def test_command_translates_timeout_and_launch_errors(tmp_path, monkeypatch):
 
 
 def test_command_timeout_terminates_real_child_process(tmp_path):
+    import time
+
     import psutil
 
     marker = tmp_path / "child.pid"
@@ -1001,6 +1008,9 @@ def test_command_timeout_terminates_real_child_process(tmp_path):
         client.command(["-c", code], timeout=5)
 
     child_pid = int(marker.read_text(encoding="ascii"))
+    deadline = time.monotonic() + 1
+    while psutil.pid_exists(child_pid) and time.monotonic() < deadline:
+        time.sleep(0.01)
     assert not psutil.pid_exists(child_pid)
 
 

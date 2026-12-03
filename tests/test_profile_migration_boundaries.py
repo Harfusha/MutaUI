@@ -134,6 +134,78 @@ def test_concurrent_destination_publication_is_never_overwritten(
     assert not list(target.glob(".profile-migration-*"))
 
 
+def test_legacy_source_changed_while_copying_is_not_published_or_receipted(
+    migration_paths, monkeypatch
+):
+    source, target, receipt = migration_paths
+    original = b'legacy generation: {"theme":"light"}'
+    changed = b'newer legacy generation: {"theme":"dark"}'
+    legacy_file = source / "settings.json"
+    legacy_file.write_bytes(original)
+    real_copy2 = settings.shutil.copy2
+
+    def copy_then_edit(source_path, destination_path, *args, **kwargs):
+        result = real_copy2(source_path, destination_path, *args, **kwargs)
+        Path(source_path).write_bytes(changed)
+        return result
+
+    monkeypatch.setattr(settings.shutil, "copy2", copy_then_edit)
+    with pytest.raises(settings.SettingsValidationError, match="changed during migration"):
+        settings.migrate_legacy_profile()
+
+    assert legacy_file.read_bytes() == changed
+    assert not (target / "settings.json").exists()
+    assert not receipt.exists()
+    assert not list(target.glob(".profile-migration-*"))
+
+
+def test_legacy_source_changed_after_publish_is_not_marked_complete(migration_paths, monkeypatch):
+    source, target, receipt = migration_paths
+    original = b"legacy generation before publish"
+    changed = b"newer legacy generation after publish"
+    legacy_file = source / "settings.json"
+    legacy_file.write_bytes(original)
+    real_link = settings.os.link
+
+    def publish_then_edit(source_path, destination_path, *args, **kwargs):
+        result = real_link(source_path, destination_path, *args, **kwargs)
+        legacy_file.write_bytes(changed)
+        return result
+
+    monkeypatch.setattr(settings.os, "link", publish_then_edit)
+    with pytest.raises(settings.SettingsValidationError, match="changed during migration"):
+        settings.migrate_legacy_profile()
+
+    assert legacy_file.read_bytes() == changed
+    assert (target / "settings.json").read_bytes() == original
+    assert not receipt.exists()
+    assert not list(target.glob(".profile-migration-*"))
+
+
+def test_new_destination_changed_after_publish_is_not_receipted(migration_paths, monkeypatch):
+    source, target, receipt = migration_paths
+    original = b"legacy generation"
+    concurrent = b"concurrent destination generation"
+    legacy_file = source / "settings.json"
+    destination = target / "settings.json"
+    legacy_file.write_bytes(original)
+    real_link = settings.os.link
+
+    def publish_then_edit(source_path, destination_path, *args, **kwargs):
+        result = real_link(source_path, destination_path, *args, **kwargs)
+        Path(destination_path).write_bytes(concurrent)
+        return result
+
+    monkeypatch.setattr(settings.os, "link", publish_then_edit)
+    with pytest.raises(settings.SettingsValidationError, match="Current profile changed"):
+        settings.migrate_legacy_profile()
+
+    assert legacy_file.read_bytes() == original
+    assert destination.read_bytes() == concurrent
+    assert not receipt.exists()
+    assert not list(target.glob(".profile-migration-*"))
+
+
 @pytest.mark.parametrize("sidecar", ["-wal", "-journal", "-shm"])
 def test_orphan_history_sidecar_blocks_migration_without_omitting_recovery_data(
     migration_paths, sidecar
@@ -215,3 +287,112 @@ def test_link_metadata_cannot_redirect_migration(migration_paths, monkeypatch, l
     assert incoming.read_bytes() == b"original"
     assert not (target / "nested" / "settings.json").exists()
     assert not receipt.exists()
+
+
+def _create_history_database(path: Path) -> None:
+    with sqlite3.connect(path) as database:
+        database.execute("CREATE TABLE retained (value TEXT)")
+        database.execute("INSERT INTO retained VALUES ('original')")
+
+
+@pytest.mark.parametrize("nonfile", ["database", "-journal", "-wal"])
+def test_sqlite_snapshot_rejects_nonregular_database_or_sidecar_without_overwrite(
+    migration_paths, nonfile
+):
+    _source, target, _receipt = migration_paths
+    database = target / "metrics.sqlite3"
+    destination = target / "snapshot.sqlite3"
+    destination.write_bytes(b"existing destination")
+    if nonfile == "database":
+        database.mkdir()
+        rejected = database
+    else:
+        _create_history_database(database)
+        rejected = database.with_name(database.name + nonfile)
+        rejected.mkdir()
+
+    with pytest.raises(settings.SettingsValidationError, match="non-file"):
+        settings._backup_sqlite_file(database, destination)
+
+    assert rejected.is_dir()
+    assert destination.read_bytes() == b"existing destination"
+    assert not list(target.glob(".profile-sqlite-*"))
+
+
+@pytest.mark.parametrize("changed_part", ["database", "-journal", "-wal"])
+def test_sqlite_snapshot_rejects_source_or_sidecar_change_during_copy(
+    migration_paths, monkeypatch, changed_part
+):
+    source_dir, target, _receipt = migration_paths
+    database = source_dir / "metrics.sqlite3"
+    destination = target / "snapshot.sqlite3"
+    _create_history_database(database)
+    destination.write_bytes(b"existing destination")
+    sidecar = (
+        database.with_name(database.name + changed_part) if changed_part != "database" else None
+    )
+    if sidecar is not None:
+        sidecar.write_bytes(b"original sidecar")
+    real_copy2 = settings.shutil.copy2
+    changed = False
+
+    def copy_then_edit(source_path, destination_path, *args, **kwargs):
+        nonlocal changed
+        result = real_copy2(source_path, destination_path, *args, **kwargs)
+        if not changed and (
+            (changed_part == "database" and Path(source_path) == database)
+            or (sidecar is not None and Path(source_path) == sidecar)
+        ):
+            changed = True
+            if changed_part == "database":
+                with sqlite3.connect(database) as writer:
+                    writer.execute("UPDATE retained SET value='new generation'")
+            else:
+                sidecar.write_bytes(b"new sidecar recovery data")
+        return result
+
+    monkeypatch.setattr(settings.shutil, "copy2", copy_then_edit)
+    with pytest.raises(
+        settings.SettingsValidationError, match="changed while its snapshot was copied"
+    ):
+        settings._backup_sqlite_file(database, destination)
+
+    assert changed
+    if sidecar is None:
+        with sqlite3.connect(database) as reader:
+            assert reader.execute("SELECT value FROM retained").fetchone() == ("new generation",)
+    else:
+        assert sidecar.read_bytes() == b"new sidecar recovery data"
+    assert destination.read_bytes() == b"existing destination"
+    assert not list(target.glob(".profile-sqlite-*"))
+
+
+def test_sqlite_snapshot_rechecks_source_after_copy_verification(migration_paths, monkeypatch):
+    source_dir, target, _receipt = migration_paths
+    database = source_dir / "metrics.sqlite3"
+    destination = target / "snapshot.sqlite3"
+    _create_history_database(database)
+    destination.write_bytes(b"existing destination")
+    real_digest = settings._file_sha256
+    changed = False
+
+    def digest_then_edit(path: Path) -> str:
+        nonlocal changed
+        digest = real_digest(path)
+        if path == database and not changed:
+            changed = True
+            with sqlite3.connect(database) as writer:
+                writer.execute("UPDATE retained SET value='new generation'")
+        return digest
+
+    monkeypatch.setattr(settings, "_file_sha256", digest_then_edit)
+    with pytest.raises(
+        settings.SettingsValidationError, match="changed while its snapshot was verified"
+    ):
+        settings._backup_sqlite_file(database, destination)
+
+    assert changed
+    with sqlite3.connect(database) as reader:
+        assert reader.execute("SELECT value FROM retained").fetchone() == ("new generation",)
+    assert destination.read_bytes() == b"existing destination"
+    assert not list(target.glob(".profile-sqlite-*"))

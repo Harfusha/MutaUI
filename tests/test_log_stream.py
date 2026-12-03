@@ -107,7 +107,36 @@ def test_tail_retains_only_bounded_suffix_after_complete_lines(tmp_path):
     assert len(tail._pending) == 4096
     with path.open("ab") as stream:
         stream.write(b" end\nnext\n")
-    assert tail.poll() == ["x" * 4096 + " end", "next"]
+    assert tail.poll() == ["x" * 4092 + " end", "next"]
+
+
+def test_tail_truncates_complete_oversized_utf8_lines_with_visible_marker(tmp_path):
+    path = tmp_path / "complete-long.log"
+    original = "€" * 2000
+    path.write_bytes(original.encode("utf-8") + b"\n")
+    tail = FileTail(path, max_chunk=8192, annotate_gaps=True)
+
+    lines = tail.poll()
+
+    assert any("long log line truncated" in line for line in lines)
+    retained = next(line for line in lines if "long log line truncated" not in line)
+    assert retained == "€" * 1365
+    assert len(retained.encode("utf-8")) <= 4096
+
+
+def test_tail_truncates_multi_poll_oversized_utf8_suffix_once(tmp_path):
+    path = tmp_path / "partial-long-utf8.log"
+    path.write_bytes(("€" * 2000).encode("utf-8"))
+    tail = FileTail(path, max_chunk=8192, annotate_gaps=True)
+
+    first = tail.poll()
+    with path.open("ab") as stream:
+        stream.write(b"\n")
+    second = tail.poll()
+
+    assert len(first) == 1 and "long log line truncated" in first[0]
+    assert second == ["€" * 1365]
+    assert "\ufffd" not in second[0]
 
 
 @pytest.mark.parametrize("change", ["prefix", "anchor"])

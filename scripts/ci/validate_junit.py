@@ -24,6 +24,10 @@ PLATFORM_SKIPS = {
     "windows": {
         "tests/test_global_configuration_read_boundaries.py::test_fifo_global_configuration_reads_return_without_waiting_for_writer",
         "tests/test_ssh_profiles.py::test_config_reader_rejects_fifo_without_waiting_for_a_writer",
+        "tests/test_yaml_config.py::test_yaml_fifo_load_returns_without_waiting_for_writer",
+        "tests/test_yaml_config.py::test_yaml_file_loader_preserves_regular_file_symlink_support",
+        "tests/test_yaml_config_editor.py::test_apply_rejects_source_mode_change_since_preview",
+        "tests/test_yaml_config_editor.py::test_apply_rechecks_source_mode_at_replace_boundary",
         "tests/test_conflict_recovery_journal.py::test_invalid_record_text_cannot_create_a_journal[empty]",
         "tests/test_conflict_recovery_journal.py::test_invalid_record_text_cannot_create_a_journal[nul]",
         "tests/test_conflict_recovery_journal.py::test_invalid_record_text_cannot_create_a_journal[null]",
@@ -104,6 +108,9 @@ PLATFORM_SKIPS = {
         "tests/test_mutagen_integration.py::test_real_native_conflict_resolution_flushes_and_verifies_exact_session",
     },
     "linux": {
+        "tests/test_project_watch_child.py::test_pythonw_stdio_duplicates_full_width_handle_without_closing_original[True]",
+        "tests/test_project_watch_child.py::test_pythonw_stdio_duplicates_full_width_handle_without_closing_original[False]",
+        "tests/test_project_watch_child.py::test_pythonw_stdio_rejects_pointer_width_invalid_handle",
         "tests/test_launch_output.py::test_pythonw_default_stream_routes_preserve_text_output_contract[version]",
         "tests/test_launch_output.py::test_pythonw_default_stream_routes_preserve_text_output_contract[help]",
         "tests/test_launch_output.py::test_pythonw_default_stream_routes_preserve_text_output_contract[invalid]",
@@ -201,6 +208,9 @@ PLATFORM_SKIPS = {
         "tests/test_conflict_resolver.py::test_windows_atomic_replace_refuses_target_with_existing_writer",
     },
     "darwin": {
+        "tests/test_project_watch_child.py::test_pythonw_stdio_duplicates_full_width_handle_without_closing_original[True]",
+        "tests/test_project_watch_child.py::test_pythonw_stdio_duplicates_full_width_handle_without_closing_original[False]",
+        "tests/test_project_watch_child.py::test_pythonw_stdio_rejects_pointer_width_invalid_handle",
         "tests/test_launch_output.py::test_pythonw_default_stream_routes_preserve_text_output_contract[version]",
         "tests/test_launch_output.py::test_pythonw_default_stream_routes_preserve_text_output_contract[help]",
         "tests/test_launch_output.py::test_pythonw_default_stream_routes_preserve_text_output_contract[invalid]",

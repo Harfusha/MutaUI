@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import os
+from datetime import datetime
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import PySide6  # noqa: F401
 import pytest
 from PySide6.QtCore import QEvent, Qt
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from mutaui.ui.widgets.graph import Graph as _app_Graph
@@ -150,3 +152,34 @@ def test_graph_leave_event_and_units_formatting(qapp):
     pix = QPixmap(122, 122)
     ring.render(pix)
     ring.close()
+
+
+def test_graph_keyboard_navigation_exposes_selected_sample(qapp):
+    graph = _app_Graph("#3b82f6", unit="percent", secondary="#10b981")
+    graph.set_accessible_name("Forwarded Data")
+    graph.set_data([(1_700_000_000, 10.5, 20.25), (1_700_000_060, 30.5, None)])
+    graph.show()
+    qapp.processEvents()
+    graph.setFocus()
+    qapp.processEvents()
+
+    assert graph.hasFocus()
+    assert graph.property("mutauiSourceAccessibleName") == "Forwarded Data"
+    assert graph.property("mutauiCzechAccessibleName") == "Přenesená data"
+    assert "Right" in graph.accessibleDescription()
+    QTest.keyClick(graph, Qt.Key.Key_End)
+    assert "30.5 %" in graph.accessibleDescription()
+    assert "20.25 %" not in graph.accessibleDescription()
+    assert datetime.fromtimestamp(1_700_000_060).strftime("%Y-%m-%d %H:%M:%S") in (
+        graph.accessibleDescription()
+    )
+
+    QTest.keyClick(graph, Qt.Key.Key_Left)
+    assert "10.5 %" in graph.accessibleDescription()
+    assert "20.2 %" in graph.accessibleDescription()
+
+    QTest.keyClick(graph, Qt.Key.Key_Home)
+    assert "10.5 %" in graph.accessibleDescription()
+    QTest.keyClick(graph, Qt.Key.Key_Right)
+    assert "30.5 %" in graph.accessibleDescription()
+    graph.close()

@@ -24,27 +24,50 @@ def session(name, outbound, inbound):
 
 def test_forward_rates_and_first_baseline():
     tracker = ForwardTrafficMeter()
-    assert tracker.update([session("a", 1000, 500)], now=1) == (0, 0)
+    assert tracker.update([session("a", 1000, 500)], now=1) == (None, None)
     assert tracker.update([session("a", 1500, 1500)], now=3) == (250, 500)
-    assert tracker.update([session("a", 1800, 1700), session("b", 9000, 8000)], now=4) == (300, 200)
-    assert tracker.update([session("a", 5, 4), session("b", 9400, 8300)], now=6) == (200, 150)
-    assert tracker.update([], now=8) == (0, 0)
-    assert tracker.update([session("a", 100, 400)], now=9) == (0, 0)
+    assert tracker.update([session("a", 1800, 1700), session("b", 9000, 8000)], now=4) == (
+        None,
+        None,
+    )
+    assert tracker.update([session("a", 2100, 1800), session("b", 9400, 8300)], now=6) == (
+        350,
+        200,
+    )
+    assert tracker.update([], now=8) == (None, None)
+    assert tracker.update([], now=9) == (0, 0)
+    assert tracker.update([session("a", 100, 400)], now=10) == (None, None)
+
+
+def test_forward_rate_reset_requires_a_new_baseline():
+    tracker = ForwardTrafficMeter()
+    row = session("a", 1000, 500)
+    tracker.update([row], now=1)
+
+    tracker.reset()
+
+    assert tracker.update([session("a", 2000, 1000)], now=2) == (None, None)
+    assert tracker.update([session("a", 2050, 1020)], now=3) == (50, 20)
+
+
+def test_forward_rates_keep_missing_directions_unknown_independently():
+    tracker = ForwardTrafficMeter()
+    assert tracker.update([session("a", 100, None)], now=1) == (None, None)
+    assert tracker.update([session("a", 110, None)], now=2) == (10, None)
+    assert tracker.update([session("a", 120, 50)], now=3) == (10, None)
+    assert tracker.update([session("a", 130, 60)], now=4) == (10, 10)
 
 
 def test_forward_rates_ignore_counter_updates_without_elapsed_time():
     tracker = ForwardTrafficMeter()
-    assert tracker.update([session("session", 100, 200)], now=5) == (0, 0)
-    assert tracker.update([session("session", 500, 700)], now=5) == (0, 0)
+    assert tracker.update([session("session", 100, 200)], now=5) == (None, None)
+    assert tracker.update([session("session", 500, 700)], now=5) == (None, None)
 
 
 def test_forward_rates_skip_sessions_without_an_identifier():
     tracker = ForwardTrafficMeter()
 
-    assert tracker.update([{"totalOutboundData": 100, "totalInboundData": 200}], now=5) == (
-        0,
-        0,
-    )
+    assert tracker.update([{"totalOutboundData": 100, "totalInboundData": 200}], now=5) == (0, 0)
     assert tracker.previous == {}
 
 
@@ -71,6 +94,21 @@ def test_store_persistence_aggregate_and_export(tmp_path):
     assert "forward_out_rate" in export[0]
     store.clear_events()
     assert store.events() == []
+    store.close()
+
+
+def test_export_preserves_unknown_metrics_as_csv_blanks(tmp_path):
+    store = HistoryStore(tmp_path / "metrics.sqlite3")
+    store.add(Sample(ts=1000, active_sessions=None, problem_sessions=None, forward_out_rate=None))
+    path = tmp_path / "metrics.csv"
+
+    store.export_csv(path, hours=1, now=1001)
+
+    with path.open(encoding="utf-8-sig", newline="") as stream:
+        row = next(csv.DictReader(stream))
+    assert row["active_sessions"] == ""
+    assert row["problem_sessions"] == ""
+    assert row["forward_out_rate"] == ""
     store.close()
 
 
@@ -254,6 +292,22 @@ def test_separate_chart_connection_returns_same_bins(tmp_path):
     first = store.query(hours=0.5, max_points=25, now=now)
     second = query_metrics_from_file(path, hours=0.5, max_points=25, now=now)
     assert first == second
+    store.close()
+
+
+def test_chart_buckets_keep_metric_gaps_in_memory_and_read_only_queries(tmp_path):
+    path = tmp_path / "chart-gaps.sqlite3"
+    store = HistoryStore(path)
+    store.add(Sample(ts=1000, cpu=20, memory=100))
+    store.add(Sample(ts=1001, cpu=None, memory=200))
+
+    in_memory = store.query(hours=1 / 60, max_points=10, now=1010)
+    read_only = query_metrics_from_file(path, hours=1 / 60, max_points=10, now=1010)
+
+    assert in_memory == read_only
+    assert len(in_memory) == 1
+    assert in_memory[0]["cpu"] is None
+    assert in_memory[0]["memory"] == 150
     store.close()
 
 

@@ -53,6 +53,114 @@ from mutaui.ui.widgets.flow_layout import FlowLayout
 from mutaui.ui.widgets.graph import Graph
 
 
+def _localized_resource_alert(message: str, language: str) -> str:
+    test_prefix = "Test resource limit notification"
+    if message.startswith(test_prefix):
+        return translate_text(test_prefix, language) + message[len(test_prefix) :]
+    for prefix in ("Mutagen CPU:", "Mutagen RAM:"):
+        if message.startswith(prefix):
+            message = translate_text(prefix, language) + message[len(prefix) :]
+            break
+    head, separator, tail = message.partition(" (limit ")
+    if separator:
+        return f"{head} ({translate_text('limit', language)} {tail}"
+    return message
+
+
+def _set_monitoring_data_copy(
+    demo: bool, history_persistent: bool, notice: Any, summary: Any, csv_button: Any
+) -> None:
+    if demo:
+        notice_text = "Demo graphs use illustrative synthetic data; they are not measurements."
+        notice_czech = "Grafy v demo režimu používají syntetická ilustrační data, nejde o měření."
+    elif history_persistent:
+        notice_text = (
+            "Data are stored locally for 48 hours. Graphs show actual measurements; "
+            "history has a gap while the application is closed."
+        )
+        notice_czech = (
+            "Data se ukládají místně po dobu 48 hodin. Grafy zobrazují skutečná měření; "
+            "po dobu zavření aplikace v historii vznikne mezera."
+        )
+    else:
+        notice_text = "History storage is unavailable. Measurements are kept only while the application is open."
+        notice_czech = (
+            "Úložiště historie není dostupné. Naměřená data zůstanou jen po dobu běhu aplikace."
+        )
+    set_localized_text(
+        notice,
+        notice_text,
+        czech=notice_czech,
+    )
+    set_localized_text(
+        summary,
+        "Selected Period Summary · Illustrative Data"
+        if demo
+        else "Selected Period Summary · Actual Measurements",
+        czech=(
+            "Souhrn vybraného období · ilustrační data"
+            if demo
+            else "Souhrn vybraného období · skutečná měření"
+        ),
+    )
+    tooltip = (
+        "Exports illustrative synthetic demo data to a CSV file for analysis in another tool"
+        if demo
+        else "Exports measured data to a CSV file for analysis in another tool"
+    )
+    czech_tooltip = (
+        "Exportuje syntetická ilustrační data z demo režimu do CSV pro analýzu v jiném nástroji"
+        if demo
+        else "Exportuje naměřená data do CSV pro analýzu v jiném nástroji"
+    )
+    csv_button.setProperty("mutauiSourceTooltip", tooltip)
+    csv_button.setProperty("mutauiCzechTooltip", czech_tooltip)
+    csv_button.setToolTip(czech_tooltip if active_language() == "cs" else tooltip)
+
+
+def _update_history_footer_tooltip(
+    window: Any, text: str | None, *, localized: bool = False
+) -> None:
+    footer = window.footer
+    current = footer.toolTip()
+    source = footer.property("mutauiSourceTooltip")
+    czech = footer.property("mutauiCzechTooltip")
+    rejected_source = "History record was not accepted"
+    owned_localized = (
+        source == rejected_source
+        and czech == translate_text(rejected_source, "cs")
+        and current in ("", source, czech)
+    )
+    error_source = footer.property("mutauiHistoryFooterTooltip")
+    owned_error = current and error_source == current
+    if text is None:
+        if owned_localized or owned_error:
+            footer.setToolTip("")
+            if owned_localized:
+                footer.setProperty("mutauiSourceTooltip", None)
+                footer.setProperty("mutauiCzechTooltip", None)
+            if owned_error:
+                footer.setProperty("mutauiHistoryFooterTooltip", None)
+        elif error_source:
+            footer.setProperty("mutauiHistoryFooterTooltip", None)
+        return
+    if (current and not (owned_localized or owned_error)) or (
+        not current and (source or czech or error_source) and not (owned_localized or owned_error)
+    ):
+        if error_source and not owned_error:
+            footer.setProperty("mutauiHistoryFooterTooltip", None)
+        return
+    if owned_localized:
+        footer.setProperty("mutauiSourceTooltip", None)
+        footer.setProperty("mutauiCzechTooltip", None)
+    if localized:
+        footer.setProperty("mutauiHistoryFooterTooltip", None)
+        set_localized_tooltip(footer, text)
+    else:
+        footer.setToolTip(text)
+        footer.setProperty("mutauiHistoryFooterTooltip", text)
+
+
 class MonitoringMixin:
     _stats_cache_range: float | None = None
 
@@ -88,7 +196,9 @@ class MonitoringMixin:
         # Runs in the GUI thread; psutil enumeration itself happens in QThreadPool.
         self.last_metrics = data
         cpu, ram, count = data["cpu"], data["memory"], data["processes"]
-        active_alerts: list[str] = []
+        resource_alert_incidents = getattr(self, "_resource_alert_incidents", {})
+        if not isinstance(resource_alert_incidents, dict):
+            resource_alert_incidents = {}
         if not self.demo:
             for alert in self.alert_engine.evaluate(
                 cpu,
@@ -99,8 +209,11 @@ class MonitoringMixin:
                 ram_limit_mb=float(self.conf.get("ram_alert_limit", 1024)),
                 hold_seconds=float(self.conf.get("alert_hold", 20)),
             ):
-                active_alerts.append(alert.message)
+                resource_alert_incidents[alert.key] = alert.message
                 self.add_log("WARNING: " + alert.message)
+                display_message = _localized_resource_alert(
+                    alert.message, getattr(self, "ui_language", active_language())
+                )
                 if (
                     self.conf.get("alerts", True)
                     and self.tray.isVisible()
@@ -114,34 +227,34 @@ class MonitoringMixin:
                     self._last_notification_session_keys = ()
                     self.tray.showMessage(
                         translate_text("Mutagen Control — Limit", active_language()),
-                        translate_text(alert.message, active_language()),
+                        display_message,
                         QSystemTrayIcon.MessageIcon.Warning,
                         7000,
                     )
+            fired = getattr(self.alert_engine, "fired", None)
+            if fired is not None:
+                resource_alert_incidents = {
+                    key: message
+                    for key, message in resource_alert_incidents.items()
+                    if key in fired
+                }
+        else:
+            resource_alert_incidents.clear()
+        self._resource_alert_incidents = resource_alert_incidents
+        active_alerts = [
+            resource_alert_incidents[key]
+            for key in ("cpu", "ram")
+            if key in resource_alert_incidents
+        ]
+        self._active_resource_alert_messages = active_alerts
+        self._test_resource_alert_active = False
         self.active_resource_alert = "; ".join(active_alerts) if active_alerts else None
-        if hasattr(self, "alert_runtime_label"):
-            prefix = f"⚠️ {self.active_resource_alert}  ·  " if self.active_resource_alert else ""
-            self.alert_runtime_label.setText(
-                f"{prefix}CPU: {cpu:.1f} %  ·  RAM: {human_bytes(ram)}  ·  Procesy: {count}"
+        MonitoringMixin.refresh_resource_alert_label(self)
+        if hasattr(self, "writer_status") and self.recorder is None:
+            set_localized_text(
+                self.writer_status,
+                "History: demo mode" if self.demo else "History: memory only",
             )
-        if hasattr(self, "writer_status"):
-            if self.recorder is not None:
-                if self.recorder.last_error:
-                    set_localized_text(self.writer_status, "History: write error")
-                    self.writer_status.setToolTip(self.recorder.last_error)
-                elif self.recorder.dropped:
-                    self.writer_status.setText(
-                        translate_text(
-                            "Number of skipped history samples: {count}", active_language()
-                        ).format(count=self.recorder.dropped)
-                    )
-                else:
-                    set_localized_text(self.writer_status, "History: saving continuously")
-            else:
-                set_localized_text(
-                    self.writer_status,
-                    "History: demo mode" if self.demo else "History: memory only",
-                )
         if hasattr(self, "gui_usage_label"):
             language = self.ui_language
             self.gui_usage_label.setText(
@@ -183,10 +296,41 @@ class MonitoringMixin:
         recorded = False
         if self.recorder is not None:
             recorded = self.recorder.add(sample)
+            if hasattr(self, "writer_status"):
+                lost = self.recorder.dropped + self.recorder.failed
+                if not recorded:
+                    key = (
+                        "History: last record not accepted; {count} reported drops or failures"
+                        if lost
+                        else "History: last record not accepted"
+                    )
+                    self.writer_status.setText(
+                        translate_text(key, active_language()).format(count=lost)
+                        if lost
+                        else translate_text(key, active_language())
+                    )
+                    self.writer_status.setToolTip(self.recorder.last_error)
+                elif self.recorder.last_error:
+                    set_localized_text(self.writer_status, "History: write error")
+                    self.writer_status.setToolTip(self.recorder.last_error)
+                elif lost:
+                    self.writer_status.setText(
+                        translate_text(
+                            "History: {count} records reported dropped or failed", active_language()
+                        ).format(count=lost)
+                    )
+                    self.writer_status.setToolTip("")
+                else:
+                    set_localized_text(self.writer_status, "History: saving continuously")
+                    self.writer_status.setToolTip("")
             if not recorded:
-                set_localized_tooltip(self.footer, "History writer is no longer available")
+                _update_history_footer_tooltip(
+                    self, "History record was not accepted", localized=True
+                )
             elif self.recorder.last_error:
-                self.footer.setToolTip("History: " + self.recorder.last_error)
+                _update_history_footer_tooltip(self, "History: " + self.recorder.last_error)
+            else:
+                _update_history_footer_tooltip(self, None)
         else:
             try:
                 self.history.add(sample)
@@ -199,6 +343,7 @@ class MonitoringMixin:
         self.cpu_value.setText(f"{cpu:.1f} %")
         self.mem_value.setText(human_bytes(ram))
         if hasattr(self, "monitor_labels"):
+            outbound_rate, inbound_rate = self.traffic_rates
             self.monitor_labels["cpu"].setText(f"{cpu:.1f} %")
             self.monitor_labels["memory"].setText(human_bytes(ram))
             self.monitor_labels["disk"].setText(
@@ -206,9 +351,9 @@ class MonitoringMixin:
             )
             self.monitor_labels["traffic"].setText(
                 f"{translate_text('outbound', self.ui_language)} "
-                f"{human_bytes(self.traffic_rates[0])}/s · "
+                f"{human_bytes(outbound_rate) if outbound_rate is not None else '—'}/s · "
                 f"{translate_text('inbound', self.ui_language)} "
-                f"{human_bytes(self.traffic_rates[1])}/s"
+                f"{human_bytes(inbound_rate) if inbound_rate is not None else '—'}/s"
             )
             self.monitor_labels["sessions"].setText(
                 f"{active if active is not None else '—'} {translate_text('active', self.ui_language)} · "
@@ -289,6 +434,9 @@ class MonitoringMixin:
                 recent = self.history.query(hours=5 / 60, max_points=320)
                 self.cpu_chart.set_data((r["ts"], r["cpu"], None) for r in recent)
                 self.mem_chart.set_data((r["ts"], r["memory"], None) for r in recent)
+                if hasattr(self, "overview_history_warning"):
+                    self.overview_history_warning.clear()
+                    self.overview_history_warning.hide()
                 return
             if not hasattr(self, "monitor_graphs"):
                 return
@@ -311,11 +459,7 @@ class MonitoringMixin:
                         self.pages.currentIndex() == 6
                         and float(self.monitor_range.currentData()) == hours
                     ):
-                        self.stats_label.setToolTip(
-                            translate_text("Graph history: {error}", active_language()).format(
-                                error=str(error)[:150]
-                            )
-                        )
+                        self.show_chart_history_error(error, hours)
 
                 self.submit(
                     lambda: query_metrics_from_file(path, hours=hours),
@@ -333,23 +477,27 @@ class MonitoringMixin:
             if self._stats_pending:
                 return
             if self.demo or self.history.path == ":memory:":
-                self.apply_statistics(self.history.statistics(hours=hours), hours)
+                try:
+                    stats = self.history.statistics(hours=hours)
+                except sqlite3.Error as exc:
+                    self.show_statistics_error(exc, hours)
+                else:
+                    self.apply_statistics(stats, hours)
             else:
                 self._stats_pending = True
-                set_localized_text(self.stats_label, "Loading statistics for the selected period…")
+                warning_en = self.chart_history_warning(hours, "en")
+                warning_cs = self.chart_history_warning(hours, "cs")
+                set_localized_text(
+                    self.stats_label,
+                    "Loading statistics for the selected period…"
+                    + (f"\n{warning_en}" if warning_en else ""),
+                    czech="Načítám statistiky za vybrané období…"
+                    + (f"\n{warning_cs}" if warning_cs else ""),
+                )
                 path = self.history.path
 
                 def statistics_failed(error: str) -> None:
-                    if (
-                        self.pages.currentIndex() == 6
-                        and float(self.monitor_range.currentData()) == hours
-                    ):
-                        message = str(error)[:140]
-                        set_localized_text(
-                            self.stats_label,
-                            f"Could not load statistics: {message}",
-                            czech=f"Statistiky se nepodařilo načíst: {message}",
-                        )
+                    self.show_statistics_error(error, hours)
 
                 self.submit(
                     lambda: statistics_from_file(path, hours=hours),
@@ -357,8 +505,17 @@ class MonitoringMixin:
                     statistics_failed,
                     on_done=lambda: setattr(self, "_stats_pending", False),
                 )
-        except sqlite3.Error:
-            pass
+        except sqlite3.Error as exc:
+            if page_index == 0 and hasattr(self, "overview_history_warning"):
+                message = str(exc)[:150]
+                set_localized_text(
+                    self.overview_history_warning,
+                    f"Could not refresh overview graphs; showing previous data: {message}",
+                    czech=f"Grafy přehledu se nepodařilo obnovit; zobrazuji předchozí data: {message}",
+                )
+                self.overview_history_warning.show()
+            elif page_index == 6 and hasattr(self, "stats_label"):
+                self.show_chart_history_error(exc, hours)
 
     def apply_monitor_chart_data(self: Any, rows: list[dict[str, Any]], hours: float) -> None:
         if self.pages.currentIndex() != 6 or float(self.monitor_range.currentData()) != hours:
@@ -374,6 +531,49 @@ class MonitoringMixin:
             self.monitor_graphs[name].set_data(
                 (row["ts"], row[left], row[right] if right else None) for row in rows
             )
+        chart_error = getattr(self, "_chart_history_error", None)
+        if chart_error is not None:
+            self._chart_history_error = None
+            self.stats_label.setToolTip("")
+            if getattr(self, "_stats_cache_range", None) == hours:
+                self.apply_statistics(self._last_monitor_stats, hours)
+
+    def chart_history_warning(self: Any, hours: float, language: str) -> str:
+        chart_error = getattr(self, "_chart_history_error", None)
+        if chart_error is None or chart_error[0] != hours:
+            return ""
+        return str(
+            translate_text(
+                "Could not refresh graph history; showing previous data: {error}", language
+            ).format(error=chart_error[1])
+        )
+
+    def show_statistics_error(self: Any, error: object, hours: float) -> None:
+        if self.pages.currentIndex() != 6 or float(self.monitor_range.currentData()) != hours:
+            return
+        message = str(error)[:140]
+        warning_en = self.chart_history_warning(hours, "en")
+        warning_cs = self.chart_history_warning(hours, "cs")
+        set_localized_text(
+            self.stats_label,
+            f"Could not load statistics: {message}" + (f"\n{warning_en}" if warning_en else ""),
+            czech="Statistiky se nepodařilo načíst: "
+            + message
+            + (f"\n{warning_cs}" if warning_cs else ""),
+        )
+
+    def show_chart_history_error(self: Any, error: object, hours: float) -> None:
+        message = str(error)[:150]
+        self._chart_history_error = (hours, message)
+        self.stats_label.setToolTip(
+            translate_text("Graph history: {error}", active_language()).format(error=message)
+        )
+        self.stats_label.setText(
+            translate_text(
+                "Could not refresh graph history; showing previous data: {error}",
+                active_language(),
+            ).format(error=message)
+        )
 
     def apply_statistics(self: Any, stats: dict[str, Any], hours: float) -> None:
         if self.pages.currentIndex() != 6 or float(self.monitor_range.currentData()) != hours:
@@ -395,6 +595,7 @@ class MonitoringMixin:
                 f"{field_format(field, values['max'])}"
             )
 
+        warning = self.chart_history_warning(hours, self.ui_language)
         self.stats_label.setText(
             translate_text(
                 "Measured {samples} samples; missing periods are not interpolated.",
@@ -412,6 +613,7 @@ class MonitoringMixin:
             + fmt("forward_out_rate", "Forward out")
             + "\n"
             + fmt("forward_in_rate", "Forward Inbound")
+            + (f"\n{warning}" if warning else "")
         )
 
     def monitoring_page(self: Any) -> QScrollArea:
@@ -454,19 +656,18 @@ class MonitoringMixin:
         set_localized_tooltip(png_btn, "Saves the currently displayed graphs as a PNG image")
         heading.addWidget(png_btn)
         csv_btn = button("Export CSV", self.export_metrics, kind="primary")
-        set_localized_tooltip(
-            csv_btn, "Exports measured data to a CSV file for analysis in another tool"
-        )
         heading.addWidget(csv_btn)
         cl.addLayout(heading)
-        cl.addWidget(
-            label(
-                "Data are stored locally for 48 hours. Graphs show actual measurements; "
-                "history has a gap while the application is closed.",
-                muted=True,
-                size=11,
-            )
+        self.monitoring_data_notice = label("", muted=True, size=11)
+        self.monitoring_summary_title = label("", size=15, bold=True)
+        _set_monitoring_data_copy(
+            self.demo,
+            self.recorder is not None,
+            self.monitoring_data_notice,
+            self.monitoring_summary_title,
+            csv_btn,
         )
+        cl.addWidget(self.monitoring_data_notice)
         self.gui_usage_label = label(
             "Application load: waiting for measurements", muted=True, size=11
         )
@@ -474,9 +675,7 @@ class MonitoringMixin:
         cl.addWidget(self.gui_usage_label)
         layout.addWidget(control)
         stats_panel, stats_layout = card()
-        stats_layout.addWidget(
-            label("Selected Period Summary · Actual Measurements", size=15, bold=True)
-        )
+        stats_layout.addWidget(self.monitoring_summary_title)
         self.stats_label = localized_label("Waiting for data…")
         self.stats_label.setTextFormat(Qt.TextFormat.PlainText)
         self.stats_label.setWordWrap(True)
@@ -521,6 +720,7 @@ class MonitoringMixin:
                 detail.setWordWrap(True)
                 content.addWidget(detail)
                 graph = Graph(color, panel, unit=unit, secondary=secondary)
+                graph.set_accessible_name(title, description=subtitle)
                 graph.setMinimumHeight(178)
                 content.addWidget(graph)
                 self.monitor_graphs[key] = graph
@@ -568,13 +768,43 @@ class MonitoringMixin:
         if not self.chart_frozen:
             self.refresh_charts(force=True)
 
+    def refresh_resource_alert_label(self: Any) -> None:
+        if not hasattr(self, "alert_runtime_label"):
+            return
+        language = getattr(self, "ui_language", active_language())
+        if getattr(self, "_test_resource_alert_active", False):
+            messages = getattr(self, "_active_resource_alert_messages", ())
+            localized = [_localized_resource_alert(message, language) for message in messages]
+            self.alert_runtime_label.setText("⚠️ " + "; ".join(localized))
+            return
+        metrics = getattr(self, "last_metrics", None)
+        if not isinstance(metrics, dict):
+            return
+        messages = getattr(self, "_active_resource_alert_messages", ())
+        localized = [
+            translate_text("At trigger: {message}", language).format(
+                message=_localized_resource_alert(message, language)
+            )
+            for message in messages
+        ]
+        prefix = f"⚠️ {'; '.join(localized)}  ·  " if localized else ""
+        cpu, ram, count = metrics["cpu"], metrics["memory"], metrics["processes"]
+        self.alert_runtime_label.setText(
+            f"{prefix}CPU: {cpu:.1f} %  ·  RAM: {human_bytes(ram)}  ·  "
+            f"{translate_text('Processes: {count}', language).format(count=count)}"
+        )
+
     def send_test_alert(self: Any) -> tuple[bool, str]:
         """Trigger an immediate test alert to verify notification paths and in-app display."""
         test_msg = "Test resource limit notification (CPU: 95%, RAM: 2.1 GB)"
         self.active_resource_alert = test_msg
+        self._active_resource_alert_messages = [test_msg]
+        self._test_resource_alert_active = True
         self.add_log("TEST ALERT: " + test_msg)
-        if hasattr(self, "alert_runtime_label"):
-            self.alert_runtime_label.setText(f"⚠️ {test_msg}")
+        display_message = _localized_resource_alert(
+            test_msg, getattr(self, "ui_language", active_language())
+        )
+        MonitoringMixin.refresh_resource_alert_label(self)
         can_deliver = bool(self.conf.get("alerts", True)) and self.tray.isVisible()
         is_quiet = quiet_hours_active(
             datetime.now(),
@@ -585,7 +815,7 @@ class MonitoringMixin:
         if can_deliver and not is_quiet:
             self.tray.showMessage(
                 translate_text("Mutagen Control — Limit (Test)", active_language()),
-                test_msg,
+                display_message,
                 QSystemTrayIcon.MessageIcon.Warning,
                 5000,
             )
@@ -611,15 +841,15 @@ class MonitoringMixin:
         image.fill(QColor(BG))
         body.render(image)
         if not image.save(path, "PNG"):
-            self.report_error("Could not save PNG image.")
+            self.report_error(translate_text("Could not save PNG image.", active_language()))
         else:
             self.add_log("Monitoring saved as PNG")
 
     def export_metrics(self: Any) -> None:
         path, _ = QFileDialog.getSaveFileName(
             self,
-            translate_text("Export monitoringu", active_language()),
-            "mutagen-metrics.csv",
+            translate_text("Export Monitoring", active_language()),
+            "mutagen-demo-metrics.csv" if self.demo else "mutagen-metrics.csv",
             translate_text("CSV (*.csv)", active_language()),
         )
         if not path:
@@ -633,7 +863,9 @@ class MonitoringMixin:
         try:
             rows = self.history.csv_rows(hours=hours) if source == ":memory:" else None
         except sqlite3.Error as exc:
-            self.report_error(f"CSV export failed: {exc}")
+            self.report_error(
+                translate_text("CSV export failed: {error}", active_language()).format(error=exc)
+            )
             return
 
         def do_export() -> int:
@@ -649,7 +881,9 @@ class MonitoringMixin:
             )
 
         def on_error(err: str) -> None:
-            self.report_error(f"CSV export failed: {err}")
+            self.report_error(
+                translate_text("CSV export failed: {error}", active_language()).format(error=err)
+            )
 
         self.submit(do_export, on_success, on_error=on_error)
 

@@ -4,7 +4,7 @@ Mutagen manages SSH transport for sync and forwarding sessions. The SSH profile 
 
 ## Inspect an existing profile
 
-Open **Settings → Connection Profiles → Inspect SSH Profiles…** to inspect aliases from `~/.ssh/config` and bounded `Include` files. MutaUI reads those files without writing them. Select an alias and choose **Resolve with ssh -G** to display effective local options without connecting to the host. The connection test is explicit and uses batch mode with `StrictHostKeyChecking=yes`.
+Open **Settings → Connection Profiles → Inspect SSH Profiles…** to inspect aliases from `~/.ssh/config` and bounded `Include` files. MutaUI reads those files without writing them. Select an alias and choose **Resolve with ssh -G** to display effective local options without connecting to the host. `ssh -G` evaluates `Host` and `Match` blocks, so a `Match exec` condition can execute its command locally during resolution. MutaUI asks before running it and defaults to **No**. Direct callers of `resolve_ssh_options` must explicitly pass `allow_match_exec=True` for the same reason. The connection test can also run local commands configured for the alias, such as `Match exec` during configuration evaluation or `ProxyCommand` when establishing the connection. `LocalCommand` can run after a successful connection when `PermitLocalCommand` is enabled. Its confirmation warns about local commands and defaults to **Cancel**. The test uses batch mode with `StrictHostKeyChecking=yes`.
 
 Configuration reads accept regular files only and read at most 1 MiB per file,
 with at most 64 included files and eight nesting levels. A changing or oversized
@@ -37,7 +37,7 @@ SSH transport synchronizačních a přesměrovacích relací spravuje Mutagen. S
 
 ### Kontrola existujícího profilu
 
-V **Nastavení → Profily připojení** otevřete kontrolu SSH profilů (**Inspect SSH Profiles…** v anglickém rozhraní). Zobrazí aliasy z `~/.ssh/config` a omezeně načítaných souborů `Include`, které nemění. Vyberte alias a spusťte **Resolve with ssh -G** pro zobrazení efektivních místních voleb bez připojení k hostiteli. Test spojení je výslovný a používá batch režim spolu s `StrictHostKeyChecking=yes`.
+V **Nastavení → Profily připojení** otevřete kontrolu SSH profilů (**Inspect SSH Profiles…** v anglickém rozhraní). Zobrazí aliasy z `~/.ssh/config` a omezeně načítaných souborů `Include`, které nemění. Vyberte alias a spusťte **Resolve with ssh -G** pro zobrazení efektivních místních voleb bez připojení k hostiteli. `ssh -G` vyhodnocuje bloky `Host` a `Match`, takže podmínka `Match exec` může při zjišťování spustit svůj místní příkaz. MutaUI se před spuštěním ptá a výchozí volbou je **Ne**. Přímí volající `resolve_ssh_options` musí ze stejného důvodu výslovně předat `allow_match_exec=True`. Test spojení může spustit také místní příkazy nastavené pro alias, například `Match exec` při vyhodnocování konfigurace nebo `ProxyCommand` při navazování spojení. `LocalCommand` může běžet po úspěšném připojení, pokud je zapnuto `PermitLocalCommand`. Potvrzení testu upozorňuje na místní příkazy a výchozí volbou je **Zrušit**. Test používá dávkový režim a `StrictHostKeyChecking=yes`.
 
 Načítají se pouze běžné soubory, nejvýše 1 MiB z každého, s limitem 64 souborů
 a osmi úrovní zanoření. Změněný nebo příliš velký soubor se ohlásí místo použití

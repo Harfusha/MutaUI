@@ -51,8 +51,8 @@ def test_interpolated_status_and_confirmation_messages_have_czech_templates():
             "Obnovit z této zálohy přesné bajty nastavení? Zároveň se uchová záloha současného nastavení.\n\n/tmp/settings.bak"
         ),
         "Exact migration backup restored: {path}": "Přesná záloha migrace obnovena: /tmp/mutagen.yml",
-        "Connect to {alias} now? The test uses BatchMode and StrictHostKeyChecking=yes. It will not add or replace host keys.": (
-            "Připojit se nyní k devbox? Test používá BatchMode a StrictHostKeyChecking=yes. Nepřidá ani nenahradí hostitelské klíče."
+        "Connect to {alias} now? OpenSSH may run local commands configured for this alias, such as Match exec or ProxyCommand. The test uses BatchMode and StrictHostKeyChecking=yes. It will not add or replace host keys.": (
+            "Připojit se nyní k devbox? OpenSSH může spustit místní příkazy nastavené pro tento alias, například Match exec nebo ProxyCommand. Test používá BatchMode a StrictHostKeyChecking=yes. Nepřidá ani nenahradí hostitelské klíče."
         ),
     }
     values = {
@@ -172,9 +172,50 @@ def test_dynamic_mutagen_status_and_endpoint_messages_are_localized():
     assert translate_text("Connecting ALPHA", "en") == "Connecting ALPHA"
 
 
+def test_global_yaml_post_save_change_warning_is_localized():
+    english = (
+        "The file changed after save and before reload. Your draft was kept; "
+        "the current file was not overwritten."
+    )
+    assert translate_text(english, "en") == english
+    assert translate_text(english, "cs") == (
+        "Soubor se po uložení a před opětovným načtením změnil. "
+        "Koncept zůstal zachován; aktuální soubor nebyl přepsán."
+    )
+
+
 def test_session_export_menu_label_translates_from_english_source():
     assert translate_text("Export JSON", "en") == "Export JSON"
     assert translate_text("Export JSON", "cs") == "Exportovat JSON"
+
+
+def test_demo_mutagen_version_translates_without_changing_version_or_demo_marker():
+    source = "Mutagen version 0.18.1 (demo data)"
+    assert translate_text(source, "en") == source
+    assert translate_text(source, "cs") == "Verze Mutagenu 0.18.1 (ukázková data)"
+
+
+def test_safe_diagnostics_and_daemon_start_titles_are_localized():
+    cases = (
+        ("Export Safe Diagnostics", "Export bezpečné diagnostiky"),
+        ("Register Mutagen Daemon Start?", "Zaregistrovat spouštění služby Mutagen?"),
+    )
+    for english, czech in cases:
+        assert translate_text(english, "en") == english
+        assert translate_text(english, "cs") == czech
+
+
+def test_conflict_recovery_instructions_are_localized():
+    instructions = (
+        "Automatic recovery is not available in the app. Do not move, delete, or overwrite "
+        "any of these files or recovery records; keep affected sessions paused while reviewing "
+        "them. Ask a qualified administrator for help before making changes.",
+        "Automatická obnova není v aplikaci dostupná. Žádné z uvedených souborů ani záznamů "
+        "obnovy nepřesouvejte, nemažte ani nepřepisujte; dotčené relace ponechte během kontroly "
+        "pozastavené. Než provedete jakékoli změny, požádejte o pomoc kvalifikovaného správce.",
+    )
+    assert translate_text(instructions[0], "en") == instructions[0]
+    assert translate_text(instructions[0], "cs") == instructions[1]
 
 
 def test_interpolated_error_and_monitoring_messages_translate():
@@ -190,8 +231,16 @@ def test_interpolated_error_and_monitoring_messages_translate():
         == "Sledování procesů: unavailable"
     )
     assert (
-        translate_text("Number of skipped history samples: {count}", "cs").format(count=3)
-        == "Počet vynechaných vzorků historie: 3"
+        translate_text("History: {count} records reported dropped or failed", "cs").format(count=3)
+        == "Počet evidovaných vynechaných nebo chybně zapsaných záznamů historie: 3"
+    )
+    assert translate_text("History: last record not accepted", "cs") == (
+        "Poslední záznam historie nebyl přijat"
+    )
+    assert translate_text(
+        "History: last record not accepted; {count} reported drops or failures", "cs"
+    ).format(count=5) == (
+        "Poslední záznam historie nebyl přijat; evidované vynechané nebo chybně zapsané záznamy: 5"
     )
     assert (
         translate_text("Session needs attention: {title}", "cs").format(title="Exact session")

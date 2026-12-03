@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import io
+import os
+import stat
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -139,13 +141,43 @@ def parse_yaml_bytes(raw_bytes: bytes, *, source_path: str | None = None) -> YAM
 
 def load_yaml_file(path: str | Path) -> YAMLReadResult:
     source_path = str(path)
+    descriptor: int | None = None
     try:
-        raw_bytes = Path(path).read_bytes()
+        descriptor = os.open(
+            path,
+            os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0),
+        )
+        metadata = os.fstat(descriptor)
+        if not stat.S_ISREG(metadata.st_mode) or (
+            getattr(metadata, "st_file_attributes", 0)
+            & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
+        ):
+            raise OSError("YAML source is not a regular file.")
+        with os.fdopen(descriptor, "rb") as source:
+            descriptor = None
+            raw_bytes = source.read(YAML_MAX_BYTES + 1)
     except OSError as exc:
         return _error_result(
             b"",
-            f"Could not read YAML source: {exc.strerror or type(exc).__name__}.",
+            f"Could not read YAML source: {exc.strerror or str(exc) or type(exc).__name__}.",
             source_path=source_path,
+        )
+    finally:
+        if descriptor is not None:
+            os.close(descriptor)
+    if len(raw_bytes) > YAML_MAX_BYTES:
+        return YAMLReadResult(
+            raw_bytes=raw_bytes,
+            text=None,
+            document=None,
+            sha256="",
+            encoding=None,
+            newline=_newline_style(raw_bytes),
+            source_path=source_path,
+            error=(
+                f"YAML source exceeds the {YAML_MAX_BYTES}-byte size limit; "
+                "only the first limit+1 bytes were read, so the complete source and its hash are unavailable."
+            ),
         )
     return parse_yaml_bytes(raw_bytes, source_path=source_path)
 

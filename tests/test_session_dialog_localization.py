@@ -1,0 +1,245 @@
+"""Localization checks for sync/forward creation dialogs."""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+import pytest
+from PySide6.QtWidgets import QApplication, QMessageBox
+
+import mutaui.ui.session_dialog as session_dialog_module
+from mutaui.services.connection_profiles import ConnectionProfileStore
+from mutaui.services.ignore_presets import IgnorePresetError
+from mutaui.ui.session_dialog import SessionDialog
+
+
+@pytest.fixture(scope="module")
+def qapp():
+    return QApplication.instance() or QApplication([])
+
+
+@pytest.mark.parametrize(
+    ("language", "mode", "expected"),
+    [
+        (
+            "en",
+            "two-way-resolved",
+            "This mode resolves conflicts automatically with ALPHA as the winner. "
+            "Unmerged changes on BETA can be lost. Continue?",
+        ),
+        (
+            "cs",
+            "two-way-resolved",
+            "Tento režim automaticky řeší konflikty ve prospěch ALPHA. "
+            "Nesloučené změny na BETA mohou být ztraceny. Pokračovat?",
+        ),
+        (
+            "en",
+            "one-way-replica",
+            "This mode makes BETA an exact copy of ALPHA and can overwrite or delete "
+            "files on BETA that are not on ALPHA. Continue?",
+        ),
+        (
+            "cs",
+            "one-way-replica",
+            "Tento režim vytvoří na BETA přesnou kopii ALPHA a může přepsat nebo smazat "
+            "soubory, které na ALPHA nejsou. Pokračovat?",
+        ),
+    ],
+)
+def test_risky_sync_mode_warning_is_localized_and_defaults_to_no(
+    qapp, monkeypatch, language, mode, expected
+):
+    monkeypatch.setattr(session_dialog_module, "active_language", lambda: language)
+    warnings = []
+    monkeypatch.setattr(
+        QMessageBox,
+        "warning",
+        lambda *args: warnings.append(args) or QMessageBox.StandardButton.No,
+    )
+    dialog = SessionDialog("sync", ui_mode="advanced")
+    dialog.a.setText("C:/source")
+    dialog.b.setText("user@host:/target")
+    dialog.mode.setCurrentText(mode)
+
+    dialog.validate()
+
+    assert warnings[-1][2] == expected
+    assert warnings[-1][3] == QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
+    assert warnings[-1][4] == QMessageBox.StandardButton.No
+    assert dialog.result() == 0
+    dialog.close()
+
+
+@pytest.mark.parametrize(
+    ("language", "expected"),
+    [
+        ("en", "Could not read ignore rules: fixture parse failure"),
+        ("cs", "Pravidla ignorování nelze načíst: fixture parse failure"),
+    ],
+)
+def test_ignore_import_error_message_is_localized(qapp, tmp_path, monkeypatch, language, expected):
+    monkeypatch.setattr(session_dialog_module, "active_language", lambda: language)
+    source = tmp_path / ".gitignore"
+    source.write_text("*.tmp\n", encoding="utf-8")
+    monkeypatch.setattr(
+        session_dialog_module.QFileDialog,
+        "getOpenFileName",
+        lambda *_args: (str(source), ""),
+    )
+    monkeypatch.setattr(
+        session_dialog_module,
+        "parse_ignore_file",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(IgnorePresetError("fixture parse failure")),
+    )
+    warnings = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *args: warnings.append(args))
+
+    SessionDialog("sync").import_ignore_file()
+
+    assert warnings[-1][2] == expected
+
+
+@pytest.mark.parametrize(
+    ("language", "expected"),
+    [
+        ("en", "Could not explain this ignore path: fixture config failure"),
+        ("cs", "Pravidlo pro tuto cestu nelze vysvětlit: fixture config failure"),
+    ],
+)
+def test_ignore_preview_error_message_is_localized(qapp, monkeypatch, language, expected):
+    monkeypatch.setattr(session_dialog_module, "active_language", lambda: language)
+    monkeypatch.setattr(
+        session_dialog_module.QInputDialog,
+        "getText",
+        lambda *_args: ("file.txt", True),
+    )
+    monkeypatch.setattr(
+        session_dialog_module,
+        "load_effective_sync_configuration",
+        lambda *_args: SimpleNamespace(valid=False, error="fixture config failure"),
+    )
+    warnings = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *args: warnings.append(args))
+
+    SessionDialog("sync").explain_ignore()
+
+    assert warnings[-1][2] == expected
+
+
+def test_advanced_forward_profile_applies_and_clears_socket_proposals(qapp, tmp_path):
+    store = ConnectionProfileStore(tmp_path / "profiles.json")
+    profile = store.create(
+        "Sensitive forward",
+        "socket:/run/source.sock",
+        "socket:/run/destination.sock",
+        kind="forward",
+        defaults={
+            "source.socket.owner": "source-owner",
+            "source.socket.group": "source-group",
+            "source.socket.permissionMode": "0600",
+            "source.socket.overwriteMode": "overwrite",
+            "destination.socket.owner": "destination-owner",
+            "destination.socket.group": "destination-group",
+            "destination.socket.permissionMode": "0660",
+            "destination.socket.overwriteMode": "overwrite",
+        },
+    )
+    dialog = SessionDialog("forward", ui_mode="advanced", saved_profiles=(profile,))
+    assert dialog.connection_profile is not None
+
+    dialog.connection_profile.setCurrentIndex(1)
+
+    assert dialog.a.text() == profile.endpoint_a
+    assert dialog.b.text() == profile.endpoint_b
+    assert dialog.socket_owner_source.text() == "source-owner"
+    assert dialog.socket_group_source.text() == "source-group"
+    assert dialog.socket_permission_source.text() == "0600"
+    assert dialog.socket_overwrite_source.currentData() == "overwrite"
+    assert dialog.socket_owner_destination.text() == "destination-owner"
+    assert dialog.socket_group_destination.text() == "destination-group"
+    assert dialog.socket_permission_destination.text() == "0660"
+    assert dialog.socket_overwrite_destination.currentData() == "overwrite"
+
+    dialog.connection_profile.setCurrentIndex(0)
+
+    assert dialog.a.text() == dialog._base_a
+    assert dialog.b.text() == dialog._base_b
+    for control in (
+        dialog.socket_owner_source,
+        dialog.socket_group_source,
+        dialog.socket_permission_source,
+        dialog.socket_owner_destination,
+        dialog.socket_group_destination,
+        dialog.socket_permission_destination,
+    ):
+        assert control.text() == ""
+    assert dialog.socket_overwrite_source.currentData() == "leave"
+    assert dialog.socket_overwrite_destination.currentData() == "leave"
+    dialog.close()
+
+
+def test_advanced_forward_rejects_socket_overwrite_confirmation(qapp, monkeypatch):
+    dialog = SessionDialog("forward", ui_mode="advanced")
+    dialog.a.setText("unix:/tmp/source.sock")
+    dialog.b.setText("unix:/tmp/destination.sock")
+    dialog.socket_overwrite_source.setCurrentIndex(
+        dialog.socket_overwrite_source.findData("overwrite")
+    )
+    monkeypatch.setattr(SessionDialog, "local_unix_socket_supported", staticmethod(lambda: True))
+    monkeypatch.setattr(
+        "mutaui.services.forward_configuration.local_unix_socket_entry_type",
+        lambda _endpoint: "socket",
+    )
+    warnings = []
+    accepted = []
+
+    def reject_overwrite(*args):
+        warnings.append(args)
+        return QMessageBox.StandardButton.No
+
+    monkeypatch.setattr(QMessageBox, "warning", reject_overwrite)
+    dialog.accept = lambda: accepted.append(True)
+
+    dialog.validate()
+
+    assert len(warnings) == 1
+    assert warnings[0][1] == "Review Socket Overwrite"
+    assert "unix:/tmp/source.sock" in warnings[0][2]
+    assert "high-risk confirmation" in warnings[0][2]
+    assert warnings[0][3] == QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
+    assert warnings[0][4] == QMessageBox.StandardButton.No
+    assert accepted == []
+    dialog.close()
+
+
+def test_advanced_forward_accepts_socket_overwrite_after_explicit_yes(qapp, monkeypatch):
+    dialog = SessionDialog("forward", ui_mode="advanced")
+    dialog.a.setText("unix:/tmp/source.sock")
+    dialog.b.setText("unix:/tmp/destination.sock")
+    dialog.socket_overwrite_source.setCurrentIndex(
+        dialog.socket_overwrite_source.findData("overwrite")
+    )
+    monkeypatch.setattr(SessionDialog, "local_unix_socket_supported", staticmethod(lambda: True))
+    monkeypatch.setattr(
+        "mutaui.services.forward_configuration.local_unix_socket_entry_type",
+        lambda _endpoint: "socket",
+    )
+    warnings = []
+    accepted = []
+
+    def confirm_overwrite(*args):
+        warnings.append(args)
+        return QMessageBox.StandardButton.Yes
+
+    monkeypatch.setattr(QMessageBox, "warning", confirm_overwrite)
+    dialog.accept = lambda: accepted.append(True)
+
+    dialog.validate()
+
+    assert len(warnings) == 1
+    assert warnings[0][1] == "Review Socket Overwrite"
+    assert warnings[0][3] == QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
+    assert warnings[0][4] == QMessageBox.StandardButton.No
+    assert accepted == [True]
+    dialog.close()

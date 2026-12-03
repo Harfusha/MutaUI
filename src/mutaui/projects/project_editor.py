@@ -11,10 +11,12 @@ from uuid import uuid4
 
 from mutaui.adapters.yaml_config import load_yaml_file
 from mutaui.adapters.yaml_config_editor import (
+    InvalidConfigForWrite,
     YAMLPreview,
     YAMLWriteResult,
     apply_yaml_edit,
     preview_yaml_text,
+    validate_yaml_preview,
 )
 from mutaui.projects.native_project import (
     NativeProjectSnapshot,
@@ -87,6 +89,20 @@ def apply_project_yaml_edit(
     """Apply one reviewed project edit with exact-source recheck and backup."""
     if not consent:
         raise ProjectEditError("Explicit consent is required to change native project YAML.")
+    try:
+        validate_yaml_preview(preview.yaml_preview)
+    except (InvalidConfigForWrite, AttributeError, TypeError) as exc:
+        raise ProjectEditError(f"Project preview changed after review: {exc}") from exc
+    yaml_preview = preview.yaml_preview
+    if (
+        preview.project_path != yaml_preview.provenance.path
+        or preview.project_sha256 != yaml_preview.provenance.sha256
+        or preview.proposed_sha256 != hashlib.sha256(yaml_preview.yaml_bytes).hexdigest()
+    ):
+        raise ProjectEditError("Project preview metadata does not match its YAML content.")
+    valid, errors = validate_native_project_text(yaml_preview.yaml_text.lstrip("\ufeff"))
+    if not valid:
+        raise ProjectEditError("Invalid proposed Mutagen project: " + "; ".join(errors))
     target = preview.project_path.expanduser().absolute()
     audit_target = Path(audit_path).expanduser().absolute()
     if audit_target == target:

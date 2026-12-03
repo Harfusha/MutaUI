@@ -18,6 +18,7 @@ import dataclasses
 import os
 import time
 from datetime import UTC, datetime
+from types import SimpleNamespace
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -41,6 +42,7 @@ from mutaui.services.session_doctor import (
     DiagnosticIssue,
     SessionDoctorReport,
 )
+from mutaui.ui.controllers import session_actions_controller as session_actions_controller_module
 from mutaui.ui.troubleshooter_dialog import TroubleshooterDialog
 
 
@@ -207,6 +209,242 @@ def test_m07_create_rejects_mismatched_endpoints(monkeypatch):
         )
 
     assert client.last_created_session is None
+
+
+@pytest.mark.parametrize(
+    ("kind", "endpoints"),
+    [
+        ("sync", ("/local/project", "user@server:/remote/project")),
+        ("forward", ("tcp:127.0.0.1:8080", "tcp:127.0.0.1:80")),
+    ],
+)
+def test_create_rejects_missing_observed_endpoints(monkeypatch, kind, endpoints):
+    planner = ActionPlanner(now=time.monotonic)
+    client = MutagenClient("dummy_mutagen", action_planner=planner)
+    session_key = "alpha" if kind == "sync" else "source"
+    other_key = "beta" if kind == "sync" else "destination"
+    after_sessions = [{"identifier": f"{kind}_new_123", session_key: {"path": endpoints[0]}}]
+    if kind == "forward":
+        after_sessions[0][session_key] = {"endpoint": endpoints[0]}
+
+    list_calls = 0
+
+    def mock_list(_area):
+        nonlocal list_calls
+        list_calls += 1
+        return [] if list_calls == 1 else after_sessions
+
+    monkeypatch.setattr(client, "list_sessions", mock_list)
+    monkeypatch.setattr(
+        client, "command", lambda *args, **kwargs: f"Created session {kind}_new_123"
+    )
+    plan = client.prepare_create_plan(kind, list(endpoints))
+    consented_plan = client.consent_action_plan(plan, consent=True)
+
+    with pytest.raises(MutagenError, match="Created session endpoints do not match"):
+        client.execute(
+            kind,
+            "create",
+            options=list(endpoints),
+            operator_consent=True,
+            action_plan=consented_plan,
+        )
+
+    assert other_key not in after_sessions[0]
+    assert client.last_created_session is None
+
+
+def test_create_preflight_rejects_separate_option_value_as_ambiguous_endpoint():
+    client = MutagenClient("dummy_mutagen", action_planner=ActionPlanner(now=time.monotonic))
+
+    with pytest.raises(MutagenError, match="exactly two endpoints"):
+        client.preflight_create_request(
+            "sync", ["--name", "decoy", "/local/project", "user@server:/remote/project"]
+        )
+
+
+def test_open_session_preferences_reports_selection_lost_before_opening(window, monkeypatch):
+    messages = []
+    monkeypatch.setattr(window, "selected_session", lambda _kind: None)
+    monkeypatch.setattr(QMessageBox, "information", lambda *args: messages.append(args[-1]))
+
+    window.open_session_preferences("sync")
+
+    assert len(messages) == 1
+    assert "select" in messages[0].lower() or "vyber" in messages[0].lower()
+
+
+def test_toggle_favorite_ignores_session_without_native_id(window, monkeypatch):
+    before = {kind: set(ids) for kind, ids in window.favorites.items()}
+    monkeypatch.setattr(window, "selected_session", lambda _kind: {"identifier": ""})
+
+    window.toggle_favorite("sync")
+
+    assert window.favorites == before
+
+
+def test_session_context_menu_does_not_open_after_selection_disappears(window, monkeypatch):
+    from types import SimpleNamespace
+
+    table = SimpleNamespace(
+        indexAt=lambda _point: SimpleNamespace(isValid=lambda: True, row=lambda: 3),
+        selectRow=lambda _row: None,
+    )
+    window.sync_table = table
+    monkeypatch.setattr(window, "on_select", lambda _kind: None)
+    monkeypatch.setattr(window, "selected_session", lambda _kind: None)
+    monkeypatch.setattr(
+        session_actions_controller_module,
+        "QMenu",
+        lambda *_args: pytest.fail("stale selection must not open a session menu"),
+    )
+
+    window.session_context_menu("sync", None)
+
+
+def test_sync_replacement_builds_missing_nested_permissions_for_review(window, monkeypatch):
+    identifier = "sync-permissions-proposal"
+    native_configuration = {"mode": "two-way-safe"}
+    reviewed_configuration = {}
+    window.demo = False
+    window.pending_action = False
+    window.snapshot.sessions_stale = False
+    window.snapshot.sync_observed_at = datetime.now(UTC)
+    window.snapshot.sync = [{"identifier": identifier, "labels": {}, "paused": False}]
+    window.conf = {
+        "session_prefs": {
+            identifier: {"configuration_proposal": {"permissions.defaultFileMode": "0640"}}
+        }
+    }
+    monkeypatch.setattr(
+        window.session_provenance,
+        "get",
+        lambda _identifier: SimpleNamespace(
+            create_arguments=("sync", "create", "source", "target")
+        ),
+    )
+    monkeypatch.setattr(
+        session_actions_controller_module,
+        "extract_sync_configuration",
+        lambda _session: native_configuration,
+    )
+    monkeypatch.setattr(
+        session_actions_controller_module,
+        "render_sync_replacement_arguments",
+        lambda *_args: ("sync", "create", "source", "target"),
+    )
+    monkeypatch.setattr(
+        session_actions_controller_module, "from_session_dict", lambda *_args, **_kwargs: object()
+    )
+    monkeypatch.setattr(
+        session_actions_controller_module,
+        "validate_native_command_snapshot",
+        lambda *_args, **_kwargs: SimpleNamespace(snapshot_inputs_complete=True),
+    )
+
+    def build_preview(_snapshot, configuration, **_kwargs):
+        reviewed_configuration.update(configuration)
+        return SimpleNamespace(
+            changes=(
+                SimpleNamespace(path="permissions.defaultFileMode", current=None, proposed="0640"),
+            ),
+            source_sha256="reviewed-source",
+        )
+
+    monkeypatch.setattr(
+        session_actions_controller_module, "build_reconfiguration_preview", build_preview
+    )
+    monkeypatch.setattr(
+        QMessageBox, "question", lambda *_args, **_kwargs: QMessageBox.StandardButton.No
+    )
+
+    window._review_sync_replacement(identifier, help_text="supported help")
+
+    assert reviewed_configuration == {
+        "mode": "two-way-safe",
+        "permissions": {"defaultFileMode": "0640"},
+    }
+    assert native_configuration == {"mode": "two-way-safe"}
+    assert not window.pending_action
+
+
+def test_verified_sync_replacement_survives_local_metadata_reload_failure(window, monkeypatch):
+    identifier = "sync-metadata-reload"
+    window.demo = False
+    window.pending_action = False
+    window.snapshot.sessions_stale = False
+    window.snapshot.sync_observed_at = datetime.now(UTC)
+    window.snapshot.sync = [{"identifier": identifier, "labels": {}, "paused": False}]
+    window.conf = {
+        "session_prefs": {identifier: {"configuration_proposal": {"mode": "two-way-safe"}}}
+    }
+    monkeypatch.setattr(
+        window.session_provenance,
+        "get",
+        lambda _identifier: SimpleNamespace(
+            create_arguments=("sync", "create", "source", "target")
+        ),
+    )
+    monkeypatch.setattr(
+        session_actions_controller_module,
+        "extract_sync_configuration",
+        lambda _session: {"mode": "two-way-resolved"},
+    )
+    monkeypatch.setattr(
+        session_actions_controller_module,
+        "render_sync_replacement_arguments",
+        lambda *_args: ("sync", "create", "source", "target"),
+    )
+    monkeypatch.setattr(
+        session_actions_controller_module, "from_session_dict", lambda *_args, **_kwargs: object()
+    )
+    monkeypatch.setattr(
+        session_actions_controller_module,
+        "validate_native_command_snapshot",
+        lambda *_args, **_kwargs: SimpleNamespace(snapshot_inputs_complete=True),
+    )
+    monkeypatch.setattr(
+        session_actions_controller_module,
+        "build_reconfiguration_preview",
+        lambda *_args, **_kwargs: SimpleNamespace(
+            changes=(
+                SimpleNamespace(path="mode", current="two-way-resolved", proposed="two-way-safe"),
+            ),
+            source_sha256="reviewed-source",
+        ),
+    )
+    monkeypatch.setattr(
+        session_actions_controller_module,
+        "load_replacement_metadata",
+        lambda *_args: (_ for _ in ()).throw(OSError("settings unavailable")),
+    )
+    monkeypatch.setattr(
+        QMessageBox, "question", lambda *_args, **_kwargs: QMessageBox.StandardButton.Yes
+    )
+    receipt = SimpleNamespace(
+        error="",
+        recovery_uncertain=False,
+        new_session_identifier="sync-replaced-2",
+        restored_session_identifier=None,
+        verified=True,
+    )
+    monkeypatch.setattr(
+        window,
+        "submit",
+        lambda _work, on_result, _on_error, on_done: (on_result(receipt), on_done()),
+    )
+    logs = []
+    errors = []
+    monkeypatch.setattr(window, "add_log", logs.append)
+    monkeypatch.setattr(window, "refresh", lambda **_kwargs: None)
+    monkeypatch.setattr(window, "report_error", errors.append)
+
+    window._review_sync_replacement(identifier, help_text="supported help")
+
+    assert any("settings unavailable" in message for message in logs)
+    assert any("Replaced exact session" in message for message in logs)
+    assert errors == []
+    assert window.pending_action is False
 
 
 # ---------------------------------------------------------------------------
@@ -715,6 +953,8 @@ def test_m54_autosafe_does_not_record_premature_success_during_pending_poll(wind
     ]
     window.snapshot.binary = "mutagen.exe"
     window.snapshot.daemon = True
+    # This failure predates any authoritative list refresh; do not inherit demo freshness.
+    window.snapshot.sync_observed_at = None
 
     # Simulate 3 confirmed errors to make it eligible
     for i in range(3):
@@ -758,6 +998,8 @@ def test_m54_autosafe_reserves_attempt_until_fresh_snapshot_verifies_outcome(win
     ]
     window.snapshot.binary = "mutagen.exe"
     window.snapshot.daemon = True
+    # The explicit fresh snapshot below is the only evidence allowed to verify recovery.
+    window.snapshot.sync_observed_at = None
 
     for i in range(3):
         window.health_tracker.observe(

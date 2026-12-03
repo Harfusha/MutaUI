@@ -10,7 +10,8 @@ from PySide6.QtCore import QModelIndex, QPersistentModelIndex, Qt
 from PySide6.QtWidgets import QApplication, QTableView, QTableWidget
 
 from app import MainWindow
-from mutaui.ui.widgets.session_table import SessionTableModel
+from mutaui.ui.preferences import theme_color
+from mutaui.ui.widgets.session_table import BLUE, SessionTableModel
 
 
 @pytest.fixture
@@ -72,6 +73,14 @@ def test_session_model_empty_headers_and_favorite_unnamed_session(qapp):
     assert model.columnCount() == 0
 
 
+def test_session_model_localizes_unnamed_fallback_after_language_change(qapp):
+    model = SessionTableModel(["NAME"], "sync")
+    model.set_sessions([{"identifier": "", "name": "", "status": 6}], favorites=("",))
+
+    model.set_ui_language("cs")
+    assert model.data(model.index(0, 0)) == "★ (bez názvu)"
+
+
 def test_session_model_invalid_indexes_unknown_colors_and_sort_guards(qapp):
     model = SessionTableModel(["NAME", "STATUS", "ALPHA", "BETA", "CONFLICTS"], "sync")
     model.set_sessions([{"identifier": "x", "name": "X", "status": 999}])
@@ -124,6 +133,39 @@ def test_session_model_invalid_indexes_unknown_colors_and_sort_guards(qapp):
     )
     forward.sort(4)
     assert [session["identifier"] for session in forward.sessions] == ["invalid", "valid"]
+
+
+def test_busy_badge_text_meets_contrast_on_table_row_and_selection_fills():
+    def rgb(value):
+        return tuple(int(value[index : index + 2], 16) for index in (1, 3, 5))
+
+    def luminance(value):
+        channels = [channel / 255 for channel in rgb(value)]
+        linear = [
+            channel / 12.92 if channel <= 0.04045 else ((channel + 0.055) / 1.055) ** 2.4
+            for channel in channels
+        ]
+        return sum(
+            channel * weight
+            for channel, weight in zip(linear, (0.2126, 0.7152, 0.0722), strict=True)
+        )
+
+    def contrast(first, second):
+        lighter, darker = sorted((luminance(first), luminance(second)), reverse=True)
+        return (lighter + 0.05) / (darker + 0.05)
+
+    def badge_fill(ink, background):
+        foreground, base = rgb(ink), rgb(background)
+        return "#" + "".join(
+            f"{round((front * 31 + back * 224) / 255):02X}"
+            for front, back in zip(foreground, base, strict=True)
+        )
+
+    dark_backgrounds = ("#1A2330", "#1E2A3A", "#233D4F")
+    light_backgrounds = ("#FFFFFF", "#F5F8FE", "#DDE8F6")
+    for theme, backgrounds in (("dark", dark_backgrounds), ("light", light_backgrounds)):
+        ink = theme_color(BLUE, theme)
+        assert all(contrast(ink, badge_fill(ink, background)) >= 4.5 for background in backgrounds)
 
 
 def test_unchanged_snapshot_does_not_reset_model_and_preserves_index(qapp):

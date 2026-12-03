@@ -1,4 +1,4 @@
-"""Read-only OpenSSH profile inspection and host-key-safe connection checks."""
+"""OpenSSH profile resolution and host-key-safe connection checks."""
 
 from __future__ import annotations
 
@@ -240,10 +240,19 @@ def _run_ssh(argv: list[str], *, timeout: int) -> subprocess.CompletedProcess[st
 
 
 def resolve_ssh_options(
-    alias: str, *, executable: str | None = None, timeout: int = _SSH_TIMEOUT
+    alias: str,
+    *,
+    allow_match_exec: bool = False,
+    executable: str | None = None,
+    timeout: int = _SSH_TIMEOUT,
 ) -> SSHCommandResult:
     if not _safe_alias(alias):
         return SSHCommandResult(False, "Invalid SSH alias.")
+    if not allow_match_exec:
+        return SSHCommandResult(
+            False,
+            "Explicit approval is required; OpenSSH may run Match exec commands during resolution.",
+        )
     binary = _find_ssh(executable)
     if not binary:
         return SSHCommandResult(False, "OpenSSH client was not found.")

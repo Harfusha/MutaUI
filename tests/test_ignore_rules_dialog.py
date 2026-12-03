@@ -1,7 +1,7 @@
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication, QMessageBox
 
-from mutaui.services.ignore_presets import parse_ignore_file
+from mutaui.services.ignore_presets import IgnorePresetStore, parse_ignore_file
 from mutaui.ui.ignore_rules import IgnoreConversionDialog, IgnorePresetManagerDialog
 
 
@@ -37,6 +37,25 @@ def test_preset_manager_persists_custom_ordered_patterns(tmp_path):
     assert saved[0].patterns == ("build/", "!build/keep.txt")
     reloaded = IgnorePresetManagerDialog(path)
     assert reloaded.presets.count() == 1
+
+
+def test_stale_preset_write_keeps_draft_and_explains_reopen_in_czech(tmp_path, monkeypatch):
+    _app()
+    path = tmp_path / "ignore-presets.json"
+    dialog = IgnorePresetManagerDialog(path)
+    IgnorePresetStore(path).create("External", ("cache/",))
+    dialog.name.setText("Draft")
+    dialog.patterns.setPlainText("build/\n!build/keep.txt")
+    warnings = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *_args: warnings.append(_args[-1]))
+    monkeypatch.setattr("mutaui.ui.ignore_rules.active_language", lambda: "cs")
+
+    dialog._create()
+
+    assert dialog.name.text() == "Draft"
+    assert dialog.patterns.toPlainText() == "build/\n!build/keep.txt"
+    assert "zkopírujte neuložené změny" in warnings[0].casefold()
+    assert "zavřete a znovu otevřete" in warnings[0].casefold()
 
 
 def test_preset_manager_update_delete_and_empty_selection_paths(tmp_path, monkeypatch):

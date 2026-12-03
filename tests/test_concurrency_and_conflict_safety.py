@@ -30,6 +30,7 @@ from mutaui.services.session_provenance import (
 )
 from mutaui.ui.controllers.diagnostics_controller import DiagnosticsMixin
 from mutaui.ui.global_config_editor import show_config_compare_dialog
+from tests.test_project_actions import approved_action_arguments
 
 
 @pytest.fixture(scope="session")
@@ -134,7 +135,12 @@ def test_project_actions_timeout_uncertain_outcome(tmp_path: Path) -> None:
 
     with pytest.raises(ProjectActionError, match="status is uncertain"):
         execute_project_action(
-            plan, TimeoutExecutor(), consent=True, shell_consent=False, audit_path=audit_file
+            plan,
+            TimeoutExecutor(),
+            consent=True,
+            shell_consent=False,
+            audit_path=audit_file,
+            **approved_action_arguments(plan),
         )
 
     # Audit phase must record timeout-uncertain

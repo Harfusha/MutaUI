@@ -229,6 +229,13 @@ class PagesMixin:
         activity.addWidget(button("Open monitoring", partial(self.set_page, 6), kind="quiet"))
         resource_layout.addLayout(activity)
         resource_layout.addLayout(graphs)
+        self.overview_history_warning = localized_label("")
+        self.overview_history_warning.setObjectName("overviewHistoryWarning")
+        self.overview_history_warning.setWordWrap(True)
+        self.overview_history_warning.setTextFormat(Qt.TextFormat.PlainText)
+        self.overview_history_warning.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        self.overview_history_warning.hide()
+        resource_layout.addWidget(self.overview_history_warning)
         resource_layout.addWidget(
             label("History since launch · current value", muted=True, size=11)
         )
@@ -299,6 +306,9 @@ class PagesMixin:
         top.addWidget(value)
         vl.addLayout(top)
         graph = Graph(color, f, unit="percent" if suffix == "%" else "memory")
+        graph.set_accessible_name(
+            f"{title} · Mutagen processes", czech=f"{title} · Procesy Mutagenu"
+        )
         graph.setMinimumHeight(116)
         vl.addWidget(graph)
         return f, graph, value
@@ -427,11 +437,11 @@ class PagesMixin:
         bulk_row.addWidget(resume_btn)
         search = QLineEdit()
         search.setClearButtonEnabled(True)
-        set_localized_placeholder(search, "Search by name / path…")
-        set_localized_accessible_name(search, "Search by name / path…")
+        set_localized_placeholder(search, "Search: name, status, endpoint")
+        set_localized_accessible_name(search, "Search sessions by name, endpoint, or status…")
         search.setMinimumWidth(210)
         search.setMaximumWidth(340)
-        set_localized_tooltip(search, "Filters table rows by endpoint name or path")
+        set_localized_tooltip(search, "Searches session names, endpoints, and statuses")
         search.textChanged.connect(partial(self.filter_table, kind))
         filter_row = FlowLayout()
         filter_row.addWidget(search)
@@ -507,8 +517,16 @@ class PagesMixin:
         clear_filters.setObjectName(f"{kind}ClearFilters")
         clear_filters.hide()
         filter_feedback_row.addWidget(clear_filters)
+        details_button = button(
+            "Show details · Alt+D", partial(self.go_to_session_details, kind), kind="quiet"
+        )
+        details_button.setEnabled(False)
+        filter_feedback_row.addWidget(details_button)
         table_l.addLayout(filter_feedback_row)
         table_l.addWidget(table)
+        details_shortcut = QShortcut(QKeySequence("Alt+D"), table)
+        details_shortcut.setContext(Qt.ShortcutContext.WidgetShortcut)
+        details_shortcut.activated.connect(details_button.click)
 
         empty_frame = QFrame()
         empty_frame.setObjectName(f"{kind}EmptyStateFrame")
@@ -577,6 +595,7 @@ class PagesMixin:
         empty_l.addLayout(empty_actions)
         empty_frame.setVisible(False)
         table_l.addWidget(empty_frame)
+        table_l.addSpacing(8)
         bulk_scope = label(
             "Bulk actions can also affect sessions hidden by filters.", muted=True, size=11
         )
@@ -691,6 +710,7 @@ class PagesMixin:
             self.sync_empty_state = empty_frame
             self.sync_details, self.sync_title, self.sync_tag = details, detail_title, detail_tag
             self.sync_selection_actions = selection_actions
+            self.sync_details_button = details_button
             self.sync_controls = control_buttons
             self.sync_progress = progress
             self.sync_favorite_button = favorite_button
@@ -708,6 +728,7 @@ class PagesMixin:
                 detail_tag,
             )
             self.forward_selection_actions = selection_actions
+            self.forward_details_button = details_button
             self.forward_controls = control_buttons
             self.forward_progress = progress
             self.forward_favorite_button = favorite_button
@@ -1245,13 +1266,28 @@ class PagesMixin:
         self.alert_runtime_label = label("Waiting for measurements…", muted=True)
         self.alert_runtime_label.setWordWrap(True)
         dl.addWidget(self.alert_runtime_label)
-        dl.addWidget(
-            label(
-                "Alerts are recorded in Action History and can also appear as desktop notifications "
-                "when a system tray is available. CPU/RAM values cover all local Mutagen processes.",
-                muted=True,
-            )
+        self.alert_scope_note = label("", muted=True)
+        set_localized_text(
+            self.alert_scope_note,
+            "Alerts are recorded in Action History and can also appear as desktop notifications "
+            "when a system tray is available. "
+            + (
+                "Demo values are illustrative placeholders, not measurements of local Mutagen processes."
+                if self.demo
+                else "CPU/RAM values cover all local Mutagen processes."
+            ),
+            czech=(
+                "Upozornění se zaznamenávají do Historie akcí a mohou se zobrazit také jako oznámení "
+                "na ploše, pokud je k dispozici systémová oblast. Demo hodnoty jsou pouze ilustrativní "
+                "ukázka, nejde o měření místních procesů Mutagenu."
+                if self.demo
+                else "Upozornění se zaznamenávají do Historie akcí a mohou se zobrazit také jako oznámení "
+                "na ploše, pokud je k dispozici systémová oblast. Hodnoty CPU/RAM zahrnují všechny "
+                "místní procesy Mutagenu."
+            ),
         )
+        self.alert_scope_note.setWordWrap(True)
+        dl.addWidget(self.alert_scope_note)
         outer.insertWidget(1, detail)
         updates, ul = card()
         ul.addWidget(label("Release updates", size=16, bold=True))
@@ -1403,6 +1439,12 @@ class PagesMixin:
                     self.session_action("sync", "flush")
         elif dialog.target is not None:
             self.set_page(dialog.target)
+
+    def go_to_session_details(self: Any, kind: str) -> None:
+        target = getattr(self, f"{kind}_preferences_button")
+        page = self.pages.widget(1 if kind == "sync" else 2)
+        page.ensureWidgetVisible(target, 0, 12)
+        target.setFocus(Qt.FocusReason.ShortcutFocusReason)
 
     def focus_session_from_navigator(self: Any, kind: str, identifier: str) -> bool:
         if kind not in {"sync", "forward"} or not identifier:

@@ -163,6 +163,9 @@ class SessionTableMixin:
     def on_select(self: Any, kind: str) -> None:
         table = self.sync_table if kind == "sync" else self.forward_table
         current = table.currentIndex()
+        details_button = getattr(self, f"{kind}_details_button", None)
+        if details_button is not None:
+            details_button.setEnabled(current.isValid())
         if not current.isValid():
             if self.current_kind == kind:
                 self.current_id = ""
@@ -245,6 +248,7 @@ class SessionTableMixin:
                 parent=self,
                 executor=MutagenCliExecutor(self.client) if self.client.binary else None,
                 audit_path=settings_path().with_name("mutagen-project-actions.jsonl"),
+                action_planner=getattr(self, "action_planner", None),
             )
             dialog.exec()
             return

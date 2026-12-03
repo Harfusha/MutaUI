@@ -24,7 +24,7 @@ class SessionNotificationGate:
             raise ValueError("Notification intervals must not be negative.")
         self.debounce_seconds = debounce_seconds
         self.throttle_seconds = throttle_seconds
-        self._pending: dict[SessionKey, tuple[float, str]] = {}
+        self._pending: dict[SessionKey, tuple[float | None, str]] = {}
         self._notified: dict[SessionKey, str] = {}
         self._last_notified: dict[SessionKey, float] = {}
 
@@ -39,11 +39,14 @@ class SessionNotificationGate:
         pending_keys: set[SessionKey] | Sequence[SessionKey] | None = None,
         notifications_allowed: bool = True,
     ) -> tuple[SessionNotification, ...]:
-        current_keys = set(errors)
         healthy_set = set(healthy_keys) if healthy_keys is not None else None
         terminated_set = set(terminated_keys) if terminated_keys is not None else set()
         paused_set = set(paused_keys) if paused_keys is not None else set()
         pending_set = set(pending_keys) if pending_keys is not None else set()
+        excluded = terminated_set | paused_set
+        errors = {key: title for key, title in errors.items() if key not in excluded}
+        current_keys = set(errors)
+        pending_set -= excluded
 
         # If healthy_keys is explicitly supplied, only positively observed healthy
         # sessions trigger a recovery notification. Vanished or paused sessions do not (M58).
@@ -51,7 +54,10 @@ class SessionNotificationGate:
             recovered = tuple(
                 key
                 for key in self._notified
-                if key in healthy_set and key not in current_keys and key not in pending_set
+                if key in healthy_set
+                and key not in current_keys
+                and key not in pending_set
+                and key not in excluded
             )
             # Sessions that vanished, were terminated, or ceased being errors without confirmed health:
             dropped = tuple(
@@ -84,7 +90,9 @@ class SessionNotificationGate:
             for key in recovered:
                 del self._notified[key]
         for key in tuple(self._pending):
-            if key not in current_keys:
+            if key in pending_set:
+                self._pending[key] = (None, self._pending[key][1])
+            elif key not in current_keys:
                 del self._pending[key]
 
         for key, title in errors.items():
@@ -92,7 +100,7 @@ class SessionNotificationGate:
                 self._notified[key] = title
             elif key in self._pending:
                 started, _previous_title = self._pending[key]
-                self._pending[key] = (started, title)
+                self._pending[key] = (now if started is None else started, title)
             else:
                 self._pending[key] = (now, title)
 
@@ -103,7 +111,9 @@ class SessionNotificationGate:
         ready = tuple(
             key
             for key, (started, _title) in self._pending.items()
-            if now - started >= self.debounce_seconds
+            if started is not None
+            and key not in pending_set
+            and now - started >= self.debounce_seconds
             and (
                 key not in self._last_notified
                 or now - self._last_notified[key] >= self.throttle_seconds

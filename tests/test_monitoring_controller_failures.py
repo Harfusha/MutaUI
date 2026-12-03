@@ -1,21 +1,109 @@
 """Monitoring must keep async failures attached to the period that produced them."""
 
 import csv
+import sqlite3
 import time
 from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 
 import pytest
-from PySide6.QtWidgets import QApplication, QLabel
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QAccessible
+from PySide6.QtWidgets import QApplication, QLabel, QPushButton
 
 from mutaui.services.monitoring import HistoryStore, Sample
 from mutaui.ui.controllers import monitoring_controller
-from mutaui.ui.controllers.monitoring_controller import MonitoringMixin
+from mutaui.ui.controllers.monitoring_controller import MonitoringMixin, _set_monitoring_data_copy
+from mutaui.ui.preferences_controller import PreferencesController
 
 
 @pytest.fixture
 def qapp():
     return QApplication.instance() or QApplication([])
+
+
+@pytest.mark.parametrize(
+    ("demo", "history_persistent", "english", "czech"),
+    [
+        (
+            True,
+            False,
+            "Demo graphs use illustrative synthetic data; they are not measurements.",
+            "Grafy v demo režimu používají syntetická ilustrační data, nejde o měření.",
+        ),
+        (
+            False,
+            True,
+            "Data are stored locally for 48 hours. Graphs show actual measurements; "
+            "history has a gap while the application is closed.",
+            "Data se ukládají místně po dobu 48 hodin. Grafy zobrazují skutečná měření; "
+            "po dobu zavření aplikace v historii vznikne mezera.",
+        ),
+        (
+            False,
+            False,
+            "History storage is unavailable. Measurements are kept only while the application is open.",
+            "Úložiště historie není dostupné. Naměřená data zůstanou jen po dobu běhu aplikace.",
+        ),
+    ],
+)
+def test_monitoring_data_notice_is_truthful_and_switches_language(
+    qapp, demo, history_persistent, english, czech
+):
+    from PySide6.QtWidgets import QWidget
+
+    from mutaui.ui.page_shell import PAGE_ROUTES
+
+    window = QWidget()
+    window.nav = [QLabel() for _ in PAGE_ROUTES]
+    window.nav_section_labels = {}
+    window.pages = SimpleNamespace(currentIndex=lambda: 0)
+    window.page_name = QLabel()
+    window.page_caption = QLabel()
+    window.snapshot = None
+    window.update_endpoint_sessions = lambda _snapshot: None
+    notice = QLabel(window)
+    summary = QLabel(window)
+    csv_button = QPushButton(window)
+    _set_monitoring_data_copy(demo, history_persistent, notice, summary, csv_button)
+    controller = PreferencesController(window)
+
+    controller.apply_ui_language("en")
+    assert notice.text() == english
+    assert summary.text() == (
+        "Selected Period Summary · Illustrative Data"
+        if demo
+        else "Selected Period Summary · Actual Measurements"
+    )
+    assert ("synthetic demo data" in csv_button.toolTip()) == demo
+    controller.apply_ui_language("cs")
+    assert notice.text() == czech
+    assert summary.text() == (
+        "Souhrn vybraného období · ilustrační data"
+        if demo
+        else "Souhrn vybraného období · skutečná měření"
+    )
+    assert ("syntetická ilustrační data" in csv_button.toolTip()) == demo
+    assert not (demo and "48 hours" in notice.text())
+    controller.apply_ui_language("en")
+    window.close()
+
+
+@pytest.mark.parametrize(
+    ("message", "expected"),
+    [
+        (
+            "Mutagen CPU: 95.0 % (limit 90.0 %)",
+            "Procesor Mutagen: 95.0 % (mezní hodnota 90.0 %)",
+        ),
+        (
+            "Mutagen RAM: 2048 MB (limit 1024 MB)",
+            "Paměť Mutagen: 2048 MB (mezní hodnota 1024 MB)",
+        ),
+    ],
+)
+def test_resource_limit_alert_localizes_metric_labels(message, expected):
+    assert monitoring_controller._localized_resource_alert(message, "cs") == expected
 
 
 class MonitoringHost(MonitoringMixin):
@@ -32,12 +120,18 @@ class MonitoringHost(MonitoringMixin):
         self._chart_monitor_gate = SimpleNamespace(
             ready=lambda _force: True, reset=lambda: self.resets.append(True)
         )
+        self._chart_dashboard_gate = SimpleNamespace(ready=lambda _force: True)
         self._chart_query_pending = False
         self._chart_query_reschedule = False
         self._stats_pending = False
         self._stats_cache_range = None
         self._stats_cache_at = 0
         self.stats_label = QLabel("Existing statistics")
+        self.overview_history_warning = QLabel()
+        self.overview_history_warning.setTextFormat(Qt.TextFormat.PlainText)
+        self.overview_history_warning.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        self.cpu_chart = SimpleNamespace(set_data=lambda values: list(values))
+        self.mem_chart = SimpleNamespace(set_data=lambda values: list(values))
         self.draws = []
         self.monitor_graphs = {
             name: SimpleNamespace(set_data=lambda values: self.draws.append(list(values)))
@@ -75,6 +169,7 @@ def test_old_period_errors_do_not_replace_current_statistics(qapp, leaving_page)
 
     assert host.stats_label.text() == "Current period"
     assert host.stats_label.toolTip() == "Current period details"
+    assert getattr(host, "_chart_history_error", None) is None
     assert host._stats_pending is False
     assert host._chart_query_pending is False
 
@@ -122,6 +217,7 @@ def test_current_database_errors_are_visible_and_allow_another_query(qapp):
         error("database busy")
         done()
     assert "database busy" in host.stats_label.text()
+    assert "showing previous data" in host.stats_label.text()
     assert "database busy" in host.stats_label.toolTip()
     assert not host._chart_query_pending
     assert not host._stats_pending
@@ -136,6 +232,214 @@ def test_closed_memory_history_does_not_escape_refresh(qapp):
     host.refresh_charts()
     assert host.tasks == []
     assert host.draws == []
+    assert "Could not refresh graph history" in host.stats_label.text()
+    assert "closed database" in host.stats_label.toolTip()
+
+
+@pytest.mark.parametrize(
+    ("language", "expected"),
+    [
+        ("en", "Could not refresh overview graphs; showing previous data: <b>database busy</b>"),
+        (
+            "cs",
+            "Grafy přehledu se nepodařilo obnovit; zobrazuji předchozí data: <b>database busy</b>",
+        ),
+    ],
+)
+def test_overview_history_warning_is_single_localized_and_clears_after_recovery(
+    qapp, monkeypatch, language, expected
+):
+    monkeypatch.setattr(monitoring_controller, "active_language", lambda: language)
+    monkeypatch.setattr("mutaui.ui.localization.active_language", lambda: language)
+
+    class RecoveringHistory:
+        path = "history.sqlite3"
+        fail = True
+
+        def query(self, **_kwargs):
+            if self.fail:
+                raise sqlite3.OperationalError("<b>database busy</b>")
+            return []
+
+    host = MonitoringHost(RecoveringHistory())
+    host.page = 0
+    host.refresh_charts()
+    host.refresh_charts()
+    assert host.overview_history_warning.isVisible()
+    assert host.overview_history_warning.text() == expected
+    assert host.overview_history_warning.textFormat() == Qt.TextFormat.PlainText
+    assert host.overview_history_warning.focusPolicy() == Qt.FocusPolicy.TabFocus
+    assert (
+        QAccessible.queryAccessibleInterface(host.overview_history_warning).text(
+            QAccessible.Text.Name
+        )
+        == expected
+    )
+
+    host.history.fail = False
+    host.refresh_charts()
+    assert not host.overview_history_warning.isVisible()
+    assert host.overview_history_warning.text() == ""
+
+
+@pytest.mark.parametrize(
+    ("language", "expected"),
+    [
+        ("en", "Could not refresh graph history; showing previous data: database busy"),
+        ("cs", "Historii grafu se nepodařilo obnovit; zobrazuji předchozí data: database busy"),
+    ],
+)
+def test_current_chart_failure_is_visible_in_both_languages(qapp, monkeypatch, language, expected):
+    monkeypatch.setattr(monitoring_controller, "active_language", lambda: language)
+    host = MonitoringHost(SimpleNamespace(path="history.sqlite3"))
+    host.refresh_charts()
+
+    host.tasks[0][2]("database busy")
+
+    assert host.stats_label.text() == expected
+    assert host.stats_label.toolTip() == (
+        "Graph history: database busy" if language == "en" else "Historie grafu: database busy"
+    )
+
+
+def test_statistics_keep_only_a_current_chart_warning(qapp):
+    host = MonitoringHost(SimpleNamespace(path="history.sqlite3"))
+    host.ui_language = "en"
+    stats = {
+        "samples": 3,
+        "fields": {
+            name: {key: 1.0 for key in ("latest", "avg", "p95", "max")}
+            for name in (
+                "cpu",
+                "memory",
+                "read_rate",
+                "write_rate",
+                "forward_out_rate",
+                "forward_in_rate",
+            )
+        },
+    }
+
+    host._chart_history_error = (1.0, "database busy")
+    host.apply_statistics(stats, 1.0)
+    assert "showing previous data: database busy" in host.stats_label.text()
+
+    host._chart_history_error = None
+    host.apply_statistics(stats, 1.0)
+    assert "showing previous data" not in host.stats_label.text()
+
+
+def test_successful_chart_refresh_clears_error_and_reuses_current_statistics(qapp):
+    host = MonitoringHost(SimpleNamespace(path="history.sqlite3"))
+    host.ui_language = "en"
+    stats = {
+        "samples": 3,
+        "fields": {
+            name: {key: 1.0 for key in ("latest", "avg", "p95", "max")}
+            for name in (
+                "cpu",
+                "memory",
+                "read_rate",
+                "write_rate",
+                "forward_out_rate",
+                "forward_in_rate",
+            )
+        },
+    }
+    host._stats_cache_range = host.hours
+    host._last_monitor_stats = stats
+    host._chart_history_error = (host.hours, "database busy")
+    host.stats_label.setToolTip("Graph history: database busy")
+
+    host.apply_monitor_chart_data(
+        [
+            {
+                "ts": 1,
+                "cpu": 1,
+                "memory": 1,
+                "read_rate": 1,
+                "write_rate": 1,
+                "forward_out_rate": 1,
+                "forward_in_rate": 1,
+                "active_sessions": 1,
+                "problem_sessions": 0,
+            }
+        ],
+        host.hours,
+    )
+
+    assert host._chart_history_error is None
+    assert host.stats_label.toolTip() == ""
+    assert "showing previous data" not in host.stats_label.text()
+
+
+def test_successful_new_period_clears_old_chart_error(qapp):
+    host = MonitoringHost(SimpleNamespace(path="history.sqlite3"))
+    host.hours = 2.0
+    host._chart_history_error = (1.0, "old period failed")
+    host.stats_label.setToolTip("Graph history: old period failed")
+    row = {
+        "ts": 1,
+        "cpu": 1,
+        "memory": 1,
+        "read_rate": 1,
+        "write_rate": 1,
+        "forward_out_rate": 1,
+        "forward_in_rate": 1,
+        "active_sessions": 1,
+        "problem_sessions": 0,
+    }
+
+    host.apply_monitor_chart_data([row], 2.0)
+
+    assert host._chart_history_error is None
+    assert host.stats_label.toolTip() == ""
+
+
+def test_sync_statistics_failure_does_not_mark_successful_chart_as_failed(qapp):
+    class StatisticsFailureHistory:
+        path = ":memory:"
+
+        def query(self, **_kwargs):
+            return [
+                {
+                    "ts": 1,
+                    "cpu": 1,
+                    "memory": 1,
+                    "read_rate": 1,
+                    "write_rate": 1,
+                    "forward_out_rate": 1,
+                    "forward_in_rate": 1,
+                    "active_sessions": 1,
+                    "problem_sessions": 0,
+                }
+            ]
+
+        def statistics(self, **_kwargs):
+            raise sqlite3.OperationalError("statistics unavailable")
+
+    host = MonitoringHost(StatisticsFailureHistory())
+
+    host.refresh_charts()
+
+    assert len(host.draws) == 5
+    assert "Could not load statistics: statistics unavailable" in host.stats_label.text()
+    assert "Could not refresh graph history" not in host.stats_label.text()
+    assert host.stats_label.toolTip() == ""
+    assert getattr(host, "_chart_history_error", None) is None
+
+
+def test_refresh_keeps_chart_warning_visible_while_statistics_load(qapp, monkeypatch):
+    monkeypatch.setattr(monitoring_controller, "active_language", lambda: "en")
+    host = MonitoringHost(SimpleNamespace(path="history.sqlite3"))
+    host._chart_history_error = (1.0, "database busy")
+    host.stats_label.setToolTip("Graph history: database busy")
+
+    host.refresh_charts()
+
+    assert "Loading statistics for the selected period…" in host.stats_label.text()
+    assert "showing previous data: database busy" in host.stats_label.text()
+    assert host.stats_label.toolTip() == "Graph history: database busy"
 
 
 def test_memory_export_copies_rows_before_worker_outlives_connection(qapp, tmp_path, monkeypatch):
@@ -200,6 +504,26 @@ def test_cancelled_export_never_reads_or_submits(qapp, monkeypatch):
         monitoring_controller.QFileDialog, "getSaveFileName", lambda *_args: ("", "CSV")
     )
     host.export_metrics()
+    assert host.tasks == []
+
+
+@pytest.mark.parametrize(
+    ("demo", "expected_name"),
+    [(True, "mutagen-demo-metrics.csv"), (False, "mutagen-metrics.csv")],
+)
+def test_export_suggests_mode_specific_name_without_writing(qapp, monkeypatch, demo, expected_name):
+    host = MonitoringHost(SimpleNamespace())
+    host.demo = demo
+    dialog_args = []
+    monkeypatch.setattr(
+        monitoring_controller.QFileDialog,
+        "getSaveFileName",
+        lambda *args: dialog_args.extend(args) or ("", "CSV"),
+    )
+
+    host.export_metrics()
+
+    assert dialog_args[2] == expected_name
     assert host.tasks == []
 
 

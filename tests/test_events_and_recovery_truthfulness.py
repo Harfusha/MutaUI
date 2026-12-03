@@ -521,6 +521,7 @@ def test_m27_export_metrics_runs_via_worker_submission(
     class FakeMonitoringHost(MonitoringMixin):
         def __init__(self):
             self.monitor_range = SimpleNamespace(currentData=lambda: "1.0")
+            self.demo = False
             self.history = HistoryStore(tmp_path / "test_hist.db")
             self.logs: list[str] = []
 
@@ -715,21 +716,21 @@ def test_m56_traffic_meter_missing_counter_does_not_spike():
     """M56: Transitioning from known -> missing (None) -> known establishes new baseline without spike."""
     meter = ForwardTrafficMeter()
 
-    # Sample 1: Baseline established at 1000 bytes
+    # Sample 1: Baseline established; rate is not yet measurable.
     s1 = [{"identifier": "sync-1", "totalOutboundData": 1000, "totalInboundData": 500}]
     out1, in1 = meter.update(s1, now=10.0)
-    assert out1 == 0.0 and in1 == 0.0
+    assert out1 is None and in1 is None
 
     # Sample 2: Counter temporarily missing (None)
     s2 = [{"identifier": "sync-1", "totalOutboundData": None, "totalInboundData": None}]
     out2, in2 = meter.update(s2, now=11.0)
-    assert out2 == 0.0 and in2 == 0.0
+    assert out2 is None and in2 is None
 
     # Sample 3: Counter returns at 1010 bytes. Must NOT calculate (1010 - 0) = 1010 bytes/sec!
     s3 = [{"identifier": "sync-1", "totalOutboundData": 1010, "totalInboundData": 505}]
     out3, in3 = meter.update(s3, now=12.0)
-    # Because previous was None, this must establish a clean baseline with rate 0, not a 1010 spike!
-    assert out3 == 0.0 and in3 == 0.0
+    # Returning counters establish a baseline; rate remains unknown, not zero or a spike.
+    assert out3 is None and in3 is None
 
     # Sample 4: Normal delta after new baseline (1030 - 1010) / 1s = 20 B/s
     s4 = [{"identifier": "sync-1", "totalOutboundData": 1030, "totalInboundData": 515}]

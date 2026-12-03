@@ -69,6 +69,7 @@ import mutaui.ui.controllers.session_table_controller as session_table_controlle
 import mutaui.ui.controllers.settings_bundle_controller as settings_bundle_controller_module
 import mutaui.ui.controllers.snapshot_controller as snapshot_controller_module
 import mutaui.ui.formatters as formatters_module
+import mutaui.ui.main_window as main_window_module
 import mutaui.ui.preferences as preferences_module
 import mutaui.ui.session_dialog as session_dialog_module
 import mutaui.ui.ssh_profile_manager as ssh_dialog_module
@@ -224,6 +225,24 @@ def test_dashboard_fits_narrow_window_without_horizontal_scroll(window, qapp):
     assert dashboard_scroll.horizontalScrollBar().maximum() == 0, (
         f"window={window.size()}, pages={window.pages.size()}, "
         f"viewport={dashboard_scroll.viewport().size()}, body={dashboard_scroll.widget().size()}"
+    )
+
+
+def test_overview_history_warning_is_plain_keyboard_accessible_and_announced(window, monkeypatch):
+    window.pages.setCurrentIndex(0)
+
+    def fail_history_query(**_kwargs):
+        raise _app_sqlite3.OperationalError("<b>database busy</b>")
+
+    monkeypatch.setattr(window.history, "query", fail_history_query)
+    window.refresh_charts(force=True)
+
+    warning = window.overview_history_warning
+    assert "<b>database busy</b>" in warning.text()
+    assert warning.textFormat() == _app_Qt.TextFormat.PlainText
+    assert warning.focusPolicy() == _app_Qt.FocusPolicy.TabFocus
+    assert (
+        QAccessible.queryAccessibleInterface(warning).text(QAccessible.Text.Name) == warning.text()
     )
 
 
@@ -856,7 +875,7 @@ def test_refresh_monitor_charts_runs_database_work_in_workers(monkeypatch):
     monkeypatch.setattr(
         monitoring_controller_module,
         "set_localized_text",
-        lambda widget, text: events.append(("status", text)),
+        lambda widget, text, **_kwargs: events.append(("status", text)),
     )
 
     def submit(function, on_result, on_error=None, on_done=None):
@@ -880,6 +899,7 @@ def test_refresh_monitor_charts_runs_database_work_in_workers(monkeypatch):
         _stats_cache_range=None,
         _stats_cache_at=0,
         _stats_pending=False,
+        chart_history_warning=lambda *_args: "",
         stats_label=SimpleNamespace(setText=lambda text: events.append(("status", text))),
         submit=submit,
         apply_monitor_chart_data=lambda values, hours: events.append(("monitor", values, hours)),
@@ -1028,8 +1048,23 @@ def test_onboarding_local_test_error_uses_translated_prefix(window, monkeypatch)
         (None, "History: demo mode", None),
         (SimpleNamespace(last_error="disk error", dropped=2), "History: write error", "disk error"),
         (
-            SimpleNamespace(last_error="", dropped=3),
-            "Number of skipped history samples: 3",
+            SimpleNamespace(last_error="", dropped=3, failed=0),
+            "History: 3 records reported dropped or failed",
+            None,
+        ),
+        (
+            SimpleNamespace(last_error="", dropped=0, failed=2),
+            "History: 2 records reported dropped or failed",
+            None,
+        ),
+        (
+            SimpleNamespace(last_error="", dropped=0, failed=0, add_result=False),
+            "History: last record not accepted",
+            None,
+        ),
+        (
+            SimpleNamespace(last_error="", dropped=3, failed=2, add_result=False),
+            "History: last record not accepted; 5 reported drops or failures",
             None,
         ),
         (SimpleNamespace(last_error="", dropped=0), "History: saving continuously", None),
@@ -1054,6 +1089,9 @@ def test_apply_resource_metrics_updates_history_status_and_snapshot(
         def setToolTip(self, text):
             self.tooltip = text
 
+        def toolTip(self):
+            return self.tooltip
+
         def setProperty(self, key, value):
             self.properties[key] = value
 
@@ -1064,9 +1102,11 @@ def test_apply_resource_metrics_updates_history_status_and_snapshot(
         def __init__(self, source):
             self.last_error = source.last_error
             self.dropped = source.dropped
+            self.failed = getattr(source, "failed", 0)
+            self.add_result = getattr(source, "add_result", True)
 
         def add(self, _sample):
-            return True
+            return self.add_result
 
     label = Label()
     footer = Label()
@@ -1107,6 +1147,51 @@ def test_apply_resource_metrics_updates_history_status_and_snapshot(
     assert events[-1] == "charts"
 
 
+def test_history_footer_tooltip_clears_only_its_own_message(window):
+    footer = window.footer
+    footer.setToolTip("")
+    footer.setProperty("mutauiSourceTooltip", None)
+    footer.setProperty("mutauiCzechTooltip", None)
+    window.apply_ui_language("en")
+    monitoring_controller_module._update_history_footer_tooltip(
+        window, "History record was not accepted", localized=True
+    )
+    assert footer.toolTip() == "History record was not accepted"
+    window.apply_ui_language("cs")
+    assert footer.toolTip() == "Záznam historie nebyl přijat"
+    monitoring_controller_module._update_history_footer_tooltip(window, None)
+    assert footer.toolTip() == ""
+    assert footer.property("mutauiSourceTooltip") is None
+
+    window.apply_ui_language("en")
+    monitoring_controller_module._update_history_footer_tooltip(
+        window, "History record was not accepted", localized=True
+    )
+    footer.setToolTip("Other status")
+    monitoring_controller_module._update_history_footer_tooltip(window, None)
+    assert footer.toolTip() == "Other status"
+
+
+def test_history_footer_reclaims_error_tooltip_after_foreign_tooltip_is_cleared(window):
+    footer = window.footer
+    footer.setToolTip("")
+    footer.setProperty("mutauiSourceTooltip", None)
+    footer.setProperty("mutauiCzechTooltip", None)
+    footer.setProperty("mutauiHistoryFooterTooltip", None)
+    monitoring_controller_module._update_history_footer_tooltip(window, "History: first error")
+    assert footer.toolTip() == "History: first error"
+
+    footer.setToolTip("Other status")
+    monitoring_controller_module._update_history_footer_tooltip(window, None)
+    assert footer.toolTip() == "Other status"
+    assert footer.property("mutauiHistoryFooterTooltip") is None
+
+    footer.setToolTip("")
+    monitoring_controller_module._update_history_footer_tooltip(window, "History: next error")
+    assert footer.toolTip() == "History: next error"
+    assert footer.property("mutauiHistoryFooterTooltip") == "History: next error"
+
+
 @pytest.mark.parametrize(
     ("alerts_enabled", "tray_visible", "quiet", "expected_notifications"),
     [
@@ -1130,7 +1215,7 @@ def test_apply_resource_metrics_shows_alerts_only_when_enabled_and_tray_visible(
         setProperty=lambda _key, _value: None,
         property=lambda _key: None,
     )
-    alert = SimpleNamespace(message="CPU limit exceeded")
+    alert = SimpleNamespace(key="cpu", message="CPU limit exceeded")
     fake_window = SimpleNamespace(
         demo=False,
         conf={"alerts": alerts_enabled},
@@ -1176,11 +1261,16 @@ def test_ssh_profile_manager_resolves_alias_safely(window, monkeypatch, tmp_path
     profile = SimpleNamespace(alias="deploy", unsupported=("Match exec",))
     parsed = SimpleNamespace(valid=True, profiles=(profile,), warnings=("Wildcard ignored",))
     monkeypatch.setattr(ssh_dialog_module, "parse_ssh_config", lambda _path: parsed)
+    monkeypatch.setattr(
+        _app_QMessageBox,
+        "question",
+        lambda *_args: _app_QMessageBox.StandardButton.Yes,
+    )
     manager = _app_SSHProfileManagerDialog(window, tmp_path / "config")
     monkeypatch.setattr(
         ssh_dialog_module,
         "resolve_ssh_options",
-        lambda _alias: SimpleNamespace(
+        lambda _alias, **_kwargs: SimpleNamespace(
             success=True,
             message="",
             stderr="",
@@ -1249,7 +1339,14 @@ def test_ssh_profile_manager_reports_failed_resolution_and_connection(
     monkeypatch.setattr(
         ssh_dialog_module,
         "resolve_ssh_options",
-        lambda _alias: SimpleNamespace(success=False, message="ssh -G failed", stderr="bad config"),
+        lambda _alias, **_kwargs: SimpleNamespace(
+            success=False, message="ssh -G failed", stderr="bad config"
+        ),
+    )
+    monkeypatch.setattr(
+        _app_QMessageBox,
+        "question",
+        lambda *_args: _app_QMessageBox.StandardButton.Yes,
     )
 
     manager.resolve_selected()
@@ -1891,6 +1988,7 @@ def test_settings_page_loads_global_mutagen_yaml_without_saving(tmp_path, window
     window.global_config_path_input.setText(str(config))
 
     window.load_global_config()
+    _wait_for_global_yaml(window)
 
     assert window.global_config_editor.toPlainText().startswith("# keep")
     assert window._global_config_snapshot.valid
@@ -1919,6 +2017,7 @@ def test_invalid_global_yaml_opens_read_only_recovery_view_and_copy(tmp_path, mo
 
     monkeypatch.setattr(_app_QDialog, "exec", inspect_dialog)
     window.load_global_config()
+    _wait_for_global_yaml(window)
 
     assert window._global_config_snapshot.valid is False
     assert window.global_config_editor.isReadOnly()
@@ -1934,6 +2033,7 @@ def test_invalid_global_yaml_opens_read_only_recovery_view_and_copy(tmp_path, mo
     ("choice", "expected_editor", "expected_baseline"),
     [
         ("Reload external changes", "external", "external"),
+        ("Compare with draft", "draft", "external"),
         ("Keep draft and merge manually", "draft", "external"),
         ("Cancel", "draft", "original"),
     ],
@@ -1941,6 +2041,8 @@ def test_invalid_global_yaml_opens_read_only_recovery_view_and_copy(tmp_path, mo
 def test_global_yaml_external_change_offers_reload_merge_or_cancel(
     tmp_path, monkeypatch, window, choice, expected_editor, expected_baseline
 ):
+    from mutaui.ui import global_config_editor
+
     config = tmp_path / "mutagen.yml"
     original = b"sync:\n  defaults:\n    watch: true\n"
     external = b"sync:\n  defaults:\n    watch: false\n"
@@ -1949,6 +2051,7 @@ def test_global_yaml_external_change_offers_reload_merge_or_cancel(
     window.set_page(5)
     window.global_config_path_input.setText(str(config))
     window.load_global_config()
+    _wait_for_global_yaml(window)
     original_snapshot = window._global_config_snapshot
     window.global_config_editor.setPlainText(draft)
     config.write_bytes(external)
@@ -1964,8 +2067,15 @@ def test_global_yaml_external_change_offers_reload_merge_or_cancel(
 
     monkeypatch.setattr(_app_QMessageBox, "exec", execute_dialog)
     monkeypatch.setattr(_app_QMessageBox, "clickedButton", lambda _dialog: selected_buttons[-1])
+    compared = []
+    monkeypatch.setattr(
+        global_config_editor,
+        "show_config_compare_dialog",
+        lambda _parent, external_text, draft_text: compared.append((external_text, draft_text)),
+    )
 
     window.preview_global_config()
+    _wait_for_global_yaml(window)
 
     assert config.read_bytes() == external
     if expected_editor == "external":
@@ -1976,6 +2086,792 @@ def test_global_yaml_external_change_offers_reload_merge_or_cancel(
     assert window._global_config_snapshot.raw_bytes == expected_baseline_bytes
     if expected_baseline == "original":
         assert window._global_config_snapshot is original_snapshot
+    if choice == "Compare with draft":
+        assert compared == [(external.decode(), draft)]
+        assert "Draft retained" in window.global_config_status.text()
+
+
+def _wait_for_global_yaml(window):
+    deadline = _app_time.monotonic() + 5
+    while window._global_yaml_busy and _app_time.monotonic() < deadline:
+        QTest.qWait(10)
+    assert not window._global_yaml_busy
+
+
+@pytest.mark.parametrize("source", [b"x" * (4 * 1024 * 1024 + 1), b"\xff\xfe\xfd"])
+def test_global_yaml_recovery_does_not_offer_missing_text(tmp_path, monkeypatch, window, source):
+    config = tmp_path / "mutagen.yml"
+    config.write_bytes(source)
+    window.set_page(5)
+    window.global_config_path_input.setText(str(config))
+    monkeypatch.setattr(_app_QMessageBox, "warning", lambda *_args: None)
+    captured = {}
+
+    def inspect_dialog(dialog):
+        captured["source"] = dialog.findChild(QPlainTextEdit, "globalYamlRecoverySource")
+        captured["copy"] = dialog.findChild(QPushButton, "copyGlobalYamlRecovery")
+        captured["guidance"] = [child.text() for child in dialog.findChildren(_app_QLabel)]
+        return 0
+
+    monkeypatch.setattr(_app_QDialog, "exec", inspect_dialog)
+    window.load_global_config()
+    _wait_for_global_yaml(window)
+
+    assert window._global_config_snapshot.text is None
+    assert window.global_config_editor.toPlainText() == ""
+    window.show_global_yaml_recovery()
+    assert captured["source"].toPlainText() == ""
+    assert not captured["copy"].isEnabled()
+    assert any("source text is unavailable" in text.lower() for text in captured["guidance"])
+    assert any("external editor" in text.lower() for text in captured["guidance"])
+    assert config.read_bytes() == source
+
+
+@pytest.mark.parametrize(
+    ("language", "expected_status"),
+    [
+        ("en", "Source text unavailable; preserved editor draft is not loaded source."),
+        ("cs", "Text zdroje není dostupný; zachovaný návrh v editoru není načtený zdroj."),
+    ],
+)
+def test_global_yaml_reload_preserves_draft_when_source_text_is_unavailable(
+    tmp_path, monkeypatch, window, language, expected_status
+):
+    config = tmp_path / "mutagen.yml"
+    config.write_bytes(b"\xff\xfe\xfd")
+    draft = "sync:\n  defaults:\n    watch: true\n"
+    window.set_page(5)
+    window.apply_ui_language(language)
+    window.global_config_path_input.setText(str(config))
+    window.global_config_editor.setPlainText(draft)
+    monkeypatch.setattr(_app_QMessageBox, "warning", lambda *_args: None)
+
+    window.load_global_config()
+    _wait_for_global_yaml(window)
+
+    assert window._global_config_snapshot.text is None
+    assert window.global_config_editor.toPlainText() == draft
+    assert window.global_config_editor.isReadOnly()
+    assert window.global_config_status.text() == expected_status
+    assert config.read_bytes() == b"\xff\xfe\xfd"
+
+
+def test_global_yaml_reload_loads_valid_empty_source(tmp_path, monkeypatch, window):
+    config = tmp_path / "mutagen.yml"
+    config.write_bytes(b"")
+    window.set_page(5)
+    window.global_config_path_input.setText(str(config))
+    window.global_config_editor.setPlainText("old draft")
+    monkeypatch.setattr(_app_QMessageBox, "warning", lambda *_args: None)
+
+    window.load_global_config()
+    _wait_for_global_yaml(window)
+
+    assert window._global_config_snapshot.text == ""
+    assert window.global_config_editor.toPlainText() == ""
+    assert not window.global_config_editor.isReadOnly()
+
+
+@pytest.mark.parametrize("source", [b"\xff\xfe\xfd", b""])
+def test_global_yaml_conflict_only_offers_actions_supported_by_latest_text(
+    monkeypatch, window, source
+):
+    from mutaui.adapters.yaml_config import parse_yaml_bytes
+    from mutaui.adapters.yaml_config_editor import ConcurrentConfigChange
+    from mutaui.ui import global_config_editor
+
+    latest = parse_yaml_bytes(source)
+    assert latest.text == (None if source else "")
+    window.set_page(5)
+    window.global_config_editor.setPlainText("draft must survive")
+    window._global_config_snapshot = original_snapshot = object()
+    captured = {}
+
+    def inspect_dialog(dialog):
+        captured["details"] = dialog.detailedText()
+        captured["buttons"] = [button.text() for button in dialog.buttons()]
+        captured["cancel"] = next(
+            button for button in dialog.buttons() if button.text() == "Cancel"
+        )
+        return 0
+
+    monkeypatch.setattr(_app_QMessageBox, "exec", inspect_dialog)
+    monkeypatch.setattr(_app_QMessageBox, "clickedButton", lambda _dialog: captured["cancel"])
+
+    global_config_editor._handle_yaml_conflict(window, ConcurrentConfigChange(latest))
+
+    assert window.global_config_editor.toPlainText() == "draft must survive"
+    assert window._global_config_snapshot is original_snapshot
+    if source:
+        assert captured["details"] == latest.error
+        assert set(captured["buttons"]) == {
+            "Reload external changes",
+            "Cancel",
+            "Show Details...",
+        }
+    else:
+        assert captured["details"] == ""
+        assert set(captured["buttons"]) == {
+            "Reload external changes",
+            "Compare with draft",
+            "Keep draft and merge manually",
+            "Cancel",
+        }
+
+
+def test_global_yaml_conflict_can_reload_when_latest_text_is_unavailable(monkeypatch, window):
+    from mutaui.adapters.yaml_config import parse_yaml_bytes
+    from mutaui.adapters.yaml_config_editor import ConcurrentConfigChange
+    from mutaui.ui import global_config_editor
+
+    window.set_page(5)
+    window.global_config_editor.setPlainText("draft must survive until reload")
+    reloads = []
+    monkeypatch.setattr(window, "load_global_config", lambda: reloads.append(True))
+
+    def select_reload(dialog):
+        return next(
+            button for button in dialog.buttons() if button.text() == "Reload external changes"
+        )
+
+    monkeypatch.setattr(_app_QMessageBox, "exec", lambda _dialog: 0)
+    monkeypatch.setattr(_app_QMessageBox, "clickedButton", select_reload)
+
+    global_config_editor._handle_yaml_conflict(
+        window, ConcurrentConfigChange(parse_yaml_bytes(b"\xff\xfe\xfd"))
+    )
+
+    assert reloads == [True]
+
+
+def test_global_yaml_load_runs_off_gui_thread(tmp_path, monkeypatch, window):
+    from mutaui.ui import global_config_editor
+
+    config = tmp_path / "mutagen.yml"
+    config.write_text("sync: {}\n", encoding="utf-8")
+    real_load = global_config_editor.load_yaml_file
+    worker_started = threading.Event()
+    worker_on_gui_thread = []
+
+    def slow_load(path):
+        worker_started.set()
+        worker_on_gui_thread.append(threading.current_thread() is threading.main_thread())
+        threading.Event().wait(0.15)
+        return real_load(path)
+
+    monkeypatch.setattr(global_config_editor, "load_yaml_file", slow_load)
+    window.set_page(5)
+    window.global_config_path_input.setText(str(config))
+
+    started_at = _app_time.monotonic()
+    window.load_global_config()
+    submit_duration = _app_time.monotonic() - started_at
+
+    assert worker_started.wait(1)
+    _wait_for_global_yaml(window)
+    assert submit_duration < 0.1
+    assert worker_on_gui_thread == [False]
+    assert window._global_config_snapshot.valid
+
+
+def test_global_yaml_cancel_after_preview_does_not_write_and_unlocks_editor(
+    tmp_path, monkeypatch, window
+):
+    from mutaui.ui import global_config_editor
+
+    config = tmp_path / "mutagen.yml"
+    original = b"sync: {}\n"
+    config.write_bytes(original)
+    window.set_page(5)
+    window.global_config_path_input.setText(str(config))
+    window.load_global_config()
+    _wait_for_global_yaml(window)
+    window.global_config_editor.setPlainText("sync:\n  defaults:\n    watch: true\n")
+    applied = []
+    monkeypatch.setattr(
+        global_config_editor, "apply_yaml_edit", lambda preview: applied.append(preview)
+    )
+    monkeypatch.setattr(_app_QMessageBox, "exec", lambda _dialog: 0)
+    monkeypatch.setattr(
+        _app_QMessageBox,
+        "clickedButton",
+        lambda dialog: next(
+            button
+            for button in dialog.buttons()
+            if dialog.buttonRole(button) == _app_QMessageBox.ButtonRole.RejectRole
+        ),
+    )
+
+    window.preview_global_config()
+    _wait_for_global_yaml(window)
+
+    assert not applied
+    assert config.read_bytes() == original
+    assert window.global_config_editor.toPlainText() == "sync:\n  defaults:\n    watch: true\n"
+    assert not window.global_config_editor.isReadOnly()
+    assert not window._global_yaml_busy
+
+
+def test_global_yaml_preview_and_save_callbacks_run_in_gui_thread(tmp_path, monkeypatch, window):
+    from mutaui.ui import global_config_editor
+
+    config = tmp_path / "mutagen.yml"
+    config.write_text("sync: {}\n", encoding="utf-8")
+    window.set_page(5)
+    window.global_config_path_input.setText(str(config))
+    window.load_global_config()
+    _wait_for_global_yaml(window)
+    window.global_config_editor.setPlainText("sync:\n  defaults:\n    watch: true\n")
+    callback_threads = []
+    original_set_text = global_config_editor._set_yaml_text
+
+    def observe_text_update(host, value):
+        callback_threads.append(threading.get_ident())
+        original_set_text(host, value)
+
+    monkeypatch.setattr(global_config_editor, "_set_yaml_text", observe_text_update)
+    monkeypatch.setattr(
+        _app_QMessageBox,
+        "exec",
+        lambda _dialog: callback_threads.append(threading.get_ident()) or 0,
+    )
+    monkeypatch.setattr(
+        _app_QMessageBox,
+        "clickedButton",
+        lambda dialog: next(
+            button
+            for button in dialog.buttons()
+            if dialog.buttonRole(button) == _app_QMessageBox.ButtonRole.AcceptRole
+        ),
+    )
+
+    gui_thread_id = threading.get_ident()
+    window.preview_global_config()
+    _wait_for_global_yaml(window)
+
+    assert callback_threads == [gui_thread_id, gui_thread_id]
+    assert "Saved safely" in window.global_config_status.text()
+    backups = list(config.parent.glob("mutagen.yml.*.bak"))
+    assert len(backups) == 1
+    assert backups[0].read_text(encoding="utf-8") == "sync: {}\n"
+    assert "watch: true" in config.read_text(encoding="utf-8")
+
+
+def test_stale_global_yaml_load_cannot_replace_new_path_or_draft(tmp_path, monkeypatch, window):
+    from mutaui.ui import global_config_editor
+
+    config = tmp_path / "mutagen.yml"
+    config.write_text("sync: {}\n", encoding="utf-8")
+    submitted = []
+
+    def defer(_host, work, on_result, on_error):
+        submitted.append((work, on_result, on_error))
+
+    monkeypatch.setattr(global_config_editor, "submit_background_task", defer)
+    window.set_page(5)
+    window.global_config_path_input.setText(str(config))
+    window.load_global_config()
+
+    window.global_config_path_input.setText(str(tmp_path / "other.yml"))
+    window.global_config_editor.setPlainText("new draft")
+    work, on_result, _ = submitted.pop()
+    on_result(work())
+
+    assert getattr(window, "_global_config_snapshot", None) is None
+    assert window.global_config_editor.toPlainText() == "new draft"
+    assert not window._global_yaml_busy
+
+
+def test_global_yaml_preview_requires_snapshot_path_match(tmp_path, monkeypatch, window):
+    config = tmp_path / "mutagen.yml"
+    config.write_text("sync: {}\n", encoding="utf-8")
+    window.set_page(5)
+    window.global_config_path_input.setText(str(config))
+    window.load_global_config()
+    _wait_for_global_yaml(window)
+    window.global_config_path_input.setText(str(tmp_path / "other.yml"))
+    informed = []
+    monkeypatch.setattr(_app_QMessageBox, "information", lambda *_args: informed.append(True))
+
+    window.preview_global_config()
+
+    assert informed
+    assert not window._global_yaml_busy
+    assert config.read_text(encoding="utf-8") == "sync: {}\n"
+
+
+def test_global_yaml_submit_failure_and_shutdown_leave_editor_unlocked(
+    tmp_path, monkeypatch, window
+):
+    from mutaui.ui import global_config_editor
+
+    config = tmp_path / "mutagen.yml"
+    config.write_text("sync: {}\n", encoding="utf-8")
+    window.set_page(5)
+    window.global_config_path_input.setText(str(config))
+    monkeypatch.setattr(_app_QMessageBox, "warning", lambda *_args: None)
+    monkeypatch.setattr(
+        global_config_editor,
+        "submit_background_task",
+        lambda *_args: (_ for _ in ()).throw(RuntimeError("pool stopped")),
+    )
+
+    window.load_global_config()
+    assert not window._global_yaml_busy
+    assert not window.global_config_editor.isReadOnly()
+
+    window._shutdown_pending = True
+    window.load_global_config()
+    assert not window._global_yaml_busy
+
+
+@pytest.mark.parametrize(
+    ("language", "status_text"),
+    [
+        (
+            "en",
+            "Saved to {path}, but the reloaded source is invalid: external invalid replacement. The editor still contains your draft, not loaded source.",
+        ),
+        (
+            "cs",
+            "Soubor byl uložen do {path}, ale znovu načtený zdroj je neplatný: external invalid replacement. Editor stále obsahuje váš návrh, nikoli načtený zdroj.",
+        ),
+    ],
+)
+def test_global_yaml_save_tracks_target_and_preserves_draft_on_invalid_reload(
+    tmp_path, monkeypatch, window, language, status_text
+):
+    from mutaui.ui import global_config_editor
+
+    config = tmp_path / "mutagen.yml"
+    original = b"sync: {}\n"
+    config.write_bytes(original)
+    snapshot = global_config_editor.load_yaml_file(config)
+    draft = "sync:\n  defaults:\n    watch: true\n"
+    window.set_page(5)
+    window.apply_ui_language(language)
+    window.global_config_path_input.setText(str(config))
+    window._global_config_snapshot = snapshot
+    window.global_config_editor.setPlainText(draft)
+    submitted = []
+
+    def defer(_host, work, on_result, on_error):
+        submitted.append((work, on_result, on_error))
+
+    monkeypatch.setattr(global_config_editor, "submit_background_task", defer)
+    monkeypatch.setattr(
+        _app_QMessageBox,
+        "exec",
+        lambda _dialog: 0,
+    )
+    monkeypatch.setattr(
+        _app_QMessageBox,
+        "clickedButton",
+        lambda dialog: next(
+            button
+            for button in dialog.buttons()
+            if dialog.buttonRole(button) == _app_QMessageBox.ButtonRole.AcceptRole
+        ),
+    )
+    monkeypatch.setattr(
+        global_config_editor,
+        "load_yaml_file",
+        lambda _path: SimpleNamespace(
+            valid=False, text=None, error="external invalid replacement", source_path=str(config)
+        ),
+    )
+
+    window.preview_global_config()
+    work, on_result, _ = submitted.pop()
+    on_result(work())
+    assert window.global_config_path_input.isEnabled() is False
+    window.global_config_path_input.setText(str(tmp_path / "new-selection.yml"))
+    work, on_result, _ = submitted.pop()
+    on_result(work())
+
+    assert not window._global_yaml_busy
+    assert window.global_config_editor.toPlainText() == draft
+    assert window.global_config_path_input.text() == str(tmp_path / "new-selection.yml")
+    assert window.global_yaml_recovery_button.isEnabled()
+    assert window.global_config_status.text() == status_text.format(path=config)
+    assert "SHA-256" not in window.global_config_status.text()
+    assert window.global_config_editor.isReadOnly()
+    assert config.read_bytes() != original
+
+
+@pytest.mark.parametrize(
+    ("language", "status_text"),
+    [
+        (
+            "en",
+            "Saved to {path}, but could not reload the file. The editor still contains your draft, which is not verified as the current source: reload denied",
+        ),
+        (
+            "cs",
+            "Soubor byl uložen do {path}, ale nepodařilo se jej znovu načíst. Editor stále obsahuje váš návrh, který není ověřen jako aktuální zdroj: reload denied",
+        ),
+    ],
+)
+def test_global_yaml_save_reload_error_keeps_draft_and_stale_write_protection(
+    tmp_path, monkeypatch, window, language, status_text
+):
+    from mutaui.adapters.yaml_config_editor import ConcurrentConfigChange
+    from mutaui.ui import global_config_editor
+
+    config = tmp_path / "mutagen.yml"
+    original = b"sync: {}\n"
+    config.write_bytes(original)
+    snapshot = global_config_editor.load_yaml_file(config)
+    draft = "sync:\n  defaults:\n    watch: true\n"
+    window.set_page(5)
+    window.apply_ui_language(language)
+    window.global_config_path_input.setText(str(config))
+    window._global_config_snapshot = snapshot
+    window.global_config_editor.setPlainText(draft)
+    submitted = []
+
+    def defer(_host, work, on_result, on_error):
+        submitted.append((work, on_result, on_error))
+
+    monkeypatch.setattr(global_config_editor, "submit_background_task", defer)
+    monkeypatch.setattr(_app_QMessageBox, "exec", lambda _dialog: 0)
+    monkeypatch.setattr(
+        _app_QMessageBox,
+        "clickedButton",
+        lambda dialog: next(
+            button
+            for button in dialog.buttons()
+            if dialog.buttonRole(button) == _app_QMessageBox.ButtonRole.AcceptRole
+        ),
+    )
+    monkeypatch.setattr(
+        global_config_editor,
+        "load_yaml_file",
+        lambda _path: (_ for _ in ()).throw(OSError("reload denied")),
+    )
+
+    window.preview_global_config()
+    work, on_result, _ = submitted.pop()
+    on_result(work())
+    work, on_result, _ = submitted.pop()
+    payload = work()
+    assert payload[3] == "reload denied"
+    on_result(payload)
+
+    assert window.global_config_editor.toPlainText() == draft
+    assert window.global_config_status.text() == status_text.format(path=config)
+    assert not window.global_config_editor.isReadOnly()
+    assert window._global_config_snapshot is snapshot
+    saved_bytes = config.read_bytes()
+    assert b"watch: true" in saved_bytes
+    with pytest.raises(ConcurrentConfigChange):
+        global_config_editor.apply_yaml_edit(
+            global_config_editor.preview_yaml_text(snapshot, draft)
+        )
+    assert config.read_bytes() == saved_bytes
+
+
+def test_stale_global_yaml_preview_cannot_prompt_or_write_after_draft_changes(
+    tmp_path, monkeypatch, window
+):
+    from mutaui.ui import global_config_editor
+
+    config = tmp_path / "mutagen.yml"
+    config.write_bytes(b"sync: {}\n")
+    window.set_page(5)
+    window.global_config_path_input.setText(str(config))
+    window._global_config_snapshot = global_config_editor.load_yaml_file(config)
+    window.global_config_editor.setPlainText("sync:\n  defaults:\n    watch: true\n")
+    submitted = []
+    monkeypatch.setattr(
+        global_config_editor,
+        "submit_background_task",
+        lambda _host, work, on_result, on_error: submitted.append((work, on_result, on_error)),
+    )
+    prompts = []
+    monkeypatch.setattr(_app_QMessageBox, "exec", lambda *_args: prompts.append(True))
+
+    window.preview_global_config()
+    work, on_result, _ = submitted.pop()
+    window.global_config_editor.setPlainText("sync:\n  defaults:\n    watch: false\n")
+    on_result(work())
+
+    assert not prompts
+    assert config.read_bytes() == b"sync: {}\n"
+    assert window.global_config_editor.toPlainText().endswith("watch: false\n")
+    assert not window._global_yaml_busy
+    assert not window.global_config_editor.isReadOnly()
+
+
+def test_shutdown_guard_does_not_submit_global_yaml_work(tmp_path, monkeypatch, window):
+    from mutaui.ui import global_config_editor
+
+    config = tmp_path / "mutagen.yml"
+    config.write_text("sync: {}\n", encoding="utf-8")
+    window.set_page(5)
+    window.global_config_path_input.setText(str(config))
+    submitted = []
+    monkeypatch.setattr(
+        global_config_editor,
+        "submit_background_task",
+        lambda *args: submitted.append(args),
+    )
+    window._shutdown_pending = True
+
+    window.load_global_config()
+
+    assert not submitted
+    assert not window._global_yaml_busy
+    assert not window.global_config_editor.isReadOnly()
+    assert getattr(window, "_global_config_snapshot", None) is None
+
+
+def test_global_yaml_save_submit_failure_keeps_file_and_unlocks_draft(
+    tmp_path, monkeypatch, window
+):
+    from mutaui.ui import global_config_editor
+
+    config = tmp_path / "mutagen.yml"
+    original = b"sync: {}\n"
+    config.write_bytes(original)
+    window.set_page(5)
+    window.global_config_path_input.setText(str(config))
+    window._global_config_snapshot = global_config_editor.load_yaml_file(config)
+    draft = "sync:\n  defaults:\n    watch: true\n"
+    window.global_config_editor.setPlainText(draft)
+    submitted = []
+
+    def defer(_host, work, on_result, on_error):
+        submitted.append((work, on_result, on_error))
+
+    monkeypatch.setattr(global_config_editor, "submit_background_task", defer)
+    monkeypatch.setattr(_app_QMessageBox, "exec", lambda *_args: 0)
+    monkeypatch.setattr(
+        _app_QMessageBox,
+        "clickedButton",
+        lambda dialog: next(
+            button for button in dialog.buttons() if "Save reviewed changes" in button.text()
+        ),
+    )
+    warnings = []
+    monkeypatch.setattr(_app_QMessageBox, "warning", lambda *_args: warnings.append(_args[-1]))
+
+    window.preview_global_config()
+    preview_work, preview_result, _ = submitted.pop()
+    monkeypatch.setattr(
+        global_config_editor,
+        "submit_background_task",
+        lambda *_args: (_ for _ in ()).throw(RuntimeError("worker pool stopped")),
+    )
+    preview_result(preview_work())
+
+    assert config.read_bytes() == original
+    assert warnings == ["worker pool stopped"]
+    assert window.global_config_editor.toPlainText() == draft
+    assert not window._global_yaml_busy
+    assert not window.global_config_editor.isReadOnly()
+    assert window.global_config_path_input.isEnabled()
+
+
+def test_global_yaml_reports_saved_file_when_reload_fails(tmp_path, monkeypatch, window):
+    from mutaui.ui import global_config_editor
+
+    config = tmp_path / "mutagen.yml"
+    config.write_bytes(b"sync: {}\n")
+    window.set_page(5)
+    window.global_config_path_input.setText(str(config))
+    window._global_config_snapshot = global_config_editor.load_yaml_file(config)
+    draft = "sync:\n  defaults:\n    watch: true\n"
+    window.global_config_editor.setPlainText(draft)
+    submitted = []
+    monkeypatch.setattr(
+        global_config_editor,
+        "submit_background_task",
+        lambda _host, work, on_result, on_error: submitted.append((work, on_result, on_error)),
+    )
+    monkeypatch.setattr(_app_QMessageBox, "exec", lambda *_args: 0)
+    monkeypatch.setattr(
+        _app_QMessageBox,
+        "clickedButton",
+        lambda dialog: next(
+            button for button in dialog.buttons() if "Save reviewed changes" in button.text()
+        ),
+    )
+
+    window.preview_global_config()
+    preview_work, preview_result, _ = submitted.pop()
+    preview_result(preview_work())
+    save_work, save_result, _ = submitted.pop()
+    monkeypatch.setattr(
+        global_config_editor,
+        "load_yaml_file",
+        lambda _path: (_ for _ in ()).throw(OSError("readback unavailable")),
+    )
+    save_result(save_work())
+
+    assert "watch: true" in config.read_text(encoding="utf-8")
+    assert window.global_config_editor.toPlainText() == draft
+    assert "Saved to" in window.global_config_status.text()
+    assert "readback unavailable" in window.global_config_status.text()
+    assert not window._global_yaml_busy
+    assert window.global_config_path_input.isEnabled()
+
+
+def test_global_yaml_keeps_draft_when_file_changes_between_save_and_reload(
+    tmp_path, monkeypatch, window
+):
+    from mutaui.ui import global_config_editor
+
+    config = tmp_path / "mutagen.yml"
+    config.write_bytes(b"sync: {}\n")
+    draft = "sync:\n  defaults:\n    watch: true\n"
+    external = b"sync:\n  defaults:\n    watch: false\n"
+    window.set_page(5)
+    window.global_config_path_input.setText(str(config))
+    window._global_config_snapshot = global_config_editor.load_yaml_file(config)
+    window.global_config_editor.setPlainText(draft)
+    submitted = []
+    warnings = []
+    real_apply = global_config_editor.apply_yaml_edit
+
+    def defer(_host, work, on_result, on_error):
+        submitted.append((work, on_result, on_error))
+
+    def save_then_external_change(preview):
+        result = real_apply(preview)
+        config.write_bytes(external)
+        return result
+
+    monkeypatch.setattr(global_config_editor, "submit_background_task", defer)
+    monkeypatch.setattr(global_config_editor, "apply_yaml_edit", save_then_external_change)
+    monkeypatch.setattr(_app_QMessageBox, "exec", lambda *_args: 0)
+    monkeypatch.setattr(
+        _app_QMessageBox,
+        "clickedButton",
+        lambda dialog: next(
+            button for button in dialog.buttons() if "Save reviewed changes" in button.text()
+        ),
+    )
+    monkeypatch.setattr(
+        _app_QMessageBox,
+        "warning",
+        lambda _parent, title, message: warnings.append((title, message)),
+    )
+
+    window.preview_global_config()
+    preview_work, preview_result, _ = submitted.pop()
+    preview_result(preview_work())
+    save_work, save_result, _ = submitted.pop()
+    save_result(save_work())
+
+    assert config.read_bytes() == external
+    assert window.global_config_editor.toPlainText() == draft
+    assert window._global_config_snapshot.raw_bytes == external
+    assert warnings == [
+        (
+            "Mutagen config changed",
+            "The file changed after save and before reload. Your draft was kept; the current file was not overwritten.",
+        )
+    ]
+    assert "Saved safely" not in window.global_config_status.text()
+    assert not window._global_yaml_busy
+    assert not window.global_config_editor.isReadOnly()
+
+
+def test_global_yaml_comparing_invalid_external_change_keeps_old_baseline(
+    tmp_path, monkeypatch, window
+):
+    from mutaui.ui import global_config_editor
+
+    config = tmp_path / "mutagen.yml"
+    config.write_text("sync: {}\n", encoding="utf-8")
+    window.set_page(5)
+    window.global_config_path_input.setText(str(config))
+    window._global_config_snapshot = global_config_editor.load_yaml_file(config)
+    original_snapshot = window._global_config_snapshot
+    draft = "sync:\n  defaults:\n    watch: true\n"
+    window.global_config_editor.setPlainText(draft)
+    invalid_external = "sync: [broken\n"
+    config.write_text(invalid_external, encoding="utf-8")
+    selected = []
+
+    def choose_dialog_button(dialog):
+        name = "Save reviewed changes" if not selected else "Compare with draft"
+        selected.append(next(button for button in dialog.buttons() if button.text() == name))
+        return 0
+
+    compared = []
+    monkeypatch.setattr(_app_QMessageBox, "exec", choose_dialog_button)
+    monkeypatch.setattr(_app_QMessageBox, "clickedButton", lambda _dialog: selected[-1])
+    monkeypatch.setattr(
+        global_config_editor,
+        "show_config_compare_dialog",
+        lambda _parent, external_text, draft_text: compared.append((external_text, draft_text)),
+    )
+
+    window.preview_global_config()
+    _wait_for_global_yaml(window)
+
+    assert len(compared) == 1
+    assert compared[0][0].replace("\r\n", "\n") == invalid_external
+    assert compared[0][1] == draft
+    assert window._global_config_snapshot is original_snapshot
+    assert window.global_config_editor.toPlainText() == draft
+    assert config.read_text(encoding="utf-8") == invalid_external
+    assert not window._global_yaml_busy
+
+
+@pytest.mark.parametrize("change", ["draft", "path"])
+def test_global_yaml_rechecks_target_and_draft_after_save_consent(
+    tmp_path, monkeypatch, window, change
+):
+    from mutaui.ui import global_config_editor
+
+    config = tmp_path / "mutagen.yml"
+    original = b"sync: {}\n"
+    config.write_bytes(original)
+    window.set_page(5)
+    window.global_config_path_input.setText(str(config))
+    window._global_config_snapshot = global_config_editor.load_yaml_file(config)
+    draft = "sync:\n  defaults:\n    watch: true\n"
+    window.global_config_editor.setPlainText(draft)
+    submitted = []
+    monkeypatch.setattr(
+        global_config_editor,
+        "submit_background_task",
+        lambda _host, work, on_result, on_error: submitted.append((work, on_result, on_error)),
+    )
+
+    def alter_selection_during_consent(dialog):
+        if change == "draft":
+            window.global_config_editor.setPlainText("newer draft")
+        else:
+            window.global_config_path_input.setText(str(tmp_path / "other.yml"))
+        return 0
+
+    monkeypatch.setattr(_app_QMessageBox, "exec", alter_selection_during_consent)
+    monkeypatch.setattr(
+        _app_QMessageBox,
+        "clickedButton",
+        lambda dialog: next(
+            button for button in dialog.buttons() if "Save reviewed changes" in button.text()
+        ),
+    )
+
+    window.preview_global_config()
+    preview_work, preview_result, _ = submitted.pop()
+    preview_result(preview_work())
+
+    assert not submitted
+    assert config.read_bytes() == original
+    assert window.global_config_editor.toPlainText() == (
+        "newer draft" if change == "draft" else draft
+    )
+    assert window.global_config_path_input.text() == (
+        str(config) if change == "draft" else str(tmp_path / "other.yml")
+    )
+    assert not window._global_yaml_busy
+    assert not window.global_config_editor.isReadOnly()
 
 
 def test_advanced_session_settings_show_full_raw_native_json(window, monkeypatch):
@@ -1993,6 +2889,10 @@ def test_advanced_session_settings_show_full_raw_native_json(window, monkeypatch
     window.set_ui_mode("advanced")
     window.open_session_preferences("sync")
     assert dialogs[-1].findChild(QPushButton, "rawNativeSessionJson") is None
+    assert any(
+        checkbox.property("mutauiSourceText") == "Notify about session issues and recovery"
+        for checkbox in dialogs[-1].findChildren(_app_QCheckBox)
+    )
 
     window.set_ui_mode("basic")
     window.open_session_preferences("sync")
@@ -3959,7 +4859,8 @@ def test_explain_ignore_shows_warning_when_effective_configuration_is_invalid(wi
 
     wizard.explain_ignore()
 
-    assert warnings == ["invalid yaml"]
+    assert len(warnings) == 1
+    assert warnings[0].endswith("invalid yaml")
     wizard.close()
 
 
@@ -4062,6 +4963,60 @@ def test_invalid_binary_does_not_save_settings(window, monkeypatch):
 
     assert warnings == ["Invalid File"]
     assert writes == []
+
+
+def test_quick_theme_toggle_uses_live_theme_instead_of_saved_draft(window, monkeypatch):
+    window.conf["theme"] = "light"
+    window.apply_theme("light")
+    window.set_page(5)
+    window.theme_input.setCurrentIndex(window.theme_input.findData("dark"))
+    saved = []
+    monkeypatch.setattr(
+        main_window_module, "write_settings", lambda value: saved.append(value.copy())
+    )
+
+    window.toggle_theme_quick()
+
+    assert window.property("mutauiResolvedTheme") == "light"
+    assert window.theme_input.currentData() == "light"
+    assert window.conf["theme"] == "light"
+    assert saved[-1]["theme"] == "light"
+
+
+def test_quick_theme_toggle_flips_displayed_system_theme(window, monkeypatch):
+    window.conf["theme"] = "system"
+    window.apply_theme("system")
+    displayed = window.property("mutauiResolvedTheme")
+    saved = []
+    monkeypatch.setattr(
+        main_window_module, "write_settings", lambda value: saved.append(value.copy())
+    )
+
+    window.toggle_theme_quick()
+
+    expected = "dark" if displayed == "light" else "light"
+    assert window.property("mutauiResolvedTheme") == expected
+    assert saved[-1]["theme"] == window.property("mutauiResolvedTheme")
+
+
+def test_quick_theme_toggle_preserves_display_when_save_fails(window, monkeypatch):
+    window.conf["theme"] = "light"
+    window.apply_theme("light")
+    window.set_page(5)
+    window.theme_input.setCurrentIndex(window.theme_input.findData("dark"))
+    errors = []
+
+    def fail_write(_value):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(main_window_module, "write_settings", fail_write)
+    monkeypatch.setattr(window, "report_error", errors.append)
+
+    window.toggle_theme_quick()
+
+    assert errors == ["disk full"]
+    assert window.property("mutauiResolvedTheme") == "dark"
+    assert window.conf["theme"] == "light"
 
 
 def test_failed_daemon_refresh_retains_last_successful_sessions(window):
@@ -4189,6 +5144,27 @@ def test_apply_snapshot_fresh_daemon_updates_status_and_traffic(window, monkeypa
     assert "Refreshed" in window.updated.text()
 
 
+def test_apply_snapshot_requires_running_daemon_for_live_metrics(window):
+    window.demo = False
+    window.traffic_rates = (12.0, 8.0)
+    window._traffic_sample_pending = True
+
+    window.apply_snapshot(
+        _app_Snapshot(
+            binary=window.snapshot.binary,
+            daemon=False,
+            sync_status="fresh",
+            forward_status="fresh",
+            sync=[],
+            forward=[],
+        )
+    )
+
+    assert window.session_counts == (None, None)
+    assert window.traffic_rates == (None, None)
+    assert not window._traffic_sample_pending
+
+
 def test_apply_snapshot_clears_previous_partial_status_notice(window, monkeypatch):
     window.demo = False
     logged = []
@@ -4246,13 +5222,164 @@ def test_history_does_not_repeat_old_forward_rates(window, monkeypatch):
     assert samples[1].forward_in_rate is None
 
 
-def test_demo_bulk_action_never_prompts_or_submits(window, monkeypatch):
+def test_stale_session_and_forward_metrics_stay_unknown_until_fresh(window, monkeypatch):
+    samples = []
+    monkeypatch.setattr(window.history, "add", samples.append)
+    update = window.traffic_meter.update
+    ticks = iter((100.0, 101.0, 102.0, 103.0, 104.0, 105.0))
+    monkeypatch.setattr(window.traffic_meter, "update", lambda rows: update(rows, now=next(ticks)))
+    window.demo = False
+    window.recorder = None
+    data = {
+        "cpu": 1.0,
+        "memory": 2048,
+        "processes": 1,
+        "read_rate": 0.0,
+        "write_rate": 0.0,
+        "gui_cpu": 0.0,
+        "gui_memory": 4096,
+    }
+
+    window.apply_snapshot(
+        _app_Snapshot(
+            binary=window.snapshot.binary,
+            daemon=True,
+            sync_status="fresh",
+            forward_status="fresh",
+            sync=[],
+            forward=[],
+        )
+    )
+    assert window.session_counts == (0, 0)
+    assert window.traffic_rates == (0.0, 0.0)
+
+    window.apply_snapshot(
+        _app_Snapshot(
+            binary=window.snapshot.binary,
+            daemon=True,
+            sync_status="unavailable",
+            forward_status="fresh",
+            forward=[],
+        )
+    )
+    assert window.snapshot.sync_status == "stale"
+    assert window.session_counts == (None, None)
+    window.apply_resource_metrics(data)
+    assert (samples[-1].active_sessions, samples[-1].problem_sessions) == (None, None)
+
+    window.apply_snapshot(
+        _app_Snapshot(
+            binary=window.snapshot.binary,
+            daemon=True,
+            sync_status="incomplete",
+            forward_status="fresh",
+            sync=[{"identifier": "partial"}],
+            forward=[],
+        )
+    )
+    assert window.session_counts == (None, None)
+    window.apply_resource_metrics(data)
+    assert (samples[-1].active_sessions, samples[-1].problem_sessions) == (None, None)
+
+    row = {"identifier": "f", "totalOutboundData": 1000, "totalInboundData": 500}
+    window.apply_snapshot(
+        _app_Snapshot(
+            binary=window.snapshot.binary,
+            daemon=True,
+            sync_status="fresh",
+            forward_status="fresh",
+            sync=[],
+            forward=[row],
+        )
+    )
+    assert window._traffic_sample_pending
+
+    window.apply_snapshot(
+        _app_Snapshot(
+            binary=window.snapshot.binary,
+            daemon=True,
+            sync_status="fresh",
+            forward_status="unavailable",
+            sync=[],
+        )
+    )
+    assert not window._traffic_sample_pending
+    assert window.traffic_rates == (None, None)
+    window.apply_resource_metrics(data)
+    assert (samples[-1].forward_out_rate, samples[-1].forward_in_rate) == (None, None)
+    assert "—" in window.monitor_labels["traffic"].text()
+
+    window.apply_snapshot(
+        _app_Snapshot(
+            binary=window.snapshot.binary,
+            daemon=True,
+            sync_status="fresh",
+            forward_status="incomplete",
+            sync=[],
+            forward=[row],
+        )
+    )
+    assert not window._traffic_sample_pending
+    assert window.traffic_rates == (None, None)
+    window.apply_resource_metrics(data)
+    assert (samples[-1].forward_out_rate, samples[-1].forward_in_rate) == (None, None)
+
+    window.apply_snapshot(
+        _app_Snapshot(
+            binary=window.snapshot.binary,
+            daemon=True,
+            sync_status="fresh",
+            forward_status="fresh",
+            sync=[],
+            forward=[row],
+        )
+    )
+    assert window.traffic_rates == (None, None)
+    window.apply_resource_metrics(data)
+    assert (samples[-1].forward_out_rate, samples[-1].forward_in_rate) == (None, None)
+
+    window.apply_snapshot(
+        _app_Snapshot(
+            binary=window.snapshot.binary,
+            daemon=True,
+            sync_status="fresh",
+            forward_status="fresh",
+            sync=[],
+            forward=[{**row, "totalOutboundData": 1100, "totalInboundData": 550}],
+        )
+    )
+    assert all(rate is not None and rate > 0 for rate in window.traffic_rates), (
+        window.traffic_rates,
+        window.traffic_meter.previous,
+        window.snapshot.forward_status,
+    )
+    window.apply_resource_metrics(data)
+    assert all(
+        rate is not None and rate > 0
+        for rate in (samples[-1].forward_out_rate, samples[-1].forward_in_rate)
+    )
+
+
+@pytest.mark.parametrize(
+    ("language", "expected"),
+    [
+        ("en", "Actions are disabled in demo mode."),
+        ("cs", "V demo režimu jsou akce vypnuté."),
+    ],
+)
+def test_demo_bulk_action_explains_disabled_state_without_submitting(
+    window, monkeypatch, language, expected
+):
     calls = []
+    messages = []
+    window.apply_ui_language(language)
+    monkeypatch.setattr(QMessageBox, "information", lambda *args: messages.append(args[2]))
     monkeypatch.setattr(QMessageBox, "question", lambda *args: calls.append("prompt"))
     monkeypatch.setattr(window, "submit", lambda *args, **kwargs: calls.append("submit"))
 
     window.bulk_action("sync", "pause")
 
+    assert messages == [expected]
     assert calls == []
 
 
@@ -7155,10 +8282,29 @@ def test_main_focus_command_does_not_forward_launch_request_and_hooks_power_moni
     )
 
 
-def test_main_reports_single_instance_failure(monkeypatch, capsys):
+@pytest.mark.parametrize(
+    ("argv", "shows_dialog"),
+    [
+        (["mutaui"], True),
+        (["mutaui", "--open-session", "sync-123"], True),
+        (["mutaui", "--open-folder", str(Path.cwd())], True),
+        (["mutaui", "--open-project", str(Path.cwd() / "project.yaml")], True),
+        (["mutaui", "--doctor"], False),
+        (["mutaui", "--demo"], False),
+    ],
+)
+def test_main_reports_single_instance_failure(monkeypatch, capsys, argv, shows_dialog):
+    dialogs = []
+
     class FakeApplication:
+        current = None
+
         def __init__(self, _args):
-            pass
+            type(self).current = self
+
+        @classmethod
+        def instance(cls):
+            return cls.current
 
         def setApplicationName(self, _name):
             pass
@@ -7176,12 +8322,25 @@ def test_main_reports_single_instance_failure(monkeypatch, capsys):
         def start_or_forward(self, _message):
             raise instance_lifecycle.InstanceLifecycleError("another instance unavailable")
 
-    monkeypatch.setattr(_app_sys, "argv", ["mutaui"])
+    monkeypatch.setattr(_app_sys, "argv", argv)
     monkeypatch.setattr(app_module, "_QApplication", FakeApplication)
+    monkeypatch.setattr(app_module._QMessageBox, "critical", lambda *args: dialogs.append(args))
     monkeypatch.setattr(instance_lifecycle, "SingleInstanceBroker", FailedBroker)
 
     assert app_module.main() == 2
     assert "another instance unavailable" in capsys.readouterr().err
+    if shows_dialog:
+        assert len(dialogs) == 1
+        assert dialogs[0][1] in {
+            "Mutagen Control could not start",
+            "Mutagen Control se nepodařilo spustit",
+        }
+        assert (
+            "single-instance coordination" in dialogs[0][2]
+            or "koordinaci jediné instance" in dialogs[0][2]
+        )
+    else:
+        assert not dialogs
 
 
 def test_portable_import_rejects_invalid_bundle_without_writing(tmp_path, window, monkeypatch):
@@ -8298,7 +9457,13 @@ def test_apply_ui_language_updates_dynamic_widget_text_and_accessibility(window,
     window.theme_input.addItems(["System", "Light", "Dark"])
     window.language_input = _app_QComboBox(window)
     window.language_input.addItems(["English", "Czech"])
-    window.last_metrics = {"gui_cpu": 12.5, "gui_memory": 1024}
+    window.last_metrics = {
+        "cpu": 0.0,
+        "memory": 0,
+        "processes": 0,
+        "gui_cpu": 12.5,
+        "gui_memory": 1024,
+    }
     if hasattr(window, "_last_monitor_stats"):
         del window._last_monitor_stats
     endpoint_updates = []
@@ -8366,14 +9531,73 @@ def test_dynamic_event_count_survives_language_switch(window):
     assert window.log_count_label.text() == "1 entry"
 
 
+def test_demo_mutagen_version_label_tracks_language_switch(window):
+    window.set_page(5)
+    window.apply_snapshot(_app_example_snapshot())
+    window.hero_badge.setToolTip("CLI version details")
+    window.apply_ui_language("cs")
+    assert window.version_label.text() == "Verze Mutagenu 0.18.1 (ukázková data)"
+    assert window.hero_badge.text() == "Verze Mutagenu 0.18.1 (ukázková data)"
+    assert window.hero_badge.toolTip() == "CLI version details"
+    window.apply_ui_language("en")
+    assert window.version_label.text() == "Mutagen version 0.18.1 (demo data)"
+    assert window.hero_badge.text() == "Mutagen version 0.18.1 (demo data)"
+
+    window.snapshot.version = "Mutagen version 0.18.2-custom (custom build)"
+    window.apply_snapshot(window.snapshot)
+    window.apply_ui_language("cs")
+    assert window.hero_badge.text() == "Mutagen version 0.18.2-custom (custom build)"
+    assert window.hero_badge.toolTip() == "CLI version details"
+
+
+def test_demo_freshness_stays_consistent_across_overview_diagnostics_and_refresh(window):
+    from mutaui.services.session_doctor import FRESHNESS_SECONDS
+
+    window.apply_ui_language("en")
+    window.apply_snapshot(window.snapshot)
+    assert window.overview_scope_label.text().count("Current") == 2
+    assert "snapshot_stale" not in window._safe_problem_codes
+
+    expired_at = _app_datetime.now().astimezone() - timedelta(seconds=FRESHNESS_SECONDS + 1)
+    window.snapshot.sync_observed_at = expired_at
+    window.snapshot.forward_observed_at = expired_at
+    window.apply_snapshot(window.snapshot)
+    assert window.overview_scope_label.text().count("Last known") == 2
+    assert "snapshot_stale" in window._safe_problem_codes
+
+    window.refresh(force=True)
+    assert window.overview_scope_label.text().count("Current") == 2
+    assert "snapshot_stale" not in window._safe_problem_codes
+    assert window.snapshot.sync_observed_at > expired_at
+    assert window.snapshot.forward_observed_at > expired_at
+
+
+def test_initial_history_count_matches_loaded_events(window):
+    window.set_page(3)
+    assert window.logs
+    assert window.log_view.toPlainText().splitlines() == list(window.logs)
+    count = len(window.logs)
+    assert window.log_count_label.text() == f"{count} {'entry' if count == 1 else 'entries'}"
+
+
 def test_unknown_session_counts_stay_unknown_after_language_change(window):
     window.session_counts = (None, None)
-    window.last_metrics = {"gui_cpu": 0.0, "gui_memory": 0}
+    window.traffic_rates = (None, None)
+    window.last_metrics = {
+        "cpu": 0.0,
+        "memory": 0,
+        "processes": 0,
+        "gui_cpu": 0.0,
+        "gui_memory": 0,
+    }
     for language in ("cs", "en"):
         window.apply_ui_language(language)
         text = window.monitor_labels["sessions"].text()
         assert text.count("—") == 2
         assert "None" not in text
+        traffic = window.monitor_labels["traffic"].text()
+        assert traffic.count("—") == 2
+        assert "None" not in traffic
 
 
 def test_memory_csv_read_error_reports_without_starting_export(window, tmp_path, monkeypatch):
@@ -8778,6 +10002,12 @@ def test_forward_controller_real_planner_and_backend_verify_or_restore(
     monkeypatch.setattr(
         _app_QMessageBox, "question", lambda *_args: _app_QMessageBox.StandardButton.Yes
     )
+    warnings = []
+    monkeypatch.setattr(
+        _app_QMessageBox,
+        "warning",
+        lambda _parent, title, message: warnings.append((title, message)),
+    )
 
     app_module.MainWindow.review_forward_replacement(window, identifier)
 
@@ -8786,6 +10016,17 @@ def test_forward_controller_real_planner_and_backend_verify_or_restore(
     assert not window.pending_action
     assert (store.get("forward-new") is None) is reject_replacement
     assert len(commands) == (4 if reject_replacement else 2)
+    if reject_replacement:
+        assert warnings == [
+            (
+                "Replacement not verified",
+                "Replacement was not verified.\n\nRestore operation returned session ID: "
+                "forward-restored.\n\nNo recovery uncertainty was recorded.\n\n"
+                "Technical details were recorded in Action History.",
+            )
+        ]
+    else:
+        assert warnings == []
 
 
 @pytest.mark.parametrize(
@@ -8926,7 +10167,7 @@ def test_sync_replacement_migrates_verified_provenance_preferences_and_favorite(
         new_session_identifier="sync-new" if verified else None,
         restored_session_identifier="sync-restored",
         recovery_uncertain=not verified,
-        error="",
+        error="" if verified else "native verification failure",
     )
     monkeypatch.setattr(
         session_actions_controller_module,
@@ -8954,6 +10195,14 @@ def test_sync_replacement_migrates_verified_provenance_preferences_and_favorite(
     errors = []
     monkeypatch.setattr(window, "report_error", errors.append)
     monkeypatch.setattr(_app_QMessageBox, "critical", lambda *_args: errors.append(_args[-1]))
+    warnings = []
+    monkeypatch.setattr(
+        _app_QMessageBox,
+        "warning",
+        lambda _parent, title, message: warnings.append((title, message)),
+    )
+    if not verified:
+        monkeypatch.setattr(session_actions_controller_module, "active_language", lambda: "cs")
     refreshes = []
     monkeypatch.setattr(window, "refresh", lambda **kwargs: refreshes.append(kwargs))
     monkeypatch.setattr(
@@ -8977,6 +10226,17 @@ def test_sync_replacement_migrates_verified_provenance_preferences_and_favorite(
         assert window.conf["session_prefs"][identifier]["configuration_proposal"]
         assert window.favorites["sync"] == {identifier}
         assert any("Restore session: sync-restored" in message for message in logs)
+        assert any("native verification failure" in message for message in logs)
+        assert warnings == [
+            (
+                "Náhrada nebyla ověřena",
+                "Náhradu se nepodařilo ověřit.\n\nOperace obnovy vrátila ID relace sync-restored.\n\n"
+                "Stav obnovy je nejistý; před pokračováním zkontrolujte Diagnostiku.\n\n"
+                "Technické podrobnosti jsou zaznamenány v Historii akcí.",
+            )
+        ]
+    if verified:
+        assert warnings == []
     assert refreshes == [{"force": True}]
     assert errors == []
     assert window.pending_action is False
@@ -9068,6 +10328,7 @@ def test_forward_replacement_applies_proposal_and_migrates_verified_metadata(
     saved_settings = []
     logs = []
     refreshes = []
+    warnings = []
     receipt = SimpleNamespace(
         verified=verified,
         new_session_identifier=new_identifier if verified else None,
@@ -9196,6 +10457,11 @@ def test_forward_replacement_applies_proposal_and_migrates_verified_metadata(
         "question",
         lambda *_args: _app_QMessageBox.StandardButton.Yes,
     )
+    monkeypatch.setattr(
+        _app_QMessageBox,
+        "warning",
+        lambda _parent, title, message: warnings.append((title, message)),
+    )
 
     app_module.MainWindow.review_forward_replacement(fake_window, identifier)
 
@@ -9206,6 +10472,14 @@ def test_forward_replacement_applies_proposal_and_migrates_verified_metadata(
     assert fake_window.pending_action is False
     assert provenance == []
     assert saved_settings == []
+    if verified:
+        assert warnings == []
+    else:
+        assert len(warnings) == 1
+        assert warnings[0][0] == "Replacement not verified"
+        assert "forward-restored" in warnings[0][1]
+        assert "Recovery is uncertain; review Diagnostics" in warnings[0][1]
+        assert "Action History" not in warnings[0][1]
     if verified and not metadata_error:
         assert fake_window.conf["session_prefs"] == committed["session_prefs"]
         assert bool(fake_window.favorites["forward"]) is favorite

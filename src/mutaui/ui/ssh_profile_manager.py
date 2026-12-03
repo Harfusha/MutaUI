@@ -56,7 +56,7 @@ class SSHProfileManagerDialog(QDialog):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(24, 20, 24, 20)
         layout.setSpacing(12)
-        title = label("Read-only OpenSSH profile inspection", size=20, bold=True)
+        title = label("OpenSSH profile inspection", size=20, bold=True)
         title.setWordWrap(True)
         layout.addWidget(title)
         layout.addWidget(
@@ -250,6 +250,18 @@ class SSHProfileManagerDialog(QDialog):
         alias = self.alias_input.currentText()
         if not self._config_valid or alias not in self._profiles or self._running:
             return
+        answer = QMessageBox.question(
+            self,
+            translate_text("Resolve effective SSH configuration", active_language()),
+            translate_text(
+                "Resolve effective OpenSSH options for {alias}? OpenSSH can run local commands from Match exec directives while resolving configuration. This does not connect to the host. Continue?",
+                active_language(),
+            ).format(alias=alias),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
         self._running = True
         self._update_actions()
         self.details.setPlainText(
@@ -259,13 +271,15 @@ class SSHProfileManagerDialog(QDialog):
         )
 
         def do_resolve() -> SSHCommandResult:
-            return resolve_ssh_options(alias)
+            return resolve_ssh_options(alias, allow_match_exec=True)
 
         def on_success(result: object) -> None:
             self._running = False
             self._update_actions()
             success = getattr(result, "success", False)
-            message = getattr(result, "message", "") or "SSH resolution failed"
+            message = getattr(result, "message", "") or translate_text(
+                "SSH resolution failed", active_language()
+            )
             stderr = getattr(result, "stderr", "")
             if not success:
                 self.details.setPlainText(message + ("\n" + stderr if stderr else ""))
@@ -307,7 +321,11 @@ class SSHProfileManagerDialog(QDialog):
         def on_error(err_str: str) -> None:
             self._running = False
             self._update_actions()
-            self.details.setPlainText(f"Error resolving SSH config: {err_str}")
+            self.details.setPlainText(
+                translate_text("Error resolving SSH config: {error}", active_language()).format(
+                    error=err_str
+                )
+            )
 
         self._start_operation(do_resolve, on_success, on_error)
 
@@ -321,7 +339,7 @@ class SSHProfileManagerDialog(QDialog):
             self,
             translate_text("Test SSH connection", active_language()),
             translate_text(
-                "Connect to {alias} now? The test uses BatchMode and StrictHostKeyChecking=yes. It will not add or replace host keys.",
+                "Connect to {alias} now? OpenSSH may run local commands configured for this alias, such as Match exec or ProxyCommand. The test uses BatchMode and StrictHostKeyChecking=yes. It will not add or replace host keys.",
                 active_language(),
             ).format(alias=alias),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
@@ -360,7 +378,9 @@ class SSHProfileManagerDialog(QDialog):
         def on_error(err_str: str) -> None:
             self._running = False
             self._update_actions()
-            detail = f"SSH test failed: {err_str}"
+            detail = translate_text("SSH test failed: {error}", active_language()).format(
+                error=err_str
+            )
             self.details.appendPlainText(detail)
             QMessageBox.warning(
                 self,

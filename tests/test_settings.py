@@ -618,6 +618,31 @@ def test_load_settings_handles_corrupt_read_oserror_with_valid_backup(tmp_path, 
     assert any("restored from the last valid settings backup" in w for w in loaded.warnings)
 
 
+def test_load_settings_keeps_corrupt_source_and_backup_when_recovery_write_fails(
+    tmp_path, monkeypatch
+):
+    path = tmp_path / "settings.json"
+    original = b"invalid json"
+    backup_bytes = json.dumps(DEFAULT_SETTINGS).encode("utf-8")
+    path.write_bytes(original)
+    backup = path.with_name(path.name + ".last-valid.bak")
+    backup.write_bytes(backup_bytes)
+
+    def fail_restore(*_args, **_kwargs):
+        raise OSError("disk is read-only")
+
+    monkeypatch.setattr(settings_module, "_atomic_write_bytes", fail_restore)
+    loaded = load_settings(path)
+
+    assert loaded.values == DEFAULT_SETTINGS
+    assert any("recovery failed" in warning for warning in loaded.warnings)
+    assert path.read_bytes() == original
+    assert backup.read_bytes() == backup_bytes
+    corrupt_backups = list(tmp_path.glob("settings.json.corrupt.*.bak"))
+    assert len(corrupt_backups) == 1
+    assert corrupt_backups[0].read_bytes() == original
+
+
 def test_load_last_valid_settings_ignores_backup_with_warnings(tmp_path):
     path = tmp_path / "settings.json"
     backup = path.with_name(path.name + ".last-valid.bak")

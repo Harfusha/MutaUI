@@ -7,7 +7,7 @@ from typing import Any
 
 from PySide6.QtWidgets import QSystemTrayIcon
 
-from mutaui.services.session_notification_gate import SessionNotificationGate
+from mutaui.services.session_notification_gate import SessionKey, SessionNotificationGate
 from mutaui.ui.preferences import active_language, translate_text
 
 
@@ -26,61 +26,104 @@ def check_alerts(
         )
     window.previous_daemon = snapshot.daemon
     if not snapshot.daemon:
+        gate = getattr(window, "session_notification_gate", None)
+        if gate is not None:
+            gate.update(
+                {},
+                now=time.monotonic(),
+                pending_keys=set(window.previous_states or ()),
+                notifications_allowed=False,
+            )
         updater = getattr(window, "update_tray_status", None)
         if updater is not None:
             updater(snapshot, {})
         return
 
-    new_states: Any = {
-        (kind, sess.get("identifier")): classify_session(sess, kind)[0]
-        for kind, group in (("sync", snapshot.sync), ("forward", snapshot.forward))
-        for sess in group
+    groups = (("sync", snapshot.sync), ("forward", snapshot.forward))
+    statuses = {
+        kind: getattr(snapshot, f"{kind}_status", "fresh" if snapshot.daemon else "unknown")
+        for kind, _group in groups
     }
+    confirmed_kinds = {
+        kind for kind, status in statuses.items() if status in ("fresh", "incomplete")
+    }
+    complete_kinds = {kind for kind, status in statuses.items() if status == "fresh"}
+    observed_states: dict[SessionKey, str] = {
+        (kind, str(sess["identifier"])): classify_session(sess, kind)[0]
+        for kind, group in groups
+        if kind in confirmed_kinds
+        for sess in group
+        if sess.get("identifier") is not None
+    }
+    new_states: dict[SessionKey, str] = dict(window.previous_states or {})
+    for key in tuple(new_states):
+        if key[0] in complete_kinds:
+            del new_states[key]
+    new_states.update(observed_states)
     updater = getattr(window, "update_tray_status", None)
     if updater is not None:
         updater(snapshot, new_states)
     if window.previous_states is not None:
-        for kind, identifier, previous, state in insights.state_transitions(
+        for kind, identifier, previous, transition_state in insights.state_transitions(
             window.previous_states, new_states
         ):
             group = snapshot.sync if kind == "sync" else snapshot.forward
             sess: Any = next((s for s in group if s.get("identifier") == identifier), {})
             title = sess.get("name") or str(identifier)[:14]
-            if state == "error":
+            if transition_state == "error":
                 message = f"WARNING: Session {title} needs attention"
-            elif state == "paused":
+            elif transition_state == "paused":
                 message = f"Session {title} was paused"
             elif previous == "paused":
                 message = f"Session {title} resumed"
-            elif previous == "error" and state == "active":
+            elif previous == "error" and transition_state == "active":
                 message = f"Session {title} recovered"
-            elif previous == "error" and state == "busy":
+            elif previous == "error" and transition_state == "busy":
                 message = f"Session {title} recovery in progress"
             elif previous == "error":
                 message = f"Session {title} status changed; verify it is healthy"
             else:
-                message = f"Session {title}: {previous} → {state}"
+                message = f"Session {title}: {previous} → {transition_state}"
             window.add_log(message)
 
-    eligible_errors = {}
-    healthy_keys = set()
-    paused_keys = set()
-    pending_keys = set()
-    terminated_keys = set()
-    current_snapshot_keys = set()
-    for kind, group in (("sync", snapshot.sync), ("forward", snapshot.forward)):
+    eligible_errors: dict[SessionKey, str] = {}
+    healthy_keys: set[SessionKey] = set()
+    paused_keys: set[SessionKey] = set()
+    pending_keys: set[SessionKey] = set()
+    terminated_keys: set[SessionKey] = set()
+    for kind, group in groups:
+        if kind not in confirmed_kinds:
+            pending_keys.update(key for key in new_states if key[0] == kind)
+            pending_keys.update(
+                (kind, str(sess.get("identifier")))
+                for sess in group
+                if sess.get("identifier") is not None
+            )
+            continue
+        observed_keys = {
+            (kind, str(sess.get("identifier")))
+            for sess in group
+            if sess.get("identifier") is not None
+        }
+        if statuses[kind] == "incomplete":
+            pending_keys.update(
+                key
+                for key in window.previous_states or ()
+                if key[0] == kind and key not in observed_keys
+            )
         for sess in group:
-            identifier = sess.get("identifier")
-            key = (kind, str(identifier))
-            current_snapshot_keys.add(key)
+            session_identifier = sess.get("identifier")
+            if session_identifier is None:
+                continue
+            key = (kind, str(session_identifier))
             state = new_states.get(key)
             session_notifications = (
                 window.conf.get("session_prefs", {})
-                .get(str(identifier), {})
+                .get(str(session_identifier), {})
                 .get("notifications", True)
             )
             if state == "error" and session_notifications:
-                eligible_errors[key] = sess.get("name") or str(identifier)[:14]
+                eligible_errors[key] = sess.get("name") or str(session_identifier)[:14]
             elif state == "paused":
                 paused_keys.add(key)
             elif state == "active" and session_notifications:

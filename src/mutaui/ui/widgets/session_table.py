@@ -21,7 +21,7 @@ from mutaui.services.server_groups import session_servers
 from mutaui.ui.preferences import active_language, theme_color, translate_text
 
 TEAL = "#61E0B9"
-BLUE = "#4E97D1"
+BLUE = "#ACC4FF"
 RED = "#FB8696"
 AMBER = "#F2BF70"
 
@@ -109,6 +109,7 @@ class SessionTableModel(QAbstractTableModel):
     def set_ui_language(self, language: str) -> None:
         self.ui_language = language
         self._filter_cache = None
+        self._presentation_cache = [self._build_presentation(session) for session in self.sessions]
         if self.rowCount() and self.columnCount():
             self.dataChanged.emit(
                 self.index(0, 0),
@@ -127,7 +128,9 @@ class SessionTableModel(QAbstractTableModel):
     def _build_presentation(self, session: dict[str, Any]) -> SessionRowPresentation:
         status, description = classify(session, self.kind)
         identifier = str(session.get("identifier") or "")
-        name = session.get("name") or identifier[:22] or "(unnamed)"
+        name = (
+            session.get("name") or identifier[:22] or translate_text("(unnamed)", self.ui_language)
+        )
         if identifier in self.favorites:
             name = "★ " + name
         source = endpoint_text(session.get("alpha" if self.kind == "sync" else "source"), self.kind)

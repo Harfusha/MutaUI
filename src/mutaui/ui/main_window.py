@@ -151,7 +151,7 @@ class MainWindow(
         if demo:
             self.seed_demo_history()
         self.traffic_meter = ForwardTrafficMeter()
-        self.traffic_rates = (0.0, 0.0)
+        self.traffic_rates = (0.0, 0.0) if demo else (None, None)
         self._traffic_sample_pending = False
         self.last_metrics = {
             "cpu": 0,
@@ -162,7 +162,7 @@ class MainWindow(
         }
         self.previous_states = None
         self.previous_daemon = None
-        self.session_counts = (0, 0)
+        self.session_counts = (0, 0) if demo else (None, None)
         self.alert_engine = AlertEngine()
         self.session_notification_gate = SessionNotificationGate()
         self.chart_frozen = False
@@ -412,12 +412,14 @@ class MainWindow(
         self.theme_toggle_btn.setIcon(stroke_icon(icon, resolved))
 
     def toggle_theme_quick(self) -> None:
-        theme = self.conf.get("theme", "dark")
-        try:
-            system_is_light = QGuiApplication.styleHints().colorScheme() == Qt.ColorScheme.Light
-        except (AttributeError, RuntimeError):
-            system_is_light = False
-        resolved = resolve_theme(theme, system_is_light=system_is_light)
+        resolved = self.property("mutauiResolvedTheme")
+        if resolved not in {"light", "dark"}:
+            theme = self.conf.get("theme", "dark")
+            try:
+                system_is_light = QGuiApplication.styleHints().colorScheme() == Qt.ColorScheme.Light
+            except (AttributeError, RuntimeError):
+                system_is_light = False
+            resolved = resolve_theme(theme, system_is_light=system_is_light)
         new_theme = "light" if resolved == "dark" else "dark"
         candidate = {**self.conf, "theme": new_theme}
         try:

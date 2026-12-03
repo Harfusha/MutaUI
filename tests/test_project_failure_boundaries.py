@@ -34,7 +34,13 @@ from mutaui.projects.project_execution import (
     recover_project_execution,
 )
 from mutaui.services.action_planner import ActionPlanner
-from tests.test_project_actions import PROJECT_ID, PROJECT_TEXT, FakeExecutor, running_project
+from tests.test_project_actions import (
+    PROJECT_ID,
+    PROJECT_TEXT,
+    FakeExecutor,
+    approved_action_arguments,
+    running_project,
+)
 
 
 def _project(tmp_path, *, running=False):
@@ -70,7 +76,12 @@ def test_successful_cli_without_project_id_retains_evidence_and_blocks_duplicate
 
     executor = LostProjectIdentity()
     receipt = execute_project_action(
-        plan, executor, consent=True, shell_consent=True, audit_path=tmp_path / "audit.jsonl"
+        plan,
+        executor,
+        consent=True,
+        shell_consent=True,
+        audit_path=tmp_path / "audit.jsonl",
+        **approved_action_arguments(plan),
     )
     assert not receipt.verified
     assert "identifier is unavailable" in receipt.postcheck_error
@@ -260,6 +271,7 @@ def test_forged_project_plan_cannot_omit_hook_consent(tmp_path):
             consent=True,
             shell_consent=False,
             audit_path=tmp_path / "audit.jsonl",
+            **approved_action_arguments(replace(reviewed, hooks=())),
         )
     assert all(readonly for _argv, _timeout, readonly in executor.calls)
     assert read_project_identifier(path) is None
@@ -273,7 +285,12 @@ def test_start_on_an_already_running_project_never_creates_another_scope(tmp_pat
     executor = FakeExecutor()
     with pytest.raises(ProjectActionError, match="already running"):
         execute_project_action(
-            plan, executor, consent=True, shell_consent=True, audit_path=tmp_path / "audit.jsonl"
+            plan,
+            executor,
+            consent=True,
+            shell_consent=True,
+            audit_path=tmp_path / "audit.jsonl",
+            **approved_action_arguments(plan),
         )
     assert all(readonly for _argv, _timeout, readonly in executor.calls)
     assert read_project_identifier(path) == PROJECT_ID
@@ -342,7 +359,12 @@ def test_start_postcheck_rejects_wrong_endpoint_or_ambiguous_owned_identity(tmp_
 
     executor = InvalidResult()
     receipt = execute_project_action(
-        plan, executor, consent=True, shell_consent=True, audit_path=tmp_path / "audit.jsonl"
+        plan,
+        executor,
+        consent=True,
+        shell_consent=True,
+        audit_path=tmp_path / "audit.jsonl",
+        **approved_action_arguments(plan),
     )
     assert not receipt.verified
     assert (
@@ -380,7 +402,12 @@ def test_project_postcheck_requires_stable_exact_ids_for_existing_scope(
         }
     ]
     receipt = execute_project_action(
-        plan, executor, consent=True, shell_consent=True, audit_path=tmp_path / "audit.jsonl"
+        plan,
+        executor,
+        consent=True,
+        shell_consent=True,
+        audit_path=tmp_path / "audit.jsonl",
+        **approved_action_arguments(plan),
     )
     assert receipt.verified is not replace_id
     if replace_id:
@@ -424,7 +451,11 @@ def test_forward_project_start_verifies_unix_endpoints_in_original_directory(tmp
             return super().run(argv, **kwargs)
 
     receipt = execute_project_action(
-        plan, ForwardExecutor(), consent=True, audit_path=tmp_path / "audit.jsonl"
+        plan,
+        ForwardExecutor(),
+        consent=True,
+        audit_path=tmp_path / "audit.jsonl",
+        **approved_action_arguments(plan),
     )
     assert receipt.verified
     assert read_project_identifier(path) == PROJECT_ID

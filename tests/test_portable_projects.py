@@ -10,6 +10,8 @@ from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QMessageBox
 
 from mutaui.adapters.settings import load_settings, write_settings
 from mutaui.projects.native_project import ProjectReferenceStore, ProjectStoreError
+from mutaui.services.connection_profiles import ConnectionProfileStore
+from mutaui.services.ignore_presets import IgnorePresetStore, preset_to_record
 from mutaui.services.portable_bundle import _canonical, build_bundle, load_bundle
 from mutaui.services.portable_import import recover_portable_import, staged_portable_import
 from mutaui.services.portable_projects import (
@@ -304,6 +306,203 @@ def test_gui_export_includes_project_bookmarks_with_explicit_path_consent(
             "path": reference.path if include_paths else REDACTED_PROJECT_PATH,
         }
     ]
+
+
+def test_gui_export_stops_on_incomplete_settings_instead_of_exporting_defaults(
+    tmp_path, monkeypatch
+):
+    settings = tmp_path / "settings.json"
+    settings.write_bytes(b"not valid json")
+    destination = tmp_path / "portable.json"
+    warnings = []
+    monkeypatch.setattr(controller, "settings_path", lambda: settings)
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *_: (str(destination), "JSON"))
+    monkeypatch.setattr(QMessageBox, "question", lambda *_: QMessageBox.StandardButton.No)
+    monkeypatch.setattr(QMessageBox, "warning", lambda *args: warnings.append(args[2]))
+
+    controller.SettingsBundleMixin.export_portable_bundle(SimpleNamespace())
+
+    assert len(warnings) == 1
+    assert "incomplete or unavailable" in warnings[0]
+    assert not destination.exists()
+    assert settings.read_bytes() == b"not valid json"
+
+
+def test_gui_export_uses_valid_recovery_backup_and_discloses_recovery(tmp_path, monkeypatch):
+    settings = tmp_path / "settings.json"
+    write_settings(settings, {"theme": "dark"})
+    recovery = settings.with_name(settings.name + ".last-valid.bak")
+    recovery.write_bytes(settings.read_bytes())
+    settings.write_bytes(b"not valid json")
+    destination = tmp_path / "portable.json"
+    messages = []
+    monkeypatch.setattr(controller, "settings_path", lambda: settings)
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *_: (str(destination), "JSON"))
+    monkeypatch.setattr(QMessageBox, "question", lambda *_: QMessageBox.StandardButton.No)
+    monkeypatch.setattr(QMessageBox, "information", lambda *args: messages.append(args[2]))
+    monkeypatch.setattr(QMessageBox, "warning", lambda *args: pytest.fail(args[2]))
+
+    controller.SettingsBundleMixin.export_portable_bundle(SimpleNamespace())
+
+    bundle = load_bundle(destination.read_bytes())
+    assert bundle.valid
+    assert bundle.data["items"]["preferences"]["theme"] == "dark"
+    assert "Settings restored from the last valid settings backup." in messages[0]
+    assert settings.read_bytes() == recovery.read_bytes()
+
+
+def test_gui_import_stops_on_incomplete_settings_before_confirm_or_write(tmp_path, monkeypatch):
+    profile = tmp_path / "profile"
+    profile.mkdir()
+    settings = profile / "settings.json"
+    settings.write_bytes(b"not valid json")
+    original = settings.read_bytes()
+    source = tmp_path / "portable.json"
+    source.write_text(build_bundle([], {"theme": "dark"}, app_version="test").text)
+    warnings = []
+    monkeypatch.setattr(controller, "settings_path", lambda: settings)
+    monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *_: (str(source), "JSON"))
+    monkeypatch.setattr(QMessageBox, "warning", lambda *args: warnings.append(args[2]))
+    monkeypatch.setattr(
+        QMessageBox,
+        "question",
+        lambda *_: pytest.fail("incomplete settings must stop before apply confirmation"),
+    )
+    monkeypatch.setattr(
+        controller,
+        "PortableImportPreviewDialog",
+        lambda *_: SimpleNamespace(
+            exec=lambda: QDialog.DialogCode.Accepted,
+            selected_preferences=lambda: {"theme"},
+            profile_choices=lambda: {},
+            ignore_choices=lambda: {},
+            project_choices=lambda: {},
+            project_paths=lambda: {},
+        ),
+    )
+    host = SimpleNamespace(conf={"theme": "light"}, _sync_imported_preferences=lambda *_: None)
+
+    controller.SettingsBundleMixin.import_portable_bundle(host)
+
+    assert len(warnings) == 1
+    assert "incomplete or unavailable" in warnings[0]
+    assert settings.read_bytes() == original
+    assert host.conf == {"theme": "light"}
+
+
+def test_gui_import_allows_and_discloses_successful_settings_recovery(tmp_path, monkeypatch):
+    profile = tmp_path / "profile"
+    profile.mkdir()
+    settings = profile / "settings.json"
+    write_settings(settings, {"theme": "light"})
+    recovery = settings.with_name(settings.name + ".last-valid.bak")
+    recovery.write_bytes(settings.read_bytes())
+    settings.write_bytes(b"not valid json")
+    source = tmp_path / "portable.json"
+    source.write_text(build_bundle([], {"theme": "dark"}, app_version="test").text)
+    prompts = []
+    monkeypatch.setattr(controller, "settings_path", lambda: settings)
+    monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *_: (str(source), "JSON"))
+    monkeypatch.setattr(
+        QMessageBox,
+        "question",
+        lambda *args: prompts.append(args[2]) or QMessageBox.StandardButton.Yes,
+    )
+    monkeypatch.setattr(QMessageBox, "information", lambda *_: None)
+    monkeypatch.setattr(QMessageBox, "warning", lambda *args: pytest.fail(args[2]))
+    monkeypatch.setattr(
+        controller,
+        "PortableImportPreviewDialog",
+        lambda *_: SimpleNamespace(
+            exec=lambda: QDialog.DialogCode.Accepted,
+            selected_preferences=lambda: {"theme"},
+            profile_choices=lambda: {},
+            ignore_choices=lambda: {},
+            project_choices=lambda: {},
+            project_paths=lambda: {},
+        ),
+    )
+    host = SimpleNamespace(conf={"theme": "light"}, _sync_imported_preferences=lambda *_: None)
+
+    controller.SettingsBundleMixin.import_portable_bundle(host)
+
+    assert "Local settings were restored from the last valid backup." in prompts[0]
+    assert load_settings(settings).values["theme"] == "dark"
+
+
+def test_gui_import_without_preferences_can_proceed_with_incomplete_settings(tmp_path, monkeypatch):
+    profile = tmp_path / "profile"
+    profile.mkdir()
+    settings = profile / "settings.json"
+    settings.write_bytes(b"not valid json")
+    source = tmp_path / "portable.json"
+    incoming = ConnectionProfileStore(tmp_path / "incoming.json").create(
+        "Remote", "./source", "host:/destination", kind="sync"
+    )
+    source.write_text(build_bundle([incoming], {"theme": "dark"}, app_version="test").text)
+    monkeypatch.setattr(controller, "settings_path", lambda: settings)
+    monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *_: (str(source), "JSON"))
+    monkeypatch.setattr(QMessageBox, "question", lambda *_: QMessageBox.StandardButton.Yes)
+    monkeypatch.setattr(QMessageBox, "information", lambda *_: None)
+    monkeypatch.setattr(QMessageBox, "warning", lambda *args: pytest.fail(args[2]))
+    monkeypatch.setattr(
+        controller,
+        "PortableImportPreviewDialog",
+        lambda *_: SimpleNamespace(
+            exec=lambda: QDialog.DialogCode.Accepted,
+            selected_preferences=lambda: set(),
+            profile_choices=lambda: {incoming.id: "create"},
+            ignore_choices=lambda: {},
+            project_choices=lambda: {},
+            project_paths=lambda: {},
+        ),
+    )
+    host = SimpleNamespace(conf={"theme": "light"}, _sync_imported_preferences=lambda *_: None)
+
+    controller.SettingsBundleMixin.import_portable_bundle(host)
+
+    assert incoming.id in {
+        item.id for item in ConnectionProfileStore(profile / "connection-profiles.json").profiles
+    }
+    assert settings.read_bytes() == b"not valid json"
+
+
+def test_gui_import_reports_ignore_preset_replacements_as_selected(tmp_path, monkeypatch):
+    profile = tmp_path / "profile"
+    profile.mkdir()
+    settings = profile / "settings.json"
+    write_settings(settings, {"theme": "light"})
+    ignore_store = IgnorePresetStore(profile / "ignore-presets.json")
+    existing = ignore_store.create("Build", ("build/",))
+    incoming = replace(existing, name="Build outputs", patterns=("out/",))
+    source = tmp_path / "portable.json"
+    source.write_text(
+        build_bundle([], {}, app_version="test", ignore_presets=[preset_to_record(incoming)]).text
+    )
+    messages = []
+    monkeypatch.setattr(controller, "settings_path", lambda: settings)
+    monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *_: (str(source), "JSON"))
+    monkeypatch.setattr(QMessageBox, "question", lambda *_: QMessageBox.StandardButton.Yes)
+    monkeypatch.setattr(QMessageBox, "information", lambda *args: messages.append(args[2]))
+    monkeypatch.setattr(QMessageBox, "warning", lambda *args: pytest.fail(args[2]))
+    monkeypatch.setattr(
+        controller,
+        "PortableImportPreviewDialog",
+        lambda *_: SimpleNamespace(
+            exec=lambda: QDialog.DialogCode.Accepted,
+            selected_preferences=lambda: set(),
+            profile_choices=lambda: {},
+            ignore_choices=lambda: {incoming.id: "merge"},
+            project_choices=lambda: {},
+            project_paths=lambda: {},
+        ),
+    )
+    host = SimpleNamespace(conf={"theme": "light"}, _sync_imported_preferences=lambda *_: None)
+
+    controller.SettingsBundleMixin.import_portable_bundle(host)
+
+    assert IgnorePresetStore(ignore_store.path).presets[0] == incoming
+    assert "Ignore presets: 1 selected for create/replace." in messages[0]
 
 
 def test_gui_project_change_after_preview_keeps_external_write_and_preferences(

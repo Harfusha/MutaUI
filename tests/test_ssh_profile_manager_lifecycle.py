@@ -67,8 +67,12 @@ def test_ssh_worker_delivers_on_gui_thread_and_releases_its_reference(
     gui_thread = threading.get_ident()
     messages = []
 
-    def run(alias):
+    def run(alias, **kwargs):
         assert alias == "host"
+        if action == "resolve":
+            assert kwargs == {"allow_match_exec": True}
+        else:
+            assert not kwargs
         worker_threads.append(threading.get_ident())
         started.set()
         assert release.wait(3)

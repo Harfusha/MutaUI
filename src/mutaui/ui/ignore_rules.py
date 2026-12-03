@@ -128,7 +128,14 @@ class IgnorePresetManagerDialog(QDialog):
         )
 
     def _report_error(self, error: Exception) -> None:
-        QMessageBox.warning(self, translate_text("Ignore Presets", active_language()), str(error))
+        message = str(error)
+        if "reload before editing" in message:
+            message = translate_text(
+                "Ignore preset data changed on disk. The save was not applied. Copy any "
+                "unsaved edits, then close and reopen Ignore Presets to load the latest data.",
+                active_language(),
+            )
+        QMessageBox.warning(self, translate_text("Ignore Presets", active_language()), message)
 
     def _create(self) -> None:
         try:

@@ -10,6 +10,8 @@ from typing import Any
 
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import (
+    QAccessible,
+    QAccessibleEvent,
     QBrush,
     QColor,
     QFont,
@@ -22,6 +24,7 @@ from PySide6.QtWidgets import QToolTip, QWidget
 
 from mutaui.adapters.mutagen_client import human_bytes
 from mutaui.services.performance import envelope_downsample, nearest_time_index
+from mutaui.ui.localization import set_localized_accessible_name
 from mutaui.ui.preferences import active_language, theme_color, translate_text
 
 
@@ -46,8 +49,76 @@ class Graph(QWidget):
         self._geometry_revision = 0
         self._geometry_cache: Any = None
         self._secondary_pts: list[QPointF | None] = []
+        self._accessible_context = ""
         self.setMouseTracking(True)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setMinimumHeight(153)
+        self._update_accessible_reading()
+
+    def set_accessible_name(
+        self, name: str, *, czech: str | None = None, description: str = ""
+    ) -> None:
+        set_localized_accessible_name(self, name)
+        if czech:
+            self.setProperty("mutauiCzechAccessibleName", czech)
+            if active_language() == "cs":
+                self.setAccessibleName(czech)
+        self._accessible_context = description
+        self._update_accessible_reading()
+
+    def _update_accessible_reading(self, *, announce: bool = False) -> None:
+        hint = (
+            "Use Left or Right to inspect samples; Home and End go to the first and last."
+            if active_language() != "cs"
+            else "Šipkami procházejte vzorky; Home a End přejdou na první a poslední."
+        )
+        if self._accessible_context:
+            hint = f"{translate_text(self._accessible_context, active_language())}. {hint}"
+        if 0 <= self.hover_index < len(self.points):
+            timestamp, first, second = self.points[self.hover_index]
+            values = [self.amount(first)]
+            if self.secondary:
+                values.append(self.amount(second))
+            reading = datetime.fromtimestamp(timestamp).strftime("%Y-%m-%d %H:%M:%S")
+            self.setAccessibleDescription(f"{hint} {reading}: {' / '.join(values)}")
+        else:
+            self.setAccessibleDescription(hint)
+        if announce:
+            QAccessible.updateAccessibility(
+                QAccessibleEvent(self, QAccessible.Event.DescriptionChanged)
+            )
+
+    def _select_sample(self, index: int, *, announce: bool = False) -> None:
+        if index == self.hover_index:
+            return
+        self.hover_index = index
+        self._update_accessible_reading(announce=announce)
+        self.update()
+
+    def keyPressEvent(self, event: Any) -> None:
+        if event.key() not in (
+            Qt.Key.Key_Home,
+            Qt.Key.Key_End,
+            Qt.Key.Key_Left,
+            Qt.Key.Key_Right,
+        ):
+            super().keyPressEvent(event)
+            return
+        if not self.points:
+            event.accept()
+            return
+        if event.key() == Qt.Key.Key_Home:
+            index = 0
+        elif event.key() == Qt.Key.Key_End:
+            index = len(self.points) - 1
+        elif self.hover_index < 0:
+            index = 0
+        elif event.key() == Qt.Key.Key_Left:
+            index = max(0, self.hover_index - 1)
+        else:
+            index = min(len(self.points) - 1, self.hover_index + 1)
+        self._select_sample(index, announce=True)
+        event.accept()
 
     def add(
         self,
@@ -79,6 +150,7 @@ class Graph(QWidget):
         self.points = deque(values, maxlen=720)
         self.timestamps = [point[0] for point in values]
         self.hover_index = -1
+        self._update_accessible_reading(announce=True)
         self._geometry_revision += 1
         self._geometry_cache = None
         self.update()
@@ -113,6 +185,7 @@ class Graph(QWidget):
         if new_index == self.hover_index:
             return  # Avoid repainting the entire chart for every mouse pixel.
         self.hover_index = new_index
+        self._update_accessible_reading()
         t, first, second = items[self.hover_index]
         value = self.amount(first)
         if self.secondary:
@@ -126,6 +199,7 @@ class Graph(QWidget):
 
     def leaveEvent(self, event: Any) -> None:
         self.hover_index = -1
+        self._update_accessible_reading()
         QToolTip.hideText()
         self.update()
         super().leaveEvent(event)

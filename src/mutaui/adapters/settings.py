@@ -9,6 +9,7 @@ import json
 import os
 import shutil
 import sqlite3
+import stat
 import tempfile
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -68,14 +69,66 @@ def _file_sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _sqlite_source_state(source: Path) -> tuple[tuple[str, tuple[int, ...] | None], ...]:
+    state: list[tuple[str, tuple[int, ...] | None]] = []
+    for path in (
+        source,
+        source.with_name(source.name + "-journal"),
+        source.with_name(source.name + "-wal"),
+    ):
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            state.append((path.name, None))
+            continue
+        if not stat.S_ISREG(info.st_mode):
+            raise SettingsValidationError(
+                f"History database snapshot contains a non-file: {path.name}"
+            )
+        state.append(
+            (
+                path.name,
+                (
+                    info.st_dev,
+                    info.st_ino,
+                    info.st_size,
+                    info.st_mtime_ns,
+                    info.st_ctime_ns,
+                ),
+            )
+        )
+    return tuple(state)
+
+
 def _backup_sqlite_file(source: Path, destination: Path) -> None:
     with tempfile.TemporaryDirectory(prefix=".profile-sqlite-", dir=destination.parent) as folder:
         snapshot = Path(folder) / source.name
+        # Preserve hot rollback/WAL recovery by letting SQLite open a private copy.
+        # Main and sidecars are copied separately, so reject any source change
+        # detected across the copy instead of treating a mixed copy as a snapshot.
+        before = _sqlite_source_state(source)
         shutil.copy2(source, snapshot)
-        for suffix in ("-journal", "-wal"):
-            sidecar = source.with_name(source.name + suffix)
-            if sidecar.is_file():
+        for suffix, (_name, file_state) in zip(("-journal", "-wal"), before[1:], strict=True):
+            if file_state is not None:
+                sidecar = source.with_name(source.name + suffix)
                 shutil.copy2(sidecar, snapshot.with_name(snapshot.name + suffix))
+        after = _sqlite_source_state(source)
+        if before != after:
+            raise SettingsValidationError(
+                f"History database changed while its snapshot was copied: {source.name}"
+            )
+        for suffix, (_name, file_state) in zip(("", "-journal", "-wal"), before, strict=True):
+            if file_state is not None:
+                copied = snapshot.with_name(snapshot.name + suffix)
+                original = source.with_name(source.name + suffix) if suffix else source
+                if _file_sha256(original) != _file_sha256(copied):
+                    raise SettingsValidationError(
+                        f"History database changed while its snapshot was copied: {source.name}"
+                    )
+        if after != _sqlite_source_state(source):
+            raise SettingsValidationError(
+                f"History database changed while its snapshot was verified: {source.name}"
+            )
         source_db = sqlite3.connect(snapshot)
         target_db = sqlite3.connect(destination)
         try:
@@ -91,7 +144,8 @@ def _same_sqlite_snapshot(source: Path, destination: Path) -> bool:
         destination_snapshot = Path(folder) / "destination.sqlite3"
         _backup_sqlite_file(source, source_snapshot)
         # A second process may have committed changes only to the destination WAL.
-        # Comparing its main file alone would incorrectly accept a stale snapshot.
+        # The backup includes those pages before its bytes are compared; hashing
+        # the main file alone would incorrectly accept a stale copy.
         _backup_sqlite_file(destination, destination_snapshot)
         return _file_sha256(source_snapshot) == _file_sha256(destination_snapshot)
 
@@ -212,6 +266,11 @@ def migrate_legacy_profile() -> tuple[Path, ...]:
             receipt.get(str(source_root.resolve()), {}).get(relative.as_posix()) == digest
             for source_root, _candidate, digest in candidates
         )
+        if relative.name == "metrics.sqlite3" and destination.exists() and imported:
+            # A receipt hashes the main file, but committed WAL pages may change
+            # without changing those bytes. Compare the SQLite backup bytes before
+            # treating a previously copied history database as imported.
+            imported = _same_sqlite_snapshot(source, destination)
         if destination.exists() and imported:
             continue
         same_source = destination.exists() and _file_sha256(destination) == source_digest
@@ -247,7 +306,7 @@ def migrate_legacy_profile() -> tuple[Path, ...]:
             receipt_updates.setdefault(receipt_source_root, {})[relative.as_posix()] = digest
 
     copied: list[Path] = []
-    for relative, (source, _source_digest) in plan.items():
+    for relative, (source, source_digest) in plan.items():
         destination = target_root / relative
         destination.parent.mkdir(parents=True, exist_ok=True)
         descriptor, temporary_name = tempfile.mkstemp(
@@ -260,6 +319,17 @@ def migrate_legacy_profile() -> tuple[Path, ...]:
                 _backup_sqlite_file(source, temporary)
             else:
                 shutil.copy2(source, temporary)
+                try:
+                    staged_digest = _file_sha256(temporary)
+                    current_source_digest = _file_sha256(source)
+                except OSError as exc:
+                    raise SettingsValidationError(
+                        f"Legacy profile changed during migration: {relative}"
+                    ) from exc
+                if staged_digest != source_digest or current_source_digest != source_digest:
+                    raise SettingsValidationError(
+                        f"Legacy profile changed during migration: {relative}"
+                    )
             try:
                 os.link(temporary, destination)
             except FileExistsError as exc:
@@ -270,6 +340,49 @@ def migrate_legacy_profile() -> tuple[Path, ...]:
             copied.append(destination)
         finally:
             temporary.unlink(missing_ok=True)
+
+    # Do not mark the migration complete if a source changed after it was staged.
+    # SQLite is first copied through its backup API so committed WAL pages are
+    # included. The resulting backup files are compared byte-for-byte (not by
+    # row content), which can conservatively flag equal data with different layout.
+    for relative, candidates in files.items():
+        if relative.name == "metrics.sqlite3":
+            destination = target_root / relative
+            for _source_root, source, _source_digest in candidates:
+                try:
+                    same_snapshot = _same_sqlite_snapshot(source, destination)
+                except (OSError, sqlite3.DatabaseError) as exc:
+                    raise SettingsValidationError(
+                        f"History database changed during migration: {relative}"
+                    ) from exc
+                if not same_snapshot:
+                    raise SettingsValidationError(
+                        f"Conflicting current and legacy profile files need manual resolution: {relative}"
+                    )
+            continue
+        if relative in plan:
+            destination = target_root / relative
+            try:
+                published_digest = _file_sha256(destination)
+            except OSError as exc:
+                raise SettingsValidationError(
+                    f"Current profile changed during migration: {relative}"
+                ) from exc
+            if published_digest != plan[relative][1]:
+                raise SettingsValidationError(
+                    f"Current profile changed during migration: {relative}"
+                )
+        for _source_root, source, source_digest in candidates:
+            try:
+                current_source_digest = _file_sha256(source)
+            except OSError as exc:
+                raise SettingsValidationError(
+                    f"Legacy profile changed during migration: {relative}"
+                ) from exc
+            if current_source_digest != source_digest:
+                raise SettingsValidationError(
+                    f"Legacy profile changed during migration: {relative}"
+                )
 
     for receipt_source_root, entries in receipt_updates.items():
         receipt.setdefault(receipt_source_root, {}).update(entries)

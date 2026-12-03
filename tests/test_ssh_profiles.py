@@ -249,8 +249,20 @@ def test_config_reader_stops_at_include_depth_limit(tmp_path):
 def test_ssh_option_resolution_rejects_invalid_alias_and_missing_binary(monkeypatch):
     assert not resolve_ssh_options("-oProxyCommand=bad").success
     monkeypatch.setattr("mutaui.services.ssh_profiles._find_ssh", lambda _executable=None: None)
-    assert "not found" in resolve_ssh_options("safe").message
+    assert "not found" in resolve_ssh_options("safe", allow_match_exec=True).message
     assert "not found" in test_ssh_connection("safe").message
+
+
+def test_ssh_option_resolution_requires_explicit_match_exec_opt_in(monkeypatch):
+    monkeypatch.setattr(
+        "mutaui.services.ssh_profiles._run_ssh",
+        lambda *_args, **_kwargs: pytest.fail("Resolution must be denied without opt-in"),
+    )
+
+    result = resolve_ssh_options("safe", executable="ssh")
+
+    assert not result.success
+    assert "explicit approval" in result.message.lower()
 
 
 def test_connection_test_rejects_option_injection_before_binary_lookup(monkeypatch):
@@ -276,7 +288,7 @@ def test_ssh_option_resolution_reports_execution_failures(monkeypatch, failure, 
         raise failure
 
     monkeypatch.setattr("mutaui.services.ssh_profiles._run_ssh", fail)
-    result = resolve_ssh_options("safe", executable="ssh")
+    result = resolve_ssh_options("safe", allow_match_exec=True, executable="ssh")
     assert not result.success and expected in result.message
 
 
@@ -287,7 +299,7 @@ def test_ssh_option_resolution_reports_return_code_and_success(monkeypatch):
             ["ssh"], 1, "hostname ignored", "bad alias"
         ),
     )
-    failed = resolve_ssh_options("safe", executable="ssh")
+    failed = resolve_ssh_options("safe", allow_match_exec=True, executable="ssh")
     assert not failed.success and failed.stderr == "bad alias"
 
     monkeypatch.setattr(
@@ -296,7 +308,7 @@ def test_ssh_option_resolution_reports_return_code_and_success(monkeypatch):
             ["ssh"], 0, "hostname example.test\nidentityfile key", ""
         ),
     )
-    succeeded = resolve_ssh_options("safe", executable="ssh")
+    succeeded = resolve_ssh_options("safe", allow_match_exec=True, executable="ssh")
     assert succeeded.success and succeeded.options["hostname"] == ("example.test",)
 
 
@@ -371,7 +383,7 @@ def test_ssh_g_uses_shell_false_and_rejects_option_injection(monkeypatch):
         lambda argv, **kwargs: calls.append((argv, kwargs)) or Completed(),
     )
 
-    result = resolve_ssh_options("devbox")
+    result = resolve_ssh_options("devbox", allow_match_exec=True)
 
     assert result.success
     assert result.options["hostname"] == ("host.example",)

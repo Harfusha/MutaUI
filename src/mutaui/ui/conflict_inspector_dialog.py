@@ -403,7 +403,9 @@ class ConflictInspectorDialog(QDialog):
     def _show_recovery_records(self) -> None:
         lines = [
             _text(
-                "Preserve current files and keep affected sessions paused while reviewing these records."
+                "Automatic recovery is not available in the app. Do not move, delete, or overwrite "
+                "any of these files or recovery records; keep affected sessions paused while reviewing "
+                "them. Ask a qualified administrator for help before making changes."
             )
         ]
         for issue in self._recovery_inspection.issues:

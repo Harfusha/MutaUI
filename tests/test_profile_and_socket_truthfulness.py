@@ -282,6 +282,9 @@ def test_format_ignore_layers_annotations():
         ("tcp:localhost:8080", "loopback", True, False),
         ("tcp:127.0.0.1:8080", "loopback", True, False),
         ("tcp:127.0.1.1:8080", "loopback", True, False),
+        ("tcp:127.example:8080", "specific_interface", False, True),
+        ("tcp:127.0.0.1.attacker.example:8080", "specific_interface", False, True),
+        ("tcp:127.999.999.999:8080", "specific_interface", False, True),
         ("tcp4:127.0.0.1:9000", "loopback", True, False),
         ("tcp6:[::1]:9000", "loopback", True, False),
         ("unix:/tmp/test.sock", "unix", True, False),
@@ -310,10 +313,16 @@ def test_classify_forward_listener(endpoint, expected_scope, is_loopback, warnin
     assert result.warning_required == warning_required
 
 
-def test_session_dialog_warns_on_non_loopback_listener_and_respects_rejection(qapp, monkeypatch):
+@pytest.mark.parametrize(
+    "endpoint,host",
+    [("tcp:192.168.1.100:8080", "192.168.1.100"), ("tcp:127.example:8080", "127.example")],
+)
+def test_session_dialog_warns_on_non_loopback_listener_and_respects_rejection(
+    qapp, monkeypatch, endpoint, host
+):
     """M13 & A08: Dialog prompts on non-loopback listener; rejection halts session creation."""
     dialog = SessionDialog(kind="forward", ui_mode="basic")
-    dialog.a.setText("tcp:192.168.1.100:8080")
+    dialog.a.setText(endpoint)
     dialog.b.setText("tcp:localhost:8080")
 
     # Simulate operator clicking "No" (rejecting the public listener)
@@ -332,7 +341,7 @@ def test_session_dialog_warns_on_non_loopback_listener_and_respects_rejection(qa
 
     assert len(warn_calls) == 1
     assert "Public Forwarding Listener" in warn_calls[0][0]
-    assert "192.168.1.100" in warn_calls[0][1]
+    assert host in warn_calls[0][1]
     assert len(accepted) == 0  # Not accepted!
 
     # Simulate operator clicking "Yes" (confirming)

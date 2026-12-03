@@ -8,9 +8,10 @@ from contextlib import suppress
 from functools import partial
 from pathlib import Path
 
-from PySide6.QtCore import QFileSystemWatcher, QMetaObject, QObject, Qt, QThreadPool, QTimer, Slot
+from PySide6.QtCore import QMetaObject, QObject, Qt, QThreadPool, QTimer, Slot
 from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import (
+    QApplication,
     QComboBox,
     QDialog,
     QFileDialog,
@@ -62,6 +63,7 @@ from mutaui.ui.localization import (
     set_localized_tooltip,
 )
 from mutaui.ui.preferences import active_language, translate_text
+from mutaui.ui.project_watch_process import ProjectWatchProcess
 from mutaui.ui.project_yaml_editor_dialog import ProjectYamlEditorDialog
 from mutaui.ui.widgets.basic import (
     add_localized_row,
@@ -83,6 +85,11 @@ class NativeProjectCreationDialog(QDialog):
         available = self.screen().availableGeometry()
         self.resize(min(760, available.width() - 48), min(600, available.height() - 72))
         self.created_path: Path | None = None
+        self._closed = False
+        self._writing = False
+        self._preview_valid = False
+        self._preview_input: tuple[str, str] | None = None
+        self._worker: Worker | None = None
         layout = QVBoxLayout(self)
         body = QWidget()
         body.setObjectName("scrollbody")
@@ -102,9 +109,9 @@ class NativeProjectCreationDialog(QDialog):
         set_localized_accessible_name(self.path, "Native file")
         set_localized_placeholder(self.path, "Choose a directory and mutagen.yml filename")
         path_row = QHBoxLayout()
-        browse = button("Choose file…", self.choose_path)
+        self.browse_button = button("Choose file…", self.choose_path)
         path_row.addWidget(self.path, 1)
-        path_row.addWidget(browse)
+        path_row.addWidget(self.browse_button)
         fields.addLayout(path_row)
         yaml_caption = label("Project YAML", bold=True)
         fields.addWidget(yaml_caption)
@@ -116,60 +123,229 @@ class NativeProjectCreationDialog(QDialog):
         self.status = QLabel()
         self.status.setWordWrap(True)
         fields.addWidget(self.status)
+        self.consent = localized_checkbox("I authorize creating this new project file")
+        set_localized_text(
+            self.consent,
+            "I authorize creating this new project file",
+            czech="Souhlasím s vytvořením tohoto nového souboru projektu",
+        )
+        self.consent.setEnabled(False)
+        fields.addWidget(self.consent)
         controls = FlowLayout()
         self.preview_button = button("Preview and validate", self.preview)
         self.create_button = button("Create new file", self.create_file, kind="primary")
         self.create_button.setAutoDefault(False)
+        self.cancel_button = button("Cancel", self.reject)
         controls.addWidget(self.preview_button)
         controls.addWidget(self.create_button)
-        controls.addWidget(button("Cancel", self.reject))
+        controls.addWidget(self.cancel_button)
         layout.addLayout(controls)
         self.yaml.textChanged.connect(self.invalidate_preview)
         self.path.textChanged.connect(self.invalidate_preview)
+        self.consent.toggled.connect(self._update_create_enabled)
         self.invalidate_preview()
         self.path.setFocus()
 
     def invalidate_preview(self) -> None:
+        self._preview_input = None
+        self._preview_valid = False
+        self.consent.setChecked(False)
+        self.consent.setEnabled(self._worker is None)
         self.create_button.setEnabled(False)
         set_localized_text(self.status, "Preview required before file creation.")
 
     def choose_path(self) -> None:
         initial = self.path.text().strip() or str(Path.home() / "mutagen.yml")
+        language = active_language()
         path, _ = QFileDialog.getSaveFileName(
-            self, "Create Native Mutagen Project", initial, "Mutagen project (mutagen.yml *.yaml)"
+            self,
+            translate_text("Create Native Mutagen Project", language),
+            initial,
+            translate_text("Mutagen project (mutagen.yml *.yaml)", language),
         )
         if path:
             self.path.setText(path)
 
     def preview(self) -> None:
-        path = Path(self.path.text().strip()).expanduser() if self.path.text().strip() else None
-        valid, errors = validate_native_project_text(self.yaml.toPlainText())
-        if path is None:
-            errors = (*errors, "Choose the new project file path.")
-        elif path.name.casefold() not in {"mutagen.yml", "mutagen.yaml"}:
-            errors = (*errors, "New project file must be named mutagen.yml or mutagen.yaml.")
-        elif not path.parent.is_dir():
-            errors = (*errors, "Project directory must already exist.")
-        elif path.exists():
-            errors = (*errors, "File already exists; this flow never overwrites native YAML.")
-        self.create_button.setEnabled(valid and not errors)
-        self.status.setText(
-            "Preview valid. Creation writes a new file only; it does not execute hooks."
-            if valid and not errors
-            else "Preview blocked:\n" + "\n".join(errors)
+        if self._closed or self._worker is not None:
+            return
+        raw_path, text = self.path.text().strip(), self.yaml.toPlainText()
+        self._preview_input = (raw_path, text)
+
+        def validate() -> tuple[bool, tuple[str, ...]]:
+            path = Path(raw_path).expanduser() if raw_path else None
+            valid, errors = validate_native_project_text(text)
+            if path is None:
+                errors = (*errors, "Choose the new project file path.")
+            elif path.name.casefold() not in {"mutagen.yml", "mutagen.yaml"}:
+                errors = (*errors, "New project file must be named mutagen.yml or mutagen.yaml.")
+            elif not path.parent.is_dir():
+                errors = (*errors, "Project directory must already exist.")
+            elif path.expanduser().absolute() == self.audit_path.expanduser().absolute():
+                errors = (*errors, "Project audit must be stored in a separate local file.")
+            elif path.exists():
+                errors = (*errors, "File already exists; this flow never overwrites native YAML.")
+            return valid and not errors, errors
+
+        self._preview_valid = False
+        self.consent.setChecked(False)
+        self.consent.setEnabled(False)
+        self.preview_button.setEnabled(False)
+        self.create_button.setEnabled(False)
+        self.path.setEnabled(False)
+        self.yaml.setEnabled(False)
+        self.browse_button.setEnabled(False)
+        self.cancel_button.setEnabled(False)
+        set_localized_text(
+            self.status,
+            "Validating project file…",
+            czech="Ověřuje se soubor projektu…",
+        )
+        self._start_worker(validate, self._preview_finished, self._worker_failed)
+
+    def _start_worker(
+        self,
+        work: Callable[[], object],
+        on_result: Callable[[object], None],
+        on_error: Callable[[str], None],
+    ) -> None:
+        worker = Worker(work)
+        self._worker = worker
+        assert worker.signals is not None
+        worker.signals.result.connect(on_result)
+        worker.signals.error.connect(on_error)
+        worker.signals.finished.connect(self._worker_finished)
+        try:
+            QThreadPool.globalInstance().start(worker)
+        except Exception as exc:
+            self._worker = None
+            on_error(str(exc))
+            self._worker_finished()
+
+    @Slot(object)
+    def _preview_finished(self, result: object) -> None:
+        if (
+            self._closed
+            or not isValid(self)
+            or not isinstance(result, tuple)
+            or len(result) != 2
+            or self._preview_input != (self.path.text().strip(), self.yaml.toPlainText())
+        ):
+            return
+        valid, errors = result
+        self._preview_valid = bool(valid)
+        self.consent.setEnabled(self._preview_valid)
+        if valid:
+            set_localized_text(
+                self.status,
+                "Preview valid. Creation writes a new file only; it does not execute hooks.",
+            )
+            self._update_create_enabled()
+            return
+        set_localized_text(
+            self.status,
+            "Preview blocked:\n" + "\n".join(errors),
+            czech="Náhled zablokován:\n"
+            + "\n".join(translate_text(error, "cs") for error in errors),
+        )
+
+    @Slot(str)
+    def _worker_failed(self, error: str) -> None:
+        if not self._closed and isValid(self):
+            self._preview_valid = False
+            self.consent.setEnabled(False)
+            if self._writing and error.startswith("Project file was created at "):
+                set_localized_text(
+                    self.status,
+                    f"Project file was created, but audit completion failed: {error}",
+                    czech=f"Soubor projektu byl vytvořen, ale dokončení auditu selhalo: {error}",
+                )
+                return
+            set_localized_text(
+                self.status,
+                f"Project file operation failed: {error}",
+                czech=f"Operace se souborem projektu selhala: {translate_text(error, 'cs')}",
+            )
+
+    @Slot()
+    def _worker_finished(self) -> None:
+        self._worker = None
+        self._writing = False
+        if not isValid(self) or self._closed:
+            return
+        self.preview_button.setEnabled(True)
+        self.path.setEnabled(True)
+        self.yaml.setEnabled(True)
+        self.browse_button.setEnabled(True)
+        self.cancel_button.setEnabled(True)
+        self._update_create_enabled()
+
+    def _update_create_enabled(self, *_args: object) -> None:
+        self.create_button.setEnabled(
+            self._worker is None and self._preview_valid and self.consent.isChecked()
         )
 
     def create_file(self) -> None:
-        try:
-            snapshot = create_native_project_file(
-                self.path.text().strip(), self.yaml.toPlainText(), audit_path=self.audit_path
-            )
-        except (OSError, ProjectStoreError) as exc:
-            self.create_button.setEnabled(False)
-            QMessageBox.warning(self, "Create Native Mutagen Project", str(exc))
+        current_input = (self.path.text().strip(), self.yaml.toPlainText())
+        if (
+            self._closed
+            or self._worker is not None
+            or not self._preview_valid
+            or self._preview_input != current_input
+            or not self.consent.isChecked()
+        ):
             return
-        self.created_path = snapshot.path
-        self.accept()
+        path, text = current_input
+        self._preview_valid = False
+        self.create_button.setEnabled(False)
+        self.preview_button.setEnabled(False)
+        self.path.setEnabled(False)
+        self.yaml.setEnabled(False)
+        self.browse_button.setEnabled(False)
+        self.consent.setEnabled(False)
+        self.cancel_button.setEnabled(False)
+        self._writing = True
+        set_localized_text(
+            self.status,
+            "Creating new project file…",
+            czech="Vytváří se nový soubor projektu…",
+        )
+
+        def create() -> NativeProjectSnapshot:
+            return create_native_project_file(path, text, audit_path=self.audit_path)
+
+        self._start_worker(create, self._creation_finished, self._worker_failed)
+
+    @Slot(object)
+    def _creation_finished(self, snapshot: object) -> None:
+        if not isValid(self) or self._closed:
+            return
+        if isinstance(snapshot, NativeProjectSnapshot):
+            self.created_path = snapshot.path
+            self._closed = True
+            self.accept()
+
+    def reject(self) -> None:
+        if self._writing:
+            self._show_close_blocked()
+            return
+        self._closed = True
+        super().reject()
+
+    def closeEvent(self, event: QCloseEvent) -> None:
+        if self._writing:
+            self._show_close_blocked()
+            event.ignore()
+            return
+        self._closed = True
+        super().closeEvent(event)
+
+    def _show_close_blocked(self) -> None:
+        set_localized_text(
+            self.status,
+            "Wait until project creation finishes before closing.",
+            czech="Před zavřením počkejte na dokončení vytváření projektu.",
+        )
 
 
 class NativeProjectActionDialog(QDialog):
@@ -193,6 +369,14 @@ class NativeProjectActionDialog(QDialog):
         self._worker_result_callback: Callable[[object], None] | None = None
         self._worker_error_callback: Callable[[str], None] | None = None
         self._preview_plan: ProjectActionPlan | None = None
+        self._preview_target_id: str | None = None
+        self._preview_generation = 0
+        self._preview_key: tuple[str, str, str] | None = None
+        self._preview_workers: dict[int, tuple[Worker, list[QMetaObject.Connection]]] = {}
+        self._preview_request: (
+            tuple[int, NativeProjectSnapshot, str, str, tuple[str, str, str]] | None
+        ) = None
+        self._preview_pending = False
         set_localized_title(self, "Preview Native Mutagen Project Action")
         available = self.screen().availableGeometry()
         self.resize(min(760, available.width() - 48), min(560, available.height() - 72))
@@ -304,6 +488,13 @@ class NativeProjectActionDialog(QDialog):
         self._active_worker = None
         self._worker_result_callback = None
         self._worker_error_callback = None
+        self._preview_generation += 1
+        self._preview_request = None
+        for _worker, connections in self._preview_workers.values():
+            for connection in connections:
+                with suppress(RuntimeError, TypeError):
+                    QObject.disconnect(connection)
+        self._preview_workers.clear()
         # The pool still owns a queued/running Worker. Never clear its func or
         # signals: confirmed close dismisses UI delivery, not approved work or
         # the service's durable receipt and planner finalization.
@@ -352,29 +543,191 @@ class NativeProjectActionDialog(QDialog):
 
     def current_plan(self) -> ProjectActionPlan:
         action = self.action.currentText()
-        command_name = self.command.currentText() if action == "run" else None
-        return plan_project_action(self.snapshot, action, command_name or None)
+        selection = (
+            str(self.snapshot.path),
+            action,
+            self.command.currentText() if action == "run" else "",
+        )
+        if self._preview_pending or self._preview_key != selection or self._preview_plan is None:
+            raise ProjectActionError(
+                "The current action preview is not ready; refresh and review it."
+            )
+        return self._preview_plan
 
     def refresh_preview(self) -> None:
-        try:
-            self.recovery_button.setVisible(bool(pending_project_executions(self.snapshot.path)))
-            self.recovery_button.setEnabled(not self._running)
-        except OSError as exc:
-            self.preview.setPlainText(str(exc))
-            self.recovery_button.setVisible(False)
-            self._preview_plan = None
-            self._update_execute_enabled()
+        if self._closed:
             return
+        self.consent.setChecked(False)
+        self.shell_consent.setChecked(False)
+        self._preview_generation += 1
+        generation = self._preview_generation
+        snapshot = self.snapshot
+        action = self.action.currentText()
+        command = self.command.currentText() if action == "run" else ""
+        key = (str(snapshot.path), action, command)
+        self._preview_key = None
+        self._preview_pending = True
+        self._preview_plan = None
+        self._preview_target_id = None
+        self.consent.setEnabled(False)
+        self.shell_consent.setEnabled(False)
         self.command.setEnabled(self.action.currentText() == "run" and self.command.count() > 0)
+        self.preview.setPlainText(translate_text("Loading action preview…", active_language()))
+        self.recovery_button.setEnabled(False)
+        self._update_execute_enabled()
+        self._preview_request = (generation, snapshot, action, command, key)
+        self._start_preview_request()
+
+    def _start_preview_request(self) -> None:
+        if self._closed or self._preview_workers or self._preview_request is None:
+            return
+        generation, snapshot, action, command, key = self._preview_request
+        self._preview_request = None
+
+        def make_preview() -> tuple[
+            int, NativeProjectSnapshot | None, ProjectActionPlan | None, bool, str, str | None
+        ]:
+            fresh_snapshot = None
+            try:
+                fresh_snapshot = load_native_project(snapshot.path)
+                plan = plan_project_action(
+                    fresh_snapshot, action, command if action == "run" else None
+                )
+            except Exception as exc:
+                try:
+                    pending = bool(pending_project_executions(snapshot.path))
+                except Exception:
+                    pending = False
+                return generation, fresh_snapshot, None, pending, str(exc), None
+            try:
+                pending = bool(pending_project_executions(snapshot.path))
+                target_id = None if plan.read_only else project_target_id(plan.path)
+                return generation, fresh_snapshot, plan, pending, "", target_id
+            except Exception as exc:
+                return generation, None, None, False, str(exc), None
+
+        worker = Worker(make_preview)
+        assert worker.signals is not None
+        connections = [
+            worker.signals.result.connect(self._preview_succeeded),
+            worker.signals.error.connect(self._preview_failed),
+        ]
+        self._preview_workers[generation] = (worker, connections)
         try:
-            plan = self.current_plan()
-        except (ProjectActionError, OSError) as exc:
-            self._preview_plan = None
-            self.preview.setPlainText(translate_text(str(exc), active_language()))
+            QThreadPool.globalInstance().start(worker)
+        except Exception as exc:
+            self._finish_preview(generation, key, None, None, False, str(exc))
+            self._start_preview_request()
+
+    @Slot(object)
+    def _preview_succeeded(self, result: object) -> None:
+        if self._closed or not isValid(self):
+            return
+        if not isinstance(result, tuple) or len(result) != 6:
+            return
+        generation, snapshot, plan, pending, error, target_id = result
+        if not isinstance(generation, int):
+            return
+        self._finish_preview(
+            generation,
+            self._preview_key_for(generation) if generation == self._preview_generation else None,
+            snapshot,
+            plan,
+            pending,
+            error,
+            target_id,
+        )
+        self._start_preview_request()
+
+    @Slot(str)
+    def _preview_failed(self, error: str) -> None:
+        if self._closed or not isValid(self) or not self._preview_workers:
+            return
+        generation = next(iter(self._preview_workers))
+        self._finish_preview(
+            generation,
+            self._preview_key_for(generation) if generation == self._preview_generation else None,
+            None,
+            None,
+            False,
+            error,
+        )
+        self._start_preview_request()
+
+    def _preview_key_for(self, generation: int) -> tuple[str, str, str] | None:
+        # A generation is current only while its captured selection still matches.
+        if generation != self._preview_generation:
+            return None
+        action = self.action.currentText()
+        return (
+            str(self.snapshot.path),
+            action,
+            self.command.currentText() if action == "run" else "",
+        )
+
+    def _finish_preview(
+        self,
+        generation: int,
+        key: tuple[str, str, str] | None,
+        snapshot: NativeProjectSnapshot | None,
+        plan: ProjectActionPlan | None,
+        pending: bool,
+        error: str,
+        target_id: str | None = None,
+    ) -> bool:
+        entry = self._preview_workers.pop(generation, None)
+        if entry is not None:
+            for connection in entry[1]:
+                with suppress(RuntimeError, TypeError):
+                    QObject.disconnect(connection)
+        if generation != self._preview_generation or self._closed or not isValid(self):
+            return False
+        if snapshot is not None:
+            self.snapshot = snapshot
+            command = self.command.currentText()
+            names = [name for name, _ in snapshot.commands]
+            if [self.command.itemText(i) for i in range(self.command.count())] != names:
+                self.command.blockSignals(True)
+                self.command.clear()
+                self.command.addItems(names)
+                self.command.setCurrentText(
+                    command if command in names else (names[0] if names else "")
+                )
+                self.command.blockSignals(False)
+                new_key = (
+                    str(self.snapshot.path),
+                    self.action.currentText(),
+                    self.command.currentText() if self.action.currentText() == "run" else "",
+                )
+                if key != new_key:
+                    self.refresh_preview()
+                    return True
+        self._preview_pending = False
+        self.recovery_button.setVisible(pending)
+        self.recovery_button.setEnabled(not self._running)
+        if error or plan is None or pending:
+            self.preview.setPlainText(
+                translate_text(error or "Unable to plan project action.", active_language())
+            )
+            self.recovery_button.setVisible(pending)
             self.consent.setVisible(False)
             self.shell_consent.setVisible(False)
+            self.consent.setEnabled(False)
+            self.shell_consent.setEnabled(False)
+            self._preview_plan = None
             self._update_execute_enabled()
-            return
+            return True
+        self._preview_target_id = target_id
+        self._preview_key = key
+        self.consent.setChecked(False)
+        self.shell_consent.setChecked(False)
+        self._render_preview(plan)
+        valid_preview = self._preview_plan is plan and self._preview_key == key
+        self.consent.setEnabled(valid_preview)
+        self.shell_consent.setEnabled(valid_preview)
+        return True
+
+    def _render_preview(self, plan: ProjectActionPlan) -> None:
         tr = partial(translate_text, language=active_language())
         lines = [
             tr("Exact argv (JSON):"),
@@ -386,7 +739,11 @@ class NativeProjectActionDialog(QDialog):
             tr("Project sessions affected:"),
         ]
         if not plan.read_only:
-            target_id = project_target_id(plan.path)
+            target_id = self._preview_target_id
+            if target_id is None:
+                self._preview_plan = None
+                self._update_execute_enabled()
+                return
             spec = ACTION_SPECS[f"project_{plan.action}"]
             lines.extend(
                 (
@@ -439,6 +796,13 @@ class NativeProjectActionDialog(QDialog):
         plan = self._preview_plan
         self.execute_button.setEnabled(
             not self._running
+            and not self._preview_pending
+            and self._preview_key
+            == (
+                str(self.snapshot.path),
+                self.action.currentText(),
+                self.command.currentText() if self.action.currentText() == "run" else "",
+            )
             and plan is not None
             and (plan.read_only or self.consent.isChecked())
             and (not plan.shell_consent_required or self.shell_consent.isChecked())
@@ -467,7 +831,7 @@ class NativeProjectActionDialog(QDialog):
         source = self.snapshot.path
         audit_path = self.audit_path
 
-        def recover() -> int:
+        def recover() -> tuple[int, NativeProjectSnapshot | None, str | None]:
             safe_append_audit_record(
                 audit_path,
                 {
@@ -490,12 +854,26 @@ class NativeProjectActionDialog(QDialog):
                 raise OSError(
                     f"Project recovery completed; audit completion failed: {exc}"
                 ) from exc
-            return count
+            try:
+                snapshot = load_native_project(source)
+            except Exception as exc:
+                return count, None, str(exc)
+            if not snapshot.valid:
+                return count, snapshot, snapshot.error or "Native project could not be loaded."
+            return count, snapshot, None
 
-        def finished(error: str = "") -> None:
+        def finished(result: object = None, error: str = "") -> None:
             self._running = False
             self.action.setEnabled(True)
-            self.snapshot = load_native_project(self.snapshot.path)
+            if isinstance(result, tuple) and len(result) == 3:
+                _, snapshot, load_error = result
+                if isinstance(snapshot, NativeProjectSnapshot):
+                    self.snapshot = snapshot
+                if load_error:
+                    error = translate_text(
+                        "Project recovery completed, but reloading the project failed: {error}",
+                        active_language(),
+                    ).format(error=load_error)
             self.consent.setChecked(False)
             self.shell_consent.setChecked(False)
             self.refresh_preview()
@@ -512,13 +890,13 @@ class NativeProjectActionDialog(QDialog):
 
         if not async_execution:
             try:
-                recover()
+                result = recover()
             except Exception as exc:
-                finished(str(exc))
+                finished(error=str(exc))
             else:
-                finished()
+                finished(result)
             return
-        self._start_worker(recover, lambda _count: finished(), finished)
+        self._start_worker(recover, finished, lambda error: finished(error=error))
 
     def execute(self, checked: bool = False, *, async_execution: bool = False) -> None:
         if self._closed or self._running:
@@ -526,19 +904,52 @@ class NativeProjectActionDialog(QDialog):
         action_plan = None
         plan = None
         try:
-            plan = self.current_plan()
-            if plan != self._preview_plan:
+            plan = self._preview_plan
+            selection = (
+                str(self.snapshot.path),
+                self.action.currentText(),
+                self.command.currentText() if self.action.currentText() == "run" else "",
+            )
+            if (
+                self._preview_pending
+                or self._preview_key != selection
+                or plan is None
+                or plan.action != selection[1]
+                or plan.command_name != (selection[2] or None)
+            ):
                 raise ProjectActionError(
                     "Project target changed after preview; refresh and review again."
                 )
+            if not plan.read_only and self.action_planner is None:
+                raise ProjectActionError(
+                    translate_text(
+                        "Action planning is unavailable; no project action was run.",
+                        active_language(),
+                    )
+                )
             if not plan.read_only and self.action_planner is not None:
-                action_plan = prepare_action_plan(plan, self.action_planner)
+                target_id = self._preview_target_id
+                if target_id is None:
+                    raise ProjectActionError(
+                        "Project target identity is unavailable; refresh preview."
+                    )
+                action_plan = prepare_action_plan(plan, self.action_planner, target_id=target_id)
+                if action_plan.target_ids != (target_id,):
+                    with suppress(ValueError):
+                        self.action_planner.cancel(action_plan.plan_id)
+                    action_plan = None
+                    raise ProjectActionError(
+                        "Project target changed after preview; refresh and review again."
+                    )
                 typed_confirmation = None
                 if action_plan.requires_typed_confirmation:
                     typed_confirmation, accepted = QInputDialog.getText(
                         self,
-                        "Second Confirmation",
-                        f"Type {action_plan.typed_confirmation} to approve this destructive project action:",
+                        translate_text("Second Confirmation", active_language()),
+                        translate_text(
+                            "Type {confirmation} to approve this destructive project action:",
+                            active_language(),
+                        ).format(confirmation=action_plan.typed_confirmation),
                     )
                     if not accepted:
                         self.action_planner.cancel(action_plan.plan_id)
@@ -553,7 +964,12 @@ class NativeProjectActionDialog(QDialog):
             if action_plan is not None and self.action_planner is not None:
                 with suppress(ValueError):
                     self.action_planner.cancel(action_plan.plan_id)
-            QMessageBox.warning(self, "Native Mutagen Project", str(exc))
+            language = active_language()
+            QMessageBox.warning(
+                self,
+                translate_text("Native Mutagen Project", language),
+                translate_text(str(exc), language),
+            )
             return
 
         self._running = True
@@ -563,7 +979,9 @@ class NativeProjectActionDialog(QDialog):
         self.command.setEnabled(False)
         self.consent.setEnabled(False)
         self.shell_consent.setEnabled(False)
-        self.preview.appendPlainText("\nRunning project action in background thread…")
+        self.preview.appendPlainText(
+            "\n" + translate_text("Running project action in background thread…", active_language())
+        )
 
         consent_checked = self.consent.isChecked()
         shell_consent_checked = self.shell_consent.isChecked()
@@ -603,17 +1021,31 @@ class NativeProjectActionDialog(QDialog):
             self._running = False
             action_result = getattr(receipt, "action_result", None)
             stdout = getattr(action_result, "stdout", "") if action_result else ""
-            result = stdout.strip() or "Mutagen completed without output."
+            result = stdout.strip() or translate_text(
+                "Mutagen completed without output.", active_language()
+            )
             postcheck_error = getattr(receipt, "postcheck_error", None)
             postcheck_result = getattr(receipt, "postcheck_result", None)
             if postcheck_error:
-                result += "\n\nAction ran; verification or audit issue: " + str(postcheck_error)
+                result += "\n\n" + translate_text(
+                    "Action ran; verification or audit issue: {error}", active_language()
+                ).format(error=postcheck_error)
             elif postcheck_result is not None:
                 postcheck_stdout = getattr(postcheck_result, "stdout", "")
-                result += "\n\nPost-check:\n" + (
-                    postcheck_stdout.strip() or "Mutagen returned no project status output."
+                result += (
+                    "\n\n"
+                    + translate_text("Post-check:", active_language())
+                    + "\n"
+                    + (
+                        postcheck_stdout.strip()
+                        or translate_text(
+                            "Mutagen returned no project status output.", active_language()
+                        )
+                    )
                 )
-            QMessageBox.information(self, "Native Mutagen Project", result)
+            QMessageBox.information(
+                self, translate_text("Native Mutagen Project", active_language()), result
+            )
             self.accept()
 
         def on_error(err_str: str) -> None:
@@ -625,8 +1057,11 @@ class NativeProjectActionDialog(QDialog):
             self.consent.setEnabled(True)
             self.shell_consent.setEnabled(True)
             self.refresh_preview()
+            language = active_language()
             QMessageBox.warning(
-                self, "Native Mutagen Project", translate_text(str(err_str), active_language())
+                self,
+                translate_text("Native Mutagen Project", language),
+                translate_text(str(err_str), language),
             )
 
         if not async_execution:
@@ -656,9 +1091,34 @@ class NativeProjectViewerDialog(QDialog):
         self.executor = executor
         self.action_planner = action_planner
         self.audit_path = Path(audit_path) if audit_path is not None else None
-        self.baseline = load_native_project(path)
-        self.current = self.baseline
-        self._last_seen_hash = self.current.sha256
+        self._closed = False
+        self._loading = True
+        self._load_generation = 0
+        self._loading_path: Path | None = None
+        self._external_dirty = False
+        self._show_actions_after_rescan = False
+        self._watch_path: str | None = None
+        self._watch_generation = 0
+        self._watch_available = False
+        self._watch_process = ProjectWatchProcess(QApplication.instance())
+        self._watch_process.ready.connect(self._watch_ready)
+        self._watch_process.changed.connect(self._watch_changed)
+        self._watch_process.failed.connect(self._watch_failed)
+        self._watch_process.finished.connect(self._watch_process.deleteLater)
+        watch_process = self._watch_process
+        self.destroyed.connect(
+            lambda _dialog=None, manager=watch_process: (
+                manager.close() if isValid(manager) else None
+            )
+        )
+        self._active_worker: Worker | None = None
+        self._worker_connections: list[QMetaObject.Connection] = []
+        self._worker_result_callback: Callable[[object], None] | None = None
+        self._worker_error_callback: Callable[[str], None] | None = None
+        self.baseline: NativeProjectSnapshot | None = None
+        self.current: NativeProjectSnapshot | None = None
+        self._last_seen_hash = ""
+        initial_path = Path(path)
         set_localized_title(self, "Native Mutagen Project Inspector")
         available = self.screen().availableGeometry()
         self.resize(min(980, available.width() - 48), min(680, available.height() - 72))
@@ -693,6 +1153,11 @@ class NativeProjectViewerDialog(QDialog):
         self.summary = QPlainTextEdit()
         self.yaml = QPlainTextEdit()
         self.diff = QPlainTextEdit()
+        self.status = label("Loading project…", muted=True)
+        set_localized_text(self.status, "Loading project…", czech="Načítání projektu…")
+        self.status.setWordWrap(True)
+        self.status.setAccessibleName(self.status.text())
+        layout.addWidget(self.status)
         self.diff.setPlainText("No external changes detected.")
         for page, title in (
             (self.summary, "Project summary"),
@@ -722,40 +1187,312 @@ class NativeProjectViewerDialog(QDialog):
         controls.addWidget(self.edit_button)
         controls.addWidget(button("Done", self.accept))
         layout.addLayout(controls)
-        self._watcher = QFileSystemWatcher(self)
-        self._watcher.fileChanged.connect(self._schedule_external_refresh)
-        self._watcher.directoryChanged.connect(self._schedule_external_refresh)
         self._refresh_timer = QTimer(self)
         self._refresh_timer.setSingleShot(True)
         self._refresh_timer.setInterval(300)
         self._refresh_timer.timeout.connect(self._refresh_external_change)
-        self._watch_current_project()
-        self._render(self.current)
+        self._poll_timer = QTimer(self)
+        self._poll_timer.setSingleShot(True)
+        self._poll_timer.setInterval(2500)
+        self._poll_timer.timeout.connect(self._poll_project)
+        self._set_controls_enabled(False)
         self.tabs.setFocus()
+        self._load_project(initial_path, purpose="initial")
+
+    def _set_controls_enabled(self, enabled: bool) -> None:
+        self.open_button.setEnabled(True)
+        for control in (
+            self.reference_button,
+            self.refresh_button,
+            self.baseline_button,
+            self.edit_button,
+            self.actions_button,
+        ):
+            control.setEnabled(enabled)
+
+    def _disconnect_load_worker(self) -> None:
+        for connection in self._worker_connections:
+            with suppress(RuntimeError, TypeError):
+                QObject.disconnect(connection)
+        self._worker_connections.clear()
+        self._active_worker = None
+        self._worker_result_callback = None
+        self._worker_error_callback = None
+
+    def _load_project(
+        self, path: Path, *, purpose: str, expected_sha256: str | None = None
+    ) -> None:
+        if self._closed:
+            return
+        self._refresh_timer.stop()
+        self._disconnect_load_worker()
+        if purpose != "external":
+            self._show_actions_after_rescan = False
+        self._load_generation += 1
+        generation = self._load_generation
+        self._loading = True
+        self._loading_path = path
+        self._external_dirty = False
+        self._set_controls_enabled(False)
+        set_localized_text(self.status, "Loading project…", czech="Načítání projektu…")
+        self.status.setAccessibleName(self.status.text())
+        self._watch_current_project()
+
+        def loaded(value: object) -> None:
+            if self._closed or generation != self._load_generation:
+                return
+            snapshot = value
+            assert isinstance(snapshot, NativeProjectSnapshot)
+            self._loading = False
+            if purpose == "external" and snapshot.sha256 == self._last_seen_hash:
+                self.status.clear()
+                self.status.setAccessibleName("")
+                self._watch_current_project()
+                self._set_controls_enabled(True)
+                rescan_scheduled = self._schedule_dirty_rescan()
+                if rescan_scheduled:
+                    self._set_controls_enabled(False)
+                if self._show_actions_after_rescan and not rescan_scheduled:
+                    self._show_actions_after_rescan = False
+                    self._show_actions()
+                self._ensure_polling()
+                return
+            editor_conflict = (
+                purpose == "editor"
+                and expected_sha256 is not None
+                and snapshot.sha256 != expected_sha256
+            )
+            if purpose in {"initial", "open", "editor"} and not editor_conflict:
+                self.baseline = snapshot
+                self.current = snapshot
+                self._last_seen_hash = snapshot.sha256
+                self.diff.setPlainText(
+                    "Project YAML saved with a backup. Review and run project actions separately."
+                    if purpose == "editor"
+                    else "No external changes detected."
+                )
+                self.tabs.setCurrentWidget(
+                    self.summary
+                    if purpose == "open"
+                    else self.diff
+                    if purpose == "editor"
+                    else self.summary
+                )
+            else:
+                assert self.baseline is not None
+                try:
+                    change = project_diff(self.baseline, snapshot)
+                except ValueError as exc:
+                    change = str(exc)
+                self.current = snapshot
+                self._last_seen_hash = snapshot.sha256
+                if editor_conflict:
+                    change = (
+                        translate_text(
+                            "Project YAML changed again after the editor saved it. "
+                            "Current file contents are shown; review the changes.",
+                            active_language(),
+                        )
+                        + "\n\n"
+                        + change
+                    )
+                self.diff.setPlainText(change)
+                self.tabs.setCurrentWidget(self.diff)
+            self.status.clear()
+            self.status.setAccessibleName("")
+            self._set_controls_enabled(True)
+            self._render(snapshot)
+            self._watch_current_project()
+            rescan_scheduled = self._schedule_dirty_rescan()
+            if rescan_scheduled:
+                self._set_controls_enabled(False)
+            if purpose == "pre_action":
+                if rescan_scheduled:
+                    self._show_actions_after_rescan = True
+                else:
+                    self._show_actions()
+            elif purpose == "external" and self._show_actions_after_rescan and not rescan_scheduled:
+                self._show_actions_after_rescan = False
+                self._show_actions()
+            self._ensure_polling()
+
+        def failed(error: str) -> None:
+            if self._closed or generation != self._load_generation:
+                return
+            self._loading = False
+            set_localized_text(
+                self.status,
+                f"Project could not be loaded: {error}",
+                czech=f"Projekt se nepodařilo načíst: {error}",
+            )
+            self.status.setAccessibleName(self.status.text())
+            self._set_controls_enabled(self.current is not None)
+            if self.current is not None:
+                self._render(self.current)
+            self._loading_path = self.current.path if self.current is not None else path
+            self._watch_current_project()
+            rescan_scheduled = self._schedule_dirty_rescan()
+            if rescan_scheduled:
+                self._set_controls_enabled(False)
+            if purpose == "external" and self._show_actions_after_rescan and not rescan_scheduled:
+                self._show_actions_after_rescan = False
+            self._ensure_polling()
+
+        def read() -> tuple[int, NativeProjectSnapshot | str]:
+            try:
+                return generation, load_native_project(path)
+            except Exception as exc:
+                return generation, str(exc)
+
+        worker = Worker(read)
+        self._active_worker = worker
+        self._worker_result_callback = loaded
+        self._worker_error_callback = failed
+        assert worker.signals is not None
+        self._worker_connections = [
+            worker.signals.result.connect(self._load_succeeded),
+        ]
+        try:
+            QThreadPool.globalInstance().start(worker)
+        except Exception as exc:
+            self._disconnect_load_worker()
+            failed(str(exc))
+
+    @Slot(object)
+    def _load_succeeded(self, result: object) -> None:
+        if not isinstance(result, tuple) or len(result) != 2:
+            return
+        generation, value = result
+        if generation != self._load_generation or self._closed or not isValid(self):
+            return
+        callback = self._worker_result_callback
+        error_callback = self._worker_error_callback
+        self._disconnect_load_worker()
+        if isinstance(value, NativeProjectSnapshot):
+            if callback is not None:
+                callback(value)
+        else:
+            if error_callback is not None:
+                error_callback(str(value))
+
+    def done(self, result: int) -> None:
+        self._closed = True
+        self._load_generation += 1
+        self._refresh_timer.stop()
+        self._poll_timer.stop()
+        self._watch_process.close()
+        self._external_dirty = False
+        self._show_actions_after_rescan = False
+        self._disconnect_load_worker()
+        super().done(result)
+
+    def closeEvent(self, event: QCloseEvent) -> None:
+        self._closed = True
+        self._load_generation += 1
+        self._refresh_timer.stop()
+        self._poll_timer.stop()
+        self._watch_process.close()
+        self._external_dirty = False
+        self._show_actions_after_rescan = False
+        self._disconnect_load_worker()
+        super().closeEvent(event)
 
     def _watch_current_project(self) -> None:
-        file_path = str(self.current.path)
-        directory_path = str(self.current.path.parent)
-        desired_files = {file_path} if self.current.path.is_file() else set()
-        desired_directories = {directory_path} if self.current.path.parent.is_dir() else set()
-        for stale_path in set(self._watcher.files()) - desired_files:
-            self._watcher.removePath(stale_path)
-        for stale_path in set(self._watcher.directories()) - desired_directories:
-            self._watcher.removePath(stale_path)
-        if desired_files and file_path not in self._watcher.files():
-            self._watcher.addPath(file_path)
-        if desired_directories and directory_path not in self._watcher.directories():
-            self._watcher.addPath(directory_path)
+        path = (
+            self._loading_path
+            if self._loading
+            else (self.current.path if self.current is not None else None)
+        )
+        if path is None:
+            return
+        file_path = str(path)
+        if file_path == self._watch_path:
+            return
+        self._watch_path = file_path
+        self._watch_available = False
+        self._watch_generation = self._watch_process.set_path(file_path)
+        self._poll_timer.start()
+
+    def _watch_ready(self, generation: int) -> None:
+        if self._closed or generation != self._watch_generation:
+            return
+        if self._watch_available:
+            return
+        self._watch_available = True
+        self._poll_timer.stop()
+        # Re-read after registration to catch edits between the load and watch setup.
+        self._schedule_external_refresh()
+
+    def _watch_changed(self, generation: int) -> None:
+        if generation == self._watch_generation:
+            self._schedule_external_refresh()
+
+    def _watch_failed(self, generation: int) -> None:
+        if self._closed or generation != self._watch_generation:
+            return
+        self._watch_available = False
+        self._ensure_polling()
+
+    def _ensure_polling(self) -> None:
+        if self._watch_available:
+            return
+        if not self._closed and self._watch_path is not None:
+            self._poll_timer.start()
+            if not self._loading:
+                warning = translate_text(
+                    "Real-time watching is unavailable. Periodic checks may detect changes with delay.",
+                    active_language(),
+                )
+                if warning not in self.status.text():
+                    existing = self.status.text()
+                    set_localized_text(
+                        self.status,
+                        f"{existing}\n{warning}" if existing else warning,
+                        czech=(
+                            f"{existing}\nSledování v reálném čase není dostupné. Změny mohou být zjištěny se zpožděním."
+                            if existing
+                            else "Sledování v reálném čase není dostupné. Změny mohou být zjištěny se zpožděním."
+                        ),
+                    )
+                    self.status.setAccessibleName(self.status.text())
+
+    def _poll_project(self) -> None:
+        if self._closed:
+            return
+        if self._loading:
+            self._external_dirty = True
+        elif self.current is not None:
+            self.refresh_project(external=True)
+        elif self._loading_path is not None:
+            self._load_project(
+                self._loading_path,
+                purpose="initial" if self.baseline is None else "external",
+            )
 
     def _schedule_external_refresh(self, _path: str = "") -> None:
+        if self._closed:
+            return
+        if self._loading:
+            self._external_dirty = True
+            return
         self._refresh_timer.start()
 
+    def _schedule_dirty_rescan(self) -> bool:
+        if self._external_dirty and not self._closed:
+            self._external_dirty = False
+            self._refresh_timer.start()
+            return True
+        return False
+
     def _refresh_external_change(self) -> None:
-        latest = load_native_project(self.current.path)
-        self._watch_current_project()
-        if latest.sha256 == self._last_seen_hash:
+        if self._closed:
             return
-        self.refresh_project()
+        if self._loading:
+            self._external_dirty = True
+            return
+        if self.current is None:
+            return
+        self.refresh_project(external=True)
 
     def _render(self, snapshot: NativeProjectSnapshot) -> None:
         tr = partial(translate_text, language=active_language())
@@ -846,40 +1583,32 @@ class NativeProjectViewerDialog(QDialog):
         path, _ = QFileDialog.getOpenFileName(
             self,
             "Import Native Mutagen Project",
-            str(self.current.path.parent),
+            str(self.current.path.parent) if self.current is not None else str(Path.home()),
             "Mutagen project (*.yml *.yaml);;All files (*)",
         )
         if not path:
             return
-        loaded = load_native_project(path)
-        self.baseline = loaded
-        self.current = loaded
-        self._last_seen_hash = loaded.sha256
-        self.diff.setPlainText("No external changes detected.")
-        self._watch_current_project()
-        self._render(loaded)
-        self.tabs.setCurrentWidget(self.summary)
+        self._load_project(Path(path), purpose="open")
 
-    def refresh_project(self) -> None:
-        latest = load_native_project(self.current.path)
-        try:
-            change = project_diff(self.baseline, latest)
-        except ValueError as exc:
-            change = str(exc)
-        self.current = latest
-        self._last_seen_hash = latest.sha256
-        self.diff.setPlainText(change)
-        self._render(latest)
-        self._watch_current_project()
-        self.tabs.setCurrentWidget(self.diff)
+    def refresh_project(self, *, external: bool = False) -> None:
+        if self.current is None or self._loading:
+            return
+        self._load_project(self.current.path, purpose="external" if external else "refresh")
 
     def accept_current_baseline(self) -> None:
+        if self.current is None or self._loading:
+            return
         self.baseline = self.current
         self.diff.setPlainText("Current source accepted as the new in-memory comparison baseline.")
         self.tabs.setCurrentWidget(self.diff)
 
     def add_reference(self) -> None:
-        if self.reference_store is None or not self.current.valid:
+        if (
+            self.current is None
+            or self._loading
+            or self.reference_store is None
+            or not self.current.valid
+        ):
             return
         try:
             reference = self.reference_store.add(self.current.path)
@@ -893,33 +1622,43 @@ class NativeProjectViewerDialog(QDialog):
         )
 
     def edit_yaml(self) -> None:
-        if self.audit_path is None or not self.current.valid:
+        if (
+            self.current is None
+            or self._loading
+            or self.audit_path is None
+            or not self.current.valid
+        ):
             return
-        dialog = ProjectYamlEditorDialog(self.current, self.audit_path, self)
+        edited_snapshot = self.current
+        dialog = ProjectYamlEditorDialog(edited_snapshot, self.audit_path)
         if dialog.exec() != QDialog.DialogCode.Accepted or dialog.receipt is None:
             return
-        latest = load_native_project(self.current.path)
-        self.baseline = latest
-        self.current = latest
-        self._last_seen_hash = latest.sha256
-        self.diff.setPlainText(
-            "Project YAML saved with a backup. Review and run project actions separately."
+        if not isValid(self) or self._closed:
+            return
+        if self.current is None or self.current.path != edited_snapshot.path:
+            return
+        self._load_project(
+            edited_snapshot.path,
+            purpose="editor",
+            expected_sha256=dialog.receipt.write.new_sha256,
         )
-        self._watch_current_project()
-        self._render(latest)
-        self.tabs.setCurrentWidget(self.diff)
 
     def open_actions(self) -> None:
-        if self.executor is None or not self.current.valid:
+        if self.current is None or self._loading or self.executor is None or not self.current.valid:
             return
-        self.refresh_project()
-        if not self.current.valid:
+        self._load_project(self.current.path, purpose="pre_action")
+
+    def _show_actions(self) -> None:
+        if self.current is None or not self.current.valid:
+            return
+        executor = self.executor
+        if executor is None:
             return
         if self.audit_path is None:
             return
         dialog = NativeProjectActionDialog(
             self.current,
-            self.executor,
+            executor,
             self.audit_path,
             self.action_planner,
             self,
@@ -1050,10 +1789,6 @@ class NativeProjectManagerDialog(QDialog):
             "Mutagen project (*.yml *.yaml);;All files (*)",
         )
         if not path:
-            return
-        snapshot = load_native_project(path)
-        if not snapshot.valid:
-            QMessageBox.warning(self, "Native Mutagen Project", snapshot.error)
             return
         viewer = NativeProjectViewerDialog(
             path,

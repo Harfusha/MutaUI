@@ -14,6 +14,30 @@ from mutaui.services.command_line import LaunchCommand
 from mutaui.services.portable_import import JOURNAL_NAME, _journal_bytes
 
 
+def _mock_qapplication(monkeypatch):
+    class FakeApplication:
+        current = None
+
+        def __init__(self, _arguments):
+            type(self).current = self
+
+        @classmethod
+        def instance(cls):
+            return cls.current
+
+        def setApplicationName(self, _name):
+            pass
+
+        def setOrganizationName(self, _name):
+            pass
+
+        def setQuitOnLastWindowClosed(self, _enabled):
+            pass
+
+    monkeypatch.setattr(app, "_QApplication", FakeApplication)
+    return FakeApplication
+
+
 @pytest.mark.parametrize("configured", [False, True])
 def test_demo_profile_scope_never_opens_real_profile_and_restores_environment(
     tmp_path, monkeypatch, configured
@@ -139,6 +163,110 @@ def test_startup_recovers_import_before_settings_migration(tmp_path, monkeypatch
     assert loaded.values["theme"] == "dark"
     assert settings.read_bytes() == original
     assert not (tmp_path / JOURNAL_NAME).exists()
+
+
+def test_primary_gui_shows_localized_broker_error_and_keeps_stderr_and_exit_code(
+    tmp_path, monkeypatch, capsys
+):
+    from mutaui.services import instance_lifecycle
+
+    monkeypatch.setenv("MUTAGEN_CONTROL_CONFIG_DIR", str(tmp_path))
+    settings = tmp_path / "settings.json"
+    settings.write_text('{"language":"cs"}', encoding="utf-8")
+    before = settings.read_bytes()
+    dialogs = []
+    _mock_qapplication(monkeypatch)
+    monkeypatch.setattr(app._QMessageBox, "critical", lambda *args: dialogs.append(args))
+
+    class FailedBroker:
+        def __init__(self):
+            self.closed = False
+
+        def start_or_forward(self, _message):
+            raise instance_lifecycle.InstanceLifecycleError("socket unavailable")
+
+        def close(self):
+            self.closed = True
+
+    broker = FailedBroker()
+    monkeypatch.setattr(instance_lifecycle, "SingleInstanceBroker", lambda: broker)
+
+    assert app._run_gui(LaunchCommand("focus")) == 2
+    assert "Mutagen Control: socket unavailable" in capsys.readouterr().err
+    assert broker.closed
+    assert len(dialogs) == 1
+    assert dialogs[0][0] is None
+    assert dialogs[0][1] == "Mutagen Control se nepodařilo spustit"
+    assert (
+        "Nepodařilo se bezpečně zajistit koordinaci jediné instance Mutagen Control."
+        in dialogs[0][2]
+    )
+    assert settings.read_bytes() == before
+
+
+@pytest.mark.parametrize("command", ["focus", "open_folder"])
+def test_primary_gui_shows_data_error_even_when_stderr_write_fails(tmp_path, monkeypatch, command):
+    from mutaui.services import instance_lifecycle
+
+    monkeypatch.setenv("MUTAGEN_CONTROL_CONFIG_DIR", str(tmp_path))
+    settings = tmp_path / "settings.json"
+    settings.write_text('{"language":"en"}', encoding="utf-8")
+    before = settings.read_bytes()
+    dialogs = []
+    writes = []
+    _mock_qapplication(monkeypatch)
+    monkeypatch.setattr(app._QMessageBox, "critical", lambda *args: dialogs.append(args))
+    monkeypatch.setattr(
+        app,
+        "_write_launch_output",
+        lambda message, *, error: writes.append((message, error)) and False,
+    )
+
+    class PrimaryBroker:
+        def start_or_forward(self, _message):
+            return True
+
+        def close(self):
+            writes.append(("broker closed", False))
+
+    monkeypatch.setattr(instance_lifecycle, "SingleInstanceBroker", PrimaryBroker)
+
+    def fail_prepare():
+        raise OSError("denied")
+
+    monkeypatch.setattr(app, "_prepare_profile_data", fail_prepare)
+
+    launch = LaunchCommand(command, str(tmp_path) if command == "open_folder" else None)
+    assert app._run_gui(launch) == 2
+    assert writes[0] == ("Mutagen Control: data migration failed: denied\n", True)
+    assert writes[-1] == ("broker closed", False)
+    assert len(dialogs) == 1
+    assert dialogs[0][1] == "Mutagen Control could not start"
+    assert "Mutagen Control could not safely prepare its profile." in dialogs[0][2]
+    assert settings.read_bytes() == before
+
+
+def test_startup_error_dialog_is_suppressed_for_self_test_and_cli_route(monkeypatch):
+    from mutaui.services import instance_lifecycle
+
+    dialogs = []
+    qapp_type = _mock_qapplication(monkeypatch)
+    qapp = qapp_type([])
+    monkeypatch.setattr(app._QMessageBox, "critical", lambda *args: dialogs.append(args))
+    app._show_startup_error(
+        qapp, LaunchCommand("focus", self_test=True), "failed", "chyba", "details"
+    )
+
+    class FailedBroker:
+        def start_or_forward(self, _message):
+            raise instance_lifecycle.InstanceLifecycleError("unavailable")
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(instance_lifecycle, "SingleInstanceBroker", FailedBroker)
+    assert app._run_gui(LaunchCommand("doctor")) == 2
+    assert not dialogs
 
 
 def test_explicit_recovery_self_test_selects_fixture_profile_not_normal_profile(

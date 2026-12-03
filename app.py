@@ -6,6 +6,7 @@ Preview (offline demo, actions disabled): python app.py --demo
 
 from __future__ import annotations
 
+import json as _json
 import os as _os
 import sqlite3 as _sqlite3
 import sys as _sys
@@ -47,8 +48,13 @@ elif _sys.platform == "win32" and hasattr(_os, "add_dll_directory"):
         pass
 
 from PySide6.QtWidgets import QApplication as _QApplication
+from PySide6.QtWidgets import QMessageBox as _QMessageBox
 
 from mutaui import __version__ as _APP_VERSION
+from mutaui.adapters.private_files import read_private_bytes as _read_private_bytes
+from mutaui.adapters.settings import (
+    MAX_SETTINGS_BYTES as _MAX_SETTINGS_BYTES,
+)
 from mutaui.adapters.settings import (
     SettingsLoad as _SettingsLoad,
 )
@@ -68,6 +74,7 @@ from mutaui.adapters.settings import (
     settings_path as _settings_path,
 )
 from mutaui.services.command_line import LaunchCommand as _LaunchCommand
+from mutaui.services.command_line import write_launch_output as _write_launch_output
 from mutaui.services.monitoring import migrate_history_database as _migrate_history_database
 from mutaui.services.portable_import import recover_portable_import as _recover_portable_import
 from mutaui.ui.main_window import MainWindow
@@ -81,6 +88,11 @@ __all__ = [
 
 
 def main() -> int:
+    from mutaui.ui.project_watch_child import run_private_entrypoint
+
+    private_result = run_private_entrypoint(_sys.argv[1:])
+    if private_result is not None:
+        return private_result
     from mutaui.services.command_line import parse_launch_command, write_launch_output
 
     launch = parse_launch_command(_sys.argv[1:])
@@ -298,19 +310,34 @@ def _run_gui(launch: _LaunchCommand) -> int:
         SingleInstanceBroker,
     )
 
-    broker = SingleInstanceBroker()
+    broker = None
     try:
         try:
+            broker = SingleInstanceBroker()
             primary = broker.start_or_forward(launch.instance_message())
-        except InstanceLifecycleError as exc:
-            print(f"Mutagen Control: {exc}", file=_sys.stderr)
+        except (InstanceLifecycleError, OSError) as exc:
+            _write_launch_output(f"Mutagen Control: {exc}\n", error=True)
+            _show_startup_error(
+                app,
+                launch,
+                "Mutagen Control could not safely establish single-instance coordination.",
+                "Nepodařilo se bezpečně zajistit koordinaci jediné instance Mutagen Control.",
+                str(exc),
+            )
             return 2
         if not primary:
             return 0
         try:
             prepared_settings = _prepare_profile_data()
         except (OSError, _SettingsValidationError, _sqlite3.DatabaseError) as exc:
-            print(f"Mutagen Control: data migration failed: {exc}", file=_sys.stderr)
+            _write_launch_output(f"Mutagen Control: data migration failed: {exc}\n", error=True)
+            _show_startup_error(
+                app,
+                launch,
+                "Mutagen Control could not safely prepare its profile.",
+                "Profil Mutagen Control se nepodařilo bezpečně připravit.",
+                str(exc),
+            )
             return 2
         window = MainWindow(demo=launch.demo, initial_settings=prepared_settings)
         from mutaui.services.power_events import install_platform_power_event_monitor
@@ -329,7 +356,38 @@ def _run_gui(launch: _LaunchCommand) -> int:
             window.handle_launch_request(launch.instance_message())
         return app.exec()
     finally:
-        broker.close()
+        if broker is not None:
+            broker.close()
+
+
+def _show_startup_error(
+    app: _QApplication,
+    launch: _LaunchCommand,
+    english_message: str,
+    czech_message: str,
+    detail: str,
+) -> None:
+    """Show startup failures only for an interactive primary GUI launch."""
+    if (
+        launch.command == "doctor"
+        or launch.demo
+        or launch.self_test
+        or _QApplication.instance() is not app
+    ):
+        return
+    try:
+        payload = _read_private_bytes(_settings_path(), limit=_MAX_SETTINGS_BYTES)
+        settings = _json.loads(payload.decode("utf-8")) if payload is not None else None
+        language = "cs" if isinstance(settings, dict) and settings.get("language") == "cs" else "en"
+    except (OSError, UnicodeError, ValueError, RecursionError):
+        language = "en"
+    if language == "cs":
+        title = "Mutagen Control se nepodařilo spustit"
+        message = f"{czech_message}\n\nPodrobnosti: {detail}"
+    else:
+        title = "Mutagen Control could not start"
+        message = f"{english_message}\n\nDetails: {detail}"
+    _QMessageBox.critical(None, title, message)
 
 
 def _prepare_profile_data() -> _SettingsLoad | None:

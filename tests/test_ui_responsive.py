@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QFontDatabase
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
     QApplication,
     QFormLayout,
@@ -94,6 +95,71 @@ def test_session_filter_reports_no_matches_and_can_be_cleared(demo_window, kind)
     assert search.text() == ""
     assert feedback.isHidden()
     assert table.isVisible()
+
+
+def test_sync_search_description_and_status_search_follow_language(demo_window):
+    app, window = demo_window
+    search = window.sync_search
+
+    for language, placeholder in (
+        ("en", "Search: name, status, endpoint"),
+        ("cs", "Hledat: název, stav, adresa"),
+    ):
+        window.apply_ui_language(language)
+        assert search.placeholderText() == placeholder
+        assert search.accessibleName() == (
+            "Search sessions by name, endpoint, or status…"
+            if language == "en"
+            else "Hledat relace podle názvu, koncového bodu nebo stavu…"
+        )
+        assert search.toolTip() == (
+            "Searches session names, endpoints, and statuses"
+            if language == "en"
+            else "Prohledává názvy relací, koncové body a stavy"
+        )
+        model = window.sync_table.model()
+        for column in (0, 1, 2, 3):
+            row, value = next(
+                (row, str(model.data(model.index(row, column), Qt.ItemDataRole.DisplayRole)))
+                for row in range(model.rowCount())
+                if model.data(model.index(row, column), Qt.ItemDataRole.DisplayRole)
+            )
+            search.setText(value)
+            window.filter_table("sync")
+            app.processEvents()
+            assert not window.sync_table.isRowHidden(row)
+
+
+@pytest.mark.parametrize(("kind", "page_index"), [("sync", 1), ("forward", 2)])
+@pytest.mark.parametrize(
+    ("language", "button_text"),
+    [("en", "Show details · Alt+D"), ("cs", "Zobrazit detail · Alt+D")],
+)
+def test_short_session_page_has_localized_keyboard_jump_to_selected_details(
+    demo_window, kind, page_index, language, button_text
+):
+    app, window = demo_window
+    window.resize(720, 520)
+    window.apply_ui_language(language)
+    window.set_page(page_index)
+    table = getattr(window, f"{kind}_table")
+    table.setCurrentIndex(table.model().index(0, 0))
+    table.setFocus()
+    app.processEvents()
+
+    button = getattr(window, f"{kind}_details_button")
+    assert button.isEnabled()
+    assert button.text() == button_text
+    page = window.pages.widget(page_index)
+    button_pos = button.mapTo(page.viewport(), button.rect().topLeft())
+    assert page.viewport().rect().contains(button_pos)
+    QTest.keyClick(table, Qt.Key.Key_D, Qt.KeyboardModifier.AltModifier)
+    app.processEvents()
+    target = getattr(window, f"{kind}_preferences_button")
+    target_pos = target.mapTo(page.viewport(), target.rect().topLeft())
+    assert target.hasFocus()
+    assert page.viewport().rect().contains(target_pos)
+    assert target_pos.y() + target.height() <= page.viewport().height()
 
 
 def test_bulk_confirmation_names_its_scope_under_a_table_filter(demo_window, monkeypatch):

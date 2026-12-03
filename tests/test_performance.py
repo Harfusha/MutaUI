@@ -22,6 +22,26 @@ def test_downsample_small_inputs_and_null_second_series():
     assert envelope_downsample([], 40) == []
 
 
+def test_downsample_preserves_independent_metric_gaps():
+    rows = [(float(i), None if 400 <= i < 405 else float(i), None) for i in range(1000)]
+    result = envelope_downsample(rows, 80)
+    assert len(result) <= 80
+    assert result[0] == rows[0] and result[-1] == rows[-1]
+    assert all(row[2] is None for row in result)
+    assert any(row[1] is None for row in result[1:-1])
+    assert any(row[1] is not None for row in result[1:-1])
+
+
+def test_downsample_marks_entire_bucket_unknown_with_many_gaps():
+    rows = [(float(i), None if i % 4 in (1, 2) else float(i), float(1000 - i)) for i in range(1000)]
+    result = envelope_downsample(rows, 8)
+    assert len(result) <= 8
+    assert result[0] == rows[0] and result[-1] == rows[-1]
+    assert all(row[1] is None for row in result[1:-1])
+    assert min(row[2] for row in result) == 1.0
+    assert max(row[2] for row in result) == 1000.0
+
+
 def test_fast_binary_tooltips():
     keys = list(range(0, 20000, 2))
     assert nearest_time_index(keys, -100) == 0

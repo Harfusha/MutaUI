@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QMessageBox,
     QPlainTextEdit,
+    QPushButton,
 )
 
 import mutaui.ui.conflict_inspector_dialog as dialog_module
@@ -85,10 +86,16 @@ def test_interrupted_recovery_is_visible_with_paths(tmp_path, monkeypatch):
         lambda _path: dialog_module.RecoveryJournalInspection({"entry.json": record}, (), ()),
     )
     messages = []
+    actions = []
+
+    def capture_dialog(instance):
+        messages.append(instance.findChild(QPlainTextEdit).toPlainText())
+        actions.append([button.text() for button in instance.findChildren(QPushButton)])
+
     monkeypatch.setattr(
         QDialog,
         "exec",
-        lambda instance: messages.append(instance.findChild(QPlainTextEdit).toPlainText()),
+        capture_dialog,
     )
     dialog = ConflictInspectorDialog((_snapshot(tmp_path),), recovery_path=journal)
     _finish_recovery_scan(dialog)
@@ -98,7 +105,13 @@ def test_interrupted_recovery_is_visible_with_paths(tmp_path, monkeypatch):
     assert "/tmp/target" in messages[0]
     assert "/tmp/held" in messages[0]
     assert "/tmp/backup" in messages[0]
+    assert (
+        "Automatic recovery is not available in the app. Do not move, delete, or overwrite "
+        "any of these files or recovery records; keep affected sessions paused while reviewing "
+        "them. Ask a qualified administrator for help before making changes."
+    ) in messages[0]
     assert "Preparation interrupted before the proposed file was identified." in messages[0]
+    assert actions == [["Close"]]
 
 
 def test_unreadable_recovery_journal_shows_warning(tmp_path, monkeypatch):

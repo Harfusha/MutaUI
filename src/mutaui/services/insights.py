@@ -110,7 +110,7 @@ def measurement_summary(rows: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 def state_transitions(
-    previous: dict[str, str], current: dict[str, str]
+    previous: dict[tuple[str, str], str], current: dict[tuple[str, str], str]
 ) -> list[tuple[str, str, str, str]]:
     """Report meaningful transitions, not brief normal busy/active oscillations."""
     events = []
