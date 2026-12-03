@@ -76,7 +76,12 @@ def test_tail_rejects_fifo_without_blocking_or_changing_progress(tmp_path: Path,
 def test_tail_still_accepts_symlink_to_regular_log(tmp_path: Path):
     source, link = tmp_path / "daemon.log", tmp_path / "current.log"
     source.write_bytes(b"first\n")
-    link.symlink_to(source)
+    try:
+        link.symlink_to(source)
+    except OSError as exc:
+        if os.name == "nt" and exc.winerror == 1314:
+            pytest.skip("Windows symlink privilege is unavailable")
+        raise
     tail = FileTail(link)
     assert tail.poll() == ["first"]
     with source.open("ab") as stream:

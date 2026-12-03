@@ -62,7 +62,12 @@ def test_instance_lock_refuses_preexisting_untrusted_runtime_path(
     else:
         external = tmp_path / "external"
         external.mkdir()
-        directory.symlink_to(external, target_is_directory=True)
+        try:
+            directory.symlink_to(external, target_is_directory=True)
+        except OSError as exc:
+            if os.name == "nt" and exc.winerror == 1314:
+                pytest.skip("Windows symlink privilege is unavailable")
+            raise
     with pytest.raises(InstanceLifecycleError, match="lock directory"):
         lifecycle_module._instance_lock_path("test-socket")
     if replacement == "file":
