@@ -2240,6 +2240,8 @@ def test_project_viewer_skips_refresh_and_baseline_without_loaded_project(tmp_pa
     assert dialog.current is None
 
     generation = dialog._load_generation
+    dialog._refresh_external_change()
+    assert dialog._load_generation == generation
     call_count = len(calls)
     dialog.refresh_project()
     dialog.accept_current_baseline()
