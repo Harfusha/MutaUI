@@ -515,7 +515,7 @@
   consolidated plan still marks `task_f3_repo_scope` blocked; do not treat the
   file-local notes here as a completion receipt.
 
-## Current resumed run — 2026-12-01
+## Historical resumed snapshot — 2026-12-01
 
 - Checkout: `master` at `8bb3142a639b69368b227f2b4441a674b4a6c5ba`, three
   commits behind `origin/master`. Existing dirty and untracked work was
@@ -563,8 +563,29 @@
   Keep manual writes disabled until an enforceable host-wide/session-wide
   exclusion mechanism covers the complete journaled install and recovery
   operation, and its race/failure behavior is proven on each supported OS.
-- Remaining acceptance: reach Windows and POSIX coverage gates; native
-  GUI/accessibility review; macOS native implementation/acceptance; proof of
-  concurrent-client exclusion; independent Support Bundle privacy review; and a
-  real sanitized Session Doctor incident. Docker/WSL results remain
-  supplementary and do not close native platform gates.
+- At this snapshot, the Windows and POSIX coverage gates were still failing.
+  The failures below are historical and are superseded for release-candidate
+  coverage by the hosted checks recorded next; retain them as diagnostic history.
+
+## Post-release candidate evidence — 2026-12-03
+
+- Release `v9.8.0` points to `97257f0a006da6d51db4d468fb35ac791e6e1810`; its
+  release workflow [47202634119](https://github.com/Harfusha/MutaUI/actions/runs/47202634119)
+  passed Windows, Ubuntu, macOS ARM64, macOS Intel, canonical four-target
+  coverage and publish.
+- Post-release master candidate `4d14f5b78c036244f4109fc99daa813eabf8d245`
+  passed all configured platform, packaging and canonical coverage jobs in
+  [run 47220386352](https://github.com/Harfusha/MutaUI/actions/runs/47220386352).
+  The documentation follow-up at `4f89d7aba3f31d42ab685c0dcaa13efc23d997e6`
+  passed the same checks in [run 47225378671](https://github.com/Harfusha/MutaUI/actions/runs/47225378671).
+  These hosted receipts supersede the earlier local coverage failures for
+  candidate CI acceptance; they do not prove manual-conflict safety.
+- `MANUAL_RESOLUTION_ENABLED` remains `False`. Pausing and rechecking the
+  per-user Mutagen daemon is not an atomic admission lock against another CLI
+  client. Do not enable writes until an enforceable exclusion and recovery
+  protocol is proven on each supported OS.
+- Remaining acceptance: native GUI/accessibility review; macOS native
+  manual-conflict acceptance; enforceable concurrent-client exclusion; an
+  independent Support Bundle privacy review; external Mutagen/SSH acceptance;
+  and a real sanitized Session Doctor incident. Docker/WSL observations remain
+  supplementary to native platform acceptance.
