@@ -1,3 +1,23 @@
+# Mutagen Control v9.8.0 — Audit Hardening & Project Reliability
+
+## [9.8.0] — 2026-12-03
+
+### Safety and reliability
+
+- Hardened session and project actions with fresher authority checks, safer asynchronous failure handling, and clearer recovery outcomes.
+- Improved persistence, profile migration, YAML editing, logging, monitoring, and project execution boundaries.
+- Isolated project filesystem watching in supervised processes with bounded shutdown, stale-generation filtering, and recovery from watcher failures.
+
+### User experience
+
+- Clarified session, endpoint, monitoring, and recovery states; refined English and Czech labels across key flows.
+- Improved graph keyboard navigation and accessibility, project creation previews, notification wording, and settings guidance.
+- Expanded regression coverage and synchronized user and developer documentation with current behavior.
+
+Manual conflict writes remain disabled until concurrent replacement is proven safe.
+
+---
+
 # Mutagen Control v9.7.0 — Desktop Redesign & Safer Workflows
 
 ## [9.7.0] — 2026-12-01
