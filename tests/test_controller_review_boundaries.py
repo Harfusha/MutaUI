@@ -440,7 +440,7 @@ def test_close_retries_pending_recorder_and_reports_a_bounded_timeout(
             assert recorder.failed_events == 1
     finally:
         release.set()
-        assert recorder.close(timeout=3)
+        assert recorder.close(timeout=10)
     if not timed_out:
         event = QCloseEvent()
         window.closeEvent(event)

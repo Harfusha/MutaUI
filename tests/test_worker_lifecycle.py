@@ -70,6 +70,8 @@ def test_submit_releases_workers_signals_payloads_and_handles_across_batches(
     qapp: QApplication,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    baseline_workers = sum(1 for obj in gc.get_objects() if isinstance(obj, Worker))
+    baseline_signals = sum(1 for obj in gc.get_objects() if isinstance(obj, WorkerSignals))
     pool = QThreadPool()
     pool.setMaxThreadCount(4)
     host = SimpleNamespace(
@@ -142,8 +144,8 @@ def test_submit_releases_workers_signals_payloads_and_handles_across_batches(
     live_workers = sum(1 for obj in gc.get_objects() if isinstance(obj, Worker))
     live_signals = sum(1 for obj in gc.get_objects() if isinstance(obj, WorkerSignals))
     live_payloads = sum(1 for ref in payload_refs if ref() is not None)
-    assert live_workers == 0
-    assert live_signals == 0
+    assert live_workers == baseline_workers
+    assert live_signals == baseline_signals
     # Account for every bridge created for this host, not unrelated windows
     # that happen to exist in the same pytest process. This non-weakrefable
     # host uses an ephemeral bridge, so none may survive either batch.
@@ -284,6 +286,8 @@ def test_submit_cleans_up_when_pool_start_raises(qapp: QApplication) -> None:
 def test_mainwindow_close_after_worker_burst_leaves_no_live_workers(
     tmp_path, monkeypatch, qapp: QApplication
 ) -> None:
+    baseline_workers = sum(1 for obj in gc.get_objects() if isinstance(obj, Worker))
+    baseline_signals = sum(1 for obj in gc.get_objects() if isinstance(obj, WorkerSignals))
     monkeypatch.setenv("MUTAGEN_CONTROL_CONFIG_DIR", str(tmp_path))
     monkeypatch.setattr(_app_QTimer, "singleShot", lambda *_args: None)
     win = app_module.MainWindow(demo=True)
@@ -309,8 +313,8 @@ def test_mainwindow_close_after_worker_burst_leaves_no_live_workers(
     dispatcher = None
     gc.collect()
 
-    assert sum(1 for obj in gc.get_objects() if isinstance(obj, Worker)) == 0
-    assert sum(1 for obj in gc.get_objects() if isinstance(obj, WorkerSignals)) == 0
+    assert sum(1 for obj in gc.get_objects() if isinstance(obj, Worker)) == baseline_workers
+    assert sum(1 for obj in gc.get_objects() if isinstance(obj, WorkerSignals)) == baseline_signals
     assert win._worker_dispatcher is None
     assert dispatcher_ref is None or dispatcher_ref() is None
 
@@ -334,6 +338,9 @@ def test_submit_cleans_up_when_qthreadpool_start_raises(qapp: QApplication) -> N
 
 
 def test_submit_custom_pool_fallback_and_cleanup(qapp: QApplication) -> None:
+    baseline_workers = sum(1 for obj in gc.get_objects() if isinstance(obj, Worker))
+    baseline_signals = sum(1 for obj in gc.get_objects() if isinstance(obj, WorkerSignals))
+
     class _SyncWorkerPool:
         def start(self, work: object) -> None:
             work()  # type: ignore[operator]
@@ -365,8 +372,8 @@ def test_submit_custom_pool_fallback_and_cleanup(qapp: QApplication) -> None:
     assert errors == ["bad"]
     assert done_count == 2
     assert host.workers == set()
-    assert sum(1 for obj in gc.get_objects() if isinstance(obj, Worker)) == 0
-    assert sum(1 for obj in gc.get_objects() if isinstance(obj, WorkerSignals)) == 0
+    assert sum(1 for obj in gc.get_objects() if isinstance(obj, Worker)) == baseline_workers
+    assert sum(1 for obj in gc.get_objects() if isinstance(obj, WorkerSignals)) == baseline_signals
 
 
 def test_worker_second_run_and_background_helper_branches(qapp: QApplication) -> None:
