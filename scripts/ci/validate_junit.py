@@ -364,6 +364,11 @@ PLATFORM_SKIPS = {
     },
 }
 
+WINDOWS_CAPABILITY_SKIPS = {
+    "tests/test_log_stream.py::test_tail_still_accepts_symlink_to_regular_log",
+    "tests/test_instance_lifecycle.py::test_instance_lock_refuses_preexisting_untrusted_runtime_path[symlink]",
+}
+
 
 def platform_skips(platform: str) -> set[str]:
     key = {"win32": "windows", "nt": "windows", "macos": "darwin", "mac": "darwin"}.get(
@@ -403,17 +408,28 @@ def parse_and_validate_junit(
     skipped = sum(case.find("skipped") is not None for case in cases)
     if expected_skipped is not None:
         observed_skips = set()
+        observed_cases = set()
         for case in cases:
-            if case.find("skipped") is None:
-                continue
             module = case.get("classname", "").replace(".", "/")
             module = module.removesuffix("/py") + ".py"
-            observed_skips.add(f"{module}::{case.get('name', '')}")
-        if observed_skips != expected_skipped:
+            test_id = f"{module}::{case.get('name', '')}"
+            observed_cases.add(test_id)
+            skipped_case = case.find("skipped")
+            if skipped_case is not None:
+                observed_skips.add(test_id)
+        capability_skips = (
+            WINDOWS_CAPABILITY_SKIPS if expected_skipped >= WINDOWS_CAPABILITY_SKIPS else set()
+        )
+        unexpected = observed_skips - expected_skipped
+        missing = expected_skipped - observed_skips - capability_skips
+        missing_capability_tests = capability_skips - observed_cases
+        if missing_capability_tests:
+            missing.update(missing_capability_tests)
+        if unexpected or missing:
             raise ValueError(
                 "JUnit platform skips differ from policy: "
-                f"unexpected={sorted(observed_skips - expected_skipped)}, "
-                f"missing={sorted(expected_skipped - observed_skips)}"
+                f"unexpected={sorted(unexpected)}, "
+                f"missing={sorted(missing)}"
             )
 
     # Verify all available suite metadata *against all descendant cases*. This

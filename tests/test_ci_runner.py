@@ -19,7 +19,11 @@ from scripts.ci.run_tests import (
     run_tests,
     validate_branch_coverage,
 )
-from scripts.ci.validate_junit import parse_and_validate_junit, platform_skips
+from scripts.ci.validate_junit import (
+    WINDOWS_CAPABILITY_SKIPS,
+    parse_and_validate_junit,
+    platform_skips,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -150,6 +154,41 @@ def test_validate_junit_accepts_only_exact_platform_skip_set(tmp_path: Path) -> 
     assert parse_and_validate_junit(xml_file, expected_skipped={allowed})["skipped"] == 1
     with pytest.raises(ValueError, match="platform skips differ"):
         parse_and_validate_junit(xml_file, expected_skipped=platform_skips("windows"))
+
+
+@pytest.mark.parametrize(
+    "skipped_capability_cases",
+    [set(), *({case} for case in WINDOWS_CAPABILITY_SKIPS), WINDOWS_CAPABILITY_SKIPS],
+)
+def test_windows_symlink_skip_policy_accepts_available_capability(
+    tmp_path: Path, skipped_capability_cases: set[str]
+) -> None:
+    expected = platform_skips("windows")
+    observed_skips = expected - (WINDOWS_CAPABILITY_SKIPS - skipped_capability_cases)
+    testcases = []
+    for test in sorted(expected):
+        module, test_name = test.split("::")
+        classname = module.removesuffix(".py").replace("/", ".")
+        skipped = (
+            '<skipped message="Windows symlink privilege is unavailable"/>'
+            if test in observed_skips and test in WINDOWS_CAPABILITY_SKIPS
+            else "<skipped/>"
+            if test in observed_skips
+            else ""
+        )
+        testcases.append(
+            f'<testcase classname="{classname}" name="{test_name}">{skipped}</testcase>'
+        )
+    xml_file = tmp_path / "windows-capability-skips.xml"
+    xml_file.write_text(
+        f'<testsuite tests="{len(testcases)}" failures="0" errors="0" skipped="{len(observed_skips)}">'
+        + "".join(testcases)
+        + "</testsuite>",
+        encoding="utf-8",
+    )
+    assert parse_and_validate_junit(xml_file, expected_skipped=expected)["skipped"] == len(
+        observed_skips
+    )
 
 
 def test_windows_platform_skip_set_respects_manual_write_gate(
