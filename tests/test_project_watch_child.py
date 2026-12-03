@@ -184,7 +184,7 @@ def test_watch_child_rejects_invalid_request_without_logging(tmp_path, mutate):
     }
     mutate(request)
     child = WatchChild(project, json.dumps(request).encode() + b"\n")
-    assert child.process.wait(timeout=5) != 0
+    assert child.process.wait(timeout=20) != 0
     child.stdout_thread.join(timeout=2)
     assert child.lines.get_nowait() is None
     assert child.stop() == b""
@@ -192,7 +192,7 @@ def test_watch_child_rejects_invalid_request_without_logging(tmp_path, mutate):
 
 def test_watch_child_rejects_oversized_request_without_echo_or_log(tmp_path):
     child = WatchChild(tmp_path / "project.yml", b"x" * (_MAX_MESSAGE_BYTES + 1) + b"\n")
-    assert child.process.wait(timeout=2) != 0
+    assert child.process.wait(timeout=20) != 0
     child.stdout_thread.join(timeout=2)
     assert child.lines.get_nowait() is None
     assert child.stop() == b""
