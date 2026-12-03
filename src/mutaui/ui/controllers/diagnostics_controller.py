@@ -917,7 +917,7 @@ class DiagnosticsMixin:
         if not path:
             return
         try:
-            events = self.history.events(limit=500)
+            events = self.history.events(limit=501)
             data = safe_diagnostic_report(
                 self.snapshot,
                 application_version=APP_VERSION,
@@ -925,7 +925,7 @@ class DiagnosticsMixin:
                 problem_codes=getattr(self, "_safe_problem_codes", ()),
                 build_id=os.environ.get("GITHUB_RUN_ID"),
                 recent_event_count=len(events),
-                event_count_capped=len(events) == 500,
+                event_count_capped=len(events) > 500,
             )
             data["resource_summary"] = self.history.statistics(hours=1)
             Path(path).write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")

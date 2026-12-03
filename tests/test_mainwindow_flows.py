@@ -3274,8 +3274,9 @@ def test_basic_mode_hides_empty_advanced_navigation_sections(window):
     assert not window.nav[10].isHidden()
 
 
+@pytest.mark.parametrize(("event_count", "capped"), [(500, False), (501, True)])
 def test_safe_support_report_exports_metadata_and_event_counts_without_event_text(
-    tmp_path, monkeypatch, window
+    tmp_path, monkeypatch, window, event_count, capped
 ):
     output = tmp_path / "safe-report.json"
     sensitive = "private-host.example"
@@ -3291,11 +3292,13 @@ def test_safe_support_report_exports_metadata_and_event_counts_without_event_tex
         "getSaveFileName",
         lambda *_args: (str(output), "JSON (*.json)"),
     )
-    monkeypatch.setattr(
-        window.history,
-        "events",
-        lambda limit: [(1.0, "error", f"secret log text {sensitive}")],
-    )
+    observed = {}
+
+    def events(limit):
+        observed["limit"] = limit
+        return [(float(i), "error", f"secret log text {sensitive}") for i in range(event_count)]
+
+    monkeypatch.setattr(window.history, "events", events)
     monkeypatch.setattr(window.history, "statistics", lambda **_kwargs: {"samples": 0})
     monkeypatch.setattr(window, "add_log", lambda _message: None)
     monkeypatch.setenv("GITHUB_RUN_ID", "123456")
@@ -3306,7 +3309,8 @@ def test_safe_support_report_exports_metadata_and_event_counts_without_event_tex
     data = json.loads(payload)
     assert data["application_version"] == _app_APP_VERSION
     assert data["problem_codes"] == ["ssh_host_trust"]
-    assert data["event_counts"] == {"recent_events": 1, "capped": False}
+    assert observed["limit"] == 501
+    assert data["event_counts"] == {"recent_events": min(event_count, 500), "capped": capped}
     assert data["ci_build_id"] == "123456"
     assert sensitive not in payload
     assert "secret log text" not in payload
