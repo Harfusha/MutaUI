@@ -182,9 +182,13 @@ The previously reported initial History count mismatch was not reproduced in the
 - The repeated WSL SIGSEGV test manually schedules its rescan and does not need a real watcher process. It now uses an inert watcher stub to avoid launching an unrelated Qt subprocess during that event-loop test. The focused Windows test passes (1 passed in 1.70s); the POSIX full-suite crash remains unverified after this isolation change.
 - After these test/policy corrections, the affected regressions passed **7 tests**, and `scripts/ci/run_static_checks.py` passed. `git diff --check` was clean. The full suite was not rerun after these corrections.
 
-## Remaining work (updated after final reruns)
+## Remaining work at local pre-release validation (2026-12-03)
 
-- Native Windows symlink tests need a CI account with symlink privilege; this desktop account cannot create those links. Four-platform CI was not run.
+These local-run gaps were recorded before hosted release validation. The later
+v9.8.0 workflow passed Windows, Ubuntu, macOS ARM64, and macOS Intel on the
+tagged release SHA; see the Published release follow-up below.
+
+- Native Windows symlink setup failed under this desktop account because it lacks symlink privilege (`WinError 1314`). Four-platform CI had not run when this local snapshot was recorded; the later v9.8.0 hosted run passed its Windows gate.
 - Native desktop focus, stacking and screen-reader acceptance remain unverified. Computer Use could not access cursor state; offscreen captures do not establish native acceptance.
 - Exercise the new process-isolated watcher with genuinely unavailable network paths and packaged app shutdown on Linux/macOS. Current evidence is automated Windows simulations plus the POSIX suite, not those environments.
 - Manual conflict writes remain disabled until concurrent replacement is proven safe. Recovery inspection does not restore files automatically. External clients can race after the application's last fingerprint check; mutations still target the selected exact ID.
@@ -203,3 +207,9 @@ The previously reported initial History count mismatch was not reproduced in the
 - Tag `v9.8.0` points to `97257f0a006da6d51db4d468fb35ac791e6e1810`; release workflow run [47202634119](https://github.com/Harfusha/MutaUI/actions/runs/47202634119) completed successfully. Source security, Windows, Ubuntu 24.04, macOS ARM64, macOS Intel, canonical four-target coverage, and publish all passed on that exact SHA.
 - This hosted run supersedes the earlier local full-suite and coverage blockers for release acceptance. Local Windows symlink setup failures describe this desktop account's privilege limit; the release candidate itself passed its hosted Windows gate.
 - It does not close manual-conflict safety, native desktop/accessibility, external Mutagen/SSH, independent privacy review, real-incident comparison, or hardware/soak acceptance. Manual conflict writes remain disabled.
+
+## Post-release master check — 2026-12-03
+
+- Ordinary Checks run [47215542052](https://github.com/Harfusha/MutaUI/actions/runs/47215542052) targets post-release commit `88044e53dafefd1c072665905da7a304883d866b`. Ubuntu, `macos-15`, `macos-15-intel`, and canonical four-target coverage passed. The run failed on Windows installer rollback and the reviewed secret-baseline line-location update.
+- Windows logic/integration tests passed: **3,859 passed, 84 skipped**, branch coverage **95.04%**. The install/upgrade/uninstall/rollback step then failed: after reinstalling v9.7.0 for rollback, its self-test wrote the success marker but the process exited with Windows access-violation code `3221225477` (`0xC0000005`). Baseline and candidate self-tests passed earlier in the same job. The rollback crash cause is unproven; rollback acceptance remains open.
+- The secret scanner changed only one existing baseline line location (`tests/test_mainwindow_flows.py`, 6756 → 6760). Artifact comparison found **43 unchanged fingerprints**, zero additions/removals, and unchanged scanner/plugin metadata. The reviewed normalized baseline will be included in the next master update; the failed gate must run again on that candidate.

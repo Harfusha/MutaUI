@@ -60,8 +60,10 @@ and [FSKit rename behavior](https://developer.apple.com/documentation/fskit/fsvo
   these guarantees is unproven.
 
 The candidate temporarily removes the target name, unlike atomic replacement.
-It must not be enabled until recovery and interaction with the sync engine are
-proven. There is currently no implementation or passing acceptance receipt.
+Gated prototypes now cover parts of the Windows and POSIX flow, but there is no
+complete public protocol or passing end-to-end acceptance receipt for recovery
+and interaction with the sync engine. Keep manual writes disabled until those
+guarantees are proven on every enabled platform.
 
 The recovery design must distinguish a process crash from operating-system or
 power loss. On POSIX, syncing file contents alone does not necessarily persist
