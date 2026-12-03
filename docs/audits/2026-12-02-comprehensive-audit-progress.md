@@ -1,8 +1,15 @@
 # MutaUI audit and remediation: progress
 
-Status: **in progress**. Baseline: `cef9a3b345f8d04682697e9b7612b7f5bbb1d5bb`; the changes described below are uncommitted. This is not a complete acceptance report.
+Status: **in progress**. Audit began from
+`cef9a3b345f8d04682697e9b7612b7f5bbb1d5bb`; the documented remediation was
+later merged to `master`. Post-release follow-up is tracked separately below.
+This is not a complete acceptance report.
 
-The original PR #4 was merged into `master` as `cef9a3b345f8d04682697e9b7612b7f5bbb1d5bb` on 2026-12-02 at 09:11 UTC. Its post-merge push checks completed successfully in GitHub Actions run 46848438789. GitHub reported that merge commit as the current `master` when checked; the uncommitted audit changes below are not included in that run.
+The original PR #4 was merged into `master` as
+`cef9a3b345f8d04682697e9b7612b7f5bbb1d5bb` on 2026-12-02 at 09:11 UTC. Its
+post-merge push checks completed successfully in GitHub Actions run 46848438789.
+The findings and fixes in this report were subsequently included in the v9.8.0
+release candidate described below.
 
 ## Findings addressed
 
@@ -212,4 +219,17 @@ tagged release SHA; see the Published release follow-up below.
 
 - Ordinary Checks run [47215542052](https://github.com/Harfusha/MutaUI/actions/runs/47215542052) targets post-release commit `88044e53dafefd1c072665905da7a304883d866b`. Ubuntu, `macos-15`, `macos-15-intel`, and canonical four-target coverage passed. The run failed on Windows installer rollback and the reviewed secret-baseline line-location update.
 - Windows logic/integration tests passed: **3,859 passed, 84 skipped**, branch coverage **95.04%**. The install/upgrade/uninstall/rollback step then failed: after reinstalling v9.7.0 for rollback, its self-test wrote the success marker but the process exited with Windows access-violation code `3221225477` (`0xC0000005`). Baseline and candidate self-tests passed earlier in the same job. The rollback crash cause is unproven; rollback acceptance remains open.
-- The secret scanner changed only one existing baseline line location (`tests/test_mainwindow_flows.py`, 6756 → 6760). Artifact comparison found **43 unchanged fingerprints**, zero additions/removals, and unchanged scanner/plugin metadata. The reviewed normalized baseline will be included in the next master update; the failed gate must run again on that candidate.
+- The secret scanner changed one existing baseline line location
+  (`tests/test_mainwindow_flows.py`, 6756 → 6760). Artifact comparison found
+  **43 unchanged fingerprints**, zero additions/removals, and unchanged
+  scanner/plugin metadata. The reviewed baseline normalization was committed in
+  `4d14f5b78c036244f4109fc99daa813eabf8d245`; the scanner gate passed on that
+  candidate in run [47220386352](https://github.com/Harfusha/MutaUI/actions/runs/47220386352).
+- On the same candidate, Ubuntu and Windows passed, including Windows install,
+  upgrade, rollback, and uninstall. The rollback self-test access violation
+  from run 47215542052 did not reproduce; its cause remains unknown, so this is
+  not a demonstrated root-cause fix. macOS ARM64 and Intel and canonical
+  four-target coverage also passed. Run [47220386352](https://github.com/Harfusha/MutaUI/actions/runs/47220386352)
+  completed successfully on this exact SHA; this verifies CI for the post-release
+  master candidate, not native desktop accessibility, external endpoints, or
+  the still-disabled manual conflict writer.
