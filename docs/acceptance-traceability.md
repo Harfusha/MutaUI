@@ -2,7 +2,18 @@
 
 This page separates implementation, automated execution, packaged checks, and native/manual acceptance. A test file or old `Verified` cell does not establish that the current commit passed. The [implementation map](implementation-inventory.md) identifies modules and regression tests; [testing](developer/testing.md) explains how to run the current gates.
 
-## Recorded release baseline: v9.6.0
+## Current release baseline: v9.8.0
+
+Checked against GitHub on **2026-12-03**. Tag [`v9.8.0`](https://github.com/Harfusha/MutaUI/releases/tag/v9.8.0) points to commit [`97257f0a006da6d51db4d468fb35ac791e6e1810`](https://github.com/Harfusha/MutaUI/commit/97257f0a006da6d51db4d468fb35ac791e6e1810).
+
+| Evidence | Result | Scope |
+| --- | --- | --- |
+| [Verified cross-platform release, run 47202634119](https://github.com/Harfusha/MutaUI/actions/runs/47202634119) | Success, 2026-12-03 | Source security, Windows, Ubuntu 24.04, macOS ARM64, macOS Intel, canonical four-target coverage, and publish job on the exact tag SHA |
+| [Published v9.8.0](https://github.com/Harfusha/MutaUI/releases/tag/v9.8.0) | Published 2026-12-03 | 16 uploaded assets: Windows installer/portable/single-file builds, Linux AppImage/deb, both macOS DMGs, SBOMs, license files, notices, and SHA256SUMS |
+
+This verifies the defined hosted release gates for the tagged SHA. It does not establish native desktop accessibility, every Linux distribution/file-manager combination, long-run performance, independent privacy review, or safe manual conflict writes. Distribution is unsigned and the workflow does not perform Apple notarization.
+
+## Historical release baseline: v9.6.0
 
 Checked against GitHub on **2026-12-01**. The baseline is commit [`1dd72baff4d80a7a7205d5be80b6ed96cc7bbfc8`](https://github.com/Harfusha/MutaUI/commit/1dd72baff4d80a7a7205d5be80b6ed96cc7bbfc8), the source revision used by the following completed workflows. These results apply to that revision, not automatically to later documentation or code changes.
 

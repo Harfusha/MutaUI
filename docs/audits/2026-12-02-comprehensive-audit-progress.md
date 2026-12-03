@@ -197,3 +197,9 @@ The previously reported initial History count mismatch was not reproduced in the
 - Focused final Windows regressions: `test_project_watch_native_helpers.py` **23 passed**, `test_project_watch_supervisor_failures.py` **14 passed**, `test_project_watch_edges.py` **48 passed**, and `test_native_project_dialog.py` **63 passed**. An isolated watcher child atomic-replace case passed five consecutive repeats after one grouped-run `WinError 5`; that transient remains unexplained.
 - A production orphan-process edge was fixed: if supervisor stdin acquisition fails after a leaf starts, the leaf is now killed and reaped. The focused supervisor failure tests cover that cleanup.
 - Historical counts above describe earlier snapshots and remain as chronology; use this section for final-candidate evidence. The audit report records source and UX fixes, but does not claim perfection or full platform/native-desktop acceptance.
+
+## Published release follow-up — 2026-12-03
+
+- Tag `v9.8.0` points to `97257f0a006da6d51db4d468fb35ac791e6e1810`; release workflow run [47202634119](https://github.com/Harfusha/MutaUI/actions/runs/47202634119) completed successfully. Source security, Windows, Ubuntu 24.04, macOS ARM64, macOS Intel, canonical four-target coverage, and publish all passed on that exact SHA.
+- This hosted run supersedes the earlier local full-suite and coverage blockers for release acceptance. Local Windows symlink setup failures describe this desktop account's privilege limit; the release candidate itself passed its hosted Windows gate.
+- It does not close manual-conflict safety, native desktop/accessibility, external Mutagen/SSH, independent privacy review, real-incident comparison, or hardware/soak acceptance. Manual conflict writes remain disabled.
