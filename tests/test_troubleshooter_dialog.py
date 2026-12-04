@@ -231,6 +231,45 @@ def test_diagnostic_summary_uses_current_ui_language() -> None:
     dialog.close()
 
 
+def test_diagnostic_summary_translates_issue_explanation(monkeypatch: Any) -> None:
+    _app()
+    session = _dummy_session(identifier="cz-issue", name="Česká relace", state="Error")
+    issue = DiagnosticIssue(
+        code="inotify_limit",
+        severity="error",
+        confidence=0.98,
+        evidence=(),
+        cause="Linux inotify limit.",
+        explanation="Linux inotify watch limit reached.",
+        suggested_actions=(),
+        can_auto_fix=False,
+        source_version="0.18.1",
+        certainty="confirmed",
+        technical_detail="",
+        article_url="",
+        session_identifier="cz-issue",
+        observed_at=datetime.now(UTC),
+    )
+    report = SessionDoctorReport(
+        issues=(issue,),
+        authoritative=True,
+        generated_at=datetime.now(UTC),
+        session_count=1,
+        stale_kinds=(),
+    )
+    dialog = TroubleshooterDialog(sessions=[session], report=report)
+    monkeypatch.setattr(
+        "mutaui.ui.troubleshooter_dialog.translate_text",
+        lambda text, language: "České vysvětlení" if language == "cs" else text,
+    )
+    dialog._czech = True
+
+    summary = dialog._generate_diagnostic_summary()
+
+    assert "České vysvětlení" in summary
+    dialog.close()
+
+
 def test_troubleshooter_dialog_warning_session() -> None:
     _app()
     session = _dummy_session(identifier="warn-1", name="Warning Session", state="Watching")

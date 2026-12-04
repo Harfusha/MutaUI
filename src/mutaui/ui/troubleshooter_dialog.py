@@ -408,10 +408,11 @@ class TroubleshooterDialog(QDialog):
         ]
         for issue in issues:
             severity = severity_labels.get(issue.severity.casefold(), issue.severity.upper())
-            lines.append(f"[{severity}] {issue.code}: {issue.explanation}")
+            remedy = get_diagnostic_remedy(issue.code or "session_error", language=language)
+            explanation = translate_text(issue.explanation or remedy.explanation, language)
+            lines.append(f"[{severity}] {issue.code}: {explanation}")
             if issue.technical_detail:
                 lines.append(f"{detail_label}: {issue.technical_detail.strip()}")
-            remedy = get_diagnostic_remedy(issue.code or "session_error", language=language)
             for idx, step in enumerate(remedy.remedy_steps, start=1):
                 lines.append(f"  {step_label} {idx}: {step}")
             if remedy.quick_command:
