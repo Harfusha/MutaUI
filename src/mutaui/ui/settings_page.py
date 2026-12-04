@@ -58,8 +58,10 @@ def build_settings_page(window: Any) -> QScrollArea:
         control.setObjectName(name)
         if window.demo:
             control.setEnabled(False)
-            set_localized_tooltip(control, "Unavailable in demo mode.")
-            set_localized_accessible_description(control, "Unavailable in demo mode.")
+            set_localized_tooltip(control, "This action is unavailable in demo mode.")
+            set_localized_accessible_description(
+                control, "This action is unavailable in demo mode."
+            )
         return control
 
     def jump_to_section(key: str) -> None:

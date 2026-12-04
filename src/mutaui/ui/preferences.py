@@ -1352,6 +1352,7 @@ _TEXT_CATALOG = {
 }
 
 _TOOLTIP_CATALOG = {
+    "This action is unavailable in demo mode.": "Tato akce není v demo režimu dostupná.",
     "A local audit path is required before editing project YAML.": "Úprava YAML projektu vyžaduje místní cestu k auditnímu záznamu.",
     "Export diagnostic reports, session snapshots, or logs": "Exportovat diagnostické zprávy, snímky relací nebo protokoly",
     "A local project action audit path is required.": "Je nutná místní cesta k auditnímu záznamu akcí projektu.",

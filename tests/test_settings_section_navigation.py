@@ -124,7 +124,7 @@ def test_demo_settings_hide_global_yaml_and_live_host_integrations(settings_wind
         "settings.manageNativeProjects",
     ):
         button = page.findChild(QPushButton, name)
-        assert button.toolTip() == "V demo režimu není dostupné."
+        assert button.toolTip() == "Tato akce není v demo režimu dostupná."
         assert button.accessibleDescription() == button.toolTip()
 
 

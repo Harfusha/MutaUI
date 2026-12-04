@@ -540,7 +540,7 @@ class SettingsBundleMixin:
             )
 
     def manage_native_projects(self: Any) -> None:
-        if self.demo:
+        if getattr(self, "demo", False):
             return
         from mutaui.projects.native_project import ProjectStoreError
 
@@ -573,6 +573,6 @@ class SettingsBundleMixin:
         dialog.exec()
 
     def manage_ssh_profiles(self: Any) -> None:
-        if self.demo:
+        if getattr(self, "demo", False):
             return
         SSHProfileManagerDialog(self).exec()
