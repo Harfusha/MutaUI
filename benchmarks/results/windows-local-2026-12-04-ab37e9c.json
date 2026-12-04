@@ -1,0 +1,255 @@
+{
+  "measurement": "offscreen MainWindow startup and SessionTableModel/Qt view filter/render",
+  "limits": [
+    "synthetic sessions in demo mode using temporary settings and in-memory history",
+    "offscreen Qt window; excludes platform compositor, installed Mutagen, and native CLI",
+    "does not establish reference-hardware acceptance"
+  ],
+  "machine": {
+    "os": "Windows-11-10.0.26300-SP0",
+    "architecture": "AMD64",
+    "cpu_model": "AMD64 Family 25 Model 97 Stepping 2, AuthenticAMD",
+    "cpu_logical": 16,
+    "cpu_physical": 8,
+    "memory_total_bytes": 33998716928,
+    "python": "3.12.10",
+    "pyside6": "6.8.3",
+    "storage_type": "not detected by this benchmark",
+    "process_rss_before_bytes": 60366848,
+    "process_rss_after_bytes": 140603392,
+    "process_uss_after_bytes": 105652224
+  },
+  "results": {
+    "0": {
+      "rows": 0,
+      "repetitions": 30,
+      "p50_ms": 0.002,
+      "p95_ms": 0.009,
+      "max_ms": 0.018,
+      "qt_view": {
+        "rows": 0,
+        "repetitions": 30,
+        "filtered_rows": 0,
+        "viewport_rendered": true,
+        "p50_ms": 0.307,
+        "p95_ms": 0.465,
+        "max_ms": 8.49
+      }
+    },
+    "1": {
+      "rows": 1,
+      "repetitions": 30,
+      "p50_ms": 0.037,
+      "p95_ms": 0.249,
+      "max_ms": 0.598,
+      "qt_view": {
+        "rows": 1,
+        "repetitions": 30,
+        "filtered_rows": 1,
+        "viewport_rendered": true,
+        "p50_ms": 0.926,
+        "p95_ms": 2.894,
+        "max_ms": 3.774
+      }
+    },
+    "10": {
+      "rows": 10,
+      "repetitions": 30,
+      "p50_ms": 0.554,
+      "p95_ms": 1.206,
+      "max_ms": 1.536,
+      "qt_view": {
+        "rows": 10,
+        "repetitions": 30,
+        "filtered_rows": 1,
+        "viewport_rendered": true,
+        "p50_ms": 1.045,
+        "p95_ms": 1.319,
+        "max_ms": 1.413
+      }
+    },
+    "100": {
+      "rows": 100,
+      "repetitions": 30,
+      "p50_ms": 4.674,
+      "p95_ms": 5.769,
+      "max_ms": 6.271,
+      "qt_view": {
+        "rows": 100,
+        "repetitions": 30,
+        "filtered_rows": 1,
+        "viewport_rendered": true,
+        "p50_ms": 2.072,
+        "p95_ms": 2.697,
+        "max_ms": 2.717
+      }
+    },
+    "500": {
+      "rows": 500,
+      "repetitions": 30,
+      "p50_ms": 26.16,
+      "p95_ms": 36.274,
+      "max_ms": 37.994,
+      "qt_view": {
+        "rows": 500,
+        "repetitions": 30,
+        "filtered_rows": 1,
+        "viewport_rendered": true,
+        "p50_ms": 8.224,
+        "p95_ms": 21.596,
+        "max_ms": 21.907
+      }
+    },
+    "1000": {
+      "rows": 1000,
+      "repetitions": 30,
+      "p50_ms": 41.252,
+      "p95_ms": 48.454,
+      "max_ms": 60.565,
+      "qt_view": {
+        "rows": 1000,
+        "repetitions": 30,
+        "filtered_rows": 1,
+        "viewport_rendered": true,
+        "p50_ms": 12.997,
+        "p95_ms": 16.875,
+        "max_ms": 20.118
+      }
+    },
+    "5000": {
+      "rows": 5000,
+      "repetitions": 30,
+      "p50_ms": 220.313,
+      "p95_ms": 315.239,
+      "max_ms": 331.826,
+      "qt_view": {
+        "rows": 5000,
+        "repetitions": 30,
+        "filtered_rows": 1,
+        "viewport_rendered": true,
+        "p50_ms": 70.148,
+        "p95_ms": 92.44,
+        "max_ms": 150.466
+      }
+    },
+    "10000": {
+      "rows": 10000,
+      "repetitions": 30,
+      "p50_ms": 360.812,
+      "p95_ms": 513.814,
+      "max_ms": 533.727,
+      "qt_view": {
+        "rows": 10000,
+        "repetitions": 30,
+        "filtered_rows": 1,
+        "viewport_rendered": true,
+        "p50_ms": 104.409,
+        "p95_ms": 128.515,
+        "max_ms": 145.829
+      }
+    }
+  },
+  "refresh_cases": {
+    "1000": {
+      "rows": 1000,
+      "repetitions": 30,
+      "model_resets": 0,
+      "rows_inserted_signals": 30,
+      "rows_removed_signals": 30,
+      "changed_row_signals": 30,
+      "latency_ms": {
+        "unchanged": {
+          "p50": 3.549,
+          "p95": 3.992,
+          "max": 10.156
+        },
+        "one_row_changed": {
+          "p50": 3.507,
+          "p95": 4.279,
+          "max": 4.605
+        },
+        "structural_change": {
+          "p50": 7.507,
+          "p95": 8.145,
+          "max": 13.906
+        }
+      }
+    },
+    "5000": {
+      "rows": 5000,
+      "repetitions": 30,
+      "model_resets": 0,
+      "rows_inserted_signals": 30,
+      "rows_removed_signals": 30,
+      "changed_row_signals": 30,
+      "latency_ms": {
+        "unchanged": {
+          "p50": 23.061,
+          "p95": 35.096,
+          "max": 36.378
+        },
+        "one_row_changed": {
+          "p50": 26.769,
+          "p95": 40.56,
+          "max": 42.465
+        },
+        "structural_change": {
+          "p50": 56.49,
+          "p95": 71.235,
+          "max": 107.546
+        }
+      }
+    },
+    "10000": {
+      "rows": 10000,
+      "repetitions": 30,
+      "model_resets": 0,
+      "rows_inserted_signals": 30,
+      "rows_removed_signals": 30,
+      "changed_row_signals": 30,
+      "latency_ms": {
+        "unchanged": {
+          "p50": 43.464,
+          "p95": 53.482,
+          "max": 57.794
+        },
+        "one_row_changed": {
+          "p50": 43.774,
+          "p95": 51.719,
+          "max": 86.528
+        },
+        "structural_change": {
+          "p50": 88.631,
+          "p95": 99.835,
+          "max": 140.509
+        }
+      }
+    }
+  },
+  "main_window_1000_rows": {
+    "rows": 1000,
+    "repetitions": 30,
+    "visible": true,
+    "filtered_rows": 1,
+    "viewport_rendered": true,
+    "p50_ms": 389.133,
+    "p95_ms": 572.536,
+    "max_ms": 608.583,
+    "filter_render_p50_ms": 3.014,
+    "filter_render_p95_ms": 4.648,
+    "filter_render_max_ms": 5.338
+  },
+  "main_window_10000_rows": {
+    "rows": 10000,
+    "repetitions": 30,
+    "visible": true,
+    "filtered_rows": 1,
+    "viewport_rendered": true,
+    "p50_ms": 1208.8,
+    "p95_ms": 1416.87,
+    "max_ms": 1455.591,
+    "filter_render_p50_ms": 18.522,
+    "filter_render_p95_ms": 22.063,
+    "filter_render_max_ms": 22.347
+  }
+}

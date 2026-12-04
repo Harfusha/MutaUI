@@ -25,7 +25,7 @@ Technical detail: [manual-conflict audit](audits/2026-12-02-manual-conflict-zbyv
 | macOS hardware | Native Intel/Apple Silicon interaction, power events, and accessibility; hosted ARM64 and Intel package gates passed for [v9.8.0](acceptance-traceability.md#current-release-baseline-v980) | [Version-specific evidence](acceptance-traceability.md) |
 | Mutagen and SSH combinations | Version, endpoint, host-key, reconnect, forwarding/socket, and latency scenarios actually intended for support | [Runtime tests](TESTING.md), [remote inspection](security/remote-inspection.md) |
 | Diagnostics | Source review on `99e5ffbbb2e9fd8528172df6500e38d255acbd5b` confirms the safe-report allowlist, local-only full export with a separate warning, and opt-in raw event/log text; compare Session Doctor with a sanitized real incident remains open | [Privacy review](audits/2026-12-04-gui-acceptance-ledger.md#privacy-re-review-and-sanitized-incident-boundary), [Privacy](privacy.md), [Doctor](session-doctor.md) |
-| Performance and long runs | Reference-machine measurements, visible-window responsiveness, tray idle usage, and soak results tied to a candidate | [Performance](developer/performance.md) |
+| Performance and long runs | Local offscreen measurement recorded on `ab37e9c` but not accepted as reference hardware; visible-window responsiveness, tray idle usage, and soak remain open | [Performance](developer/performance.md) |
 
 These are validation scopes, not evidence that the corresponding implementation is missing. Record the commit, environment, scenario, and outcome when adding a receipt. Do not replace a missing native/manual observation with an old synthetic benchmark or hosted build result.
 
