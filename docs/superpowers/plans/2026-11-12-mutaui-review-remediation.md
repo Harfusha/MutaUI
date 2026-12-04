@@ -7,9 +7,7 @@ search:
 
 **Historical record — not current instructions.** This document preserves the scope, evidence, and plans recorded at the time. Its commands, completion claims, and agent handoff steps may be superseded. Use the [current guides and archive index](../../history.md) before acting on it.
 
-> **Historical implementation plan — superseded for current tracking.** Its unchecked task boxes are the original work breakdown, not current status. Do not resume from this checklist alone; use [the 2026-11-17 F3 handoff](../../audits/F3_REMAINING_WORK_2026-11-17.md) and active Hub plan `plan_3633c4195d5e`.
->
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox syntax for tracking.
+> **Historical implementation plan — superseded for current tracking.** Its unchecked task boxes are the original work breakdown, not current status. The 2026-11-17 F3 handoff and Hub plan ID `plan_3633c4195d5e` are historical references. Track current scope and evidence in the [live roadmap](../../roadmap.md) and [GUI acceptance ledger](../../audits/2026-12-04-gui-acceptance-ledger.md).
 
 **Goal:** Resolve all actionable findings in the supplied MutaUI v8.2 review with safe, testable changes and no broad rewrite.
 

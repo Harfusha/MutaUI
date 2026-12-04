@@ -7,7 +7,7 @@ search:
 
 **Historical record — not current instructions.** This document preserves the scope, evidence, and plans recorded at the time. Its commands, completion claims, and agent handoff steps may be superseded. Use the [current guides and archive index](../../history.md) before acting on it.
 
-> **For agentic workers:** Implement this plan task by task. Keep native session state read-only.
+> This is a historical plan, not an active implementation checklist. Track current scope and evidence in the [live roadmap](../../roadmap.md).
 
 **Goal:** Add an optional Advanced assistant that offers documented, qualitative Mutagen tuning advice as a local replacement proposal.
 
