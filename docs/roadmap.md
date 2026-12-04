@@ -42,7 +42,7 @@ These are validation scopes, not evidence that the corresponding implementation 
 
 MutaUI v9.8.0 was published on 2026-12-03 from commit `97257f0a006da6d51db4d468fb35ac791e6e1810`. [Release workflow run 47202634119](https://github.com/Harfusha/MutaUI/actions/runs/47202634119) passed source security, all four build/test targets, canonical coverage aggregation, and publication. This closes the hosted release gates for that SHA; the native/manual validation areas below remain separate.
 
-The current post-release master candidate `8fccc6ad774dab44cc02ebb592544451b0b3bef2` passed [Checks #216](https://github.com/Harfusha/MutaUI/actions/runs/47340732191), including security, all four build/test targets, package verification, and canonical coverage. It is not a new release; see the [GUI acceptance ledger](audits/2026-12-04-gui-acceptance-ledger.md) for the exact UI regression and remaining evidence limits.
+The current post-release master candidate `381ef0e42f56ec716a4e0bbb2fc9eafd86b31b9c` passed [Checks #219](https://github.com/Harfusha/MutaUI/actions/runs/47354389380): security, static checks, full test/package jobs on Windows, Ubuntu 24.04, macOS 15 ARM and Intel, and canonical four-target coverage. It is not a new release; see the [GUI acceptance ledger](audits/2026-12-04-gui-acceptance-ledger.md) for the exact UI regression and remaining evidence limits.
 
 ## Current product boundaries
 
