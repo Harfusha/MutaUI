@@ -6,11 +6,13 @@ Implemented features are described in the [implementation map](implementation-in
 
 Manual conflict writes remain **disabled on all platforms**. Existing resolver, journal and recovery components do not establish an exclusive live transaction.
 
-- [ ] Prove and enforce exclusive reconciliation against concurrent CLI clients, overlapping sessions and recovery attempts. Keep writes disabled where that cannot be guaranteed.
+- [ ] Obtain or implement a non-revocable fence that the Mutagen daemon and all clients honor during reconciliation; test competing CLI clients, overlapping sessions and recovery attempts. Keep writes disabled where that cannot be guaranteed.
 - [ ] Windows: native no-overwrite replacement, exact session/target identity, recoverable journal and backups, recovery UI and native race/fault tests.
 - [ ] Linux: connect no-follow/no-replace primitives to complete transaction and recovery UI; test actual supported filesystems and daemon.
 - [ ] macOS: verify a safe transaction including metadata and interruption handling, or explicitly leave writes disabled.
 - [ ] Finish preview, exact consent, pause, journal, valid retained copy, truthful recovery states and EN/CZ accessible recovery UI. Exercise changed destinations, corrupted journals and interruption at each step. Never erase the only valid copy.
+
+Coordination evidence: Mutagen documents session `pause` and `resume` controls and routes session-management commands through its per-user daemon; its documented daemon lock is for daemon IPC/lifecycle, not a file-resolution lease ([session management](https://mutagen.io/documentation/synchronization), [daemon](https://mutagen.io/documentation/introduction/daemon/)). Inference: pausing a session does not establish exclusive ownership while another CLI client can manage that daemon. Do not treat pause as a write fence; require a Mutagen-cooperative lease or another demonstrated fence before enabling manual writes.
 
 Technical detail: [manual-conflict audit](audits/2026-12-02-manual-conflict-zbyvajici-prace.md). This dated audit is evidence, not a second backlog.
 
