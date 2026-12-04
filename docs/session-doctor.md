@@ -56,6 +56,10 @@ or IDs, endpoint paths or hosts, raw technical details, and remediation
 commands. Copying can expose content to other apps and clipboard history; review
 an export before sharing it.
 
+Copied summary headings, severity labels, and generated remedy steps follow the
+current UI language. Session state, issue codes and explanations, raw technical
+details, and commands remain source values.
+
 The local session log snapshot is bounded to 500 recent application events and
 the 1,200 lines retained from a user-selected local log file. Both raw event
 messages and monitored log lines are omitted by default. Each has a separate
