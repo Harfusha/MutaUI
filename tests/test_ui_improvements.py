@@ -583,6 +583,12 @@ def test_main_window_drag_and_drop(tmp_path: Any, monkeypatch: Any) -> None:
 
 def test_troubleshooter_diagnostic_report_export(tmp_path: Any, monkeypatch: Any) -> None:
     _app()
+    from PySide6.QtWidgets import QMessageBox
+
+    monkeypatch.setattr(
+        "mutaui.ui.troubleshooter_dialog.QMessageBox.question",
+        lambda *_args: QMessageBox.StandardButton.Yes,
+    )
     from datetime import UTC, datetime
 
     from mutaui.adapters.mutagen_snapshot import from_session_dict
@@ -662,6 +668,46 @@ def test_troubleshooter_diagnostic_report_export(tmp_path: Any, monkeypatch: Any
     assert "sync-test" in target_json.read_text(encoding="utf-8")
 
     dlg.close()
+
+
+def test_troubleshooter_export_requires_sensitive_data_consent(
+    tmp_path: Any, monkeypatch: Any
+) -> None:
+    _app()
+    from datetime import UTC, datetime
+
+    from PySide6.QtWidgets import QMessageBox
+
+    from mutaui.adapters.mutagen_snapshot import from_session_dict
+    from mutaui.ui.troubleshooter_dialog import TroubleshooterDialog
+
+    session = from_session_dict(
+        "sync",
+        {"identifier": "private-session-id", "name": "Private Session", "status": 0},
+        measured_at=datetime.now(UTC),
+    )
+    dialog = TroubleshooterDialog([session], report=None, selected_identifier="private-session-id")
+    target = tmp_path / "private-report.md"
+    save_dialog_calls: list[tuple[Any, ...]] = []
+    monkeypatch.setattr(
+        "mutaui.ui.troubleshooter_dialog.QFileDialog.getSaveFileName",
+        lambda *args, **kwargs: save_dialog_calls.append(args) or (str(target), "Markdown (*.md)"),
+    )
+    prompts: list[tuple[Any, ...]] = []
+
+    def decline(*args: Any) -> QMessageBox.StandardButton:
+        prompts.append(args)
+        return QMessageBox.StandardButton.No
+
+    monkeypatch.setattr("mutaui.ui.troubleshooter_dialog.QMessageBox.question", decline)
+    dialog._export_diagnostic_report()
+
+    assert not target.exists()
+    assert not save_dialog_calls
+    assert len(prompts) == 1
+    assert prompts[0][-1] == QMessageBox.StandardButton.No
+    assert "IDs" in prompts[0][2]
+    dialog.close()
 
 
 def test_drag_and_drop_comprehensive(tmp_path: Any, monkeypatch: Any) -> None:
@@ -801,6 +847,8 @@ def test_main_window_theme_branches(tmp_path: Any, monkeypatch: Any) -> None:
 def test_troubleshooter_export_report_edge_cases(tmp_path: Any, monkeypatch: Any) -> None:
     from datetime import UTC, datetime
 
+    from PySide6.QtWidgets import QMessageBox
+
     from mutaui.adapters.mutagen_snapshot import from_session_dict
     from mutaui.domain.models import DiagnosticIssue
     from mutaui.ui.troubleshooter_dialog import TroubleshooterDialog
@@ -826,6 +874,10 @@ def test_troubleshooter_export_report_edge_cases(tmp_path: Any, monkeypatch: Any
             return []
 
     dlg = TroubleshooterDialog([sess], EmptyReport(), selected_identifier="sync-edge")  # type: ignore[arg-type]
+    monkeypatch.setattr(
+        "mutaui.ui.troubleshooter_dialog.QMessageBox.question",
+        lambda *_args: QMessageBox.StandardButton.Yes,
+    )
 
     # Markdown generation with 0 issues in english and czech
     dlg._czech = False

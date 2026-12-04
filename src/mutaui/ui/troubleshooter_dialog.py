@@ -99,12 +99,17 @@ class TroubleshooterDialog(QDialog):
         self.export_btn = QPushButton("Uložit zprávu…" if self._czech else "Export Report…", self)
         self.export_btn.clicked.connect(self._export_diagnostic_report)
         export_description = (
-            "Zpráva může obsahovat názvy relací a technické podrobnosti."
+            "Zpráva může obsahovat ID relací, cesty, hostitele a technické podrobnosti."
             if self._czech
-            else "The report may contain session names and technical details."
+            else "The report may contain session IDs, paths, hosts, and technical details."
+        )
+        copy_description = (
+            "Souhrn může obsahovat názvy nebo ID relací, technické podrobnosti a příkazy."
+            if self._czech
+            else "The summary may contain session names or IDs, technical details, and commands."
         )
         self.export_btn.setToolTip(export_description)
-        self.copy_btn.setToolTip(export_description)
+        self.copy_btn.setToolTip(copy_description)
         actions_layout.addWidget(self.export_btn)
 
         if self._on_open_settings is not None:
@@ -402,9 +407,46 @@ class TroubleshooterDialog(QDialog):
 
         return "\n".join(lines)
 
+    def _confirm_sensitive_report(self, *, copying: bool) -> bool:
+        title = "Citlivá diagnostika relace" if self._czech else "Sensitive Session Diagnostics"
+        if self._czech:
+            details = (
+                "Tento souhrn Session Doctor může obsahovat názvy nebo ID relací, surové technické podrobnosti a příkazy. "
+                if copying
+                else "Tato zpráva Session Doctor může obsahovat názvy a ID relací, cesty nebo hostitele koncových bodů, surové technické podrobnosti a příkazy. "
+            )
+            action = (
+                "Kopírování zpřístupní obsah dalším aplikacím a historii schránky."
+                if copying
+                else "Před sdílením zprávu zkontrolujte a uložte ji jen na místo, které ovládáte."
+            )
+            message = details + action + " Pokračovat?"
+        else:
+            details = (
+                "This Session Doctor summary can contain session names or IDs, raw technical details, and commands. "
+                if copying
+                else "This Session Doctor report can contain session names and IDs, endpoint paths or hosts, raw technical details, and commands. "
+            )
+            action = (
+                "Copying makes it available to other apps and clipboard history."
+                if copying
+                else "Review it before sharing and save it only to a location you control."
+            )
+            message = f"{details}{action} Continue?"
+        return (
+            QMessageBox.question(
+                self,
+                title,
+                message,
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            == QMessageBox.StandardButton.Yes
+        )
+
     def _copy_diagnostic_summary(self) -> None:
         summary = self._generate_diagnostic_summary()
-        if not summary:
+        if not summary or not self._confirm_sensitive_report(copying=True):
             return
         QApplication.clipboard().setText(summary)
         orig_text = "Zkopírovat diagnostiku" if self._czech else "Copy Diagnostics"
@@ -526,6 +568,8 @@ class TroubleshooterDialog(QDialog):
         selected_id = self.session_combo.currentData()
         session = next((s for s in self._sessions if s.identity.identifier == selected_id), None)
         if not session:
+            return
+        if not self._confirm_sensitive_report(copying=False):
             return
         default_name = f"mutaui-diagnostics-{session.identity.name or session.identity.identifier}"
         path, selected_filter = QFileDialog.getSaveFileName(

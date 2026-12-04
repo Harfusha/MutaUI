@@ -50,6 +50,12 @@ The full session snapshot previews the selected snapshot before the save dialog
 and asks for confirmation. It can contain local paths, SSH hosts, usernames,
 session names, and raw error details.
 
+Session Doctor's **Copy Diagnostics** and **Export Report** also ask for a
+default-No confirmation. Their summaries or reports can include session names
+or IDs, endpoint paths or hosts, raw technical details, and remediation
+commands. Copying can expose content to other apps and clipboard history; review
+an export before sharing it.
+
 The local session log snapshot is bounded to 500 recent application events and
 the 1,200 lines retained from a user-selected local log file. Both raw event
 messages and monitored log lines are omitted by default. Each has a separate

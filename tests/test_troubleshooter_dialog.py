@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QMessageBox
 
 from mutaui.adapters.mutagen_snapshot import from_session_dict
 from mutaui.domain.models import DiagnosticIssue, SessionSnapshot
@@ -153,8 +153,12 @@ def test_troubleshooter_dialog_ssh_host_key_changed_command() -> None:
     dialog.close()
 
 
-def test_troubleshooter_dialog_actions() -> None:
+def test_troubleshooter_dialog_actions(monkeypatch: Any) -> None:
     _app()
+    monkeypatch.setattr(
+        "mutaui.ui.troubleshooter_dialog.QMessageBox.question",
+        lambda *_args: QMessageBox.StandardButton.Yes,
+    )
     refreshed = []
     opened_settings = []
 
@@ -178,6 +182,35 @@ def test_troubleshooter_dialog_actions() -> None:
     # Test open settings callback
     dialog.settings_btn.click()
     assert opened_settings == ["act-1"]
+    dialog.close()
+
+
+def test_copy_diagnostic_summary_requires_sensitive_data_consent(monkeypatch: Any) -> None:
+    _app()
+    session = _dummy_session(identifier="private-session-id", name="private session", state="Error")
+    dialog = TroubleshooterDialog(sessions=[session], report=None)
+    clipboard = QApplication.clipboard()
+    clipboard.setText("existing clipboard")
+    prompts: list[tuple[Any, ...]] = []
+
+    def decline(*args: Any) -> QMessageBox.StandardButton:
+        prompts.append(args)
+        return QMessageBox.StandardButton.No
+
+    monkeypatch.setattr("mutaui.ui.troubleshooter_dialog.QMessageBox.question", decline)
+    dialog._copy_diagnostic_summary()
+
+    assert clipboard.text() == "existing clipboard"
+    assert len(prompts) == 1
+    assert prompts[0][-1] == QMessageBox.StandardButton.No
+    assert "session names" in prompts[0][2]
+
+    monkeypatch.setattr(
+        "mutaui.ui.troubleshooter_dialog.QMessageBox.question",
+        lambda *_args: QMessageBox.StandardButton.Yes,
+    )
+    dialog._copy_diagnostic_summary()
+    assert "private session" in clipboard.text()
     dialog.close()
 
 
@@ -342,8 +375,12 @@ def test_open_troubleshooter_controller_flow(monkeypatch: Any) -> None:
     assert captured[1] == "exec"
 
 
-def test_troubleshooter_dialog_copy_summary_with_issue_details() -> None:
+def test_troubleshooter_dialog_copy_summary_with_issue_details(monkeypatch: Any) -> None:
     _app()
+    monkeypatch.setattr(
+        "mutaui.ui.troubleshooter_dialog.QMessageBox.question",
+        lambda *_args: QMessageBox.StandardButton.Yes,
+    )
     session = _dummy_session(identifier="copy-1", name="Copy Detail", state="Error")
     issue = DiagnosticIssue(
         code="inotify_limit",
