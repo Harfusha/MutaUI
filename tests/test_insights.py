@@ -241,6 +241,43 @@ def test_safe_report_includes_environment_freshness_and_only_safe_problem_codes(
     assert "host details" not in payload
 
 
+def test_safe_report_strips_custom_metadata_suffixes(monkeypatch):
+    import mutaui.services.insights as insights
+
+    monkeypatch.setattr(insights.platform, "system", lambda: "Linux-adam-laptop")
+    monkeypatch.setattr(insights.platform, "release", lambda: "6.8.0-adam-laptop")
+    monkeypatch.setattr(insights.platform, "python_version", lambda: "3.12.16-adam")
+    snapshot = SimpleNamespace(
+        daemon=False,
+        version="Mutagen version 0.18.1-alice",
+        registration="unknown",
+        sessions_stale=False,
+        sync_observed_at=None,
+        forward_observed_at=None,
+        resource_observed_at=None,
+        sync=[],
+        forward=[],
+    )
+
+    data = safe_diagnostic_report(
+        snapshot,
+        application_version="9.8.0-adam-laptop",
+        qt_version="6.8.3-adam",
+    )
+    payload = json.dumps(data)
+
+    assert data["runtime"] == {
+        "os": "Other",
+        "os_release": "6.8.0",
+        "python_version": "3.12.16",
+        "qt_version": "6.8.3",
+    }
+    assert data["application_version"] == "9.8.0"
+    assert data["mutagen_version"] == "0.18.1"
+    assert "adam" not in payload
+    assert "alice" not in payload
+
+
 def test_session_log_report_excludes_raw_details_by_default():
     events = [(10.5, "warning", "private host /srv/private user alice")]
     log_lines = ["ssh private.example: key token-secret"]

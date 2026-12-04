@@ -136,7 +136,8 @@ def _safe_age_seconds(value: Any, now: float) -> int | None:
 
 def _safe_version(value: Any) -> str:
     text = str(value or "")
-    return text[:64] if re.fullmatch(r"[A-Za-z0-9._+ -]{1,64}", text) else "unknown"
+    match = re.match(r"v?(\d+(?:\.\d+){0,3})", text)
+    return match.group(1) if match else "unknown"
 
 
 def safe_diagnostic_report(
@@ -166,7 +167,8 @@ def safe_diagnostic_report(
     if build_id is not None and not re.fullmatch(r"[0-9]{1,20}", build_id):
         build_id = None
     version = str(snapshot.version or "")
-    version_match = re.search(r"(?:Mutagen version )?([0-9]+(?:\.[0-9A-Za-z-]+){1,4})", version)
+    version_match = re.search(r"(?:Mutagen version )?([0-9]+(?:\.[0-9]+){1,3})", version)
+    os_name = platform.system()
     resource_observed = getattr(snapshot, "resource_observed_at", None) is not None
     cpu_percent = _measured_number(getattr(snapshot, "cpu", None)) if resource_observed else None
     memory_bytes = (
@@ -180,7 +182,7 @@ def safe_diagnostic_report(
         "timestamp_unix": round(now),
         "application_version": _safe_version(application_version),
         "runtime": {
-            "os": _safe_version(platform.system()),
+            "os": os_name if os_name in {"Windows", "Linux", "Darwin"} else "Other",
             "os_release": _safe_version(platform.release()),
             "python_version": _safe_version(platform.python_version()),
             "qt_version": _safe_version(qt_version),
