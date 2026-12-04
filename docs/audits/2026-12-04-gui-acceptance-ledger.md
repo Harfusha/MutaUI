@@ -76,6 +76,8 @@ Evidence folders: `matrix-5768ead/` (page screenshot + control JSON), `dialogs-g
 
 ## Current master checkpoint after v9.8.0
 
+Latest privacy source checkpoint: `176c858689c8c3f0cfd295cca92a22cd954cbe0e`, pushed to `master`. F-12 adds default-No confirmation before Session Doctor clipboard copy and report export. The exact change passed 38 focused diagnostics/privacy tests, Ruff check/format, and strict MkDocs build locally. No hosted CI ran for this private commit; cross-platform Checks #219 below remain bound to their recorded SHA. v9.8.0 remains the release.
+
 Historical master candidate `99e5ffbbb2e9fd8528172df6500e38d255acbd5b` passed hosted Checks #213 (`47328637086`): dependency/security/YAML/secret checks, static checks and full test suites on Windows, Ubuntu 24.04, macOS 15 ARM and Intel, plus canonical four-target coverage. Ubuntu AppImage/DEB, Windows package/install/upgrade/rollback, and both macOS DMGs were built and verified. This was the prior source/package checkpoint, not a release.
 
 Current master candidate `381ef0e42f56ec716a4e0bbb2fc9eafd86b31b9c` passed Checks #219 (`47354389380`): dependency/security/YAML/secret checks, static checks and full test/package jobs on Windows, Ubuntu 24.04, macOS 15 ARM and Intel, plus canonical four-target coverage. The separate 30-repetition offscreen benchmark remains tied to `ab37e9cdd0e8398b2b2f439f8e98fc37cf910c5a` and is recorded in `benchmarks/results/windows-local-2026-12-04-ab37e9c.json`; this Windows host is not designated reference hardware. This is a source/package checkpoint, not a new release. Hosted/offscreen checks do not prove physical accessibility, sleep/wake, screen-reader, independent usability, hardware performance, or soak acceptance.
