@@ -172,12 +172,12 @@
         "Action History localizes recognized app-owned event text in the UI while preserving raw stored and exported records.",
         "Each finding has fresh focused regression evidence; full required suite and static CI checks reported with limitations."
       ],
-      "blocker": "F-08 implementation and exact-head Windows full-suite evidence are complete. Remaining repository-level gates: independent Support Bundle privacy review, a real sanitized Session Doctor incident comparison, and native Linux acceptance. Manual conflict writes remain disabled until overlapping Mutagen clients can be excluded transactionally. The Windows suite does not prove POSIX/native behavior.",
+      "blocker": "F-08 implementation and exact-head Windows full-suite evidence are complete. Remaining repository-level gates: independent Support Bundle privacy review, a real sanitized Session Doctor incident comparison, and native Linux acceptance. Manual conflict resolution is intentionally feature-gated off in source: no supported platform has proven identity-conditional atomic replacement and interruption recovery; future enablement also needs fresh evidence excluding overlapping Mutagen clients. The Windows suite does not prove POSIX/native behavior.",
       "clarifications": [],
       "depends_on": [],
       "description": "Dokončit repo audit z původního master 799ff1d a všechna repo-level doplnění; oddělené platformní a release brány zůstávají u vlastních úloh.",
       "kind": "code",
-      "next_action": "F-08 is implemented: recognized app-owned startup events localize in Action History while stored records and exports remain raw. Exact Windows code commit 2a77cc8b3268b05c1b30834b40ec190f253d9174 passed 3,880 tests, 86 skipped, 0 failures (3,966 collected); branch coverage 95.02%, line coverage 97.52%. Focused F-08/purge regressions passed 5/5. Remaining: independent Support Bundle privacy review, compare Session Doctor against one real sanitized incident, native Linux acceptance, and keep manual writes disabled until transactional exclusion of concurrent Mutagen clients is proven. Re-run static checks after this ledger/plan documentation update, then push the exact tested code plus documentation checkpoint.",
+      "next_action": "F-08 is implemented and its exact Windows candidate plus static gates pass. Obtain the independent Support Bundle privacy review and a sanitized real Session Doctor incident for comparison; run the exact current candidate on native Linux. Keep manual conflict writes disabled: source has no proven platform-specific identity-conditional replacement and interruption recovery. Only consider enablement after that design has reviewed implementation, focused race/recovery tests, and fresh safety acceptance. Do not release or claim full acceptance until these gates close.",
       "title": "Repo audit and complete acceptance crosswalk",
       "work_status": "in_progress"
     },
