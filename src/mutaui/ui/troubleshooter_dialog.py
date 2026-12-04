@@ -174,7 +174,8 @@ class TroubleshooterDialog(QDialog):
                 marker = "🟠"
             else:
                 marker = "🟢" if self._snapshot_is_current(session) else "⚪"
-            self.session_combo.addItem(f"{marker} {name} ({session.state})", ident)
+            state = translate_text(session.state, "cs" if self._czech else "en")
+            self.session_combo.addItem(f"{marker} {name} ({state})", ident)
 
             if (has_error or has_warning) and first_problem_index is None:
                 first_problem_index = idx
@@ -285,7 +286,8 @@ class TroubleshooterDialog(QDialog):
                 bold=True,
             )
         )
-        info = QLabel(f"{session.identity.name or session.identity.identifier} · {session.state}")
+        state = translate_text(session.state, "cs" if self._czech else "en")
+        info = QLabel(f"{session.identity.name or session.identity.identifier} · {state}")
         info.setTextFormat(Qt.TextFormat.PlainText)
         info.setWordWrap(True)
         layout.addWidget(info)
@@ -402,7 +404,7 @@ class TroubleshooterDialog(QDialog):
         )
         lines = [
             f"{header}: {session.identity.name or session.identity.identifier}",
-            f"{state_label}: {session.state}",
+            f"{state_label}: {translate_text(session.state, language)}",
             f"{issues_label}: {len(issues)}",
             "-" * 40,
         ]
@@ -593,7 +595,7 @@ class TroubleshooterDialog(QDialog):
             f"- **{labels['session']}**: `{session.identity.name or session.identity.identifier}`",
             f"- **{labels['identifier']}**: `{session.identity.identifier}`",
             f"- **{labels['kind']}**: `{session.identity.kind}`",
-            f"- **{labels['state']}**: `{session.state}`",
+            f"- **{labels['state']}**: `{translate_text(session.state, lang)}`",
             f"- **{labels['issues']}**: {len(issues)}",
             "",
             f"## {labels['section']}",

@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
-from PySide6.QtWidgets import QApplication, QMessageBox
+from PySide6.QtWidgets import QApplication, QLabel, QMessageBox
 
 from mutaui.adapters.mutagen_snapshot import from_session_dict
 from mutaui.domain.models import DiagnosticIssue, SessionSnapshot
@@ -235,8 +235,33 @@ def test_diagnostic_summary_uses_current_ui_language() -> None:
     summary = dialog._generate_diagnostic_summary()
 
     assert "Diagnostika relace MutaUI: Česká relace" in summary
-    assert f"Stav: {session.state}" in summary
+    assert "Stav: probíhá" in summary
     assert "Nalezené problémy: 0" in summary
+    dialog.close()
+
+
+def test_derived_session_state_is_localized_in_user_facing_views(monkeypatch: Any) -> None:
+    _app()
+    monkeypatch.setattr("mutaui.ui.troubleshooter_dialog.active_language", lambda: "cs")
+    session = _dummy_session(identifier="cz-state", name="Česká relace", state="Watching")
+    dialog = TroubleshooterDialog(
+        sessions=[session],
+        report=SessionDoctorReport(
+            issues=(),
+            authoritative=True,
+            generated_at=datetime.now(UTC),
+            session_count=1,
+            stale_kinds=(),
+        ),
+    )
+
+    assert dialog._czech
+    assert "(probíhá)" in dialog.session_combo.itemText(0)
+    assert any(label.text() == "Česká relace · probíhá" for label in dialog.findChildren(QLabel))
+    assert "Stav: probíhá" in dialog._generate_diagnostic_summary()
+    report = dialog._generate_diagnostic_report("markdown")
+    assert "**Stav**: `probíhá`" in report
+    assert '"state": "busy"' in dialog._generate_diagnostic_report("json")
     dialog.close()
 
 
