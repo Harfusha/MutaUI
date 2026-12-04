@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import sqlite3
 import sys
 import time
@@ -1085,23 +1084,24 @@ class DiagnosticsMixin:
         """Copy diagnostic summary to clipboard. Defaults to safe sanitized report without sensitive paths/hosts."""
         if safe:
             snap = getattr(self, "snapshot", None)
-            version = str(getattr(snap, "version", "") or "")
-            version_match = re.search(
-                r"(?:Mutagen version )?([0-9]+(?:\.[0-9A-Za-z-]+){1,4})", version
+            safe_report = safe_diagnostic_report(
+                snap if snap is not None else Snapshot(),
+                application_version=getattr(self, "application_version", APP_VERSION),
+                qt_version=qVersion(),
             )
-            mutagen_ver = version_match.group(1) if version_match else "unknown"
-            daemon_online = "online" if getattr(snap, "daemon", False) else "offline"
+            mutagen_ver = safe_report["mutagen_version"]
+            daemon_online = "online" if safe_report["daemon_running"] else "offline"
             sync_count = len(getattr(snap, "sync", [])) if snap else 0
             forward_count = len(getattr(snap, "forward", [])) if snap else 0
             procs = getattr(snap, "processes", 0) if snap else 0
             cpu = getattr(snap, "cpu", 0.0) if snap else 0.0
             memory = getattr(snap, "memory", 0) if snap else 0
-            registration = getattr(snap, "registration", "unknown") if snap else "unknown"
-            stale = "stale" if getattr(snap, "sessions_stale", False) else "current"
+            registration = safe_report["registration"]
+            stale = "stale" if safe_report["freshness"]["sessions_stale"] else "current"
 
             lines = [
                 "=== MutaUI Safe Diagnostic Summary (Sanitized) ===",
-                f"Application version: {getattr(self, 'application_version', APP_VERSION)}",
+                f"Application version: {safe_report['application_version']}",
                 f"Mutagen version: {mutagen_ver} (binary path redacted)",
                 f"Daemon status: {daemon_online} (registration: {registration})",
                 f"System resource usage: {procs} processes | CPU: {cpu:.1f} % | RAM: {human_bytes(memory)}",

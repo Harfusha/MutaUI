@@ -210,7 +210,21 @@ class DummyDiagnosticsHost(DiagnosticsMixin):
             binary="C:/Users/SecretUser/AppData/Local/mutagen.exe",
             version="Mutagen version 0.17.4",
             daemon=True,
-            sync=[{"name": "private-project", "alpha": "C:/Users/SecretUser/repo"}],
+            sync=[
+                {
+                    "identifier": "private-session",
+                    "name": "private-project",
+                    "alpha": {"path": "C:/Users/SecretUser/repo", "connected": True},
+                    "beta": {
+                        "host": "private.ssh.internal",
+                        "path": "/secret/path",
+                        "user": "private-user",
+                        "connected": False,
+                    },
+                    "status": 6,
+                    "conflicts": [],
+                }
+            ],
             forward=[],
             processes=2,
             cpu=1.5,
@@ -234,11 +248,19 @@ class DummyDiagnosticsHost(DiagnosticsMixin):
 
 def test_copy_diagnostics_defaults_to_safe(qapp: QApplication) -> None:
     host = DummyDiagnosticsHost()
+    host.application_version = "9.8.0-adam-laptop"
+    host.snapshot.version = "Mutagen version 0.18.1-alice"
+    host.snapshot.registration = "alice-private"
     host.copy_diagnostics(safe=True)
 
     clipboard_text = QApplication.clipboard().text()
-    assert "Safe Diagnostic Summary (Sanitized)" in clipboard_text
-    assert "Mutagen version: 0.17.4" in clipboard_text
+    clipboard_lines = clipboard_text.splitlines()
+    assert "=== MutaUI Safe Diagnostic Summary (Sanitized) ===" in clipboard_lines
+    assert "Application version: 9.8.0" in clipboard_lines
+    assert "Mutagen version: redacted (binary path redacted)" in clipboard_lines
+    assert "Daemon status: online (registration: unknown)" in clipboard_lines
+    assert "adam-laptop" not in clipboard_text
+    assert "alice" not in clipboard_text
     assert "SecretUser" not in clipboard_text
     assert "private.ssh.internal" not in clipboard_text
     assert "private-project" not in clipboard_text

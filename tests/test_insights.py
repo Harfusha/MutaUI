@@ -313,6 +313,25 @@ def test_safe_report_rejects_ip_shaped_metadata(monkeypatch):
         assert address not in payload
 
 
+def test_safe_report_rejects_ipv4_application_version():
+    snapshot = SimpleNamespace(
+        daemon=False,
+        version="",
+        registration="unknown",
+        sync_observed_at=None,
+        forward_observed_at=None,
+        resource_observed_at=None,
+        sync=[],
+        forward=[],
+    )
+
+    data = safe_diagnostic_report(snapshot, application_version="192.168.1.7-adam")
+    payload = json.dumps(data)
+
+    assert data["application_version"] == "unknown"
+    assert "192.168.1.7" not in payload
+
+
 def test_session_log_report_excludes_raw_details_by_default():
     events = [(10.5, "warning", "private host /srv/private user alice")]
     log_lines = ["ssh private.example: key token-secret"]

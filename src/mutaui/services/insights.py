@@ -5,6 +5,7 @@ No Qt dependency: this module can be tested without opening a UI.
 
 from __future__ import annotations
 
+import ipaddress
 import math
 import os
 import platform
@@ -137,7 +138,14 @@ def _safe_age_seconds(value: Any, now: float) -> int | None:
 def _safe_version(value: Any) -> str:
     text = str(value or "")[:64]
     match = re.match(r"v?(\d+(?:\.\d+){0,3})", text)
-    return match.group(1) if match else "unknown"
+    if match is None:
+        return "unknown"
+    version = match.group(1)
+    try:
+        ipaddress.IPv4Address(version)
+    except ValueError:
+        return version
+    return "unknown"
 
 
 def safe_diagnostic_report(
