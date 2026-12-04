@@ -73,6 +73,8 @@ def show_config_compare_dialog(parent: Any, external_text: str, draft_text: str)
 
 
 def browse_global_config(window: Any) -> None:
+    if getattr(window, "demo", False):
+        return
     _ensure_yaml_request_tracking(window)
     if window._global_yaml_busy:
         return
@@ -160,6 +162,8 @@ def _submit_yaml_task(window: Any, request: int, work: Any, on_result: Any, on_e
 
 
 def load_global_config(window: Any) -> None:
+    if getattr(window, "demo", False):
+        return
     _ensure_yaml_request_tracking(window)
     if window._global_yaml_busy:
         return
@@ -230,6 +234,8 @@ def _show_loaded_snapshot(window: Any, path: str, snapshot: Any) -> None:
 
 
 def show_global_yaml_recovery(window: Any) -> None:
+    if getattr(window, "demo", False):
+        return
     snapshot = getattr(window, "_global_config_snapshot", None)
     if snapshot is None or snapshot.valid:
         return
@@ -287,6 +293,8 @@ def show_global_yaml_recovery(window: Any) -> None:
 
 
 def preview_global_config(window: Any) -> None:
+    if getattr(window, "demo", False):
+        return
     _ensure_yaml_request_tracking(window)
     if window._global_yaml_busy:
         return

@@ -233,3 +233,9 @@ tagged release SHA; see the Published release follow-up below.
   completed successfully on this exact SHA; this verifies CI for the post-release
   master candidate, not native desktop accessibility, external endpoints, or
   the still-disabled manual conflict writer.
+
+## Follow-up — 2026-12-04
+
+- The current master check at `3682565d92880a7d294e307dd8385165be1b9fdb` passed all jobs in [run 47229060663](https://github.com/Harfusha/MutaUI/actions/runs/47229060663). This is newer than the v9.8.0 tag; release evidence remains tied to the tag SHA recorded in [acceptance traceability](../acceptance-traceability.md).
+- A Windows demo review found that Settings exposed the real user YAML path and allowed entry to host YAML, SSH, and native-project tools. The source fix hides the path, disables controls, and guards callbacks. Local targeted checks passed (26 + 43 tests); updated native capture failed because Computer Use could not access the cursor, and hosted CI for the dirty candidate has not run.
+- This correction does not close the manual-conflict safety gate or the native/runtime/privacy/accessibility/performance acceptance gaps. See the [UI/UX audit](../reports/ui-ux-2026-12-01.md) and [consolidated acceptance audit](2026-12-02-konsolidovany-stav-a-prijeti.md).

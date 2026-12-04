@@ -23,7 +23,12 @@ from PySide6.QtWidgets import (
 
 from mutaui.services.sync_profiles import PROFILES
 from mutaui.ui.global_config_editor import configure_yaml_view
-from mutaui.ui.localization import set_localized_accessible_name, set_localized_placeholder
+from mutaui.ui.localization import (
+    set_localized_accessible_description,
+    set_localized_accessible_name,
+    set_localized_placeholder,
+    set_localized_tooltip,
+)
 from mutaui.ui.preferences import translate
 from mutaui.ui.settings_registry import setting_tooltip
 from mutaui.ui.widgets.basic import (
@@ -47,6 +52,15 @@ def build_settings_page(window: Any) -> QScrollArea:
     layout.setSizeConstraint(QLayout.SizeConstraint.SetMinimumSize)
     page = scroll_page(root)
     sections: dict[str, tuple[QFrame, QLabel]] = {}
+
+    def demo_control(text: str, callback: Any, name: str, *, kind: str = "") -> QWidget:
+        control = button(text, callback, kind=kind)
+        control.setObjectName(name)
+        if window.demo:
+            control.setEnabled(False)
+            set_localized_tooltip(control, "Unavailable in demo mode.")
+            set_localized_accessible_description(control, "Unavailable in demo mode.")
+        return control
 
     def jump_to_section(key: str) -> None:
         section, heading = sections[key]
@@ -234,7 +248,9 @@ def build_settings_page(window: Any) -> QScrollArea:
         )
     )
     window.global_config_path_input = QLineEdit()
-    window.global_config_path_input.setText(str(Path.home() / ".mutagen.yml"))
+    window.global_config_path_input.setText(
+        "" if window.demo else str(Path.home() / ".mutagen.yml")
+    )
     window.global_config_path_input.setReadOnly(True)
     set_localized_accessible_name(window.global_config_path_input, "Global YAML file")
     set_localized_placeholder(
@@ -242,8 +258,12 @@ def build_settings_page(window: Any) -> QScrollArea:
     )
     global_layout.addWidget(window.global_config_path_input)
     config_file_actions = FlowLayout()
-    config_file_actions.addWidget(button("Choose file…", window.browse_global_config))
-    config_file_actions.addWidget(button("Load", window.load_global_config))
+    config_file_actions.addWidget(
+        demo_control("Choose file…", window.browse_global_config, "globalYaml.browse")
+    )
+    config_file_actions.addWidget(
+        demo_control("Load", window.load_global_config, "globalYaml.load")
+    )
     global_layout.addLayout(config_file_actions)
     window.global_config_editor = QPlainTextEdit()
     set_localized_accessible_name(window.global_config_editor, "Global YAML draft")
@@ -252,18 +272,28 @@ def build_settings_page(window: Any) -> QScrollArea:
     )
     window.global_config_editor.setMinimumHeight(180)
     configure_yaml_view(window.global_config_editor)
+    window.global_config_editor.setReadOnly(window.demo)
     global_layout.addWidget(window.global_config_editor)
-    window.global_config_status = label("No global config loaded.", muted=True, size=11)
+    window.global_config_status = label(
+        "Unavailable in demo mode." if window.demo else "No global config loaded.",
+        muted=True,
+        size=11,
+    )
     window.global_config_status.setWordWrap(True)
     global_layout.addWidget(window.global_config_status)
-    window.global_yaml_recovery_button = button(
-        "Open read-only recovery…", window.show_global_yaml_recovery
+    window.global_yaml_recovery_button = demo_control(
+        "Open read-only recovery…", window.show_global_yaml_recovery, "globalYaml.recovery"
     )
     window.global_yaml_recovery_button.setEnabled(False)
     config_actions = FlowLayout()
     config_actions.addWidget(window.global_yaml_recovery_button)
     config_actions.addWidget(
-        button("Review diff and save…", window.preview_global_config, kind="primary")
+        demo_control(
+            "Review diff and save…",
+            window.preview_global_config,
+            "globalYaml.save",
+            kind="primary",
+        )
     )
     global_layout.addLayout(config_actions)
     profiles_layout = add_section("profiles", "Connection Profiles")
@@ -277,7 +307,11 @@ def build_settings_page(window: Any) -> QScrollArea:
     profile_actions.addWidget(
         button("Manage Connection Profiles…", window.manage_connection_profiles)
     )
-    profile_actions.addWidget(button("Inspect SSH Profiles…", window.manage_ssh_profiles))
+    profile_actions.addWidget(
+        demo_control(
+            "Inspect SSH Profiles…", window.manage_ssh_profiles, "settings.manageSSHProfiles"
+        )
+    )
     profiles_layout.addLayout(profile_actions)
     ignore_layout = add_section("ignores", "Ignore Presets")
     ignore_layout.addWidget(
@@ -298,7 +332,11 @@ def build_settings_page(window: Any) -> QScrollArea:
         )
     )
     projects_layout.addWidget(
-        button("Manage Native Projects…", window.manage_native_projects),
+        demo_control(
+            "Manage Native Projects…",
+            window.manage_native_projects,
+            "settings.manageNativeProjects",
+        ),
         alignment=Qt.AlignmentFlag.AlignLeft,
     )
     portability_layout = add_section("portability", "Import and Export")

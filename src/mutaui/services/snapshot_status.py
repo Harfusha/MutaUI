@@ -207,8 +207,8 @@ def format_footer_status(snap: Any, *, demo: bool) -> LocalizedPair:
     """Report selected CLI path separately from confirmed daemon connection state."""
     if demo:
         return LocalizedPair(
-            "DEMO • All actions are disabled",
-            "DEMO • Všechny akce jsou vypnuté",
+            "DEMO • Session actions are disabled",
+            "DEMO • Akce relací jsou vypnuté",
         )
     binary = getattr(snap, "binary", "")
     state = getattr(

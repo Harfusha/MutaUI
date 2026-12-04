@@ -10,14 +10,18 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QPushButton, QScrollArea
 
 from app import MainWindow
+from mutaui.adapters.yaml_config import load_yaml_file
+from mutaui.ui import global_config_editor
+from mutaui.ui.controllers import settings_bundle_controller
 from mutaui.ui.page_shell import PAGE_ROUTES
 from mutaui.ui.preferences import active_language, set_active_language
 from mutaui.ui.settings_registry import setting_tooltip
 
 
 @pytest.fixture
-def settings_window():
+def settings_window(tmp_path, monkeypatch):
     app = QApplication.instance() or QApplication([])
+    monkeypatch.setenv("MUTAGEN_CONTROL_CONFIG_DIR", str(tmp_path / "demo-config"))
     if not QFontDatabase.families() and "WINDIR" in os.environ:
         QFontDatabase.addApplicationFont(str(Path(os.environ["WINDIR"]) / "Fonts/segoeui.ttf"))
     language = active_language()
@@ -83,3 +87,96 @@ def test_setting_tooltips_follow_live_language_switch(settings_window):
         window.apply_ui_language(language)
         for key, name in fields:
             assert getattr(window, name).toolTip() == setting_tooltip(key, language)
+
+
+def test_demo_settings_hide_global_yaml_and_live_host_integrations(settings_window):
+    window, qapp = settings_window
+    settings_index = next(i for i, route in enumerate(PAGE_ROUTES) if route.route_id == "settings")
+    window.set_page(settings_index)
+    qapp.processEvents()
+
+    assert window.global_config_path_input.text() == ""
+    assert window.global_config_editor.isReadOnly()
+    assert "demo" in window.global_config_status.text().casefold()
+    page = window.pages.currentWidget()
+    for name in (
+        "globalYaml.browse",
+        "globalYaml.load",
+        "globalYaml.recovery",
+        "globalYaml.save",
+        "settings.manageSSHProfiles",
+        "settings.manageNativeProjects",
+    ):
+        button = page.findChild(QPushButton, name)
+        assert button is not None, name
+        assert not button.isEnabled(), name
+        assert button.toolTip()
+        assert button.accessibleDescription() == button.toolTip()
+
+    window.apply_ui_language("cs")
+    page = window.pages.currentWidget()
+    for name in (
+        "globalYaml.browse",
+        "globalYaml.load",
+        "globalYaml.recovery",
+        "globalYaml.save",
+        "settings.manageSSHProfiles",
+        "settings.manageNativeProjects",
+    ):
+        button = page.findChild(QPushButton, name)
+        assert button.toolTip() == "V demo režimu není dostupné."
+        assert button.accessibleDescription() == button.toolTip()
+
+
+def test_demo_settings_callbacks_cannot_touch_host_yaml_or_live_tools(
+    settings_window, tmp_path, monkeypatch
+):
+    window, qapp = settings_window
+    settings_index = next(i for i, route in enumerate(PAGE_ROUTES) if route.route_id == "settings")
+    window.set_page(settings_index)
+    qapp.processEvents()
+    target = tmp_path / "mutagen.yml"
+    target.write_text("sync:\n  defaults: {}\n", encoding="utf-8")
+    window.global_config_path_input.setText(str(target))
+    window._global_config_snapshot = load_yaml_file(target)
+    window.client.binary = "mutagen.exe"
+
+    actions = []
+
+    class FakeDialog:
+        def exec(self):
+            return 0
+
+    monkeypatch.setattr(
+        global_config_editor.QFileDialog,
+        "getOpenFileName",
+        lambda *_args, **_kwargs: (actions.append("browse") or "", ""),
+    )
+    monkeypatch.setattr(
+        global_config_editor,
+        "_submit_yaml_task",
+        lambda *_args, **_kwargs: actions.append("yaml I/O"),
+    )
+    monkeypatch.setattr(
+        global_config_editor.QDialog,
+        "exec",
+        lambda _dialog: actions.append("recovery dialog"),
+    )
+    monkeypatch.setattr(
+        settings_bundle_controller,
+        "NativeProjectManagerDialog",
+        lambda *_args, **_kwargs: (actions.append("native project manager"), FakeDialog())[1],
+    )
+    monkeypatch.setattr(
+        settings_bundle_controller,
+        "SSHProfileManagerDialog",
+        lambda *_args, **_kwargs: (actions.append("SSH profile manager"), FakeDialog())[1],
+    )
+
+    window.browse_global_config()
+    window.load_global_config()
+    window.preview_global_config()
+    window.manage_native_projects()
+    window.manage_ssh_profiles()
+
+    assert actions == []

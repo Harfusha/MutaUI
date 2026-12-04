@@ -65,3 +65,12 @@ def set_localized_accessible_name(widget: QWidget | Any, text: str) -> None:
     widget.setProperty("mutauiCzechAccessibleName", translate_text(text, "cs"))
     localized = widget.property("mutauiCzechAccessibleName") if active_language() == "cs" else text
     widget.setAccessibleName(localized)
+
+
+def set_localized_accessible_description(widget: QWidget | Any, text: str) -> None:
+    widget.setProperty("mutauiSourceAccessibleDescription", text)
+    widget.setProperty("mutauiCzechAccessibleDescription", translate_text(text, "cs"))
+    localized = (
+        widget.property("mutauiCzechAccessibleDescription") if active_language() == "cs" else text
+    )
+    widget.setAccessibleDescription(localized)

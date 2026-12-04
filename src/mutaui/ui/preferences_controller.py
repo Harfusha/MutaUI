@@ -139,6 +139,14 @@ class PreferencesController:
                 widget.setAccessibleName(
                     czech_accessible_name if window.ui_language == "cs" else source_accessible_name
                 )
+            source_accessible_description = widget.property("mutauiSourceAccessibleDescription")
+            if isinstance(source_accessible_description, str):
+                czech_accessible_description = widget.property("mutauiCzechAccessibleDescription")
+                widget.setAccessibleDescription(
+                    czech_accessible_description
+                    if window.ui_language == "cs"
+                    else source_accessible_description
+                )
         for widget in (
             *window.findChildren(QWidget),
             *window.findChildren(QAction),

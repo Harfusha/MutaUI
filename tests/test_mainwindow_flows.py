@@ -1980,7 +1980,12 @@ def test_settings_tooltips_use_registry_metadata(window):
     assert window.cpu_alert_limit.toolTip() == _app_setting_tooltip("cpu_alert_limit", "en")
 
 
-def test_settings_page_loads_global_mutagen_yaml_without_saving(tmp_path, window):
+@pytest.fixture
+def global_yaml_mode(window):
+    window.demo = False
+
+
+def test_settings_page_loads_global_mutagen_yaml_without_saving(tmp_path, window, global_yaml_mode):
     config = tmp_path / "mutagen.yml"
     original = b"# keep\nsync:\n  defaults:\n    watch: true\n"
     config.write_bytes(original)
@@ -1995,13 +2000,15 @@ def test_settings_page_loads_global_mutagen_yaml_without_saving(tmp_path, window
     assert config.read_bytes() == original
 
 
-def test_global_yaml_editor_defaults_to_mutagens_native_user_config(window):
+def test_global_yaml_editor_defaults_to_mutagens_native_user_config(window, global_yaml_mode):
     window.set_page(5)
 
     assert window.global_config_path_input.text() == str(_app_Path.home() / ".mutagen.yml")
 
 
-def test_invalid_global_yaml_opens_read_only_recovery_view_and_copy(tmp_path, monkeypatch, window):
+def test_invalid_global_yaml_opens_read_only_recovery_view_and_copy(
+    tmp_path, monkeypatch, window, global_yaml_mode
+):
     config = tmp_path / "mutagen.yml"
     source = "sync: [broken\n"
     config.write_text(source, encoding="utf-8")
@@ -2039,7 +2046,7 @@ def test_invalid_global_yaml_opens_read_only_recovery_view_and_copy(tmp_path, mo
     ],
 )
 def test_global_yaml_external_change_offers_reload_merge_or_cancel(
-    tmp_path, monkeypatch, window, choice, expected_editor, expected_baseline
+    tmp_path, monkeypatch, window, choice, expected_editor, expected_baseline, global_yaml_mode
 ):
     from mutaui.ui import global_config_editor
 
@@ -2099,7 +2106,9 @@ def _wait_for_global_yaml(window):
 
 
 @pytest.mark.parametrize("source", [b"x" * (4 * 1024 * 1024 + 1), b"\xff\xfe\xfd"])
-def test_global_yaml_recovery_does_not_offer_missing_text(tmp_path, monkeypatch, window, source):
+def test_global_yaml_recovery_does_not_offer_missing_text(
+    tmp_path, monkeypatch, window, source, global_yaml_mode
+):
     config = tmp_path / "mutagen.yml"
     config.write_bytes(source)
     window.set_page(5)
@@ -2135,7 +2144,7 @@ def test_global_yaml_recovery_does_not_offer_missing_text(tmp_path, monkeypatch,
     ],
 )
 def test_global_yaml_reload_preserves_draft_when_source_text_is_unavailable(
-    tmp_path, monkeypatch, window, language, expected_status
+    tmp_path, monkeypatch, window, language, expected_status, global_yaml_mode
 ):
     config = tmp_path / "mutagen.yml"
     config.write_bytes(b"\xff\xfe\xfd")
@@ -2156,7 +2165,9 @@ def test_global_yaml_reload_preserves_draft_when_source_text_is_unavailable(
     assert config.read_bytes() == b"\xff\xfe\xfd"
 
 
-def test_global_yaml_reload_loads_valid_empty_source(tmp_path, monkeypatch, window):
+def test_global_yaml_reload_loads_valid_empty_source(
+    tmp_path, monkeypatch, window, global_yaml_mode
+):
     config = tmp_path / "mutagen.yml"
     config.write_bytes(b"")
     window.set_page(5)
@@ -2174,7 +2185,7 @@ def test_global_yaml_reload_loads_valid_empty_source(tmp_path, monkeypatch, wind
 
 @pytest.mark.parametrize("source", [b"\xff\xfe\xfd", b""])
 def test_global_yaml_conflict_only_offers_actions_supported_by_latest_text(
-    monkeypatch, window, source
+    monkeypatch, window, source, global_yaml_mode
 ):
     from mutaui.adapters.yaml_config import parse_yaml_bytes
     from mutaui.adapters.yaml_config_editor import ConcurrentConfigChange
@@ -2219,7 +2230,9 @@ def test_global_yaml_conflict_only_offers_actions_supported_by_latest_text(
         }
 
 
-def test_global_yaml_conflict_can_reload_when_latest_text_is_unavailable(monkeypatch, window):
+def test_global_yaml_conflict_can_reload_when_latest_text_is_unavailable(
+    monkeypatch, window, global_yaml_mode
+):
     from mutaui.adapters.yaml_config import parse_yaml_bytes
     from mutaui.adapters.yaml_config_editor import ConcurrentConfigChange
     from mutaui.ui import global_config_editor
@@ -2244,7 +2257,7 @@ def test_global_yaml_conflict_can_reload_when_latest_text_is_unavailable(monkeyp
     assert reloads == [True]
 
 
-def test_global_yaml_load_runs_off_gui_thread(tmp_path, monkeypatch, window):
+def test_global_yaml_load_runs_off_gui_thread(tmp_path, monkeypatch, window, global_yaml_mode):
     from mutaui.ui import global_config_editor
 
     config = tmp_path / "mutagen.yml"
@@ -2275,7 +2288,7 @@ def test_global_yaml_load_runs_off_gui_thread(tmp_path, monkeypatch, window):
 
 
 def test_global_yaml_cancel_after_preview_does_not_write_and_unlocks_editor(
-    tmp_path, monkeypatch, window
+    tmp_path, monkeypatch, window, global_yaml_mode
 ):
     from mutaui.ui import global_config_editor
 
@@ -2312,7 +2325,9 @@ def test_global_yaml_cancel_after_preview_does_not_write_and_unlocks_editor(
     assert not window._global_yaml_busy
 
 
-def test_global_yaml_preview_and_save_callbacks_run_in_gui_thread(tmp_path, monkeypatch, window):
+def test_global_yaml_preview_and_save_callbacks_run_in_gui_thread(
+    tmp_path, monkeypatch, window, global_yaml_mode
+):
     from mutaui.ui import global_config_editor
 
     config = tmp_path / "mutagen.yml"
@@ -2357,7 +2372,9 @@ def test_global_yaml_preview_and_save_callbacks_run_in_gui_thread(tmp_path, monk
     assert "watch: true" in config.read_text(encoding="utf-8")
 
 
-def test_stale_global_yaml_load_cannot_replace_new_path_or_draft(tmp_path, monkeypatch, window):
+def test_stale_global_yaml_load_cannot_replace_new_path_or_draft(
+    tmp_path, monkeypatch, window, global_yaml_mode
+):
     from mutaui.ui import global_config_editor
 
     config = tmp_path / "mutagen.yml"
@@ -2382,7 +2399,9 @@ def test_stale_global_yaml_load_cannot_replace_new_path_or_draft(tmp_path, monke
     assert not window._global_yaml_busy
 
 
-def test_global_yaml_preview_requires_snapshot_path_match(tmp_path, monkeypatch, window):
+def test_global_yaml_preview_requires_snapshot_path_match(
+    tmp_path, monkeypatch, window, global_yaml_mode
+):
     config = tmp_path / "mutagen.yml"
     config.write_text("sync: {}\n", encoding="utf-8")
     window.set_page(5)
@@ -2401,7 +2420,7 @@ def test_global_yaml_preview_requires_snapshot_path_match(tmp_path, monkeypatch,
 
 
 def test_global_yaml_submit_failure_and_shutdown_leave_editor_unlocked(
-    tmp_path, monkeypatch, window
+    tmp_path, monkeypatch, window, global_yaml_mode
 ):
     from mutaui.ui import global_config_editor
 
@@ -2439,7 +2458,7 @@ def test_global_yaml_submit_failure_and_shutdown_leave_editor_unlocked(
     ],
 )
 def test_global_yaml_save_tracks_target_and_preserves_draft_on_invalid_reload(
-    tmp_path, monkeypatch, window, language, status_text
+    tmp_path, monkeypatch, window, language, status_text, global_yaml_mode
 ):
     from mutaui.ui import global_config_editor
 
@@ -2513,7 +2532,7 @@ def test_global_yaml_save_tracks_target_and_preserves_draft_on_invalid_reload(
     ],
 )
 def test_global_yaml_save_reload_error_keeps_draft_and_stale_write_protection(
-    tmp_path, monkeypatch, window, language, status_text
+    tmp_path, monkeypatch, window, language, status_text, global_yaml_mode
 ):
     from mutaui.adapters.yaml_config_editor import ConcurrentConfigChange
     from mutaui.ui import global_config_editor
@@ -2572,7 +2591,7 @@ def test_global_yaml_save_reload_error_keeps_draft_and_stale_write_protection(
 
 
 def test_stale_global_yaml_preview_cannot_prompt_or_write_after_draft_changes(
-    tmp_path, monkeypatch, window
+    tmp_path, monkeypatch, window, global_yaml_mode
 ):
     from mutaui.ui import global_config_editor
 
@@ -2603,7 +2622,9 @@ def test_stale_global_yaml_preview_cannot_prompt_or_write_after_draft_changes(
     assert not window.global_config_editor.isReadOnly()
 
 
-def test_shutdown_guard_does_not_submit_global_yaml_work(tmp_path, monkeypatch, window):
+def test_shutdown_guard_does_not_submit_global_yaml_work(
+    tmp_path, monkeypatch, window, global_yaml_mode
+):
     from mutaui.ui import global_config_editor
 
     config = tmp_path / "mutagen.yml"
@@ -2627,7 +2648,7 @@ def test_shutdown_guard_does_not_submit_global_yaml_work(tmp_path, monkeypatch, 
 
 
 def test_global_yaml_save_submit_failure_keeps_file_and_unlocks_draft(
-    tmp_path, monkeypatch, window
+    tmp_path, monkeypatch, window, global_yaml_mode
 ):
     from mutaui.ui import global_config_editor
 
@@ -2673,7 +2694,9 @@ def test_global_yaml_save_submit_failure_keeps_file_and_unlocks_draft(
     assert window.global_config_path_input.isEnabled()
 
 
-def test_global_yaml_reports_saved_file_when_reload_fails(tmp_path, monkeypatch, window):
+def test_global_yaml_reports_saved_file_when_reload_fails(
+    tmp_path, monkeypatch, window, global_yaml_mode
+):
     from mutaui.ui import global_config_editor
 
     config = tmp_path / "mutagen.yml"
@@ -2718,7 +2741,7 @@ def test_global_yaml_reports_saved_file_when_reload_fails(tmp_path, monkeypatch,
 
 
 def test_global_yaml_keeps_draft_when_file_changes_between_save_and_reload(
-    tmp_path, monkeypatch, window
+    tmp_path, monkeypatch, window, global_yaml_mode
 ):
     from mutaui.ui import global_config_editor
 
@@ -2779,7 +2802,7 @@ def test_global_yaml_keeps_draft_when_file_changes_between_save_and_reload(
 
 
 def test_global_yaml_comparing_invalid_external_change_keeps_old_baseline(
-    tmp_path, monkeypatch, window
+    tmp_path, monkeypatch, window, global_yaml_mode
 ):
     from mutaui.ui import global_config_editor
 
@@ -2823,7 +2846,7 @@ def test_global_yaml_comparing_invalid_external_change_keeps_old_baseline(
 
 @pytest.mark.parametrize("change", ["draft", "path"])
 def test_global_yaml_rechecks_target_and_draft_after_save_consent(
-    tmp_path, monkeypatch, window, change
+    tmp_path, monkeypatch, window, change, global_yaml_mode
 ):
     from mutaui.ui import global_config_editor
 
@@ -3439,7 +3462,7 @@ def test_language_switch_updates_navigation_page_header_and_returns_to_english(
 
     window.set_page(0)
     assert window.windowTitle() == f"Mutagen Control {_app_APP_VERSION} · Správce serverů"
-    assert window.footer.text() == "DEMO • Všechny akce jsou vypnuté"
+    assert window.footer.text() == "DEMO • Akce relací jsou vypnuté"
     assert window.daemon_title.text() == "●  Spuštěno"
     assert window.daemon_desc.text() == "Služba Mutagen odpovídá."
     assert window.server_overview.horizontalHeaderItem(1).text() == "SYNCHRONIZACE"
@@ -3502,7 +3525,7 @@ def test_language_switch_updates_navigation_page_header_and_returns_to_english(
     assert forwarding_model.data(forwarding_model.index(0, 1)) == "Forwarding active"
     assert favorite_button.text() == "☆ Add to Favorites"
     assert window.windowTitle() == f"Mutagen Control {_app_APP_VERSION} · Server Manager"
-    assert window.footer.text() == "DEMO • All actions are disabled"
+    assert window.footer.text() == "DEMO • Session actions are disabled"
     assert window.page_name.text() == "Settings"
     assert window.server_overview.horizontalHeaderItem(1).text() == "SYNC"
     assert window.server_selector.itemText(0) == "All Sessions"

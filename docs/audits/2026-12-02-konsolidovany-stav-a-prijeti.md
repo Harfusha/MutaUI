@@ -2,6 +2,8 @@
 
 **Stav k 2026-12-02.** Tento dokument sjednocuje aktuální plány, specifikace, audity, handoffy a release záznamy. Jejich původní soubory zůstávají zachované jako historie a důkazy; jejich staré TODO ani stavové štítky samy o sobě neurčují dnešní stav.
 
+> Tento soubor je datovaný snímek, ne průběžný stav po vydání v9.8.0. Novější master CI a navazující demo/UI zjištění jsou v [auditním follow-upu z 2026-12-04](2026-12-02-comprehensive-audit-progress.md) a [UI/UX follow-upu](../reports/ui-ux-2026-12-01.md). Otevřené přejímací brány níže zůstávají otevřené, dokud pro ně nevznikne nový přesný důkaz.
+
 ## Jak číst stav
 
 - **HOTOVO** — požadovaná práce má v aktuálním zdroji nebo datovaném důkazu doložený výsledek.
