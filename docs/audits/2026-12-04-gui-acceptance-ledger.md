@@ -75,6 +75,8 @@ Current-source review on `99e5ffbbb2e9fd8528172df6500e38d255acbd5b` also checked
 
 Exact candidate `bd3c49ab0db62d86d4b9a398afdd57d7c220de8e` passed 163 tests with 23 Windows-only skips and no failures in WSL2 Ubuntu, Python 3.12.16. Scope: `test_insights.py`, `test_session_doctor.py`, `test_conflict_resolver.py`, `test_conflict_resolver_boundaries.py`, `test_diagnostics_workflow.py`, and `test_real_mutagen_safe_report_export_uses_isolated_cli_snapshot`. The last case used the existing SHA-verified Mutagen 0.18.1 archive (`7735286c778cc438418209f24d03a64f3a0151c8065ef0fe079cfaf093af6f8f`) and its own temporary daemon/config/profile. Pytest basetemp was under WSL `/tmp`; project source was read from the existing checkout. No dependency install, user daemon, external SSH, live incident data, or visible native desktop was used. This is supplementary WSL evidence, not native Ubuntu/Fedora packaging or GUI acceptance.
 
+Current WSL2 check on master `d513e9198ed22baaca23125eaba60b89675d9db0` could not run project tests: its default `python3` is 3.14.4, `python3.12` and `uv` are absent from PATH, while `pyproject.toml` requires Python `>=3.12,<3.13`. No interpreter or dependency was installed. Earlier WSL evidence above remains bound to `bd3c49a`; it does not validate current F-15 code.
+
 Evidence folders: `matrix-5768ead/` (page screenshot + control JSON), `dialogs-geometry/` (dialog matrix), `states-5768ead/` (before empty/offline), `states-final/` (after), `final-selected/` (actual corrected keyboard jump), `audit-collection.txt`, `audit-junit.xml`, `audit-pytest-log.txt`, `final-qa-log2.txt`, `mutaui-wsl-privacy-final-bd3c49a/`. All fixtures isolated; screenshots are synthetic demo content.
 
 ## Current master checkpoint after v9.8.0
