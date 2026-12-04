@@ -37,7 +37,7 @@ These are validation scopes, not evidence that the corresponding implementation 
 - [ ] Independent privacy review of Support Bundle allowlists, full export/consent and limits; compare Session Doctor with a sanitized real incident.
 - [ ] Clean-installed user workflows and accessibility: keyboard-only, focus, assistive technology, themes, EN/CS and supported DPI on target native OS; independent native Windows demo evidence is not a packaged user acceptance.
 - [x] Cross-check Basic/Advanced modes and documented sync/socket option families against Mutagen v0.18.1 source. Modes and per-endpoint CLI flags match; configuration docs correctly mark runtime capability as CLI/endpoint dependent. Sources: [sync create flags](https://github.com/mutagen-io/mutagen/blob/v0.18.1/cmd/mutagen/sync/create.go), [forward create flags](https://github.com/mutagen-io/mutagen/blob/v0.18.1/cmd/mutagen/forward/create.go).
-- [ ] Review remaining current product/help quality gaps against actual code; do not reopen arbitrary historical line-count targets or completed refactors automatically.
+- [x] Reviewed all eight current user-guide pages against the capability matrix and implementation inventory. Fixed active v9.6.0 references to v9.8.0 and corrected Czech macOS CI coverage in `23ba4a2` and `f148c2d`. Strict MkDocs build passed; native usability and accessibility remain separate open gates above.
 
 ## Current release baseline
 
