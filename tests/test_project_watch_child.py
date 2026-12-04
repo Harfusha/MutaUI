@@ -153,7 +153,16 @@ def test_watch_child_ready_atomic_replace_rearms_file_and_stdout_is_json(tmp_pat
 
         staged = tmp_path / "replacement.yml"
         staged.write_text("replacement", encoding="utf-8")
-        os.replace(staged, project)
+        replace_deadline = time.monotonic() + 2
+        while True:
+            try:
+                os.replace(staged, project)
+                break
+            except PermissionError:
+                if os.name != "nt" or time.monotonic() >= replace_deadline:
+                    raise
+                # Windows scanners can briefly deny atomic replacement on hosted runners.
+                time.sleep(0.025)
         assert child.event() == {"v": 1, "generation": 12, "event": "changed"}
         child.drain(0.2)
 
