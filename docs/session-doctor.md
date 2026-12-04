@@ -61,6 +61,10 @@ issue explanations follow the current UI language. Unmapped explanations and
 technical values remain in their source form; issue codes and commands are not
 rewritten.
 
+Copied summaries and exported reports use the same endpoint-aware remedy
+generator as the visible diagnosis, so SSH commands include the host extracted
+from the issue detail when available. JSON property names remain stable.
+
 The local session log snapshot is bounded to 500 recent application events and
 the 1,200 lines retained from a user-selected local log file. Both raw event
 messages and monitored log lines are omitted by default. Each has a separate
