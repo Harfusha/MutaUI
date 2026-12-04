@@ -264,6 +264,7 @@ def test_settings_bundle_controller_branches(
         "SSHProfileManagerDialog",
         lambda _w: SimpleNamespace(exec=lambda: exec_called.append(True)),
     )
+    window.demo = False
     window.manage_ssh_profiles()
     assert exec_called == [True]
 
