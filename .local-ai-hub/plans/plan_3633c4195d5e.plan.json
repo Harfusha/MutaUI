@@ -169,6 +169,7 @@
         "PowerShell crash-recovery test propagates first command failure reliably.",
         "macOS docs agree; legacy settings behavior follows the current migration-only policy.",
         "Session Doctor findings are compared against one real, sanitized incident; synthetic fixtures are not represented as real evidence.",
+        "Action History localizes recognized app-owned event text in the UI while preserving raw stored and exported records.",
         "Each finding has fresh focused regression evidence; full required suite and static CI checks reported with limitations."
       ],
       "blocker": "Remaining repo-level evidence: independent Support Bundle privacy review, one real sanitized Session Doctor incident, and native Linux acceptance are open in separate tasks. Manual writes remain disabled until overlapping Mutagen clients can be excluded transactionally. Exact Windows candidate d5e1687 passes the full suite (3879 passed, 86 platform-specific skips, 0 failures; 96.91% line, 95.02% branch coverage) and static gates; this does not prove POSIX/native behavior.",
@@ -176,7 +177,7 @@
       "depends_on": [],
       "description": "Dokončit repo audit z původního master 799ff1d a všechna repo-level doplnění; oddělené platformní a release brány zůstávají u vlastních úloh.",
       "kind": "code",
-      "next_action": "Obtain the independent privacy review and one sanitized real incident; finish native Linux checks in the Linux task; retain the manual-write gate until multi-client exclusion has current acceptance receipts.",
+      "next_action": "Implement F-08 localized display for recognized app-owned messages while keeping raw log storage/export unchanged; test language changes and raw export. Then obtain the independent privacy review and sanitized real incident, complete native Linux checks, and retain manual-write gate until multi-client exclusion has current receipts.",
       "title": "Repo audit and complete acceptance crosswalk",
       "work_status": "in_progress"
     },

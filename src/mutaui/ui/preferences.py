@@ -134,6 +134,7 @@ _ROUTE_CATALOG = {
 }
 
 _TEXT_CATALOG = {
+    "Application started": "Aplikace spuštěna",
     "Application started (DEMO mode)": "Aplikace spuštěna (demo režim)",
     "Real-time watching is unavailable. Periodic checks may detect changes with delay.": "Sledování v reálném čase není dostupné. Změny mohou být zjištěny se zpožděním.",
     "Project Action in Progress": "Probíhá akce projektu",

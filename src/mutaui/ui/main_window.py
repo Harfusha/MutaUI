@@ -444,6 +444,7 @@ class MainWindow(
 
     def apply_ui_language(self, language: str) -> None:
         self.preferences_controller.apply_ui_language(language)
+        self.render_log_view()
 
     def create_ui(self) -> None:
         root = QWidget()

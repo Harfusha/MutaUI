@@ -9559,6 +9559,41 @@ def test_dynamic_event_count_survives_language_switch(window):
     assert window.log_count_label.text() == "1 entry"
 
 
+def test_history_localizes_known_messages_but_exports_original(window, monkeypatch, tmp_path):
+    from mutaui.ui.controllers import logging_controller
+    from mutaui.ui.preferences import active_language
+
+    original_language = active_language()
+    window.logs.clear()
+    window.log_view.clear()
+    try:
+        window.add_log("Application started")
+        window.add_log("Application started (DEMO mode)")
+        raw_entries = tuple(window.logs)
+        window.apply_ui_language("cs")
+        localized_lines = window.log_view.toPlainText().splitlines()
+        assert localized_lines[-2].endswith("Aplikace spuštěna")
+        assert localized_lines[-1].endswith("Aplikace spuštěna (demo režim)")
+        assert tuple(window.logs) == raw_entries
+        window.event_search.setText("Application started (DEMO mode)")
+        window.find_next_event()
+        assert window.log_view.textCursor().selectedText() == "Aplikace spuštěna (demo režim)"
+
+        export = tmp_path / "history.txt"
+        monkeypatch.setattr(
+            logging_controller.QFileDialog,
+            "getSaveFileName",
+            lambda *_args: (str(export), ""),
+        )
+        window.export_logs()
+        assert export.read_text(encoding="utf-8") == "\n".join(raw_entries) + "\n"
+
+        window.apply_ui_language("en")
+        assert all(entry in window.log_view.toPlainText() for entry in raw_entries)
+    finally:
+        window.apply_ui_language(original_language)
+
+
 def test_demo_mutagen_version_label_tracks_language_switch(window):
     window.set_page(5)
     window.apply_snapshot(_app_example_snapshot())
@@ -9601,10 +9636,14 @@ def test_demo_freshness_stays_consistent_across_overview_diagnostics_and_refresh
 
 
 def test_initial_history_count_matches_loaded_events(window):
+    window.apply_ui_language("cs")
     window.set_page(3)
     assert window.logs
-    assert window.log_view.toPlainText().splitlines() == list(window.logs)
+    assert len(window.log_view.toPlainText().splitlines()) == len(window.logs)
+    assert window.logs[-1].endswith("Application started (DEMO mode)")
+    assert window.log_view.toPlainText().splitlines()[-1].endswith("Aplikace spuštěna (demo režim)")
     count = len(window.logs)
+    window.apply_ui_language("en")
     assert window.log_count_label.text() == f"{count} {'entry' if count == 1 else 'entries'}"
 
 

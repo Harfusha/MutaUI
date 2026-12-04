@@ -787,7 +787,7 @@ class PagesMixin:
         self.log_view.setReadOnly(True)
         self.log_view.setMinimumHeight(155)
         self.log_view.setMaximumBlockCount(1000)
-        self.log_view.setPlainText("\n".join(self.logs))
+        self.render_log_view()
         set_themed_style(
             self.log_view,
             f"font-family: Consolas, monospace; font-size:12px; background:#0A1421; color:{TEXT};",
@@ -851,11 +851,14 @@ class PagesMixin:
 
     def find_next_event(self: Any) -> None:
         query = self.event_search.text().strip()
-        if not query or self.log_view.find(query):
+        if not query:
+            return
+        queries = tuple(dict.fromkeys((query, translate_text(query, self.ui_language))))
+        if any(self.log_view.find(term) for term in queries):
             return
         previous = self.log_view.textCursor()
         self.log_view.moveCursor(QTextCursor.MoveOperation.Start)
-        if not self.log_view.find(query):
+        if not any(self.log_view.find(term) for term in queries):
             self.log_view.setTextCursor(previous)
             self.statusBar().showMessage(
                 translate_text("No matching event", self.ui_language), 2500

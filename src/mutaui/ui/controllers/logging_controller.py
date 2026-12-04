@@ -30,7 +30,9 @@ class LoggingMixin:
             with suppress(sqlite3.Error):
                 self.history.add_event(safe_message, severity)
         if hasattr(self, "log_view") and hasattr(self.log_view, "verticalScrollBar"):
-            append_plain_text_preserving_view(self.log_view, self.logs[-1], follow_end=True)
+            append_plain_text_preserving_view(
+                self.log_view, self._localized_log_entry(self.logs[-1]), follow_end=True
+            )
         if hasattr(self, "log_count_label"):
             n = len(self.logs)
             set_localized_text(
@@ -38,6 +40,25 @@ class LoggingMixin:
                 f"{n} {'entry' if n == 1 else 'entries'}",
                 czech=f"{n} {_czech_plural(n, ('položka', 'položky', 'položek'))}",
             )
+
+    @staticmethod
+    def _localized_log_entry(entry: str) -> str:
+        timestamp, separator, message = entry.partition("] ")
+        if not separator:
+            return translate_text(entry, active_language())
+        return f"{timestamp}{separator}{translate_text(message, active_language())}"
+
+    def render_log_view(self: Any) -> None:
+        view = getattr(self, "log_view", None)
+        if view is None or not hasattr(view, "verticalScrollBar"):
+            return
+        scrollbar = view.verticalScrollBar()
+        old_position = scrollbar.value()
+        follow_end = old_position >= scrollbar.maximum()
+        view.setPlainText("\n".join(self._localized_log_entry(entry) for entry in self.logs))
+        scrollbar.setValue(
+            scrollbar.maximum() if follow_end else min(old_position, scrollbar.maximum())
+        )
 
     def clear_logs(self: Any) -> None:
         """Clear entries from this view without modifying persistent database history."""
@@ -126,8 +147,7 @@ class LoggingMixin:
         remaining_logs = [entry for entry in self.logs if id(entry) not in purge_log_ids]
         self.logs.clear()
         self.logs.extend(remaining_logs)
-        if getattr(self, "log_view", None) is not None:
-            self.log_view.setPlainText("\n".join(self.logs))
+        self.render_log_view()
         self.add_log("Database event history permanently purged")
 
     def export_logs(self: Any) -> None:
