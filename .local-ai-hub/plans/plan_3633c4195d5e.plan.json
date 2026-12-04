@@ -45,12 +45,12 @@
         "File-manager integration passes in Nautilus, Dolphin, and Nemo across the supported distro matrix.",
         "Every additional declared Linux distribution outside Ubuntu has a clean-user smoke; unsupported distributions are explicitly excluded."
       ],
-      "blocker": "Supplementary exact-candidate WSL2 Ubuntu validation at bd3c49ab passed 163 targeted synthetic tests and the isolated real Mutagen safe-report export; 23 Windows API tests skipped. This does not establish native AppImage/DEB install, native GUI, file-manager integration, user install/remove, or Fedora acceptance. Native target remains unavailable.",
+      "blocker": "Exact current master 19870190fc8b85aadfb11d4ab2c3e2bc6d32d373 passed Checks #209 (run 47310233609): Ubuntu 24.04 logic/integration tests, AppImage/DEB build and package verification succeeded. This is hosted CI evidence only. Native clean-user install/remove, visible desktop launch, file-manager integration, Fedora and other declared distro acceptance remain unverified.",
       "clarifications": [],
       "depends_on": [],
       "description": "Clean-user release acceptance AppImage/DEB v Ubuntu a cílové Fedoře; doplnit podporované distribuce mimo Ubuntu podle PR-034/E14, bez obecného tvrzení 'Linux'.",
       "kind": "code",
-      "next_action": "Run native Ubuntu and supported Fedora AppImage/DEB install, visible desktop launch, file-manager integration, user-data retention and removal tests when native targets are available. Keep WSL2 fixture receipts supplementary; no native Linux acceptance claim.",
+      "next_action": "Run native Ubuntu 24.04 and supported Fedora AppImage/DEB install, visible desktop launch, data-retention/removal and Nautilus/Dolphin/Nemo integration on exact candidate. Keep hosted CI and WSL2 as supplementary evidence.",
       "title": "Linux installed-user and distro acceptance",
       "work_status": "in_progress"
     },
@@ -60,12 +60,12 @@
         "Visible native UI, sleep/wake, keyboard, VoiceOver/accessibility and platform behavior are recorded on both architectures; hosted/offscreen CI cannot substitute for physical UX acceptance.",
         "Static checks pass and any unsupported packaging/signing/notarization claim remains explicitly out of scope unless separately evidenced."
       ],
-      "blocker": "Adam's current explicit authorization supersedes the older static-only restriction. No macOS host, physical Intel/Apple Silicon device, or current hosted Actions run is available from this environment; native and runtime acceptance remains unverified.",
+      "blocker": "Exact current master 19870190fc8b85aadfb11d4ab2c3e2bc6d32d373 passed Checks #209 (run 47310233609) on macOS 15 Intel and ARM hosted runners, including package build/DMG verification. Hosted runners do not prove physical native UI behavior. No physical target available; sleep/wake, keyboard, VoiceOver and accessibility acceptance remain unverified.",
       "clarifications": [],
       "depends_on": [],
       "description": "Native macOS runtime and unsigned DMG acceptance on Intel and Apple Silicon; signing and notarization remain outside current v9.8.0 audit scope.",
       "kind": "code",
-      "next_action": "Use a current-candidate macOS hosted run for code/package checks once triggerable, then obtain physical Intel and Apple Silicon devices for visible UI, sleep/wake, keyboard and VoiceOver acceptance. Do not equate hosted build/tests with physical acceptance.",
+      "next_action": "Obtain physical Intel and Apple Silicon Macs. Verify visible UI, sleep/wake, keyboard and VoiceOver/accessibility on exact candidate. Do not equate hosted build/tests with physical acceptance.",
       "title": "macOS native acceptance without signing",
       "work_status": "in_progress"
     },
@@ -80,12 +80,12 @@
         "Mutagen compatibility matrix covers the latest and immediately preceding stable releases with SHA-verified CLIs and isolated integration evidence; claims remain limited to tested OS/scenario rows.",
         "Destructive live conflict tests remain disabled; no real user session/files mutated."
       ],
-      "blocker": "Fresh supplementary Docker evidence on candidate 7bad03e4: Ubuntu 24.04 used official CI installer and SHA256SUMS to verify Mutagen 0.18.1 (archive SHA-256 7735286c778cc438418209f24d03a64f3a0151c8065ef0fe079cfaf093af6f8f). integration/ssh passed 5 tests against temporary localhost OpenSSH with disposable keys: wrong/changed host-key rejection, reconnect after server flap, SFTP read/audit. tests/test_mutagen_integration.py passed 13, skipped 1 against isolated Mutagen daemon/data directory, including real local sync and forwarding/socket scenarios. No user daemon or data used. Docker is now functional. Still missing operator-controlled real SSH/SFTP endpoints, cross-platform Windows/macOS live faults/forwards/sockets, target OS receipts, containment and latency matrix; destructive live conflict tests remain disabled.",
+      "blocker": "Exact current master 19870190fc8b85aadfb11d4ab2c3e2bc6d32d373 passed hosted Checks #209 (run 47310233609) across Windows, Ubuntu 24.04, macOS 15 Intel/ARM; Ubuntu real OpenSSH host-key acceptance passed. This does not cover operator-owned SSH/SFTP endpoints, cross-platform live forwarding/socket/network faults, traversal containment or latency matrix. Destructive live conflict tests remain disabled.",
       "clarifications": [],
       "depends_on": [],
       "description": "Uzavřít G2/G3/AC live matrix s kandidátním SHA: reálný Mutagen, forward/socket, network fault/reconnect, SSH host-key, remote inspection containment, SFTP latency. Nový lokální důkaz: Windows + Mutagen 0.18.1, izolovaný project hook se odmítne bez shell consentu; při explicitním shell consentu proběhne hook, sync i terminate. Zbývající kandidátní CI/cross-platform síťová matice stále otevřená. Pouze izolované test sessions; nikdy netestovat destruktivní zásahy na uživatelských datech.",
       "kind": "code",
-      "next_action": "Collect operator-owned SSH/SFTP endpoint receipts for traversal/symlink containment and measured multi-endpoint latency. Obtain Windows/macOS live daemon disconnect/reconnect, TCP forwarding and Unix-socket outcomes on exact candidate. Keep the Linux Docker receipts supplementary; do not claim native OS acceptance.",
+      "next_action": "Collect operator-owned SSH/SFTP endpoint evidence for traversal/symlink containment and measured multi-endpoint latency. Obtain Windows/macOS live daemon disconnect/reconnect, TCP forwarding and Unix-socket outcomes on exact candidate. Keep hosted Linux SSH and isolated Docker evidence scoped to tested cases.",
       "title": "Live Mutagen, SSH/SFTP and project-hook acceptance",
       "work_status": "blocked"
     },
@@ -128,12 +128,12 @@
         "PR-034/E14: file-manager integration ověřena na podporovaných Linux distribucích mimo Ubuntu; podporované distro matrix aktualizována.",
         "8-hour soak na reálném kandidátu bez nevysvětleného pádu, orphan procesu nebo ztráty dat."
       ],
-      "blocker": "Native acceptance stále nemá fyzický macOS/Linux target, assistive technology, nezávislé uživatele, referenční hardware ani soak. Windows offscreen QA (256 page renders, 336 dialog renders; cílené 153/153 a full suite 3879 passed, 86 skipped na d5e1687) nedokládá nativní focus, screen reader, tray, mixed-monitor nebo hardwarové chování. Dříve zaznamenaný demo temp profil nebyl odstraněn, protože host policy odmítla cleanup.",
+      "blocker": "Current exact master 19870190fc8b85aadfb11d4ab2c3e2bc6d32d373 passed Checks #209 (run 47310233609) on hosted Windows, Ubuntu and macOS Intel/ARM; this verifies CI/package paths, not physical UX. Still no physical macOS/Linux target, NVDA/JAWS/VoiceOver/Orca trial, independent users, reference hardware, sleep/wake, mixed-monitor 320% review or 8-hour soak. These gates remain unverified.",
       "clarifications": [],
       "depends_on": [],
       "description": "Externí acceptance z G0/G1/G4 a AC/E/PR matic: assistive technology, usability, reference hardware, power/lifecycle, Linux desktop coverage and soak.",
       "kind": "code",
-      "next_action": "Pořídit zabalený kandidát a fyzické cíle Windows/macOS/Linux; provést NVDA/VoiceOver/Orca, mixed-monitor 320%, nezávislý uživatelský trial, reference hardware, sleep/wake a soak. WSL/offscreen zůstává podpůrný důkaz.",
+      "next_action": "Obtain physical Windows/macOS/Linux targets, assistive technology, independent usability participants and reference SSD/hardware. Run NVDA/VoiceOver/Orca, mixed-monitor 320%, performance, sleep/wake and 8-hour soak. Hosted/offscreen evidence remains supplementary.",
       "title": "Physical UX, accessibility and reference-hardware acceptance",
       "work_status": "blocked"
     },
@@ -172,12 +172,12 @@
         "Action History localizes recognized app-owned event text in the UI while preserving raw stored and exported records.",
         "Each finding has fresh focused regression evidence; full required suite and static CI checks reported with limitations."
       ],
-      "blocker": "Independent source/docs/synthetic-fixture privacy re-review completed at 45810c26 and found F-11: custom OS release and Mutagen version suffix could carry machine/user labels. Fixed at bd3c49ab: OS name enum-limited, exact OS release and Mutagen version redacted, only version presence retained; synthetic tests include host labels and IP-shaped values. WSL2 Ubuntu targeted validation on bd3c49ab passed 163, skipped 23 Windows-only, 0 failed. Remaining: no operator-supplied sanitized real-incident ground truth; safe report alone is the diagnosis output, not independent expected outcome. Native Linux desktop acceptance remains open. Manual conflict writes remain disabled because no platform has proven identity-conditional atomic replacement and interruption recovery.",
+      "blocker": "Exact current master candidate 19870190fc8b85aadfb11d4ab2c3e2bc6d32d373 passed Checks #209 (run 47310233609): Windows, Ubuntu 24.04, macOS 15 ARM and Intel, dependency/security checks, and canonical four-target coverage. Local focused conflict/UI suite passed 240, skipped 28; static checks passed. Manual conflict UI and docs now explain the competing-client/file-replacement risk and instruct external resolution. Still open: safe identity-conditional replacement and recovery are unproven, other clients can resume the session, no operator-supplied sanitized incident ground truth, native Linux desktop acceptance.",
       "clarifications": [],
       "depends_on": [],
       "description": "Dokončit repo audit z původního master 799ff1d a všechna repo-level doplnění; oddělené platformní a release brány zůstávají u vlastních úloh.",
       "kind": "code",
-      "next_action": "Obtain an operator-written sanitized account of one real incident (symptom plus expected outcome), without raw logs or identifiers; compare it to Session Doctor findings. Continue native Ubuntu/Fedora acceptance when a native desktop is available. Keep manual writes disabled until platform-specific atomic replacement, interruption recovery and overlapping-client exclusion have reviewed implementation and fresh safety receipts. Do not release.",
+      "next_action": "Obtain a short operator-sanitized incident account (symptoms plus expected outcome), without logs or identifiers; compare it to Session Doctor findings. Run native Ubuntu/Fedora desktop acceptance when available. Keep manual writes disabled until platform-specific atomic replacement, interruption recovery and overlapping-client exclusion have fresh safety receipts. Do not release.",
       "title": "Repo audit and complete acceptance crosswalk",
       "work_status": "in_progress"
     },
@@ -194,7 +194,7 @@
       "depends_on": [],
       "description": "Validate the current candidate installer in an isolated Windows CI runner against an authenticated previous stable release, including preservation of user data through upgrade, uninstall, and rollback.",
       "kind": "code",
-      "next_action": "Acceptance passed on exact master SHA 5eeab6610eac2f9e6cc815841bf2d9473f8bf57d in CI #152 (run 46397386593): current installer built; authenticated previous installer selected; baseline and candidate self-tests passed; profile marker survived upgrade, uninstall, and rollback; rollback version matched the baseline tag. Installer ran only on the hosted Windows runner. The commit after the tested source change only refreshed plan metadata.",
+      "next_action": "Current master candidate 19870190fc8b85aadfb11d4ab2c3e2bc6d32d373 also passed Windows installer build and install/upgrade/rollback/uninstall acceptance in Checks #209 (run 47310233609). Earlier v9.8.0 release acceptance remains separately recorded on its exact tag; no new release is implied.",
       "title": "Windows unsigned install, upgrade, rollback and uninstall",
       "work_status": "completed"
     }
