@@ -45,12 +45,12 @@
         "File-manager integration passes in Nautilus, Dolphin, and Nemo across the supported distro matrix.",
         "Every additional declared Linux distribution outside Ubuntu has a clean-user smoke; unsupported distributions are explicitly excluded."
       ],
-      "blocker": "Fresh Docker evidence on exact source commit fdaeead48f1c1391175ef0f47f8903a25e090fd6: Ubuntu 24.04 container ran scripts/ci/run_tests.py with 1,966 passed, 7 platform skips, 0 failures; branch coverage 4,434/4,674 = 94.87% against 94.8% POSIX gate, and evidence manifest recorded the exact commit. Initial no-init run exposed container PID-1 zombie reaping; targeted test passed under tini subreaper, then the full suite passed under tini. PyInstaller Linux build and audit_native_libraries passed (187 libraries). AppImage and DEB built; AppImage self-test passed; DEB installed with shipped legal files retained, launcher and icon present, packaged --require-project-hooks self-test passed, and purge removed executable and /opt payload. Docker result is supplementary only. Native desktop launch, per-user upgrade/retention/removal, visible interaction, Nautilus/Dolphin/Nemo integration, Fedora target desktop, accessibility and hardware remain open.",
+      "blocker": "Supplementary exact-candidate WSL2 Ubuntu validation at bd3c49ab passed 163 targeted synthetic tests and the isolated real Mutagen safe-report export; 23 Windows API tests skipped. This does not establish native AppImage/DEB install, native GUI, file-manager integration, user install/remove, or Fedora acceptance. Native target remains unavailable.",
       "clarifications": [],
       "depends_on": [],
       "description": "Clean-user release acceptance AppImage/DEB v Ubuntu a cílové Fedoře; doplnit podporované distribuce mimo Ubuntu podle PR-034/E14, bez obecného tvrzení 'Linux'.",
       "kind": "code",
-      "next_action": "Run packaged candidate on native supported Ubuntu and Fedora desktops; verify per-user install/remove, launcher/file-manager integration and visible interaction. Add supported distro rows only with native receipts. Keep the current exact-commit Docker run supplementary; do not claim native OS acceptance.",
+      "next_action": "Run native Ubuntu and supported Fedora AppImage/DEB install, visible desktop launch, file-manager integration, user-data retention and removal tests when native targets are available. Keep WSL2 fixture receipts supplementary; no native Linux acceptance claim.",
       "title": "Linux installed-user and distro acceptance",
       "work_status": "in_progress"
     },
@@ -172,12 +172,12 @@
         "Action History localizes recognized app-owned event text in the UI while preserving raw stored and exported records.",
         "Each finding has fresh focused regression evidence; full required suite and static CI checks reported with limitations."
       ],
-      "blocker": "F-08 implementation and exact-head Windows full-suite evidence are complete. Remaining repository-level gates: independent Support Bundle privacy review, a real sanitized Session Doctor incident comparison, and native Linux acceptance. Manual conflict resolution is intentionally feature-gated off in source: no supported platform has proven identity-conditional atomic replacement and interruption recovery; future enablement also needs fresh evidence excluding overlapping Mutagen clients. The Windows suite does not prove POSIX/native behavior.",
+      "blocker": "Independent source/docs/synthetic-fixture privacy re-review completed at 45810c26 and found F-11: custom OS release and Mutagen version suffix could carry machine/user labels. Fixed at bd3c49ab: OS name enum-limited, exact OS release and Mutagen version redacted, only version presence retained; synthetic tests include host labels and IP-shaped values. WSL2 Ubuntu targeted validation on bd3c49ab passed 163, skipped 23 Windows-only, 0 failed. Remaining: no operator-supplied sanitized real-incident ground truth; safe report alone is the diagnosis output, not independent expected outcome. Native Linux desktop acceptance remains open. Manual conflict writes remain disabled because no platform has proven identity-conditional atomic replacement and interruption recovery.",
       "clarifications": [],
       "depends_on": [],
       "description": "Dokončit repo audit z původního master 799ff1d a všechna repo-level doplnění; oddělené platformní a release brány zůstávají u vlastních úloh.",
       "kind": "code",
-      "next_action": "F-08 is implemented and its exact Windows candidate plus static gates pass. Obtain the independent Support Bundle privacy review and a sanitized real Session Doctor incident for comparison; run the exact current candidate on native Linux. Keep manual conflict writes disabled: source has no proven platform-specific identity-conditional replacement and interruption recovery. Only consider enablement after that design has reviewed implementation, focused race/recovery tests, and fresh safety acceptance. Do not release or claim full acceptance until these gates close.",
+      "next_action": "Obtain an operator-written sanitized account of one real incident (symptom plus expected outcome), without raw logs or identifiers; compare it to Session Doctor findings. Continue native Ubuntu/Fedora acceptance when a native desktop is available. Keep manual writes disabled until platform-specific atomic replacement, interruption recovery and overlapping-client exclusion have reviewed implementation and fresh safety receipts. Do not release.",
       "title": "Repo audit and complete acceptance crosswalk",
       "work_status": "in_progress"
     },
