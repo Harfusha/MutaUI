@@ -408,7 +408,11 @@ class TroubleshooterDialog(QDialog):
         ]
         for issue in issues:
             severity = severity_labels.get(issue.severity.casefold(), issue.severity.upper())
-            remedy = get_diagnostic_remedy(issue.code or "session_error", language=language)
+            remedy = get_diagnostic_remedy(
+                issue.code or "session_error",
+                language=language,
+                detail=issue.technical_detail or issue.explanation,
+            )
             explanation = translate_text(issue.explanation or remedy.explanation, language)
             lines.append(f"[{severity}] {issue.code}: {explanation}")
             if issue.technical_detail:
@@ -514,6 +518,40 @@ class TroubleshooterDialog(QDialog):
 
         issues = self._issues_for_session(session.identity.identifier)
         lang = "cs" if self._czech else "en"
+        labels = (
+            {
+                "title": "Diagnostická zpráva MutaUI",
+                "session": "Relace",
+                "identifier": "Identifikátor",
+                "kind": "Typ",
+                "state": "Stav",
+                "issues": "Problémy",
+                "section": "Problémy a doporučený postup",
+                "explanation": "Vysvětlení",
+                "detail": "Technické podrobnosti",
+                "steps": "Kroky",
+                "command": "Rychlý příkaz",
+            }
+            if self._czech
+            else {
+                "title": "MutaUI Diagnostic Report",
+                "session": "Session",
+                "identifier": "Identifier",
+                "kind": "Kind",
+                "state": "State",
+                "issues": "Issues",
+                "section": "Issues and Remediation",
+                "explanation": "Explanation",
+                "detail": "Technical Detail",
+                "steps": "Steps",
+                "command": "Quick Command",
+            }
+        )
+        severity_labels = (
+            {"critical": "KRITICKÁ", "error": "CHYBA", "warning": "VAROVÁNÍ", "info": "INFORMACE"}
+            if self._czech
+            else {}
+        )
 
         if fmt == "json":
             data = {
@@ -539,22 +577,26 @@ class TroubleshooterDialog(QDialog):
                     }
                     for issue in issues
                     for remedy in [
-                        get_diagnostic_remedy(issue.code or "session_error", language=lang)
+                        get_diagnostic_remedy(
+                            issue.code or "session_error",
+                            language=lang,
+                            detail=issue.technical_detail or issue.explanation,
+                        )
                     ]
                 ],
             }
             return json.dumps(data, indent=2, ensure_ascii=False)
 
         lines = [
-            "# MutaUI Diagnostic Report",
+            f"# {labels['title']}",
             "",
-            f"- **Session**: `{session.identity.name or session.identity.identifier}`",
-            f"- **Identifier**: `{session.identity.identifier}`",
-            f"- **Kind**: `{session.identity.kind}`",
-            f"- **State**: `{session.state}`",
-            f"- **Issues**: {len(issues)}",
+            f"- **{labels['session']}**: `{session.identity.name or session.identity.identifier}`",
+            f"- **{labels['identifier']}**: `{session.identity.identifier}`",
+            f"- **{labels['kind']}**: `{session.identity.kind}`",
+            f"- **{labels['state']}**: `{session.state}`",
+            f"- **{labels['issues']}**: {len(issues)}",
             "",
-            "## Issues and Remediation",
+            f"## {labels['section']}",
             "",
         ]
         if not issues:
@@ -564,17 +606,23 @@ class TroubleshooterDialog(QDialog):
                 else "Nebyly zjištěny žádné aktivní problémy."
             )
         for idx, issue in enumerate(issues, start=1):
-            remedy = get_diagnostic_remedy(issue.code or "session_error", language=lang)
-            lines.append(f"### {idx}. [{issue.severity.upper()}] {remedy.title or issue.code}")
-            lines.append(f"**Explanation**: {issue.explanation or remedy.explanation}")
+            remedy = get_diagnostic_remedy(
+                issue.code or "session_error",
+                language=lang,
+                detail=issue.technical_detail or issue.explanation,
+            )
+            severity = severity_labels.get(issue.severity.casefold(), issue.severity.upper())
+            explanation = translate_text(issue.explanation or remedy.explanation, lang)
+            lines.append(f"### {idx}. [{severity}] {remedy.title or issue.code}")
+            lines.append(f"**{labels['explanation']}**: {explanation}")
             if issue.technical_detail:
-                lines.append(f"**Technical Detail**: `{issue.technical_detail.strip()}`")
+                lines.append(f"**{labels['detail']}**: `{issue.technical_detail.strip()}`")
             if remedy.remedy_steps:
-                lines.append("**Steps**:")
+                lines.append(f"**{labels['steps']}**:")
                 for step_idx, step in enumerate(remedy.remedy_steps, start=1):
                     lines.append(f"{step_idx}. {step}")
             if remedy.quick_command:
-                lines.append(f"**Quick Command**:\n```bash\n{remedy.quick_command}\n```")
+                lines.append(f"**{labels['command']}**:\n```bash\n{remedy.quick_command}\n```")
             lines.append("")
         return "\n".join(lines)
 

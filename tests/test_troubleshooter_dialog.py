@@ -150,6 +150,15 @@ def test_troubleshooter_dialog_ssh_host_key_changed_command() -> None:
         detail="ssh: connect to host dev.server.com: Host key verification failed",
     )
     assert "dev.server.com" in remedy.quick_command
+    assert "ssh-keygen -R dev.server.com" in dialog._generate_diagnostic_summary()
+    report_text = dialog._generate_diagnostic_report("markdown")
+    assert "ssh-keygen -R dev.server.com" in report_text
+    assert "ssh-keygen -R dev.server.com" in dialog._generate_diagnostic_report("json")
+
+    dialog._czech = True
+    report_text = dialog._generate_diagnostic_report("markdown")
+    assert "# Diagnostická zpráva MutaUI" in report_text
+    assert "**Vysvětlení**:" in report_text
     dialog.close()
 
 
