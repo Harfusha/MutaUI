@@ -36,7 +36,8 @@ These are validation scopes, not evidence that the corresponding implementation 
 - [ ] Validate 8/24/72-hour soak, memory/worker/window/FD leaks, retention/WAL recovery and missing samples on reference hardware.
 - [ ] Independent privacy review of Support Bundle allowlists, full export/consent and limits; compare Session Doctor with a sanitized real incident.
 - [ ] Clean-installed user workflows and accessibility: keyboard-only, focus, assistive technology, themes, EN/CS and supported DPI on target native OS; independent native Windows demo evidence is not a packaged user acceptance.
-- [ ] Check current Advanced options/help against supported CLI versions, not old checklists. Review current quality and documentation gaps based on actual code; do not reopen arbitrary historical line-count targets or completed refactors automatically.
+- [x] Cross-check Basic/Advanced modes and documented sync/socket option families against Mutagen v0.18.1 source. Modes and per-endpoint CLI flags match; configuration docs correctly mark runtime capability as CLI/endpoint dependent. Sources: [sync create flags](https://github.com/mutagen-io/mutagen/blob/v0.18.1/cmd/mutagen/sync/create.go), [forward create flags](https://github.com/mutagen-io/mutagen/blob/v0.18.1/cmd/mutagen/forward/create.go).
+- [ ] Review remaining current product/help quality gaps against actual code; do not reopen arbitrary historical line-count targets or completed refactors automatically.
 
 ## Current release baseline
 
