@@ -22,6 +22,6 @@ For source development, use native macOS, Python 3.12 and the [locked developmen
 5. V Terminálu ověřte `mutagen version` a spusťte MutaUI. Průvodce zkontroluje místní CLI, ale nepřipojuje se k endpointům.
 6. Proveďte [první synchronizaci](first-sync.md) nad dočasnými místními složkami.
 
-Release workflow používá `macos-15` i `macos-15-intel`; běžné PR kontroly nyní běží jen na Windows a Linuxu. Buildy macOS a DMG vydání v9.8.0 mají důkazy z hostovaného CI v [přehledu akceptace](../acceptance-traceability.md). Ruční testy Finderu, Gatekeeperu a desktopu jsou samostatné. Integrace složek do Finderu/Services není implementovaná.
+Release i běžné PR workflow používají Windows, Ubuntu 24.04, `macos-15` a `macos-15-intel`. Buildy macOS a DMG vydání v9.8.0 mají důkazy z hostovaného CI v [přehledu akceptace](../acceptance-traceability.md). Ruční testy Finderu, Gatekeeperu a desktopu jsou samostatné. Integrace složek do Finderu/Services není implementovaná.
 
 Vývoj ze zdrojů vyžaduje macOS, Python 3.12 a [uzamčené vývojové prostředí](../developer/build-and-release.md). Viz [matice schopností](../capability-matrix.md) a [řešení potíží](../troubleshooting.md).
