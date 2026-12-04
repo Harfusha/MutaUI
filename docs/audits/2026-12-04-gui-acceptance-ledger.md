@@ -46,13 +46,17 @@ Dialog variants: create-sync basic/advanced; create-forward basic/advanced; navi
 
 ## Patch integration
 
-Apply in order against compatible current master, checking each and running complete packaging/release acceptance afterward:
+All four patches are integrated in code commit `d5e1687fc073c453cce0abbeac7626220572cc30`, based on `5768ead3ec651d77382f1e6679ef21dc8a54f25f`. Git-normalized source and test files match the separately tested `verify-final-5768ead` candidate; raw SHA-256 differs only where the two Windows checkouts use different line endings.
+
+Patch provenance, applied in this order:
 
 1. `mutaui-session-details-ux.patch`
 2. `mutaui-comprehensive-qa-5768ead.patch`
 3. `mutaui-empty-state-qa.patch`
 4. `mutaui-count-copy-qa.patch`
 
-No change to active checkout or service state. Review exact diff and tests. Existing agent owns deployment/release coordination.
+Exact-commit Windows validation: 3,879 passed, 86 platform-specific skips, 0 failures; line coverage 96.91%, branch coverage 95.02%. The targeted UI/localization/project-dialog set passed 153/153; static, typing, formatting, strict documentation build and source checks passed. The full-run JUnit and coverage artifacts are in `mutaui-windows-qa-patches-full-run2/`. This run does not establish native Linux/macOS, hardware, assistive-technology or release acceptance. No deployment or release action was performed.
+
+Manual conflict writes remain disabled pending transactional exclusion of other Mutagen clients and fresh safety acceptance. The 86 skips include POSIX-only behavior and the intentionally disabled manual-write scenario.
 
 Evidence folders: `matrix-5768ead/` (page screenshot + control JSON), `dialogs-geometry/` (dialog matrix), `states-5768ead/` (before empty/offline), `states-final/` (after), `final-selected/` (actual corrected keyboard jump), `audit-collection.txt`, `audit-junit.xml`, `audit-pytest-log.txt`, `final-qa-log2.txt`. All fixtures isolated; screenshots are synthetic demo content.

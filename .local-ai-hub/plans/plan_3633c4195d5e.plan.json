@@ -128,12 +128,12 @@
         "PR-034/E14: file-manager integration ověřena na podporovaných Linux distribucích mimo Ubuntu; podporované distro matrix aktualizována.",
         "8-hour soak na reálném kandidátu bez nevysvětleného pádu, orphan procesu nebo ztráty dat."
       ],
-      "blocker": "Windows inventory currently shows one active TCL Beyond TV monitor; Narrator is installed but not running; NVDA, JAWS, and Orca were not found. Fedora 45 WSLg smoke is supplementary only. No packaged MutaUI .exe or existing app window was available. A source-only 9.5.0 --demo process ran with isolated config and Mutagen data dirs and exposed a DEMO DATA accessibility tree; no UI inputs were sent. The screenshot returned by the UI helper showed another active desktop app instead of MutaUI, so visual inspection and keyboard/accessibility behavior are NOT VERIFIED. The exact demo process was stopped. Its disposable temp profile remains because host policy rejected cleanup commands.",
+      "blocker": "Native acceptance stále nemá fyzický macOS/Linux target, assistive technology, nezávislé uživatele, referenční hardware ani soak. Windows offscreen QA (256 page renders, 336 dialog renders; cílené 153/153 a full suite 3879 passed, 86 skipped na d5e1687) nedokládá nativní focus, screen reader, tray, mixed-monitor nebo hardwarové chování. Dříve zaznamenaný demo temp profil nebyl odstraněn, protože host policy odmítla cleanup.",
       "clarifications": [],
       "depends_on": [],
       "description": "Externí acceptance z G0/G1/G4 a AC/E/PR matic: assistive technology, usability, reference hardware, power/lifecycle, Linux desktop coverage and soak.",
       "kind": "code",
-      "next_action": "For meaningful physical acceptance, obtain the packaged candidate and physical target matrix with NVDA/VoiceOver/Orca, scaled and mixed-monitor setups, independent users, reference hardware, sleep/wake and 8/24/72-hour soak. Clean the recorded demo temp directory only through an authorized cleanup path. Keep WSL evidence supplementary.",
+      "next_action": "Pořídit zabalený kandidát a fyzické cíle Windows/macOS/Linux; provést NVDA/VoiceOver/Orca, mixed-monitor 320%, nezávislý uživatelský trial, reference hardware, sleep/wake a soak. WSL/offscreen zůstává podpůrný důkaz.",
       "title": "Physical UX, accessibility and reference-hardware acceptance",
       "work_status": "blocked"
     },
@@ -171,12 +171,12 @@
         "Session Doctor findings are compared against one real, sanitized incident; synthetic fixtures are not represented as real evidence.",
         "Each finding has fresh focused regression evidence; full required suite and static CI checks reported with limitations."
       ],
-      "blocker": "External acceptance still needs an independent Support Bundle privacy review and one real sanitized Session Doctor incident. Manual writes remain disabled until all overlapping Mutagen clients can be excluded transactionally. Local Windows and POSIX full coverage gates also remain below threshold.",
+      "blocker": "Remaining repo-level evidence: independent Support Bundle privacy review, one real sanitized Session Doctor incident, and native Linux acceptance are open in separate tasks. Manual writes remain disabled until overlapping Mutagen clients can be excluded transactionally. Exact Windows candidate d5e1687 passes the full suite (3879 passed, 86 platform-specific skips, 0 failures; 96.91% line, 95.02% branch coverage) and static gates; this does not prove POSIX/native behavior.",
       "clarifications": [],
       "depends_on": [],
       "description": "Dokončit repo audit z původního master 799ff1d a všechna repo-level doplnění; oddělené platformní a release brány zůstávají u vlastních úloh.",
       "kind": "code",
-      "next_action": "Run bounded review of current source/acceptance evidence; write a detailed current audit document listing every unfinished local and external gate; commit only that document on master, preserving all other dirty paths.",
+      "next_action": "Obtain the independent privacy review and one sanitized real incident; finish native Linux checks in the Linux task; retain the manual-write gate until multi-client exclusion has current acceptance receipts.",
       "title": "Repo audit and complete acceptance crosswalk",
       "work_status": "in_progress"
     },
