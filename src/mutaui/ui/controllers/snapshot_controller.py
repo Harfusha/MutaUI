@@ -462,7 +462,8 @@ class SnapshotLifecycleMixin:
         sync_form = _czech_plural(sync_count, ("synchronizace", "synchronizace", "synchronizací"))
         set_localized_text(
             self.sync_summary,
-            f"{sync_count} sync sessions • {sync_paused} paused · {overview.sync_state_tag.en}",
+            f"{sync_count} sync {'session' if sync_count == 1 else 'sessions'} "
+            f"• {sync_paused} paused · {overview.sync_state_tag.en}",
             czech=f"{sync_count} {sync_form} · {sync_paused} pozastaveno · {overview.sync_state_tag.cs}",
         )
         forward_count = len(snap.forward)
@@ -471,7 +472,8 @@ class SnapshotLifecycleMixin:
         )
         set_localized_text(
             self.forward_summary,
-            f"{forward_count} forwarding sessions · {overview.forward_state_tag.en}",
+            f"{forward_count} forwarding {'session' if forward_count == 1 else 'sessions'} "
+            f"· {overview.forward_state_tag.en}",
             czech=f"{forward_count} {forward_form} · {overview.forward_state_tag.cs}",
         )
         if hasattr(self, "dashboard_forward_summary"):
@@ -529,6 +531,8 @@ class SnapshotLifecycleMixin:
                 self._table_signatures[kind] = signature
                 if kind != "dashboard":
                     self.filter_table(kind)
+            if kind != "dashboard":
+                self.refresh_session_empty_state(kind)
         page = self.pages.currentIndex()
         if page in (1, 2):
             self.refresh_detail("sync" if page == 1 else "forward")

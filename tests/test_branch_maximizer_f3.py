@@ -1114,6 +1114,10 @@ def test_snapshot_controller_branches() -> None:
             self.update_server_details = MagicMock()
             self.update_endpoint_sessions = MagicMock()
             self.update_endpoint_details = MagicMock()
+            self.empty_state_refreshes = []
+
+        def refresh_session_empty_state(self, kind: str) -> None:
+            self.empty_state_refreshes.append(kind)
 
         def add_log(self, msg: str) -> None:
             self.logs.append(msg)
@@ -1179,6 +1183,7 @@ def test_snapshot_controller_branches() -> None:
         ctrl.apply_snapshot(new_snap)
         assert ctrl.health_tracker.note_environment_event.called
         assert ctrl.hero_badge.isVisible()
+        assert ctrl.empty_state_refreshes == ["sync", "forward"]
 
     new_snap2 = Snapshot(sync=[], forward=[], binary=str(Path(sys.executable)), version="")
     ctrl.apply_snapshot(new_snap2)

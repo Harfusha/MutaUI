@@ -14,6 +14,7 @@ MutaUI is a desktop interface for the native Mutagen CLI. Mutagen owns synchroni
 | Understand supported behavior | [Capabilities](capability-matrix.md), [compatibility](reference/compatibility-matrix.md), [privacy](privacy.md) |
 | Develop MutaUI | [Developer guide](developer/index.md), [implementation map](implementation-inventory.md) |
 | Assess a release | [Verification evidence](acceptance-traceability.md), [build and release](developer/build-and-release.md) |
+| Review the 2026 GUI audit | [GUI acceptance ledger](audits/2026-12-04-gui-acceptance-ledger.md) |
 
 ## Configuration and conflict boundaries
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import pytest
-from PySide6.QtWidgets import QApplication, QMessageBox
+from PySide6.QtWidgets import QApplication, QMessageBox, QPushButton
 
 import mutaui.ui.session_dialog as session_dialog_module
 from mutaui.services.connection_profiles import ConnectionProfileStore
@@ -243,3 +243,45 @@ def test_advanced_forward_accepts_socket_overwrite_after_explicit_yes(qapp, monk
     assert warnings[0][4] == QMessageBox.StandardButton.No
     assert accepted == [True]
     dialog.close()
+
+
+@pytest.mark.parametrize("language", ["en", "cs"])
+@pytest.mark.parametrize("mode", ["basic", "advanced"])
+def test_sync_browse_buttons_select_either_local_folder(
+    qapp, monkeypatch, tmp_path, language, mode
+):
+    from mutaui.ui.preferences import active_language, set_active_language
+
+    old_language = active_language()
+    set_active_language(language)
+    try:
+        dialog = SessionDialog("sync", ui_mode=mode)
+        by_name = {button.accessibleName(): button for button in dialog.findChildren(QPushButton)}
+        alpha_name, beta_name = (
+            ("Browse ALPHA folder", "Browse BETA folder")
+            if language == "en"
+            else ("Vybrat složku ALPHA", "Vybrat složku BETA")
+        )
+        assert dialog.a.accessibleName() == (
+            "Endpoint A (ALPHA)" if language == "en" else "Koncový bod A (ALPHA)"
+        )
+        assert dialog.b.accessibleName() == (
+            "Endpoint B (BETA)" if language == "en" else "Koncový bod B (BETA)"
+        )
+        alpha, beta = str(tmp_path / "alpha"), str(tmp_path / "beta")
+        choices = iter((alpha, beta, ""))
+        monkeypatch.setattr(
+            session_dialog_module.QFileDialog,
+            "getExistingDirectory",
+            lambda *_args: next(choices),
+        )
+        by_name[alpha_name].click()
+        by_name[beta_name].click()
+        assert dialog.a.text() == alpha
+        assert dialog.b.text() == beta
+        by_name[beta_name].click()
+        assert dialog.a.text() == alpha
+        assert dialog.b.text() == beta
+        dialog.close()
+    finally:
+        set_active_language(old_language)

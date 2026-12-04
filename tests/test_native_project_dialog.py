@@ -2248,3 +2248,22 @@ def test_project_viewer_skips_refresh_and_baseline_without_loaded_project(tmp_pa
     assert len(calls) == call_count
     assert dialog._load_generation == generation
     assert dialog.baseline is None
+
+
+def test_new_project_consent_requires_current_valid_preview(tmp_path):
+    _app()
+    dialog = NativeProjectCreationDialog(tmp_path / "audit.jsonl")
+    assert not dialog.consent.isEnabled()
+    assert not dialog.create_button.isEnabled()
+    dialog.path.setText(str(tmp_path / "mutagen.yml"))
+    assert not dialog.consent.isEnabled()
+    dialog._preview_input = (dialog.path.text().strip(), dialog.yaml.toPlainText())
+    dialog._preview_finished((True, ()))
+    assert dialog.consent.isEnabled()
+    dialog.consent.setChecked(True)
+    assert dialog.create_button.isEnabled()
+    dialog.yaml.setPlainText("sync: {}")
+    assert not dialog.consent.isEnabled()
+    assert not dialog.consent.isChecked()
+    assert not dialog.create_button.isEnabled()
+    dialog.close()

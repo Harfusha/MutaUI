@@ -150,7 +150,7 @@ class NativeProjectCreationDialog(QDialog):
         self._preview_input = None
         self._preview_valid = False
         self.consent.setChecked(False)
-        self.consent.setEnabled(self._worker is None)
+        self.consent.setEnabled(False)
         self.create_button.setEnabled(False)
         set_localized_text(self.status, "Preview required before file creation.")
 

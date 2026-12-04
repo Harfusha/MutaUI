@@ -72,6 +72,29 @@ class SessionTableMixin:
             table.setVisible(len(sessions) > 0)
         self.fit_table_to_rows(table)
 
+    def refresh_session_empty_state(self: Any, kind: str) -> None:
+        """Only call an empty list empty when the latest native observation is authoritative."""
+        heading = getattr(self, f"{kind}_empty_heading")
+        description = getattr(self, f"{kind}_empty_description")
+        create_button = getattr(self, f"{kind}_empty_create_button")
+        status = getattr(self.snapshot, f"{kind}_status")
+        authoritative = self.snapshot.daemon and status == "fresh"
+        if authoritative:
+            heading_en, heading_cs, desc_en, desc_cs = getattr(self, f"{kind}_empty_default_text")
+        elif status == "unknown" or self.snapshot.daemon_state == "checking":
+            heading_en, heading_cs = "Checking for sessions…", "Načítání relací…"
+            desc_en = "Wait for the Mutagen status check to finish."
+            desc_cs = "Počkejte na dokončení kontroly stavu Mutagenu."
+        else:
+            heading_en, heading_cs = "Session list unavailable", "Seznam relací není dostupný"
+            desc_en = (
+                "The current sessions could not be verified. Refresh status or use Troubleshoot."
+            )
+            desc_cs = "Aktuální relace nelze ověřit. Obnovte stav nebo použijte Řešení potíží."
+        set_localized_text(heading, heading_en, czech=heading_cs)
+        set_localized_text(description, desc_en, czech=desc_cs)
+        create_button.setVisible(authoritative)
+
     @staticmethod
     def fit_table_to_rows(table: QTableView | QTableWidget) -> None:
         row_count = table.model().rowCount() if isinstance(table, QTableView) else table.rowCount()

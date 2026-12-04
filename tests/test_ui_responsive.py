@@ -155,11 +155,47 @@ def test_short_session_page_has_localized_keyboard_jump_to_selected_details(
     assert page.viewport().rect().contains(button_pos)
     QTest.keyClick(table, Qt.Key.Key_D, Qt.KeyboardModifier.AltModifier)
     app.processEvents()
-    target = getattr(window, f"{kind}_preferences_button")
+    target = getattr(window, f"{kind}_details")
     target_pos = target.mapTo(page.viewport(), target.rect().topLeft())
     assert target.hasFocus()
     assert page.viewport().rect().contains(target_pos)
-    assert target_pos.y() + target.height() <= page.viewport().height()
+    assert (
+        target_pos.y() < 50
+        or page.verticalScrollBar().value() == page.verticalScrollBar().maximum()
+    )
+    assert target_pos.y() + min(target.height(), 100) <= page.viewport().height()
+    assert target.textInteractionFlags() & Qt.TextInteractionFlag.TextSelectableByKeyboard
+    if language == "cs":
+        controls = getattr(window, f"{kind}_controls")
+        assert controls["terminate"].text() == "Ukončit relaci"
+        if kind == "sync":
+            assert controls["reset"].text() == "Resetovat historii"
+            assert "Problémy:" in target.text()
+            assert "Issues:" not in target.text()
+        else:
+            assert "Celkem:" in target.text()
+            assert "Total:" not in target.text()
+
+
+@pytest.mark.parametrize(("kind", "page_index"), [("sync", 1), ("forward", 2)])
+@pytest.mark.parametrize("language", ["en", "cs"])
+def test_session_details_empty_state_explains_selection(demo_window, kind, page_index, language):
+    app, window = demo_window
+    window.apply_ui_language(language)
+    window.set_page(page_index)
+    table = getattr(window, f"{kind}_table")
+    table.selectionModel().clear()
+    window.refresh_detail(kind)
+    app.processEvents()
+    details = getattr(window, f"{kind}_details")
+    expected = (
+        "Select a row to see details and actions. Double-click to open session settings."
+        if language == "en"
+        else "Výběrem řádku zobrazíte podrobnosti a akce. Dvojklikem otevřete nastavení relace."
+    )
+    assert details.text() == expected
+    assert details.focusPolicy() == Qt.FocusPolicy.NoFocus
+    assert not getattr(window, f"{kind}_details_button").isEnabled()
 
 
 def test_bulk_confirmation_names_its_scope_under_a_table_filter(demo_window, monkeypatch):
@@ -547,3 +583,48 @@ def test_safe_session_creation_does_not_prompt_for_risky_modes(
     dialog.validate()
     assert dialog.result() == dialog.DialogCode.Accepted
     dialog.close()
+
+
+@pytest.mark.parametrize(("kind", "index"), [("sync", 1), ("forward", 2)])
+@pytest.mark.parametrize("language", ["en", "cs"])
+def test_selected_session_detail_starts_with_identity_and_status(
+    demo_window, kind, index, language
+):
+    app, window = demo_window
+    window.apply_ui_language(language)
+    window.set_page(index)
+    table = getattr(window, f"{kind}_table")
+    table.setCurrentIndex(table.model().index(0, 0))
+    app.processEvents()
+    details = getattr(window, f"{kind}_details")
+    session = window.selected_session(kind)
+    assert session is not None
+    text = details.text()
+    name_heading = "Session name" if language == "en" else "Název relace"
+    state_heading = "Session status" if language == "en" else "Stav relace"
+    identifier_heading = "IDENTIFIER" if language == "en" else "IDENTIFIKÁTOR"
+    assert text.index(name_heading) < text.index(state_heading) < text.index(identifier_heading)
+    assert str(session["name"]) in text
+    if kind == "sync":
+        endpoint = "Endpoint A (ALPHA)" if language == "en" else "Koncový bod A (ALPHA)"
+        assert endpoint in text
+
+
+@pytest.mark.parametrize("language", ["en", "cs"])
+def test_diagnostics_informational_pause_is_not_a_red_problem(demo_window, language):
+    app, window = demo_window
+    window.apply_ui_language(language)
+    window.set_page(7)
+    window.update_diagnostics(window.snapshot)
+    app.processEvents()
+    label = window.diag_problem_count
+    expected = (
+        "No errors or warnings in this snapshot"
+        if language == "en"
+        else "V tomto snímku nejsou chyby ani varování"
+    )
+    from mutaui.ui.theme_constants import BLUE, RED
+
+    assert expected in label.text()
+    style = label.property("mutauiBaseStyleSheet")
+    assert BLUE in style and RED not in style

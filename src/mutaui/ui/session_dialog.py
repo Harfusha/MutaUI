@@ -116,7 +116,7 @@ class SessionDialog(QDialog):
 
         endpoints = add_section("Endpoints")
         endpoint_hint = label(
-            "Local, SSH, or Docker paths. SSH uses your configured keys."
+            "Choose both locations to synchronize. ALPHA and BETA identify endpoints, not direction. Choose a sync mode below to set direction. Either can be local, SSH, or Docker."
             if kind == "sync"
             else "The source listens for connections and sends traffic to the destination.",
             muted=True,
@@ -170,11 +170,25 @@ class SessionDialog(QDialog):
         rowa = QHBoxLayout()
         rowa.addWidget(self.a)
         if kind == "sync":
-            rowa.addWidget(button("Browse…", self.browse_alpha))
-        source_label = "ALPHA" if kind == "sync" else "Listening address"
+            browse_alpha = button("Browse…", self.browse_alpha)
+            set_localized_accessible_name(browse_alpha, "Browse ALPHA folder")
+            set_localized_tooltip(browse_alpha, "Browse ALPHA folder")
+            rowa.addWidget(browse_alpha)
+        source_label = "Endpoint A (ALPHA)" if kind == "sync" else "Listening address"
         set_localized_accessible_name(self.a, source_label)
         add_localized_row(form, source_label, rowa)
-        add_localized_row(form, "BETA" if kind == "sync" else "Destination address", self.b)
+        destination_label = "Endpoint B (BETA)" if kind == "sync" else "Destination address"
+        set_localized_accessible_name(self.b, destination_label)
+        if kind == "sync":
+            rowb = QHBoxLayout()
+            rowb.addWidget(self.b)
+            browse_beta = button("Browse…", self.browse_beta)
+            set_localized_accessible_name(browse_beta, "Browse BETA folder")
+            set_localized_tooltip(browse_beta, "Browse BETA folder")
+            rowb.addWidget(browse_beta)
+            add_localized_row(form, destination_label, rowb)
+        else:
+            add_localized_row(form, destination_label, self.b)
         add_localized_row(form, "Name", self.name)
         options = add_section("Sync options" if kind == "sync" else "Forwarding options")
         form = add_form(options)
@@ -422,6 +436,13 @@ class SessionDialog(QDialog):
         )
         if selected:
             self.a.setText(selected.replace("/", "\\") if os.name == "nt" else selected)
+
+    def browse_beta(self) -> None:
+        selected = QFileDialog.getExistingDirectory(
+            self, translate_text("Choose Local Directory", active_language())
+        )
+        if selected:
+            self.b.setText(selected.replace("/", "\\") if os.name == "nt" else selected)
 
     def apply_ignore_preset(self, index: int) -> None:
         preset = self.ignore_presets.get(self.ignore_preset.itemText(index), ())

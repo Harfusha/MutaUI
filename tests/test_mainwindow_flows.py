@@ -7318,7 +7318,7 @@ def test_update_diagnostics_compares_successive_authoritative_issue_counts(windo
     )
 
     assert "Trend: increased (1 → 2 findings)" in window.diagnostics_view.toPlainText()
-    assert "1 affected session(s)" in window.diag_problem_count.text()
+    assert "1 affected session" in window.diag_problem_count.text()
 
 
 def test_update_diagnostics_keeps_empty_stale_snapshot_unknown(window, monkeypatch):
@@ -8033,7 +8033,8 @@ def test_refresh_detail_renders_sync_transfer_issues_and_forwarding_totals(windo
     forward_document.setHtml(window.forward_details.text())
     forward_text = forward_document.toPlainText()
     assert "CONNECTION OVERVIEW" in forward_text
-    assert "Open connections: 2 · Total: 5" in forward_text
+    assert "Open connections: 2" in forward_text
+    assert "Total: 5" in forward_text
     assert "Data out:" in forward_text
     assert "Data in:" in forward_text
 
@@ -8912,7 +8913,7 @@ def test_diagnostics_escape_untrusted_finding_text_and_render_help_link(window, 
     assert "&lt;img src=x onerror=alert(1)&gt;" in rendered
     assert "&lt;script&gt;alert(1)&lt;/script&gt;" in rendered
     assert 'href="https://docs.example/help?a=1&amp;b=2"' in rendered
-    assert window.diag_problem_count.text().startswith("⚠  1 findings")
+    assert window.diag_problem_count.text().startswith("⚠  1 finding ·")
     assert window._doctor_current_issue_count == 1
 
 

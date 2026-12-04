@@ -884,22 +884,40 @@ class DiagnosticsMixin:
                 }
                 session_count = len(session_ids)
                 global_count = sum(1 for issue in report.issues if not issue.session_identifier)
-                if session_count > 0 and global_count > 0:
-                    text = f"⚠  {report.issue_count} findings · {session_count} affected session(s) · {global_count} global"
-                elif session_count > 0:
-                    text = f"⚠  {report.issue_count} findings · {session_count} affected session(s)"
-                else:
-                    text = f"⚠  {report.issue_count} findings · {global_count} global finding(s)"
+                finding_word = "finding" if report.issue_count == 1 else "findings"
+                session_word = "session" if session_count == 1 else "sessions"
+                global_word = "finding" if global_count == 1 else "findings"
+                text = f"⚠  {report.issue_count} {finding_word}"
+                if session_count:
+                    text += f" · {session_count} affected {session_word}"
+                if global_count:
+                    text += f" · {global_count} global {global_word}"
                 czech = f"⚠  Nálezy: {report.issue_count}"
                 if session_count:
                     czech += f" · Dotčené relace: {session_count}"
                 if global_count:
                     czech += f" · Globální nálezy: {global_count}"
+                severities = {issue.severity for issue in report.issues}
+                if severities == {"info"}:
+                    text = (
+                        f"ℹ  Informational notes: {report.issue_count}"
+                        " · No errors or warnings in this snapshot"
+                    )
+                    czech = (
+                        f"ℹ  Informace: {report.issue_count}"
+                        " · V tomto snímku nejsou chyby ani varování"
+                    )
+                    color = BLUE
+                elif severities.intersection({"error", "critical"}):
+                    color = RED
+                else:
+                    color = AMBER
                 if not report.authoritative:
                     text += " · Snapshot incomplete or stale"
                     czech += " · Snímek je neúplný nebo zastaralý"
+                    color = AMBER if color == BLUE else color
                 set_localized_text(self.diag_problem_count, text, czech=czech)
-                set_themed_style(self.diag_problem_count, f"color:{RED};font-size:11px;")
+                set_themed_style(self.diag_problem_count, f"color:{color};font-size:11px;")
             elif not report.authoritative:
                 set_localized_text(self.diag_problem_count, "?  snapshot unknown or stale")
                 set_themed_style(self.diag_problem_count, f"color:{AMBER};font-size:11px;")

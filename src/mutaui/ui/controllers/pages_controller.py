@@ -8,7 +8,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QSignalBlocker, Qt, QTime, QTimer
+from PySide6.QtCore import QPoint, QSignalBlocker, Qt, QTime, QTimer
 from PySide6.QtGui import QKeySequence, QShortcut, QTextCursor
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -533,7 +533,7 @@ class PagesMixin:
         empty_l = QVBoxLayout(empty_frame)
         empty_l.setContentsMargins(24, 28, 24, 28)
         empty_l.setSpacing(10)
-        empty_l.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        empty_l.setAlignment(Qt.AlignmentFlag.AlignHCenter)
 
         empty_icon = label("⇄" if kind == "sync" else "↗", size=26)
         empty_icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -560,6 +560,7 @@ class PagesMixin:
         )
         empty_desc = label(desc_en, muted=True)
         empty_desc.setWordWrap(True)
+        empty_desc.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
         empty_desc.setAlignment(Qt.AlignmentFlag.AlignCenter)
         set_localized_text(empty_desc, desc_en, czech=desc_cs)
         empty_l.addWidget(empty_desc)
@@ -593,6 +594,10 @@ class PagesMixin:
         empty_actions.addWidget(empty_diag_btn)
 
         empty_l.addLayout(empty_actions)
+        setattr(self, f"{kind}_empty_heading", empty_heading)
+        setattr(self, f"{kind}_empty_description", empty_desc)
+        setattr(self, f"{kind}_empty_create_button", empty_create_btn)
+        setattr(self, f"{kind}_empty_default_text", (heading_en, heading_cs, desc_en, desc_cs))
         empty_frame.setVisible(False)
         table_l.addWidget(empty_frame)
         table_l.addSpacing(8)
@@ -621,7 +626,11 @@ class PagesMixin:
         details.setTextFormat(Qt.TextFormat.RichText)
         details.setWordWrap(True)
         details.setObjectName("muted")
-        details.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        details.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse
+            | Qt.TextInteractionFlag.TextSelectableByKeyboard
+        )
+        details.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         details.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         progress = QProgressBar()
         progress.setRange(0, 100)
@@ -1441,10 +1450,22 @@ class PagesMixin:
             self.set_page(dialog.target)
 
     def go_to_session_details(self: Any, kind: str) -> None:
-        target = getattr(self, f"{kind}_preferences_button")
+        target = getattr(self, f"{kind}_details")
+        if not self.selected_session(kind):
+            return
         page = self.pages.widget(1 if kind == "sync" else 2)
-        page.ensureWidgetVisible(target, 0, 12)
         target.setFocus(Qt.FocusReason.ShortcutFocusReason)
+        # The full details label may be taller than the viewport. Align its first
+        # visible line rather than bringing the settings button or middle into view.
+        QTimer.singleShot(
+            0,
+            page,
+            lambda: (
+                page.verticalScrollBar().setValue(target.mapTo(page.widget(), QPoint()).y() - 12)
+                if target.hasFocus()
+                else None
+            ),
+        )
 
     def focus_session_from_navigator(self: Any, kind: str, identifier: str) -> bool:
         if kind not in {"sync", "forward"} or not identifier:

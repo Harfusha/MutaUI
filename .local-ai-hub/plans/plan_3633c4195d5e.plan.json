@@ -56,17 +56,18 @@
     },
     "task_f3_macos_acceptance": {
       "acceptance_criteria": [
-        "Static review of macOS CI/release workflow and package configuration passes on the current candidate.",
-        "Static checks pass; macOS runtime, native build, hosted runner and hardware behavior are explicitly recorded as unverified and outside this task scope."
+        "Native macOS app and unsigned package build and launch on Intel and Apple Silicon for the exact candidate.",
+        "Visible native UI, sleep/wake, keyboard, VoiceOver/accessibility and platform behavior are recorded on both architectures; hosted/offscreen CI cannot substitute for physical UX acceptance.",
+        "Static checks pass and any unsupported packaging/signing/notarization claim remains explicitly out of scope unless separately evidenced."
       ],
-      "blocker": "macOS runtime, native build, hosted runners and hardware remain unverified by user instruction; static-only scope.",
+      "blocker": "Adam's current explicit authorization supersedes the older static-only restriction. No macOS host, physical Intel/Apple Silicon device, or current hosted Actions run is available from this environment; native and runtime acceptance remains unverified.",
       "clarifications": [],
       "depends_on": [],
-      "description": "Native macOS runtime and unsigned DMG packaging acceptance on Intel and Apple Silicon. Signing, notarization, and Gatekeeper release acceptance are excluded per user's explicit direction.",
+      "description": "Native macOS runtime and unsigned DMG acceptance on Intel and Apple Silicon; signing and notarization remain outside current v9.8.0 audit scope.",
       "kind": "code",
-      "next_action": "Static review only: ci.yml/release.yml matrix and source gates inspected; current-candidate static checks passed on Windows/Linux. Do not start macOS runners or native macOS packaging/runtime checks. No signing or notarization.",
+      "next_action": "Use a current-candidate macOS hosted run for code/package checks once triggerable, then obtain physical Intel and Apple Silicon devices for visible UI, sleep/wake, keyboard and VoiceOver acceptance. Do not equate hosted build/tests with physical acceptance.",
       "title": "macOS native acceptance without signing",
-      "work_status": "completed"
+      "work_status": "in_progress"
     },
     "task_f3_network_hooks": {
       "acceptance_criteria": [
@@ -138,18 +139,19 @@
     },
     "task_f3_release_acceptance": {
       "acceptance_criteria": [
-        "The v9.5.0 tag resolves to commit 40ef72a64e4a597eca82605e8abe6bbe2e484be5, and application/package version metadata is 9.5.0.",
-        "Exact-tag checks #46200198499 and verified cross-platform release workflow #46200741618 completed successfully on the tag commit.",
-        "Windows installer and package, Linux AppImage and DEB, license files, SBOMs, and workflow-generated checksums were produced by the exact-tag release workflow.",
-        "Release remains unsigned; no macOS runtime, signing, notarization, or provenance claims are made."
+        "The v9.8.0 tag resolves to commit 97257f0a006da6d51db4d468fb35ac791e6e1810 and tagged pyproject metadata is version 9.8.0.",
+        "Verified cross-platform release workflow run 47202634119 completed successfully on the exact tag commit.",
+        "The published v9.8.0 release contains Windows installer/portable package, Linux AppImage/DEB, macOS Intel/ARM64 DMGs, license files, SBOMs and SHA256SUMS.",
+        "Release remains unsigned; native physical macOS/Linux UX and accessibility are tracked separately and are not implied by release workflow success.",
+        "The older v9.5.0 release receipt remains historical and is not deleted or reused as current v9.8.0 evidence."
       ],
       "blocker": null,
       "clarifications": [],
       "depends_on": [],
-      "description": "Record acceptance of the latest already-published unsigned Windows/Linux release. This does not authorize publishing current master.",
+      "description": "Record exact-tag acceptance of published unsigned v9.8.0. Preserve v9.5.0 receipt as historical; current master remains a separate candidate and needs its own checks.",
       "kind": "code",
-      "next_action": "The existing v9.5.0 release acceptance is complete. Current master 2eba1165e81fe686084cd75dbcefa2be764b637f is post-tag and remains untagged; this audit does not publish or tag it. A future release needs a separate explicit request and fresh exact-tag receipts.",
-      "title": "Unsigned v9.5.0 release acceptance (published)",
+      "next_action": "v9.8.0 release acceptance is complete on tag SHA 97257f0a006da6d51db4d468fb35ac791e6e1810 with run 47202634119. Do not treat it as master acceptance or publish a newer tag without a separate explicit request and fresh exact-tag receipts.",
+      "title": "Unsigned v9.8.0 release acceptance (published)",
       "work_status": "completed"
     },
     "task_f3_repo_scope": {

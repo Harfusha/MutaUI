@@ -176,6 +176,7 @@ class SessionActionsMixin:
         if selection_actions is not None:
             selection_actions.setVisible(bool(sess))
         details = self.sync_details if kind == "sync" else self.forward_details
+        details.setFocusPolicy(Qt.FocusPolicy.StrongFocus if sess else Qt.FocusPolicy.NoFocus)
         title = self.sync_title if kind == "sync" else self.forward_title
         tag = self.sync_tag if kind == "sync" else self.forward_tag
         controls = self.sync_controls if kind == "sync" else self.forward_controls
@@ -210,11 +211,11 @@ class SessionActionsMixin:
             tag.setText("")
             set_localized_text(
                 details,
-                "Select a session to see its details and actions.",
+                "Select a row to see details and actions. Double-click to open session settings.",
             )
             return
         state, description = classify(sess, kind)
-        title.setText(sess.get("name") or "Untitled Session")
+        title.setText(sess.get("name") or translate_text("Untitled Session", active_language()))
         set_localized_text(tag, description)
         tag_color = {"error": RED, "active": TEAL, "paused": AMBER}.get(state, BLUE)
         set_themed_style(tag, f"color:{tag_color}")
@@ -222,11 +223,14 @@ class SessionActionsMixin:
         second = endpoint_text(sess.get("beta" if kind == "sync" else "destination"), kind)
         sep = "─" * 44
         lines = [
+            f"Session name\n{sess.get('name') or translate_text('Untitled Session', active_language())}",
+            f"Session status\n{translate_text(description, active_language())}",
+            sep,
             f"IDENTIFIER\n{sess.get('identifier', '—')}",
             sep,
             f"{'ENDPOINTS' if kind == 'sync' else 'CONNECTION'}",
-            f"{'ALPHA' if kind == 'sync' else 'Source'}\n{first}",
-            f"{'BETA' if kind == 'sync' else 'Destination'}\n{second}",
+            f"{'Endpoint A (ALPHA)' if kind == 'sync' else 'Source'}\n{first}",
+            f"{'Endpoint B (BETA)' if kind == 'sync' else 'Destination'}\n{second}",
         ]
         if kind == "sync":
             alpha = sess.get("alpha") or {}
@@ -237,7 +241,8 @@ class SessionActionsMixin:
                 f"Files: ALPHA {alpha.get('files', '—')} · BETA {beta.get('files', '—')}",
                 f"Total size: {human_bytes(alpha.get('totalFileSize', 0))}",
                 f"Successful cycles: {sess.get('successfulCycles', 0)}",
-                f"Conflicts: {conflict_count(sess)} · Issues: {problem_count(sess)}",
+                f"Conflicts: {conflict_count(sess)}",
+                f"Issues: {problem_count(sess)}",
             ]
             stages = [
                 ("ALPHA", alpha.get("stagingProgress")),
@@ -279,7 +284,8 @@ class SessionActionsMixin:
             lines += [
                 sep,
                 "CONNECTION OVERVIEW",
-                f"Open connections: {sess.get('openConnections', 0)} · Total: {sess.get('totalConnections', 0)}",
+                f"Open connections: {sess.get('openConnections', 0)}",
+                f"Total: {sess.get('totalConnections', 0)}",
                 f"Data out: {human_bytes(sess.get('totalOutboundData', 0))}",
                 f"Data in: {human_bytes(sess.get('totalInboundData', 0))}",
             ]
