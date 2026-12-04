@@ -16,7 +16,7 @@ Baseline master: 5768ead3ec651d77382f1e6679ef21dc8a54f25f (2026-12-04). Earlier 
 
 | Route | State / functional witness | Result / issue |
 |---|---|---|
-| Overview | Demo session metrics, severity, fresh/stale/partial/offline and empty, graph cards | Renders in both modes and themes. INFO-only findings historically looked red in Diagnostics while dashboard showed 0 issues; fixed severity summary. Graphs need scrolling at 320% logical screen. |
+| Overview | Demo session metrics, severity, fresh/stale/partial/offline and empty, graph cards | Renders in both modes and themes. INFO-only findings historically looked red in Diagnostics while dashboard showed 0 issues; fixed severity summary. Focused offscreen regression verifies the RAM graph remains reachable by vertical scrolling at `QT_SCALE_FACTOR=3.2`; native display remains unverified. |
 | Sync | Selection, detail, filters, empty, errors, local paths, wizard/basic/advanced, safe mode warning | F-01, F-02, F-03, F-04. Native mutating actions not invoked. |
 | Forwarding | Selection, detail, filters, empty, error, source/destination, Unix socket overwrite confirmation | F-01/F-03/F-04; simulated safety tests, no port binding. |
 | Action History | Event panel, persisted raw log view/export/purge tests, filter/find and clearing | Recognized app-owned startup messages are localized in the view; stored records and exports keep original text. |

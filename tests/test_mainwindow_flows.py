@@ -226,6 +226,20 @@ def test_dashboard_fits_narrow_window_without_horizontal_scroll(window, qapp):
         f"window={window.size()}, pages={window.pages.size()}, "
         f"viewport={dashboard_scroll.viewport().size()}, body={dashboard_scroll.widget().size()}"
     )
+    vertical_scroll = dashboard_scroll.verticalScrollBar()
+    graph_bottom = window.mem_chart.mapTo(
+        dashboard_scroll.widget(), QPoint(0, window.mem_chart.height())
+    ).y()
+    required_scroll = max(0, graph_bottom - dashboard_scroll.viewport().height())
+    assert vertical_scroll.maximum() >= required_scroll
+    vertical_scroll.setValue(required_scroll)
+    qapp.processEvents()
+    assert (
+        window.mem_chart.mapTo(
+            dashboard_scroll.viewport(), QPoint(0, window.mem_chart.height())
+        ).y()
+        <= dashboard_scroll.viewport().height()
+    )
 
 
 def test_overview_history_warning_is_plain_keyboard_accessible_and_announced(window, monkeypatch):
