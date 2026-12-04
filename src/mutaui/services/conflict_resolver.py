@@ -29,8 +29,10 @@ Winner = Literal["alpha", "beta"]
 # No supported platform has a proven identity-conditional atomic replacement here.
 MANUAL_RESOLUTION_ENABLED = False
 MANUAL_RESOLUTION_DISABLED_REASON = (
-    "Manual file writes are disabled until safe replacement of the inspected file "
-    "and recovery after interruption are verified."
+    "Manual file writes are disabled because another Mutagen client can replace the "
+    "inspected file or resume the paused session during resolution. Safe replacement "
+    "and recovery after interruption have not been verified; resolve conflicts "
+    "outside MutaUI for now."
 )
 MAX_CONFLICT_BYTES = 16 * 1024 * 1024
 

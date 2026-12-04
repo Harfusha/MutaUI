@@ -4,6 +4,7 @@ from pathlib import Path
 from PySide6.QtGui import QKeySequence
 
 from mutaui.adapters.settings import DEFAULT_SETTINGS, validate_settings
+from mutaui.services.conflict_resolver import MANUAL_RESOLUTION_DISABLED_REASON
 from mutaui.ui.page_shell import PAGE_ROUTES
 from mutaui.ui.preferences import (
     _DIALOG_CATALOG,
@@ -66,6 +67,17 @@ def test_interpolated_status_and_confirmation_messages_have_czech_templates():
     for template, expected in cases.items():
         assert translate_text(template, "en").format(**values) == template.format(**values)
         assert translate_text(template, "cs").format(**values) == expected
+
+
+def test_manual_resolution_disabled_reason_explains_czech_safety_blocker():
+    translated = translate_text(MANUAL_RESOLUTION_DISABLED_REASON, "cs").casefold()
+
+    assert "jiný klient mutagenu" in translated
+    assert "pozastavenou relaci" in translated
+    assert "bezpečné nahrazení" in translated
+    assert "obnova" in translated
+    assert "nebyly ověřeny" in translated
+    assert "mimo mutaui" in translated
 
 
 def test_ui_preferences_validate_supported_theme_and_language():

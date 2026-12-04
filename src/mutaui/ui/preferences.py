@@ -560,10 +560,14 @@ _TEXT_CATALOG = {
     "Quarantine": "Karanténa",
     "Proposed file": "Navržený soubor",
     "Backup folder": "Složka záloh",
-    "Manual file writes are disabled until safe replacement of the inspected file "
-    "and recovery after interruption are verified.": (
-        "Zápis při ručním řešení je vypnutý, dokud nebude ověřeno bezpečné nahrazení "
-        "zkontrolovaného souboru a obnova po přerušení."
+    "Manual file writes are disabled because another Mutagen client can replace the "
+    "inspected file or resume the paused session during resolution. Safe replacement "
+    "and recovery after interruption have not been verified; resolve conflicts "
+    "outside MutaUI for now.": (
+        "Ruční zápis konfliktu je vypnutý: jiný klient Mutagenu může během řešení "
+        "nahradit kontrolovaný soubor nebo obnovit pozastavenou relaci. Bezpečné "
+        "nahrazení a obnova po přerušení nebyly ověřeny; konflikty zatím řešte mimo "
+        "MutaUI."
     ),
     "SERVER": "SERVER",
     "SYNC": "SYNCHRONIZACE",
