@@ -150,7 +150,11 @@ class TroubleshooterDialog(QDialog):
         self.session_combo.clear()
         self.session_combo.setEnabled(bool(self._sessions))
         if not self._sessions:
-            self.session_combo.addItem("Žádné relace" if self._czech else "No sessions", "")
+            if getattr(self._report, "authoritative", False):
+                empty_text = "Žádné relace" if self._czech else "No sessions"
+            else:
+                empty_text = "Neověřený seznam relací" if self._czech else "Session list unverified"
+            self.session_combo.addItem(empty_text, "")
             return
 
         first_problem_index = None
@@ -207,10 +211,20 @@ class TroubleshooterDialog(QDialog):
 
         if session is None:
             frame, box = card()
+            authoritative = bool(getattr(self._report, "authoritative", False))
             box.addWidget(
-                label("Žádné relace" if self._czech else "No sessions available", bold=True)
+                label(
+                    ("Nebyly nalezeny žádné relace" if self._czech else "No sessions found")
+                    if authoritative
+                    else (
+                        "Seznam relací se nepodařilo ověřit"
+                        if self._czech
+                        else "Could not verify the session list"
+                    ),
+                    bold=True,
+                )
             )
-            if not getattr(self._report, "authoritative", False):
+            if not authoritative:
                 box.addWidget(
                     label(
                         "Obnovte stav a načtěte seznam relací."

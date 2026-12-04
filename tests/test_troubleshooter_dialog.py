@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
+import pytest
 from PySide6.QtWidgets import QApplication, QLabel, QMessageBox
 
 from mutaui.adapters.mutagen_snapshot import from_session_dict
@@ -46,10 +47,45 @@ def test_troubleshooter_dialog_empty_sessions() -> None:
     dialog = TroubleshooterDialog(sessions=(), report=None)
 
     assert dialog.session_combo.count() == 1
-    assert "No sessions" in dialog.session_combo.itemText(
-        0
-    ) or "Žádné relace" in dialog.session_combo.itemText(0)
+    combo_text = dialog.session_combo.itemText(0).casefold()
+    assert any(
+        text in combo_text for text in ("no sessions", "žádné relace", "unverified", "neověřen")
+    )
     dialog.close()
+
+
+@pytest.mark.parametrize(
+    ("authoritative", "language", "expected", "expected_combo"),
+    [
+        (False, "en", "Could not verify the session list", "Session list unverified"),
+        (True, "en", "No sessions found", "No sessions"),
+        (False, "cs", "Seznam relací se nepodařilo ověřit", "Neověřený seznam relací"),
+        (True, "cs", "Nebyly nalezeny žádné relace", "Žádné relace"),
+    ],
+)
+def test_empty_state_distinguishes_unverified_from_confirmed_empty(
+    monkeypatch: Any, authoritative: bool, language: str, expected: str, expected_combo: str
+) -> None:
+    _app()
+    monkeypatch.setattr("mutaui.ui.troubleshooter_dialog.active_language", lambda: language)
+    report = SessionDoctorReport(
+        issues=(),
+        authoritative=authoritative,
+        generated_at=datetime.now(UTC),
+        session_count=0,
+        stale_kinds=(),
+    )
+    dialog = TroubleshooterDialog(sessions=(), report=report)
+    try:
+        labels = [widget.text() for widget in dialog.findChildren(QLabel)]
+        assert expected in labels
+        assert dialog.session_combo.itemText(0) == expected_combo
+        has_refresh_hint = any(
+            "Refresh status" in text or "Obnovte stav" in text for text in labels
+        )
+        assert has_refresh_hint is not authoritative
+    finally:
+        dialog.close()
 
 
 def test_troubleshooter_dialog_healthy_session() -> None:
