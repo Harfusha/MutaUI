@@ -40,7 +40,7 @@ Native project hooks/custom commands run only after their preview and consent; t
 
 ## Export choices
 
-- **Safe diagnostics:** uses an allowlist and excludes session IDs/names, paths, hosts, authentication material, and raw errors. **Copy Summary** also uses a sanitized summary by default.
+- **Safe diagnostics:** uses an allowlist and excludes session IDs/names, paths, hosts, authentication material, and raw errors. It reports OS family and application/Python/Qt versions; exact OS release and Mutagen version are redacted. **Copy Summary** also uses a sanitized summary by default.
 - **Full session snapshot or raw diagnostics:** can contain local paths, endpoints, names, executable locations, and raw errors. Export/copy requires confirmation; the full snapshot preview can be truncated.
 - **Session log snapshot:** omits event text and monitored log lines by default. Including either requires confirmation because raw logs may contain sensitive details.
 - **Portable profile bundle:** includes connection profiles, ignore presets, project references, and selected preferences. Machine-local endpoint and project paths are redacted by default, while remote endpoint labels/paths, usernames, and tags can remain. Importing project references is optional and starts with every project skipped. Project YAML, hooks, lock files, and sessions are excluded. Export and importing selected preferences stop when local settings are incomplete instead of silently using defaults; a successful restore from the last-valid backup is allowed with a notice. See the [bundle schema](reference/profile-export-schema.md).

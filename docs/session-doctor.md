@@ -39,10 +39,11 @@ integrity, and Python, Qt, and Mutagen CLI versions. The CLI version query
 disables daemon autostart. The check performs no remote writes and does not
 create an export file.
 
-The safe diagnostics report uses a fixed allowlist. It includes application, OS,
-Python, Qt and Mutagen versions; daemon and session summaries; observation
-ages; safe Doctor problem codes; a numeric CI run ID when present; and counts
-of recent events and resource samples. It never exports event text, endpoint
+The safe diagnostics report uses a fixed allowlist. It includes application,
+OS family, Python and Qt versions, Mutagen-version presence, daemon and session
+summaries, observation ages, safe Doctor problem codes, a numeric CI run ID
+when present, and counts of recent events and resource samples. Exact OS
+release and Mutagen version are redacted. It never exports event text, endpoint
 identifiers, names, paths, hostnames, usernames, or raw errors.
 
 The full session snapshot previews the selected snapshot before the save dialog

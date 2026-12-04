@@ -5,7 +5,6 @@ No Qt dependency: this module can be tested without opening a UI.
 
 from __future__ import annotations
 
-import ipaddress
 import math
 import os
 import platform
@@ -136,16 +135,9 @@ def _safe_age_seconds(value: Any, now: float) -> int | None:
 
 
 def _safe_version(value: Any) -> str:
-    text = str(value or "")
+    text = str(value or "")[:64]
     match = re.match(r"v?(\d+(?:\.\d+){0,3})", text)
-    if not match:
-        return "unknown"
-    version = match.group(1)
-    try:
-        ipaddress.ip_address(version)
-    except ValueError:
-        return version
-    return "unknown"
+    return match.group(1) if match else "unknown"
 
 
 def safe_diagnostic_report(
@@ -176,7 +168,6 @@ def safe_diagnostic_report(
         build_id = None
     version = str(snapshot.version or "")
     version_match = re.search(r"(?:Mutagen version )?([0-9]+(?:\.[0-9]+){1,3})", version)
-    mutagen_version = _safe_version(version_match.group(1)) if version_match else "unknown"
     os_name = platform.system()
     resource_observed = getattr(snapshot, "resource_observed_at", None) is not None
     cpu_percent = _measured_number(getattr(snapshot, "cpu", None)) if resource_observed else None
@@ -192,7 +183,7 @@ def safe_diagnostic_report(
         "application_version": _safe_version(application_version),
         "runtime": {
             "os": os_name if os_name in {"Windows", "Linux", "Darwin"} else "Other",
-            "os_release": _safe_version(platform.release()),
+            "os_release": "redacted",
             "python_version": _safe_version(platform.python_version()),
             "qt_version": _safe_version(qt_version),
         },
@@ -208,7 +199,7 @@ def safe_diagnostic_report(
             ),
         },
         "observed_capabilities": {
-            "mutagen_version_reported": mutagen_version != "unknown",
+            "mutagen_version_reported": bool(version_match),
             "sync_snapshot_available": getattr(snapshot, "sync_observed_at", None) is not None,
             "forward_snapshot_available": getattr(snapshot, "forward_observed_at", None)
             is not None,
@@ -219,7 +210,7 @@ def safe_diagnostic_report(
             "capped": bool(event_count_capped),
         },
         "daemon_running": bool(snapshot.daemon),
-        "mutagen_version": mutagen_version,
+        "mutagen_version": "redacted" if version_match else "unknown",
         "registration": snapshot.registration
         if snapshot.registration
         in ("registered", "unregistered", "other", "unknown", "unsupported")

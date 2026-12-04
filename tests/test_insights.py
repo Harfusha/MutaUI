@@ -268,12 +268,13 @@ def test_safe_report_strips_custom_metadata_suffixes(monkeypatch):
 
     assert data["runtime"] == {
         "os": "Other",
-        "os_release": "6.8.0",
+        "os_release": "redacted",
         "python_version": "3.12.16",
         "qt_version": "6.8.3",
     }
     assert data["application_version"] == "9.8.0"
-    assert data["mutagen_version"] == "0.18.1"
+    assert data["mutagen_version"] == "redacted"
+    assert data["observed_capabilities"]["mutagen_version_reported"] is True
     assert "adam" not in payload
     assert "alice" not in payload
 
@@ -281,26 +282,35 @@ def test_safe_report_strips_custom_metadata_suffixes(monkeypatch):
 def test_safe_report_rejects_ip_shaped_metadata(monkeypatch):
     import mutaui.services.insights as insights
 
-    monkeypatch.setattr(insights.platform, "release", lambda: "192.168.1.7-host")
-    snapshot = SimpleNamespace(
-        daemon=False,
-        version="Mutagen version 192.168.1.7-private",
-        registration="unknown",
-        sync_observed_at=None,
-        forward_observed_at=None,
-        resource_observed_at=None,
-        sync=[],
-        forward=[],
-    )
+    for address in (
+        "192.168.1.7",
+        "192.168.001.007",
+        "192.168.1",
+        "127.1",
+        "2130706433",
+        "8.8.8",
+    ):
+        monkeypatch.setattr(insights.platform, "release", lambda address=address: f"{address}-host")
+        snapshot = SimpleNamespace(
+            daemon=False,
+            version=f"Mutagen version {address}-private",
+            registration="unknown",
+            sync_observed_at=None,
+            forward_observed_at=None,
+            resource_observed_at=None,
+            sync=[],
+            forward=[],
+        )
 
-    data = safe_diagnostic_report(snapshot, application_version="192.168.1.7-user")
-    payload = json.dumps(data)
+        data = safe_diagnostic_report(snapshot, application_version="9.8.0")
+        payload = json.dumps(data)
+        version_reported = address.count(".") > 0
 
-    assert data["runtime"]["os_release"] == "unknown"
-    assert data["application_version"] == "unknown"
-    assert data["mutagen_version"] == "unknown"
-    assert data["observed_capabilities"]["mutagen_version_reported"] is False
-    assert "192.168.1.7" not in payload
+        assert data["runtime"]["os_release"] == "redacted"
+        assert data["application_version"] == "9.8.0"
+        assert data["mutagen_version"] == ("redacted" if version_reported else "unknown")
+        assert data["observed_capabilities"]["mutagen_version_reported"] is version_reported
+        assert address not in payload
 
 
 def test_session_log_report_excludes_raw_details_by_default():
