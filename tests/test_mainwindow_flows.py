@@ -242,6 +242,27 @@ def test_dashboard_fits_narrow_window_without_horizontal_scroll(window, qapp):
     )
 
 
+def test_navigation_remains_scrollable_at_narrow_window(window, qapp):
+    window.set_ui_mode("advanced")
+    window.resize(720, 520)
+    window.show()
+    qapp.processEvents()
+
+    nav_scroller = window.nav_scroller
+    nav_scroller.verticalScrollBar().setValue(0)
+    target_index = len(window.nav) - 1
+    window.set_page(target_index)
+    qapp.processEvents()
+
+    target = window.nav[target_index]
+    top = target.mapTo(nav_scroller.viewport(), QPoint(0, 0)).y()
+    assert top >= 0
+    assert top + target.height() <= nav_scroller.viewport().height()
+    assert nav_scroller.horizontalScrollBarPolicy() == Qt.ScrollBarPolicy.ScrollBarAsNeeded
+    if nav_scroller.horizontalScrollBar().maximum() > 0:
+        assert nav_scroller.horizontalScrollBar().isVisible()
+
+
 def test_overview_history_warning_is_plain_keyboard_accessible_and_announced(window, monkeypatch):
     window.pages.setCurrentIndex(0)
 

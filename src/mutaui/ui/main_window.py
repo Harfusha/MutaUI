@@ -484,7 +484,7 @@ class MainWindow(
         nav_scroller.setObjectName("navscroll")
         nav_scroller.setFrameShape(QFrame.Shape.NoFrame)
         nav_scroller.setWidgetResizable(True)
-        nav_scroller.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        nav_scroller.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         nav_content = QWidget()
         nav_content.setObjectName("navcontent")
         nav_layout = QVBoxLayout(nav_content)
