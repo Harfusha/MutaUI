@@ -2,7 +2,7 @@
 
 ## English
 
-The tagged-release workflow builds the following artifacts. The v9.6.0 release completed all four build targets; see [acceptance traceability](../acceptance-traceability.md) for its source SHA, run, and assets. Check the actual release assets when downloading another version.
+The tagged-release workflow builds the following artifacts. The v9.8.0 release completed all four build targets; see [acceptance traceability](../acceptance-traceability.md) for its source SHA, run, and assets. Check the actual release assets when downloading another version.
 
 | Platform | Architecture and artifacts | Build/runtime boundary | Signing and acceptance |
 | --- | --- | --- | --- |
@@ -20,7 +20,7 @@ Mutagen is an external dependency. The [capability matrix](../capability-matrix.
 
 ## Česky
 
-Workflow vydání vytváří Windows x64 instalátor, přenosný ZIP a samostatné EXE; macOS ARM64 a Intel DMG; a Linux x86-64 AppImage a DEB. Vydání v9.6.0 dokončilo všechny čtyři build cíle. Konkrétní SHA, běh a balíčky jsou v [přehledu akceptace](../acceptance-traceability.md); u jiné verze ověřte její skutečně publikované soubory.
+Workflow vydání vytváří Windows x64 instalátor, přenosný ZIP a samostatné EXE; macOS ARM64 a Intel DMG; a Linux x86-64 AppImage a DEB. Vydání v9.8.0 dokončilo všechny čtyři build cíle. Konkrétní SHA, běh a balíčky jsou v [přehledu akceptace](../acceptance-traceability.md); u jiné verze ověřte její skutečně publikované soubory.
 
 Windows build běží na `windows-latest`, ale neurčuje tím nejstarší podporovaný build Windows. macOS používá `macos-15` a `macos-15-intel`; metadata deklarují minimum macOS 12.0, které samo o sobě nedokládá ruční ověření všech těchto verzí. Workflow neobsahuje podepisování Windows ani podepisování/notarizaci macOS.
 

@@ -15,7 +15,7 @@ This page describes implemented behavior and configured build targets. Dated tes
 
 Daemon registration starts **Mutagen**, not the MutaUI window. MutaUI does not create a separate Linux systemd/XDG autostart service or its own macOS daemon launch agent. Read-only status checks do not start a stopped daemon. `MUTAGEN_CONTROL_CONFIG_DIR` overrides the profile location on every platform.
 
-See the [package compatibility reference](reference/compatibility-matrix.md) for artifact/runtime boundaries and the [installation guide](installation.md) for setup. The v9.6.0 release includes packages from all four release runners; exact runs and release assets are linked in [acceptance traceability](acceptance-traceability.md).
+See the [package compatibility reference](reference/compatibility-matrix.md) for artifact/runtime boundaries and the [installation guide](installation.md) for setup. The published v9.8.0 release includes packages from all four release runners; exact runs and release assets are linked in [acceptance traceability](acceptance-traceability.md).
 
 ## Feature boundaries
 

@@ -11,7 +11,7 @@ For AppImage extraction mode, use an existing private temporary directory. Repla
 
 ```sh
 mutaui_tmp="$(mktemp -d)"
-TMPDIR="$mutaui_tmp" APPIMAGE_EXTRACT_AND_RUN=1 ./MutagenControl-9.6.0-linux-x86_64.AppImage
+TMPDIR="$mutaui_tmp" APPIMAGE_EXTRACT_AND_RUN=1 ./MutagenControl-9.8.0-linux-x86_64.AppImage
 rm -rf -- "$mutaui_tmp"
 ```
 

@@ -10,7 +10,7 @@ MutaUI (Mutagen Control) manages an independently installed **Mutagen CLI**. Dow
 | macOS Apple Silicon / Intel | Separate `arm64` / `x86_64` DMGs | [macOS guide](getting-started/macos.md) |
 | Linux x86-64 | AppImage or amd64 Debian package; glibc 2.39 minimum | [Linux guide](getting-started/linux.md) |
 
-The v9.6.0 release completed the Windows, Ubuntu 24.04, Apple Silicon and Intel macOS build matrix and published these package types. See [acceptance traceability](acceptance-traceability.md) for the exact release and workflow evidence. Release packages are unsigned; macOS packages are also unnotarized. The release workflow publishes checksums and SBOMs, not package signatures or attestations. A checksum verifies agreement with the release manifest, not publisher identity.
+The v9.8.0 release completed the Windows, Ubuntu 24.04, Apple Silicon and Intel macOS build matrix and published these package types. See [acceptance traceability](acceptance-traceability.md) for the exact release and workflow evidence. Release packages are unsigned; macOS packages are also unnotarized. The release workflow publishes checksums and SBOMs, not package signatures or attestations. A checksum verifies agreement with the release manifest, not publisher identity.
 
 ## Upgrade and first launch
 
@@ -49,7 +49,7 @@ MutaUI (Mutagen Control) spravuje samostatně nainstalované **Mutagen CLI**. Z 
 - [macOS](getting-started/macos.md): samostatné DMG pro Apple Silicon a Intel.
 - [Linux x86-64](getting-started/linux.md): AppImage nebo amd64 balíček Debian, minimum glibc 2.39.
 
-Vydání v9.6.0 dokončilo sestavení pro všechny čtyři cíle; konkrétní výsledky uvádí [přehled akceptace](acceptance-traceability.md). Release balíčky nejsou podepsány a macOS balíčky nejsou notarizovány. Workflow publikuje kontrolní součty a SBOM, nikoli podpisy či attestations. Shoda kontrolního součtu potvrzuje shodu s manifestem vydání, ne identitu vydavatele.
+Vydání v9.8.0 dokončilo sestavení pro všechny čtyři cíle; konkrétní výsledky uvádí [přehled akceptace](acceptance-traceability.md). Release balíčky nejsou podepsány a macOS balíčky nejsou notarizovány. Workflow publikuje kontrolní součty a SBOM, nikoli podpisy či attestations. Shoda kontrolního součtu potvrzuje shodu s manifestem vydání, ne identitu vydavatele.
 
 Windows instalátor aktualizuje uživatelskou instalaci v `%LOCALAPPDATA%\Programs\Mutagen Control` a odinstalace zachová nastavení i historii. Přenosné vydání rozbalte do nové složky a ponechte celý její obsah pohromadě. Na macOS/Linuxu použijte stejný způsob instalace jako dosud. Migrace podporovaných starších místních dat proběhnou při startu; před přesunem dat či návratem ke starší verzi si přečtěte [zálohu a obnovu](troubleshooting/backup-and-recovery.md).
 
