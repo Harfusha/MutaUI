@@ -134,6 +134,9 @@ def test_purge_keeps_history_visible_until_pending_delete_finishes(monkeypatch):
     view = SimpleNamespace(
         clear_count=0,
         text="persisted row",
+        verticalScrollBar=lambda: SimpleNamespace(
+            value=lambda: 0, maximum=lambda: 0, setValue=lambda _value: None
+        ),
         clear=lambda: setattr(view, "clear_count", view.clear_count + 1),
         setPlainText=lambda value: setattr(view, "text", value),
     )
@@ -146,6 +149,8 @@ def test_purge_keeps_history_visible_until_pending_delete_finishes(monkeypatch):
         recorder=recorder,
         add_log=lambda message: host.logs.append(str(message)),
     )
+    host._localized_log_entry = LoggingMixin._localized_log_entry
+    host.render_log_view = lambda: LoggingMixin.render_log_view(host)
     host.add_log = lambda message: (
         host.logs.append(str(message)),
         host.log_count_label.setText(f"{len(host.logs)} entries"),
@@ -228,6 +233,8 @@ def test_pending_purge_keeps_evicted_entries_alive_until_completion(monkeypatch)
         ),
         add_log=lambda _message: None,
     )
+    host._localized_log_entry = LoggingMixin._localized_log_entry
+    host.render_log_view = lambda: LoggingMixin.render_log_view(host)
     host._finish_pending_history_purge = lambda: LoggingMixin._finish_pending_history_purge(host)
     LoggingMixin.purge_database_history(host)
     host.logs.append("new incident")
@@ -268,6 +275,8 @@ def test_pending_purge_updates_when_optional_log_widgets_are_absent(monkeypatch)
     recorder = SimpleNamespace(clear_events=lambda: None, take_completed_clear_result=lambda: True)
     host = SimpleNamespace(logs=["old"], log_view=None, recorder=recorder)
     host.add_log = lambda message: host.logs.append(str(message))
+    host._localized_log_entry = LoggingMixin._localized_log_entry
+    host.render_log_view = lambda: LoggingMixin.render_log_view(host)
     host._finish_pending_history_purge = lambda: LoggingMixin._finish_pending_history_purge(host)
 
     LoggingMixin.purge_database_history(host)
