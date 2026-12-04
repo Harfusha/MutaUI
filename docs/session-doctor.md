@@ -58,8 +58,9 @@ an export before sharing it.
 
 Copied summary headings, severity labels, generated remedy steps, and known
 issue explanations follow the current UI language. Unmapped explanations and
-technical values remain in their source form; issue codes and commands are not
-rewritten.
+technical values remain in their source form. Recognized derived session states
+are localized in the UI, copied summaries, and Markdown reports; JSON keeps the
+stable Mutagen state value. Issue codes and commands are not rewritten.
 
 Copied summaries and exported reports use the same endpoint-aware remedy
 generator as the visible diagnosis, so SSH commands include the host extracted
