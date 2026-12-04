@@ -1,5 +1,7 @@
 # MutaUI audit and remediation: progress
 
+> Dated evidence only. Current outstanding work is maintained in the [live project plan](../roadmap.md).
+
 Status: **in progress**. Audit began from
 `cef9a3b345f8d04682697e9b7612b7f5bbb1d5bb`; the documented remediation was
 later merged to `master`. Post-release follow-up is tracked separately below.

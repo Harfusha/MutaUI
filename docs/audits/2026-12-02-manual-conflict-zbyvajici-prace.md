@@ -1,5 +1,7 @@
 # MutaUI — zbývající práce auditu a bezpečného řešení konfliktů
 
+> Dated evidence only. Current outstanding work is maintained in the [live project plan](../roadmap.md).
+
 **Stav k:** 2. 12. 2026
 **Větev:** `master`
 **Revize při sepsání:** `c76d440414e2ed661494100e35988fd461df4d8b`

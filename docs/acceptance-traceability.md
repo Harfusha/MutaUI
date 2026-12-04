@@ -58,4 +58,4 @@ Paths in this table are repository-relative. Their presence describes the covera
 
 Older E/PR/AC/F2/F3 matrices and test counts are retained in [Git history](https://github.com/Harfusha/MutaUI/blob/1dd72baff4d80a7a7205d5be80b6ed96cc7bbfc8/docs/acceptance-traceability.md) and the [historical archive](history.md). Their claims that all gates were complete, that macOS had no runner, or that signing secrets were mandatory must be read in their original context. They are not current release authorization or instructions for this checkout.
 
-The repository's `docs/superpowers/plans/2026-11-30-mutagenapp-audit-remediation.md` records the manual-write gate and its dated local evidence.
+The repository's [historical 2026-11-30-mutagenapp-audit-remediation.md](https://github.com/Harfusha/MutaUI/blob/6c9f2a0135003c6f15497b3cea03438abefb8564/docs/superpowers/plans/2026-11-30-mutagenapp-audit-remediation.md) records the manual-write gate and its dated local evidence.

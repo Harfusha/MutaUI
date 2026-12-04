@@ -16,7 +16,7 @@ uv run --locked python app.py --demo
 
 ### Checks and local Windows builds
 
-Run `uv run --locked python scripts/ci/run_static_checks.py` and follow the [testing guide](testing.md) for `scripts/ci/run_tests.py`. Build scripts run source checks, tests, offscreen GUI smoke tests, PyInstaller and the resulting executable's self-test. They stop on failure; an older executable in an output directory is not evidence of a successful new build.
+For a distribution build, use the [testing guide](testing.md) and the build scripts. These run source checks, tests, offscreen GUI smoke tests, PyInstaller and the resulting executable's self-test. They stop on failure; an older executable in an output directory is not evidence of a successful new build.
 
 | Windows script | Output | Distribution unit |
 | --- | --- | --- |
@@ -47,7 +47,7 @@ See [installation](../installation.md) and the [capability matrix](../capability
 
 ## Česky
 
-Použijte Python 3.12 a uv 0.13.8. Příkazy výše vytvoří prostředí z `uv.lock`; soubory `requirements*.txt` jsou generované exporty pro pip. Živé relace vyžadují samostatně nainstalované Mutagen CLI. Spuštění ze zdrojů na Linuxu vyžaduje systémové knihovny Qt a Python 3.12, nikoli libovolný výchozí Python distribuce.
+Použijte příkazy v sekci výše pro aktuální Python, uv a prostředí z lockfile; soubory `requirements*.txt` jsou generované exporty pro pip. Živé relace vyžadují samostatně nainstalované Mutagen CLI. Spuštění ze zdrojů na Linuxu vyžaduje systémové knihovny Qt a Python 3.12, nikoli libovolný výchozí Python distribuce.
 
 Windows skripty vytvářejí přenosnou složku, samostatné EXE nebo diagnostickou složku s konzolí podle tabulky. Před sestavením kontrolují zdroje a testy, po sestavení spouštějí self-test balíčku. Starý soubor v `dist*` nedokládá úspěch nového buildu. `build_debug.cmd` potřebuje již vytvořené `.venv`.
 

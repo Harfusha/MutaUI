@@ -112,9 +112,10 @@ jobs:
       - name: Run synthetic session model performance canary
         run: python benchmarks/session_table_benchmark.py --output benchmark-results/session-table.json
       - name: Upload documentation site artifact
+        if: runner.os == 'Linux'
         uses: actions/upload-artifact@v7
         with:
-          name: mutaui-documentation-site-${{ matrix.os }}
+          name: mutaui-documentation-site
           path: site/
           if-no-files-found: error
           retention-days: 7
@@ -133,8 +134,6 @@ jobs:
       - name: Run real OpenSSH host-key acceptance
         if: runner.os == 'Linux'
         run: python -m pytest -q integration/ssh --tb=short
-      - name: Produce SHA-bound test evidence report
-        run: python scripts/ci/generate_acceptance_report.py --output test-results/acceptance.md
       - name: Upload test report
         if: always()
         uses: actions/upload-artifact@v7
@@ -143,7 +142,6 @@ jobs:
           path: |
             test-results/pytest.xml
             test-results/evidence.json
-            test-results/acceptance.md
             test-results/daemon-diagnostics/*.json
             test-results/coverage.xml
             test-results/coverage.raw.xml

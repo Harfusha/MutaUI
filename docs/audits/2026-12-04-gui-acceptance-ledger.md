@@ -1,5 +1,6 @@
-
 # MutaUI – GUI and workflow acceptance ledger
+
+> Dated evidence only. Current outstanding work is maintained in the [live project plan](../roadmap.md).
 
 Baseline master: 5768ead3ec651d77382f1e6679ef21dc8a54f25f (2026-12-04). Earlier detail-navigation patch is based on f5b87d5 and applies to this baseline. Tested in disposable Git archive, no live checkout writes, desktop focus, native daemon, SSH, project hooks, or production data. Screenshots render actual Qt widgets (offscreen), not mock illustrations.
 

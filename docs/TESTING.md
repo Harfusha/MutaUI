@@ -4,6 +4,8 @@ Use the locked Python 3.12 environment from [build and release](developer/build-
 
 ## Static checks and full test suite
 
+For routine source work, run focused tests and applicable static checks first. A source checkpoint can preserve unfinished changes without claiming release readiness. Use the complete native runner and distribution/hardware checks below for their corresponding acceptance claims; these gates are unchanged.
+
 ```sh
 uv run --locked python scripts/ci/run_static_checks.py
 ```

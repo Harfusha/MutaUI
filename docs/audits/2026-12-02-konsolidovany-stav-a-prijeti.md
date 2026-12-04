@@ -1,5 +1,7 @@
 # Mutagen Control — konsolidovaný stav a přejímací brány
 
+> Dated evidence only. Current outstanding work is maintained in the [live project plan](../roadmap.md).
+
 **Stav k 2026-12-02.** Tento dokument sjednocuje aktuální plány, specifikace, audity, handoffy a release záznamy. Jejich původní soubory zůstávají zachované jako historie a důkazy; jejich staré TODO ani stavové štítky samy o sobě neurčují dnešní stav.
 
 > Tento soubor je datovaný snímek, ne průběžný stav po vydání v9.8.0. Novější master CI a navazující demo/UI zjištění jsou v [auditním follow-upu z 2026-12-04](2026-12-02-comprehensive-audit-progress.md) a [UI/UX follow-upu](../reports/ui-ux-2026-12-01.md). Otevřené přejímací brány níže zůstávají otevřené, dokud pro ně nevznikne nový přesný důkaz.
@@ -18,9 +20,9 @@ Stav runtime a zdrojového kódu vztahuji k `c76d440`. `e5e75f0` je navazující
 | --- | --- | --- |
 | Vydání v9.6.0 | Tag, přesný kandidát, Windows/Ubuntu/macOS ARM64/macOS Intel release workflow a publikované balíčky byly ověřeny 2026-11-30. | Pouze SHA `1dd72baff4d80a7a7205d5be80b6ed96cc7bbfc8`; vydání je záměrně unsigned. [Přejímací stopa](../acceptance-traceability.md) |
 | Windows instalace a rollback | CI ověřilo instalaci kandidáta, upgrade, zachování profilu, odinstalaci a návrat na předchozí verzi. | Důkaz z běhu CI #152 pro konkrétní SHA; nejde o instalaci na tomto počítači. Zdroj: `.local-ai-hub/plans/plan_3633c4195d5e.plan.json`. |
-| Auditní opravy z 2026-11-29/30 | Zdokumentované lokální opravy, cílené regresní kontroly a místní quality gates jsou v odpovídajících plánech označené hotové. | Hosted CI, živé Mutagen/SSH a fyzická přejímka se tím neuzavírají. Zdroje: `docs/superpowers/plans/2026-11-29-mutagenapp-followup-audit.md`, `docs/superpowers/plans/2026-11-30-mutagenapp-audit-remediation.md`. |
-| UI redesign 2026-12-01 | Osm kroků plánu dokončeno; report zaznamenává skutečné Qt demo captures, regresní kontroly, cílené testy a lokální lint/typecheck. | Zachycení se týká demo aplikace na Windows; nenahrazuje fyzickou přístupnost na všech platformách. Zdroje: `docs/superpowers/plans/2026-12-01-mutagenapp-ui-redesign.md`, [UI/UX audit](../reports/ui-ux-2026-12-01.md). |
-| Support Bundle a Performance Tuning Assistant | Původní implementační plány jsou odškrtnuté jako dokončené. | Nezávislá kontrola skutečného exportu a provozní měření zůstávají otevřená níže. Zdroje: `docs/superpowers/plans/2026-11-14-e20-support-bundle.md`, `docs/superpowers/plans/2026-11-14-e22-performance-tuning-assistant.md`. |
+| Auditní opravy z 2026-11-29/30 | Zdokumentované lokální opravy, cílené regresní kontroly a místní quality gates jsou v odpovídajících plánech označené hotové. | Hosted CI, živé Mutagen/SSH a fyzická přejímka se tím neuzavírají. Zdroje: [historical 2026-11-29-mutagenapp-followup-audit.md](https://github.com/Harfusha/MutaUI/blob/6c9f2a0135003c6f15497b3cea03438abefb8564/docs/superpowers/plans/2026-11-29-mutagenapp-followup-audit.md), [historical 2026-11-30-mutagenapp-audit-remediation.md](https://github.com/Harfusha/MutaUI/blob/6c9f2a0135003c6f15497b3cea03438abefb8564/docs/superpowers/plans/2026-11-30-mutagenapp-audit-remediation.md). |
+| UI redesign 2026-12-01 | Osm kroků plánu dokončeno; report zaznamenává skutečné Qt demo captures, regresní kontroly, cílené testy a lokální lint/typecheck. | Zachycení se týká demo aplikace na Windows; nenahrazuje fyzickou přístupnost na všech platformách. Zdroje: [historical 2026-12-01-mutagenapp-ui-redesign.md](https://github.com/Harfusha/MutaUI/blob/6c9f2a0135003c6f15497b3cea03438abefb8564/docs/superpowers/plans/2026-12-01-mutagenapp-ui-redesign.md), [UI/UX audit](../reports/ui-ux-2026-12-01.md). |
+| Support Bundle a Performance Tuning Assistant | Původní implementační plány jsou odškrtnuté jako dokončené. | Nezávislá kontrola skutečného exportu a provozní měření zůstávají otevřená níže. Zdroje: [historical 2026-11-14-e20-support-bundle.md](https://github.com/Harfusha/MutaUI/blob/6c9f2a0135003c6f15497b3cea03438abefb8564/docs/superpowers/plans/2026-11-14-e20-support-bundle.md), `docs/superpowers/plans/2026-11-14-e22-performance-tuning-assistant.md`. |
 | Secret baseline / dřívější F3 CI | Staré handoffy dokládají úspěšné běhy a opravy na tehdejších SHA. | Historické výsledky, nikoli potvrzení dnešního kandidáta. [F3 handoff](F3_REMAINING_WORK_2026-11-17.md) |
 
 ## ČÁSTEČNĚ HOTOVO — otevřené brány
@@ -38,7 +40,7 @@ Ruční zápis zůstává bezpečně vypnutý na všech platformách. Existují 
 | Obnova a UI | Dokončit preview, přesný souhlas, pause, žurnál, obnovitelné kopie, pravdivé stavy a český/anglický recovery dialog. Žurnál ani jedinou platnou kopii nemaž před ověřenou obnovou. |
 | Přejímka | Nativní adversariální závody, přerušení po jednotlivých krocích, změny cíle, poškozený žurnál a přístupnost UI na přesném kandidátu. |
 
-Zdroje: [audit zbývající práce 2026-12-02](2026-12-02-manual-conflict-zbyvajici-prace.md), `docs/superpowers/plans/2026-12-01-manual-conflict-safety.md`, `docs/superpowers/specs/2026-12-01-manual-conflict-safety-design.md`.
+Zdroje: [audit zbývající práce 2026-12-02](2026-12-02-manual-conflict-zbyvajici-prace.md), [historical 2026-12-01-manual-conflict-safety.md](https://github.com/Harfusha/MutaUI/blob/6c9f2a0135003c6f15497b3cea03438abefb8564/docs/superpowers/plans/2026-12-01-manual-conflict-safety.md), `docs/superpowers/specs/2026-12-01-manual-conflict-safety-design.md`.
 
 ### P1 — CI a coverage na jednom kandidátu
 

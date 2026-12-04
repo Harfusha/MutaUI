@@ -1,8 +1,20 @@
-# Roadmap and remaining validation
+# Live project plan
 
 Implemented features are described in the [implementation map](implementation-inventory.md). This page records areas that still require environment-specific evidence or a separate product decision; it does not reopen historical work merely because an old checklist was unchecked.
 
-## Validation areas
+## Open implementation — manual conflict resolution (P0)
+
+Manual conflict writes remain **disabled on all platforms**. Existing resolver, journal and recovery components do not establish an exclusive live transaction.
+
+- [ ] Prove and enforce exclusive reconciliation against concurrent CLI clients, overlapping sessions and recovery attempts. Keep writes disabled where that cannot be guaranteed.
+- [ ] Windows: native no-overwrite replacement, exact session/target identity, recoverable journal and backups, recovery UI and native race/fault tests.
+- [ ] Linux: connect no-follow/no-replace primitives to complete transaction and recovery UI; test actual supported filesystems and daemon.
+- [ ] macOS: verify a safe transaction including metadata and interruption handling, or explicitly leave writes disabled.
+- [ ] Finish preview, exact consent, pause, journal, valid retained copy, truthful recovery states and EN/CZ accessible recovery UI. Exercise changed destinations, corrupted journals and interruption at each step. Never erase the only valid copy.
+
+Technical detail: [manual-conflict audit](audits/2026-12-02-manual-conflict-zbyvajici-prace.md). This dated audit is evidence, not a second backlog.
+
+## Open candidate and environment validation
 
 | Area | What to establish | Existing starting point |
 | --- | --- | --- |
@@ -15,6 +27,15 @@ Implemented features are described in the [implementation map](implementation-in
 
 These are validation scopes, not evidence that the corresponding implementation is missing. Record the commit, environment, scenario, and outcome when adding a receipt. Do not replace a missing native/manual observation with an old synthetic benchmark or hosted build result.
 
+## Additional open validation
+
+- [ ] For a requested release, run canonical source/static and Windows/POSIX/hosted gates on the exact candidate; preserve exact skip and current coverage policy. Earlier v9.8 release and subsequent Windows tests do not establish new release acceptance.
+- [ ] Test native ignore ordering/negation, inherited TCP/Unix forwarding, current/previous Mutagen and mixed endpoint lifecycle; host-key rotation, reconnect/flapping, symlink containment and installed-user hook consent using disposable data.
+- [ ] Validate 8/24/72-hour soak, memory/worker/window/FD leaks, retention/WAL recovery and missing samples on reference hardware.
+- [ ] Independent privacy review of Support Bundle allowlists, full export/consent and limits; compare Session Doctor with a sanitized real incident.
+- [ ] Clean-installed user workflows and accessibility: keyboard-only, focus, assistive technology, themes, EN/CS and supported DPI on target native OS; independent native Windows demo evidence is not a packaged user acceptance.
+- [ ] Check current Advanced options/help against supported CLI versions, not old checklists. Review current quality and documentation gaps based on actual code; do not reopen arbitrary historical line-count targets or completed refactors automatically.
+
 ## Current release baseline
 
 MutaUI v9.8.0 was published on 2026-12-03 from commit `97257f0a006da6d51db4d468fb35ac791e6e1810`. [Release workflow run 47202634119](https://github.com/Harfusha/MutaUI/actions/runs/47202634119) passed source security, all four build/test targets, canonical coverage aggregation, and publication. This closes the hosted release gates for that SHA; the native/manual validation areas below remain separate.
@@ -25,6 +46,6 @@ Manual conflict writes remain disabled on all platforms until concurrent replace
 
 Distribution is unsigned; signing and notarization are not current release prerequisites. Release checks and package formats are defined by the current workflow and [release guide](developer/build-and-release.md). Creating documentation or a PR does not request a new release.
 
-## Historical plans
+## Planning policy and history
 
-The [historical archive](history.md) retains prior reports/specifications. The earlier [PR-001–041 roadmap](https://github.com/Harfusha/MutaUI/blob/1dd72baff4d80a7a7205d5be80b6ed96cc7bbfc8/docs/roadmap.md) remains available in Git history. Repository-owned Hub plans retain their task history; their recorded runs, pending signing steps, and old acceptance claims must be reconciled with current source and the user's current scope before being used.
+The [historical archive](history.md) retains prior reports/specifications. The earlier [PR-001–041 roadmap](https://github.com/Harfusha/MutaUI/blob/1dd72baff4d80a7a7205d5be80b6ed96cc7bbfc8/docs/roadmap.md) remains available in Git history. This is the only live project backlog. Machine-owned Hub plans retain their task history; their recorded runs, pending signing steps, and old acceptance claims must be reconciled with current source and the user's current scope before being used.
