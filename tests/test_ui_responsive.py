@@ -535,7 +535,7 @@ def test_troubleshooter_summary_includes_details_and_optional_remedy_commands(
     _, window = demo_window
     dialog = TroubleshooterDialog([], parent=window)
     identity = SimpleNamespace(identifier="session-1", name="Important sync")
-    dialog._sessions = [SimpleNamespace(identity=identity, state="watching")]
+    dialog._sessions = [SimpleNamespace(identity=identity, state="watching", stale_reason=None)]
     dialog.session_combo.clear()
     dialog.session_combo.addItem("Important sync", "session-1")
     issues = [
@@ -556,10 +556,12 @@ def test_troubleshooter_summary_includes_details_and_optional_remedy_commands(
 
     summary = dialog._generate_diagnostic_summary()
     assert "Important sync" in summary
-    assert "Detail: backend detail" in summary
-    assert "Command: sudo sysctl -w fs.inotify.max_user_watches=524288" in summary
+    detail_label = "Podrobnosti" if dialog._czech else "Detail"
+    assert f"{detail_label}: backend detail" in summary
+    command_label = "Příkaz" if dialog._czech else "Command"
+    assert f"{command_label}: sudo sysctl -w fs.inotify.max_user_watches=524288" in summary
     assert "Other issue" in summary
-    assert summary.count("Command:") == 1
+    assert summary.count(f"{command_label}:") == 1
     dialog.close()
 
 
