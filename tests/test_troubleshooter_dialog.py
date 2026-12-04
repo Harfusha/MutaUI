@@ -214,6 +214,23 @@ def test_copy_diagnostic_summary_requires_sensitive_data_consent(monkeypatch: An
     dialog.close()
 
 
+def test_diagnostic_summary_uses_current_ui_language() -> None:
+    _app()
+    session = _dummy_session(identifier="cz-summary", name="Česká relace", state="Watching")
+    dialog = TroubleshooterDialog(
+        sessions=[session],
+        report=None,
+    )
+    dialog._czech = True
+
+    summary = dialog._generate_diagnostic_summary()
+
+    assert "Diagnostika relace MutaUI: Česká relace" in summary
+    assert f"Stav: {session.state}" in summary
+    assert "Nalezené problémy: 0" in summary
+    dialog.close()
+
+
 def test_troubleshooter_dialog_warning_session() -> None:
     _app()
     session = _dummy_session(identifier="warn-1", name="Warning Session", state="Watching")

@@ -388,21 +388,34 @@ class TroubleshooterDialog(QDialog):
             return ""
 
         issues = self._issues_for_session(session.identity.identifier)
+        language = "cs" if self._czech else "en"
+        header = "Diagnostika relace MutaUI" if self._czech else "MutaUI Session Diagnostics"
+        state_label = "Stav" if self._czech else "State"
+        issues_label = "Nalezené problémy" if self._czech else "Issues found"
+        detail_label = "Podrobnosti" if self._czech else "Detail"
+        step_label = "Krok" if self._czech else "Step"
+        command_label = "Příkaz" if self._czech else "Command"
+        severity_labels = (
+            {"critical": "KRITICKÁ", "error": "CHYBA", "warning": "VAROVÁNÍ", "info": "INFORMACE"}
+            if self._czech
+            else {}
+        )
         lines = [
-            f"MutaUI Session Diagnostics: {session.identity.name or session.identity.identifier}",
-            f"State: {session.state}",
-            f"Issues found: {len(issues)}",
+            f"{header}: {session.identity.name or session.identity.identifier}",
+            f"{state_label}: {session.state}",
+            f"{issues_label}: {len(issues)}",
             "-" * 40,
         ]
         for issue in issues:
-            lines.append(f"[{issue.severity.upper()}] {issue.code}: {issue.explanation}")
+            severity = severity_labels.get(issue.severity.casefold(), issue.severity.upper())
+            lines.append(f"[{severity}] {issue.code}: {issue.explanation}")
             if issue.technical_detail:
-                lines.append(f"Detail: {issue.technical_detail.strip()}")
-            remedy = get_diagnostic_remedy(issue.code or "session_error", language="en")
+                lines.append(f"{detail_label}: {issue.technical_detail.strip()}")
+            remedy = get_diagnostic_remedy(issue.code or "session_error", language=language)
             for idx, step in enumerate(remedy.remedy_steps, start=1):
-                lines.append(f"  Step {idx}: {step}")
+                lines.append(f"  {step_label} {idx}: {step}")
             if remedy.quick_command:
-                lines.append(f"  Command: {remedy.quick_command}")
+                lines.append(f"  {command_label}: {remedy.quick_command}")
             lines.append("")
 
         return "\n".join(lines)
