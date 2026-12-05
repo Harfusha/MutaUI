@@ -467,7 +467,7 @@ class TroubleshooterDialog(QDialog):
                 else "Review it before sharing and save it only to a location you control."
             )
             message = f"{details}{action} Continue?"
-        return (
+        return bool(
             QMessageBox.question(
                 self,
                 title,
