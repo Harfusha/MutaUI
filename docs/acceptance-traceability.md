@@ -4,7 +4,7 @@ This page separates implementation, automated execution, packaged checks, and na
 
 ## Current release baseline: v9.8.0
 
-Checked against GitHub on **2026-12-05**. The [latest-release API](https://api.github.com/repos/Harfusha/MutaUI/releases/latest) still returns `v9.8.0`; its tag points to commit [`97257f0a006da6d51db4d468fb35ac791e6e1810`](https://github.com/Harfusha/MutaUI/commit/97257f0a006da6d51db4d468fb35ac791e6e1810). The [compare API](https://api.github.com/repos/Harfusha/MutaUI/compare/v9.8.0...master) reports `master` at `f20607b62fe46236e559087028f487b05bdf7db5`, 89 commits ahead of the release tag; local `git rev-list` matches. GitHub's rendered release page says 32 commits, so that badge conflicts with the exact compare result and is not used as evidence. Current `master` changes are not part of the published v9.8.0 release.
+Checked against GitHub on **2026-12-05**. The [latest-release API](https://api.github.com/repos/Harfusha/MutaUI/releases/latest) still returns `v9.8.0`; its tag points to commit [`97257f0a006da6d51db4d468fb35ac791e6e1810`](https://github.com/Harfusha/MutaUI/commit/97257f0a006da6d51db4d468fb35ac791e6e1810). At the check, the [compare API](https://api.github.com/repos/Harfusha/MutaUI/compare/v9.8.0...master) reported `master` at `f20607b62fe46236e559087028f487b05bdf7db5`, 89 commits ahead of the release tag; local `git rev-list` matched. Subsequent documentation-only commits record this check. GitHub's rendered release page says 32 commits, so that badge conflicts with the exact compare result and is not used as evidence. Current `master` changes are not part of the published v9.8.0 release.
 
 | Evidence | Result | Scope |
 | --- | --- | --- |
