@@ -81,6 +81,34 @@ def test_local_sync_smoke_uses_isolated_data_and_exact_id_cleanup():
     assert any(call[0] == ["daemon", "stop"] for call in client.calls)
 
 
+def test_local_sync_smoke_refuses_incomplete_session_listing():
+    class IncompleteList(FakeClient):
+        def command(self, args, **kwargs):
+            if args == ["sync", "list", "--template", "{{ json . }}"]:
+                self.calls.append(
+                    (
+                        args,
+                        kwargs.get("timeout"),
+                        kwargs.get("readonly"),
+                        kwargs.get("env_overrides"),
+                    )
+                )
+                return json.dumps(
+                    [
+                        {"identifier": "sync_exact_id", "name": self.name},
+                        {"name": "unidentified session"},
+                    ]
+                )
+            return super().command(args, **kwargs)
+
+    client = IncompleteList()
+    with pytest.raises(MutagenError, match="incomplete"):
+        run_isolated_local_sync_test(client)
+
+    assert client.calls[-1][0] == ["daemon", "stop"]
+    assert not any(call[0][0:2] == ["sync", "terminate"] for call in client.calls)
+
+
 def test_missing_cli_reports_install_help_without_running_commands():
     client = FakeClient()
     client.binary = ""

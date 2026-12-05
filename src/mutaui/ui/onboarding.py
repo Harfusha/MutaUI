@@ -11,7 +11,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from uuid import uuid4
 
-from mutaui.adapters.mutagen_client import MutagenClient, MutagenError, parse_sessions
+from mutaui.adapters.mutagen_client import (
+    MutagenClient,
+    MutagenError,
+    parse_sessions_checked,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -192,7 +196,7 @@ def run_isolated_local_sync_test(client: MutagenClient) -> str:
                 timeout=30,
                 env_overrides=environment,
             )
-            sessions = parse_sessions(
+            session_list = parse_sessions_checked(
                 client.command(
                     ["sync", "list", "--template", "{{ json . }}"],
                     timeout=10,
@@ -200,6 +204,11 @@ def run_isolated_local_sync_test(client: MutagenClient) -> str:
                     env_overrides=environment,
                 )
             )
+            if session_list.incomplete:
+                raise MutagenError(
+                    "Mutagen session list is incomplete; refusing to remove an unidentified test session."
+                )
+            sessions = session_list.sessions
             matches = [item for item in sessions if item.get("name") == name]
             if len(matches) != 1 or not isinstance(matches[0].get("identifier"), str):
                 raise MutagenError("Could not identify the isolated test session for cleanup.")
