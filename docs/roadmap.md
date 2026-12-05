@@ -58,6 +58,8 @@ MutaUI v9.8.0 was published on 2026-12-03 from commit `97257f0a006da6d51db4d468f
 
 The post-release cross-platform master candidate `381ef0e42f56ec716a4e0bbb2fc9eafd86b31b9c` passed [Checks #219](https://github.com/Harfusha/MutaUI/actions/runs/47354389380): security, static checks, full test/package jobs on Windows, Ubuntu 24.04, macOS 15 ARM and Intel, and canonical four-target coverage. The latest private diagnostics fix is `98ef101908ffcdb7293bb653bbc845d39446848e`; its focused dialog/preferences/diagnostics suite passed 46 tests, Ruff check/format and strict MkDocs build passed locally. The current WSL2 instance cannot validate this candidate: default Python is 3.14.4, required 3.12 and `uv` are unavailable; no hosted CI ran for private commits, so Checks #219 remain bound to `381ef0e`. Full Windows suite at `9536c330c1bcba578c67f7addadbccc5d49c6faf` had 3,889 passed, 86 skipped, and 5 SSH setup errors because `sshd` is absent. Neither checkpoint is a new release; see the [GUI acceptance ledger](audits/2026-12-04-gui-acceptance-ledger.md) for exact evidence limits.
 
+On exact master candidate `9265118b149f26d0777466de9a0239115d96153c` (2026-12-05), `uv run pytest -q tests --ignore=tests/test_mutagen_integration.py --tb=short` passed 3,867 tests, skipped 85, and emitted one `runpy` warning in 320.97 seconds. This Windows run excludes live Mutagen daemon integration and the separate `integration/ssh` suite; it is not hosted cross-platform or native acceptance.
+
 Current guide reconciliation in `23ba4a2` and `f148c2d` updates active installation/platform pages to v9.8.0 and aligns Czech macOS PR-runner text with `.github/workflows/ci.yml`. Historical v9.6.0 evidence remains explicitly version-pinned.
 
 ## Current product boundaries
