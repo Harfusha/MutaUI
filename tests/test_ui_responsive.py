@@ -4,7 +4,7 @@ import os
 from pathlib import Path
 
 import pytest
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QPoint, QRect, Qt
 from PySide6.QtGui import QFontDatabase
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
@@ -332,8 +332,16 @@ def test_conflict_inspector_keeps_actions_in_compact_dialog(demo_window):
         dialog.resize(820, 540)
         dialog.show()
         app.processEvents()
+        scroll = dialog.findChild(QScrollArea)
         assert dialog.width() == 820
-        assert dialog.rect().contains(dialog.compare_remote_local.geometry())
+        assert scroll.verticalScrollBar().maximum() > 0
+        scroll.verticalScrollBar().setValue(scroll.verticalScrollBar().maximum())
+        app.processEvents()
+        compare = QRect(
+            dialog.compare_remote_local.mapTo(scroll.viewport(), QPoint()),
+            dialog.compare_remote_local.size(),
+        )
+        assert scroll.viewport().rect().contains(compare)
     finally:
         dialog.close()
 

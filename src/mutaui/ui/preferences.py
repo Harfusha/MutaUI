@@ -621,6 +621,7 @@ _TEXT_CATALOG = {
     "Save": "Uložit",
     "Invalid rule": "Neplatné pravidlo",
     "Manage advice rules…": "Spravovat pravidla doporučení…",
+    "Advice rules…": "Pravidla doporučení…",
     "Manage advice rules": "Spravovat pravidla doporučení",
     "An app settings location is required to save advice rules.": (
         "Pro uložení pravidel je potřeba umístění nastavení aplikace."

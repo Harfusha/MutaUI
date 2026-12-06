@@ -151,8 +151,9 @@ The published unsigned v9.8.0 acceptance remains the separate tag receipt record
 - The remote annotated `v9.8.0` tag object `a61a049d453441953f49bfb3790da00cafcee809` peels to release commit `97257f0a006da6d51db4d468fb35ac791e6e1810`. The published unsigned release remains bound to that tag; this source checkpoint did not create a new release.
 - CI and offscreen fixtures do not close native acceptance. Open gates remain: daemon-wide exclusion and replacement/recovery proof for conflict writes (still disabled); native Linux distro/file-manager and operator-owned SSH/SFTP/network coverage; sanitized real-incident comparison; physical multi-OS accessibility/usability; reference-hardware performance and soak.
 
-## Conflict inspector empty-state check — 2026-12-06
+## Conflict inspector large-text and empty-state check — 2026-12-06
 
-- Starting from master `27449ef24aef8cbcb7ffaa182a1d2e6a11584a2a`, added a focused GUI regression for stale/unavailable status versus a verified empty conflict snapshot. The committed candidate passed that test, Ruff, and format checks.
-- Screenshot `evidence/2026-12-06-conflict-state-unavailable-150pct.png` shows a synthetic stale-only dialog at 150% Qt scale. Offscreen run used installed Windows fonts; rendered status is legible. No user data, SSH, or live daemon involved.
-- No production-code defect found in this path. This fixture and screenshot do not establish native screen-reader, platform, or daemon acceptance. Manual conflict writes remain disabled.
+- Starting from `a47b319daa06bf44594fdc56eb6bbca688bc0179`, a synthetic 29 pt/800×800 screen exposed an 868 px dialog and horizontal content overflow. Advice and filter rows forced the excess width.
+- The dialog now scrolls its body while keeping Close fixed; advice/filter rows wrap, the session-filter minimum is smaller, and its visible advice button is shorter while keeping the full accessible name. Added a deterministic regression for screen bounds, vertical scrolling, no horizontal scrolling, footer visibility and access to lower actions.
+- The committed candidate passed 54 focused dialog, conflict-inspector, translation and responsive tests; Ruff and formatting passed. Screenshot `evidence/2026-12-06-conflict-inspector-large-text-cs.png` shows the synthetic large-text Czech state with Close visible and vertical scrolling. The stale-state snapshot remains at `evidence/2026-12-06-conflict-state-unavailable-150pct.png`.
+- No user data, SSH, or live daemon involved. This fixture does not establish native screen-reader or platform acceptance. Manual conflict writes remain disabled; daemon-wide fence/recovery, sanitized incident, native Linux, operator SSH/network, physical accessibility and hardware-soak gates remain open.

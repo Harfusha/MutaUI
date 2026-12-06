@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 
 from PySide6.QtCore import QPoint, QRect, Qt
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QDialogButtonBox, QPushButton
+from PySide6.QtWidgets import QApplication, QDialogButtonBox, QPushButton, QScrollArea
 
 from mutaui.domain.models import Endpoint, SessionIdentity, SessionSnapshot
 from mutaui.services.conflict_recommendations import ConflictRecommendationPolicy
@@ -100,14 +100,30 @@ def test_wrapped_conflict_actions_leave_room_for_the_footer():
         dialog.resize(620, 460)
         dialog.show()
         app.processEvents()
-        positions = [
-            QRect(button.mapTo(dialog, QPoint()), button.size())
+        scroll = dialog.findChild(QScrollArea)
+        content = scroll.widget()
+        content_buttons = [
+            button
             for button in dialog.findChildren(QPushButton)
-            if button.isVisible()
+            if button.isVisible() and content.isAncestorOf(button)
         ]
-        assert all(dialog.rect().contains(rect) for rect in positions)
-        for index, rect in enumerate(positions):
-            assert all(not rect.intersects(other) for other in positions[index + 1 :])
+        footer_buttons = [
+            button
+            for button in dialog.findChildren(QPushButton)
+            if button.isVisible() and not content.isAncestorOf(button)
+        ]
+        content_positions = [
+            QRect(button.mapTo(content, QPoint()), button.size()) for button in content_buttons
+        ]
+        footer_positions = [
+            QRect(button.mapTo(dialog, QPoint()), button.size()) for button in footer_buttons
+        ]
+        assert all(content.rect().contains(rect) for rect in content_positions)
+        assert all(dialog.rect().contains(rect) for rect in footer_positions)
+        assert all(not scroll.geometry().intersects(rect) for rect in footer_positions)
+        for positions in (content_positions, footer_positions):
+            for index, rect in enumerate(positions):
+                assert all(not rect.intersects(other) for other in positions[index + 1 :])
     finally:
         dialog.close()
         app.setStyleSheet(previous_style)

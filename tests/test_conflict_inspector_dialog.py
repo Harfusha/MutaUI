@@ -2,11 +2,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event, get_ident
+from types import SimpleNamespace
 from weakref import ref
 
 import pytest
-from PySide6.QtCore import QCoreApplication, QEvent, QProcess
-from PySide6.QtGui import QCloseEvent
+from PySide6.QtCore import QCoreApplication, QEvent, QProcess, QRect
+from PySide6.QtGui import QCloseEvent, QFont
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
     QApplication,
@@ -16,6 +17,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
+    QScrollArea,
 )
 
 import mutaui.ui.conflict_inspector_dialog as dialog_module
@@ -253,6 +255,32 @@ def test_empty_conflict_state_distinguishes_stale_from_confirmed_empty(tmp_path)
     assert empty.results_status.isVisible()
     assert empty.results_status.wordWrap()
     empty.close()
+
+
+def test_large_text_conflict_inspector_keeps_close_action_on_screen(tmp_path, monkeypatch):
+    app = _app()
+    previous_font = app.font()
+    app.setFont(QFont("Sans Serif", 29))
+    available = QRect(0, 0, 800, 800)
+    screen = SimpleNamespace(availableGeometry=lambda: available)
+    monkeypatch.setattr(QDialog, "screen", lambda _dialog: screen)
+    dialog = _dialog(tmp_path, conflicts=())
+    try:
+        dialog.show()
+        app.processEvents()
+        close = next(
+            button for button in dialog.findChildren(QPushButton) if button.text() == "Close"
+        )
+        scroll = dialog.findChild(QScrollArea)
+        assert scroll is not None
+        assert scroll.verticalScrollBar().maximum() > 0
+        assert scroll.horizontalScrollBar().maximum() == 0
+        assert dialog.frameGeometry().bottom() < available.bottom()
+        assert close.isVisible()
+        assert close.mapTo(dialog, close.rect().bottomRight()).y() < dialog.height()
+    finally:
+        dialog.close()
+        app.setFont(previous_font)
 
 
 def test_conflict_filter_and_selection_populate_details(tmp_path):

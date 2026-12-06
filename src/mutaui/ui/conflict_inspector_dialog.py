@@ -32,6 +32,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
+    QScrollArea,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -192,8 +193,14 @@ class ConflictInspectorDialog(QDialog):
         self._recovery_connection: QMetaObject.Connection | None = None
         self._recovery_records: dict[str, dict[str, str]] = {}
 
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(20, 16, 20, 16)
+        root_layout = QVBoxLayout(self)
+        root_layout.setContentsMargins(20, 16, 20, 16)
+        root_layout.setSpacing(8)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        content = QWidget()
+        layout = QVBoxLayout(content)
+        layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(8)
         self.recovery_status = QLabel()
         self.recovery_status.setTextFormat(Qt.TextFormat.PlainText)
@@ -238,7 +245,7 @@ class ConflictInspectorDialog(QDialog):
         self.recommendation_status = QLabel()
         self.recommendation_status.setObjectName("muted")
         self.recommendation_status.setWordWrap(True)
-        self.manage_recommendations = QPushButton(_text("Manage advice rules…"))
+        self.manage_recommendations = QPushButton(_text("Advice rules…"))
         self.manage_recommendations.setAccessibleName(_text("Manage advice rules"))
         self.manage_recommendations.setEnabled(self._recommendation_path is not None)
         if self._recommendation_path is None:
@@ -246,12 +253,12 @@ class ConflictInspectorDialog(QDialog):
                 _text("An app settings location is required to save advice rules.")
             )
         self.manage_recommendations.clicked.connect(self._manage_recommendations)
-        advice_row = QHBoxLayout()
-        advice_row.addWidget(self.recommendation_status, 1)
+        advice_row = FlowLayout()
+        advice_row.addWidget(self.recommendation_status)
         advice_row.addWidget(self.manage_recommendations)
         layout.addLayout(advice_row)
 
-        filters = QHBoxLayout()
+        filters = FlowLayout()
         self.search = QLineEdit()
         self.search.setClearButtonEnabled(True)
         self.search.setPlaceholderText(_text("Filter by session or relative path"))
@@ -259,15 +266,15 @@ class ConflictInspectorDialog(QDialog):
         self.session_filter = QComboBox()
         self.session_filter.addItem(_text("All Sessions"), "")
         self.session_filter.setAccessibleName(_text("Filter conflicts by session"))
-        self.session_filter.setMinimumContentsLength(16)
+        self.session_filter.setMinimumContentsLength(12)
         self.session_filter.setSizeAdjustPolicy(
             QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
         )
         sessions = {(record.session_name, record.session_identifier) for record in self._records}
         for name, identifier in sorted(sessions, key=lambda item: (item[0].casefold(), item[1])):
             self.session_filter.addItem(name, identifier)
-        filters.addWidget(self.search, 2)
-        filters.addWidget(self.session_filter, 1)
+        filters.addWidget(self.search)
+        filters.addWidget(self.session_filter)
         self.clear_filters = button("Clear filters", self._clear_filters, kind="quiet")
         filters.addWidget(self.clear_filters)
         layout.addLayout(filters)
@@ -351,11 +358,13 @@ class ConflictInspectorDialog(QDialog):
         self.preview_status = label("", muted=True)
         self.preview_status.setWordWrap(True)
         layout.addWidget(self.preview_status)
+        scroll.setWidget(content)
+        root_layout.addWidget(scroll, 1)
         footer = QHBoxLayout()
         footer.addStretch()
         footer.addWidget(self.resolve_selected)
         footer.addWidget(close)
-        layout.addLayout(footer)
+        root_layout.addLayout(footer)
         for action in self.findChildren(QPushButton):
             action.setAutoDefault(False)
         self._update_recommendation_status()
