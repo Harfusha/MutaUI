@@ -6340,20 +6340,33 @@ def test_live_event_log_preserves_manual_scroll_and_text_selection(window):
 
 def test_full_snapshot_export_requires_privacy_confirmation(window, monkeypatch, tmp_path):
     target = tmp_path / "snapshot.json"
-    monkeypatch.setattr(
-        QFileDialog, "getSaveFileName", lambda *args: (str(target), "JSON (*.json)")
-    )
+    events = []
+
+    def choose_save_path(*_args):
+        events.append("save_dialog")
+        return str(target), "JSON (*.json)"
+
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", choose_save_path)
     monkeypatch.setattr(diagnostics_controller_module, "active_language", lambda: "cs")
     confirmations = []
 
-    def decline_confirmation(*args):
-        confirmations.append(args[1:3])
+    def decline_confirmation(dialog):
+        events.append("consent")
+        confirmations.append((dialog.windowTitle(), dialog.text()))
+        assert dialog.button(QMessageBox.StandardButton.Yes).text() == "Ano"
+        assert dialog.button(QMessageBox.StandardButton.No).text() == "Ne"
+        assert dialog.defaultButton() is dialog.button(QMessageBox.StandardButton.No)
+        assert dialog.escapeButton() is dialog.button(QMessageBox.StandardButton.No)
         return QMessageBox.StandardButton.No
 
-    monkeypatch.setattr(QMessageBox, "question", decline_confirmation)
+    monkeypatch.setattr(QMessageBox, "exec", decline_confirmation)
+    monkeypatch.setattr(
+        QMessageBox, "question", lambda *_args: pytest.fail("Use localized consent dialog")
+    )
 
     window.export_snapshot()
 
+    assert events == ["consent"]
     assert not target.exists()
     assert confirmations == [
         (
@@ -6362,8 +6375,13 @@ def test_full_snapshot_export_requires_privacy_confirmation(window, monkeypatch,
         )
     ]
 
-    monkeypatch.setattr(QMessageBox, "question", lambda *args: QMessageBox.StandardButton.Yes)
+    def accept_confirmation(*_args):
+        events.append("consent")
+        return QMessageBox.StandardButton.Yes
+
+    monkeypatch.setattr(QMessageBox, "exec", accept_confirmation)
     window.export_snapshot()
+    assert events == ["consent", "consent", "save_dialog"]
     assert "sync" in target.read_text(encoding="utf-8")
 
     window.clear_logs()

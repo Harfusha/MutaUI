@@ -1158,27 +1158,30 @@ class DiagnosticsMixin:
             self.report_error(str(exc))
 
     def export_snapshot(self: Any, *, snapshot_payload: dict[str, Any] | None = None) -> None:
+        language = active_language()
+        consent = QMessageBox(
+            QMessageBox.Icon.Question,
+            translate_text("Sensitive Snapshot", language),
+            translate_text(
+                "This full snapshot can contain local paths, SSH hosts, usernames, and session names. Only save or share it with people you trust. Continue?",
+                language,
+            ),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            self,
+        )
+        consent.button(QMessageBox.StandardButton.Yes).setText(translate_text("Yes", language))
+        consent.button(QMessageBox.StandardButton.No).setText(translate_text("No", language))
+        consent.setDefaultButton(QMessageBox.StandardButton.No)
+        consent.setEscapeButton(QMessageBox.StandardButton.No)
+        if consent.exec() != QMessageBox.StandardButton.Yes:
+            return
         path, _ = QFileDialog.getSaveFileName(
             self,
-            translate_text("Export diagnostiky", active_language()),
+            translate_text("Export diagnostiky", language),
             "mutagen-snapshot.json",
-            translate_text("JSON (*.json)", active_language()),
+            translate_text("JSON (*.json)", language),
         )
         if not path:
-            return
-        if (
-            QMessageBox.question(
-                self,
-                translate_text("Sensitive Snapshot", active_language()),
-                translate_text(
-                    "This full snapshot can contain local paths, SSH hosts, usernames, and session names. Only save or share it with people you trust. Continue?",
-                    active_language(),
-                ),
-                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                QMessageBox.StandardButton.No,
-            )
-            != QMessageBox.StandardButton.Yes
-        ):
             return
         data = snapshot_payload if snapshot_payload is not None else self._full_snapshot_payload()
         try:
