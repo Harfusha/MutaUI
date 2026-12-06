@@ -18,7 +18,7 @@
       "depends_on": [],
       "description": "Verify current master/origin and branches before deciding if integration work exists; preserve the local Hub plan artifacts. Do not repeat commits already contained in master.",
       "kind": "code",
-      "next_action": "Verified current local master and origin/master both at d841d78d9d78f1ee78bbe1e1118e0a152448c0bb; worktree is clean. `git branch --all` shows only master and origin/master; `git worktree list` shows only C:/Ostatní/MutagenApp. v9.8.0 tag peels to 97257f0a006da6d51db4d468fb35ac791e6e1810. No branch-only work or cleanup action identified; preserve current checkout and plan artifacts.",
+      "next_action": "At the branch/worktree inventory before the plan-only checkpoint, master and origin/master aligned, with only master/origin/master refs and one clean worktree at C:/Ostatní/MutagenApp. The subsequent plan-only checkpoint was pushed normally and passed CI #295; no branch-only source work or cleanup was needed.",
       "title": "Reconcile branches and worktrees without losing changes",
       "work_status": "completed"
     },
@@ -35,7 +35,7 @@
       "depends_on": [],
       "description": "Refresh F3 checkpoint only from current source, GitHub run attempt, exact SHA and owner gate evidence. Mark stale release/acceptance snapshots and old implementation checklists clearly as historical without deleting audit evidence.",
       "kind": "code",
-      "next_action": "Current audit documentation checkpoint is d841d78d9d78f1ee78bbe1e1118e0a152448c0bb; hosted Checks #294 (run 47677864810) passed on this exact SHA. Published unsigned v9.8.0 remains historical release tag 97257f0a006da6d51db4d468fb35ac791e6e1810; do not treat release receipts as current-master acceptance. Current plan records open native Linux, physical accessibility/usability/hardware, sanitized-incident and operator-owned SSH/SFTP/network gates. Preserve older F3 run receipts as history.",
+      "next_action": "Application/source candidate d841d78d9d78f1ee78bbe1e1118e0a152448c0bb passed hosted Checks #294 (run 47677864810). Subsequent plan-only commit 022c1d940d4acb415f053ee68f469dbaed9a51f8 passed Checks #295 (run 47680088570); no application or runtime source changed after d841. The v9.8.0 tag remains the unsigned release at 97257f0a006da6d51db4d468fb35ac791e6e1810. The active plan retains native Linux, physical accessibility/usability/hardware, sanitized incident and operator-owned SSH/SFTP/network gates as open. Older F3 receipts remain historical.",
       "title": "Reconcile current F3 checkpoint and label historical snapshots",
       "work_status": "completed"
     },
@@ -45,7 +45,7 @@
         "File-manager integration passes in Nautilus, Dolphin, and Nemo across the supported distro matrix.",
         "Every additional declared Linux distribution outside Ubuntu has a clean-user smoke; unsupported distributions are explicitly excluded."
       ],
-      "blocker": "Exact current master d841d78d9d78f1ee78bbe1e1118e0a152448c0bb passed hosted Checks #294 (run 47677864810): Ubuntu logic/integration, Linux AppImage/DEB build/verification, and cross-platform checks passed. This is not a clean-user native desktop install or file-manager acceptance. WSL2 Ubuntu is available but PySide6 and Mutagen are absent; no dependencies were installed. Fedora, Nautilus/Dolphin/Nemo, visible launch, install/remove and data-retention behavior remain unverified.",
+      "blocker": "Application/source candidate d841d78d9d78f1ee78bbe1e1118e0a152448c0bb passed hosted Checks #294 (run 47677864810). Subsequent plan-only commit 022c1d940d4acb415f053ee68f469dbaed9a51f8 passed Checks #295 (run 47680088570); no application or runtime source changed after d841. Hosted Linux package and logic tests passed. This does not prove a clean-user native desktop install or file-manager acceptance. WSL2 Ubuntu is available but PySide6 and Mutagen are absent; no dependencies were installed. Fedora, Nautilus/Dolphin/Nemo, visible launch, install/remove and data-retention behavior remain unverified.",
       "clarifications": [],
       "depends_on": [],
       "description": "Clean-user release acceptance AppImage/DEB v Ubuntu a cílové Fedoře; doplnit podporované distribuce mimo Ubuntu podle PR-034/E14, bez obecného tvrzení 'Linux'.",
@@ -60,7 +60,7 @@
         "Visible native UI, sleep/wake, keyboard, VoiceOver/accessibility and platform behavior are recorded on both architectures; hosted/offscreen CI cannot substitute for physical UX acceptance.",
         "Static checks pass and any unsupported packaging/signing/notarization claim remains explicitly out of scope unless separately evidenced."
       ],
-      "blocker": "Exact current master d841d78d9d78f1ee78bbe1e1118e0a152448c0bb passed hosted Checks #294 (run 47677864810) on macOS 15 Intel and ARM, including current CI/package steps. Hosted runners do not prove physical visible UI behavior. Physical sleep/wake, keyboard, VoiceOver/accessibility and platform interaction remain unverified.",
+      "blocker": "Application/source candidate d841d78d9d78f1ee78bbe1e1118e0a152448c0bb passed hosted Checks #294 (run 47677864810). Subsequent plan-only commit 022c1d940d4acb415f053ee68f469dbaed9a51f8 passed Checks #295 (run 47680088570); no application or runtime source changed after d841. Hosted macOS 15 Intel and ARM tests/package steps passed. Hosted runners do not prove physical visible UI behavior. Physical sleep/wake, keyboard, VoiceOver/accessibility and platform interaction remain unverified.",
       "clarifications": [],
       "depends_on": [],
       "description": "Native macOS runtime and unsigned DMG acceptance on Intel and Apple Silicon; signing and notarization remain outside current v9.8.0 audit scope.",
@@ -80,7 +80,7 @@
         "Mutagen compatibility matrix covers the latest and immediately preceding stable releases with SHA-verified CLIs and isolated integration evidence; claims remain limited to tested OS/scenario rows.",
         "Destructive live conflict tests remain disabled; no real user session/files mutated."
       ],
-      "blocker": "Exact current master d841d78d9d78f1ee78bbe1e1118e0a152448c0bb passed hosted Checks #294 (run 47677864810), including Linux real OpenSSH host-key acceptance. No operator-owned SSH/SFTP endpoints or cross-platform live Mutagen/forward/socket/network-fault evidence is attached. Traversal containment and latency matrix remain unverified. Destructive live conflict tests remain disabled.",
+      "blocker": "Application/source candidate d841d78d9d78f1ee78bbe1e1118e0a152448c0bb passed hosted Checks #294 (run 47677864810). Subsequent plan-only commit 022c1d940d4acb415f053ee68f469dbaed9a51f8 passed Checks #295 (run 47680088570); no application or runtime source changed after d841. Hosted Linux real OpenSSH host-key acceptance passed. No operator-owned SSH/SFTP endpoints or cross-platform live Mutagen/forward/socket/network-fault evidence is attached. Traversal containment and latency matrix remain unverified. Destructive live conflict tests remain disabled.",
       "clarifications": [],
       "depends_on": [],
       "description": "Uzavřít G2/G3/AC live matrix s kandidátním SHA: reálný Mutagen, forward/socket, network fault/reconnect, SSH host-key, remote inspection containment, SFTP latency. Nový lokální důkaz: Windows + Mutagen 0.18.1, izolovaný project hook se odmítne bez shell consentu; při explicitním shell consentu proběhne hook, sync i terminate. Zbývající kandidátní CI/cross-platform síťová matice stále otevřená. Pouze izolované test sessions; nikdy netestovat destruktivní zásahy na uživatelských datech.",
@@ -128,7 +128,7 @@
         "PR-034/E14: file-manager integration ověřena na podporovaných Linux distribucích mimo Ubuntu; podporované distro matrix aktualizována.",
         "8-hour soak na reálném kandidátu bez nevysvětleného pádu, orphan procesu nebo ztráty dat."
       ],
-      "blocker": "Exact current master d841d78d9d78f1ee78bbe1e1118e0a152448c0bb passed hosted Checks #294 (run 47677864810) across Windows, Ubuntu and macOS Intel/ARM. This covers CI, synthetic performance canaries, and packages; it does not prove physical UX or hardware behavior. No physical target, assistive-technology, independent-user, reference-hardware, sleep/wake, mixed-monitor 320%, or 8-hour soak receipt exists.",
+      "blocker": "Application/source candidate d841d78d9d78f1ee78bbe1e1118e0a152448c0bb passed hosted Checks #294 (run 47677864810). Subsequent plan-only commit 022c1d940d4acb415f053ee68f469dbaed9a51f8 passed Checks #295 (run 47680088570); no application or runtime source changed after d841. Hosted CI covers Windows, Ubuntu and macOS Intel/ARM, synthetic performance canaries, and packages; it does not prove physical UX or hardware behavior. No physical target, assistive-technology, independent-user, reference-hardware, sleep/wake, mixed-monitor 320%, or 8-hour soak receipt exists.",
       "clarifications": [],
       "depends_on": [],
       "description": "Externí acceptance z G0/G1/G4 a AC/E/PR matic: assistive technology, usability, reference hardware, power/lifecycle, Linux desktop coverage and soak.",
