@@ -158,3 +158,9 @@ The published unsigned v9.8.0 acceptance remains the separate tag receipt record
 - The committed candidate passed 54 focused dialog, conflict-inspector, translation and responsive tests; Ruff and formatting passed. Screenshot `evidence/2026-12-06-conflict-inspector-large-text-cs.png` shows the synthetic large-text Czech state with Close visible and vertical scrolling. The stale-state snapshot remains at `evidence/2026-12-06-conflict-state-unavailable-150pct.png`.
 - Conflict/recovery source candidate `1e48430d8d549767312caea272278614908fbcd9` passed the combined Windows fixture suite: 373 passed, 74 skipped. Every skip was Linux/POSIX-only durable journal, file-race, permission, symlink/rename semantics, or unavailable extended attributes; this does not close native Linux acceptance.
 - No user data, SSH, or live daemon involved. This fixture does not establish native screen-reader or platform acceptance. Manual conflict writes remain disabled; daemon-wide fence/recovery, sanitized incident, native Linux, operator SSH/network, physical accessibility and hardware-soak gates remain open.
+
+## Follow-up 2026-12-06
+
+- Source checkpoint `c0f671159b143466dc463dd322e4b906eaa6fa8c` localizes the two application-owned Action History messages for clearing the view and purging stored history. The recorder and raw in-memory log retain their original text.
+- The targeted Action History/recovery file and Czech UI-literal check passed: 30 passed. Ruff and format checks passed for the two changed Python files.
+- Offscreen Qt `QPlainTextEdit` capture, 760×150, Segoe UI: [Czech Action History messages](evidence/2026-12-06-action-history-localization-cs.png). Synthetic messages only; this does not establish native application, screen-reader, platform, or privacy acceptance.
