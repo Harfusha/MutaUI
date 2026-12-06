@@ -172,12 +172,12 @@
         "Action History localizes recognized app-owned event text in the UI while preserving raw stored and exported records.",
         "Each finding has fresh focused regression evidence; full required suite and static CI checks reported with limitations."
       ],
-      "blocker": "Checks #291 (run 47669246064) passed the Windows install/upgrade/uninstall/rollback and crash-recovery job on exact source HEAD 55bb570abd7e31d8f7821b2e1ec56ce7d9f318bd. Ubuntu and both macOS jobs failed only because the PowerShell-only regression was registered as skipped on non-Windows, violating the repository skip policy. The test is now defined only when Windows and pwsh are available; local 14 focused tests pass. Follow-up exact-head CI remains pending. Earlier rollback crash 0xC0000005 remains unexplained. Other external gates: daemon-wide manual-write fence, compatible native Linux desktop, sanitized real incident, and physical accessibility/reference-hardware acceptance. Manual conflict writes remain disabled.",
+      "blocker": "Exact HEAD 3089a18bb2457dec69065d6d5b51e4182cd750a8 passed Checks #292 (run 47671224075), including Windows, Ubuntu 24.04, macOS ARM/Intel, dependency/security/YAML/secrets, and canonical four-target coverage. The PowerShell-only regression is now collected only on Windows and the skip-policy failure from #291 is resolved. Earlier rollback exits 0xC0000005 in #287/#290 were not reproduced in #291/#292; their root cause remains unknown. Remaining external gates: daemon-wide manual-write fence, compatible native Linux desktop, sanitized real incident, and physical accessibility/reference-hardware acceptance. Manual conflict writes remain disabled.",
       "clarifications": [],
       "depends_on": [],
       "description": "Dokončit repo audit z původního master 799ff1d a všechna repo-level doplnění; oddělené platformní a release brány zůstávají u vlastních úloh.",
       "kind": "code",
-      "next_action": "Commit and push the platform-gated regression-test correction plus the updated plan/ledger. Verify one exact-head hosted CI, including skip policy and canonical coverage. Continue only source-backed repo fixes; don't infer the old Windows crash cause from successful runs. Preserve the external conflict-write, Linux desktop, incident, accessibility, SSH/SFTP, and soak gates.",
+      "next_action": "Continue only remaining source-backed repo criteria. Preserve manual conflict writes as disabled until daemon-wide exclusion and replacement/recovery acceptance exist. Obtain supported native Linux, sanitized incident, physical assistive-technology/usability/reference-hardware, and operator-owned SSH/SFTP/network evidence. Do not equate exact v9.8.0 release evidence or hosted CI with those external gates.",
       "title": "Repo audit and complete acceptance crosswalk",
       "work_status": "in_progress"
     },
