@@ -7625,16 +7625,21 @@ def test_full_snapshot_cancel_does_not_write_sensitive_data(tmp_path, window, mo
     )
     prompts = []
 
-    def decline(*args):
-        prompts.append(args)
+    def decline(dialog):
+        prompts.append((dialog.windowTitle(), dialog.text()))
         return QMessageBox.StandardButton.No
 
-    monkeypatch.setattr(_app_QMessageBox, "question", decline)
+    monkeypatch.setattr(_app_QMessageBox, "exec", decline)
+    monkeypatch.setattr(
+        _app_QMessageBox,
+        "question",
+        lambda *_args: pytest.fail("Full snapshot must use the localized consent dialog"),
+    )
 
     window.export_snapshot()
 
     assert len(prompts) == 1
-    assert "Sensitive Snapshot" in str(prompts[0][1])
+    assert prompts[0][0] == "Sensitive Snapshot"
     assert not destination.exists()
 
 

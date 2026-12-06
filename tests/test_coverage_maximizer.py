@@ -302,6 +302,11 @@ def test_diagnostics_controller_branches(monkeypatch: pytest.MonkeyPatch, tmp_pa
         "question",
         lambda *a, **k: _app_QMessageBox.StandardButton.Yes,
     )
+    monkeypatch.setattr(
+        _app_QMessageBox,
+        "exec",
+        lambda _dialog: _app_QMessageBox.StandardButton.Yes,
+    )
     monkeypatch.setattr(window, "report_error", lambda err: reported_errors.append(str(err)))
 
     # 4.1 run_local_self_check in EN and CS

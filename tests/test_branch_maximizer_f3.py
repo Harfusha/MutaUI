@@ -461,10 +461,11 @@ def test_diagnostics_controller_export_and_coalescing_branches(
 ) -> None:
     _get_app()
 
-    class DummyWindow(DiagnosticsMixin):
+    class DummyWindow(QWidget, DiagnosticsMixin):
         def __init__(self) -> None:
             from mutaui.adapters.mutagen_client import Snapshot
 
+            super().__init__()
             self.snapshot = Snapshot()
             self.logs: list[str] = []
             self.pending_action = True
@@ -499,15 +500,18 @@ def test_diagnostics_controller_export_and_coalescing_branches(
     assert "Disk full" in win.errors[-1]
 
     # 4. export_snapshot cancelled (path empty)
+    monkeypatch.setattr(QMessageBox, "exec", lambda _dialog: QMessageBox.StandardButton.Yes)
     monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *args: ("", ""))
     win.export_snapshot()
 
     # 5. export_snapshot cancelled at confirmation dialog
     snap_target = tmp_path / "snap.json"
+    monkeypatch.setattr(QMessageBox, "exec", lambda _dialog: QMessageBox.StandardButton.No)
     monkeypatch.setattr(
-        QFileDialog, "getSaveFileName", lambda *args: (str(snap_target), "JSON (*.json)")
+        QFileDialog,
+        "getSaveFileName",
+        lambda *_args: pytest.fail("Consent must be declined before opening the file picker"),
     )
-    monkeypatch.setattr(QMessageBox, "question", lambda *args: QMessageBox.StandardButton.No)
     win.export_snapshot()
     assert not snap_target.exists()
 
