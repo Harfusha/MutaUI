@@ -18,7 +18,7 @@
       "depends_on": [],
       "description": "Verify current master/origin and branches before deciding if integration work exists; preserve the local Hub plan artifacts. Do not repeat commits already contained in master.",
       "kind": "code",
-      "next_action": "Verified current main/master at 01b6ccb19ddba1dd4ab7e0e2887d920d91334afb, matching GitHub master commit 01b6ccb. GitHub compare shows audit/f3-hardening-2026-11-15 and fix/ci-platform-tests-notarization-20261115 fully contained in master with no branch-only diff. `git worktree list --porcelain` shows only C:\\Ostatní\\MutagenApp; previously referenced audit worktree path is absent. Hub git_status preserves 13 modified, unstaged paths; none staged/untracked and no conflicts. No integration or cleanup action is needed.",
+      "next_action": "Verified current local master and origin/master both at d841d78d9d78f1ee78bbe1e1118e0a152448c0bb; worktree is clean. `git branch --all` shows only master and origin/master; `git worktree list` shows only C:/Ostatní/MutagenApp. v9.8.0 tag peels to 97257f0a006da6d51db4d468fb35ac791e6e1810. No branch-only work or cleanup action identified; preserve current checkout and plan artifacts.",
       "title": "Reconcile branches and worktrees without losing changes",
       "work_status": "completed"
     },
@@ -35,7 +35,7 @@
       "depends_on": [],
       "description": "Refresh F3 checkpoint only from current source, GitHub run attempt, exact SHA and owner gate evidence. Mark stale release/acceptance snapshots and old implementation checklists clearly as historical without deleting audit evidence.",
       "kind": "code",
-      "next_action": "Validated code/workflow tree: master SHA fdaa298b0cd8fceb6f01230a141a09efdb494f67. Plan-only follow-up commit 5eeab6610eac2f9e6cc815841bf2d9473f8bf57d passed CI #152 (run 46397386593), including Windows installer acceptance and Ubuntu package checks. No app/workflow source changed in that follow-up. v9.5.0 published release and owner LGPL approval are complete. Remaining gates: independent Support Bundle privacy review, Fedora/file-manager acceptance, operator-owned SSH/macOS network tests, sanitized real incident comparison, physical accessibility/usability/reference hardware, sleep/wake, and soak. No new release/tag was created.",
+      "next_action": "Current audit documentation checkpoint is d841d78d9d78f1ee78bbe1e1118e0a152448c0bb; hosted Checks #294 (run 47677864810) passed on this exact SHA. Published unsigned v9.8.0 remains historical release tag 97257f0a006da6d51db4d468fb35ac791e6e1810; do not treat release receipts as current-master acceptance. Current plan records open native Linux, physical accessibility/usability/hardware, sanitized-incident and operator-owned SSH/SFTP/network gates. Preserve older F3 run receipts as history.",
       "title": "Reconcile current F3 checkpoint and label historical snapshots",
       "work_status": "completed"
     },
@@ -45,12 +45,12 @@
         "File-manager integration passes in Nautilus, Dolphin, and Nemo across the supported distro matrix.",
         "Every additional declared Linux distribution outside Ubuntu has a clean-user smoke; unsupported distributions are explicitly excluded."
       ],
-      "blocker": "Exact current master 19870190fc8b85aadfb11d4ab2c3e2bc6d32d373 passed Checks #209 (run 47310233609): Ubuntu 24.04 logic/integration tests, AppImage/DEB build and package verification succeeded. This is hosted CI evidence only. Native clean-user install/remove, visible desktop launch, file-manager integration, Fedora and other declared distro acceptance remain unverified.",
+      "blocker": "Exact current master d841d78d9d78f1ee78bbe1e1118e0a152448c0bb passed hosted Checks #294 (run 47677864810): Ubuntu logic/integration, Linux AppImage/DEB build/verification, and cross-platform checks passed. This is not a clean-user native desktop install or file-manager acceptance. WSL2 Ubuntu is available but PySide6 and Mutagen are absent; no dependencies were installed. Fedora, Nautilus/Dolphin/Nemo, visible launch, install/remove and data-retention behavior remain unverified.",
       "clarifications": [],
       "depends_on": [],
       "description": "Clean-user release acceptance AppImage/DEB v Ubuntu a cílové Fedoře; doplnit podporované distribuce mimo Ubuntu podle PR-034/E14, bez obecného tvrzení 'Linux'.",
       "kind": "code",
-      "next_action": "Run native Ubuntu 24.04 and supported Fedora AppImage/DEB install, visible desktop launch, data-retention/removal and Nautilus/Dolphin/Nemo integration on exact candidate. Keep hosted CI and WSL2 as supplementary evidence.",
+      "next_action": "Run AppImage/DEB clean-user install, visible launch, data-retention/removal, and Nautilus/Dolphin/Nemo acceptance on supported native Ubuntu and Fedora targets. Keep WSL and hosted CI as supplementary evidence; update supported distro claims only from actual tested matrix.",
       "title": "Linux installed-user and distro acceptance",
       "work_status": "in_progress"
     },
@@ -60,12 +60,12 @@
         "Visible native UI, sleep/wake, keyboard, VoiceOver/accessibility and platform behavior are recorded on both architectures; hosted/offscreen CI cannot substitute for physical UX acceptance.",
         "Static checks pass and any unsupported packaging/signing/notarization claim remains explicitly out of scope unless separately evidenced."
       ],
-      "blocker": "Exact current master 19870190fc8b85aadfb11d4ab2c3e2bc6d32d373 passed Checks #209 (run 47310233609) on macOS 15 Intel and ARM hosted runners, including package build/DMG verification. Hosted runners do not prove physical native UI behavior. No physical target available; sleep/wake, keyboard, VoiceOver and accessibility acceptance remain unverified.",
+      "blocker": "Exact current master d841d78d9d78f1ee78bbe1e1118e0a152448c0bb passed hosted Checks #294 (run 47677864810) on macOS 15 Intel and ARM, including current CI/package steps. Hosted runners do not prove physical visible UI behavior. Physical sleep/wake, keyboard, VoiceOver/accessibility and platform interaction remain unverified.",
       "clarifications": [],
       "depends_on": [],
       "description": "Native macOS runtime and unsigned DMG acceptance on Intel and Apple Silicon; signing and notarization remain outside current v9.8.0 audit scope.",
       "kind": "code",
-      "next_action": "Obtain physical Intel and Apple Silicon Macs. Verify visible UI, sleep/wake, keyboard and VoiceOver/accessibility on exact candidate. Do not equate hosted build/tests with physical acceptance.",
+      "next_action": "Obtain physical Intel and Apple Silicon Macs. Verify visible UI, sleep/wake, keyboard and VoiceOver/accessibility on exact candidate. Keep hosted CI as supplementary evidence.",
       "title": "macOS native acceptance without signing",
       "work_status": "in_progress"
     },
@@ -80,12 +80,12 @@
         "Mutagen compatibility matrix covers the latest and immediately preceding stable releases with SHA-verified CLIs and isolated integration evidence; claims remain limited to tested OS/scenario rows.",
         "Destructive live conflict tests remain disabled; no real user session/files mutated."
       ],
-      "blocker": "Exact current master 19870190fc8b85aadfb11d4ab2c3e2bc6d32d373 passed hosted Checks #209 (run 47310233609) across Windows, Ubuntu 24.04, macOS 15 Intel/ARM; Ubuntu real OpenSSH host-key acceptance passed. This does not cover operator-owned SSH/SFTP endpoints, cross-platform live forwarding/socket/network faults, traversal containment or latency matrix. Destructive live conflict tests remain disabled.",
+      "blocker": "Exact current master d841d78d9d78f1ee78bbe1e1118e0a152448c0bb passed hosted Checks #294 (run 47677864810), including Linux real OpenSSH host-key acceptance. No operator-owned SSH/SFTP endpoints or cross-platform live Mutagen/forward/socket/network-fault evidence is attached. Traversal containment and latency matrix remain unverified. Destructive live conflict tests remain disabled.",
       "clarifications": [],
       "depends_on": [],
       "description": "Uzavřít G2/G3/AC live matrix s kandidátním SHA: reálný Mutagen, forward/socket, network fault/reconnect, SSH host-key, remote inspection containment, SFTP latency. Nový lokální důkaz: Windows + Mutagen 0.18.1, izolovaný project hook se odmítne bez shell consentu; při explicitním shell consentu proběhne hook, sync i terminate. Zbývající kandidátní CI/cross-platform síťová matice stále otevřená. Pouze izolované test sessions; nikdy netestovat destruktivní zásahy na uživatelských datech.",
       "kind": "code",
-      "next_action": "Collect operator-owned SSH/SFTP endpoint evidence for traversal/symlink containment and measured multi-endpoint latency. Obtain Windows/macOS live daemon disconnect/reconnect, TCP forwarding and Unix-socket outcomes on exact candidate. Keep hosted Linux SSH and isolated Docker evidence scoped to tested cases.",
+      "next_action": "Obtain operator-owned SSH/SFTP acceptance for traversal/symlink containment and latency; test live daemon reconnect, forwarding and Unix socket behavior on exact candidate. Keep user data and destructive conflict writes out of scope.",
       "title": "Live Mutagen, SSH/SFTP and project-hook acceptance",
       "work_status": "blocked"
     },
@@ -128,12 +128,12 @@
         "PR-034/E14: file-manager integration ověřena na podporovaných Linux distribucích mimo Ubuntu; podporované distro matrix aktualizována.",
         "8-hour soak na reálném kandidátu bez nevysvětleného pádu, orphan procesu nebo ztráty dat."
       ],
-      "blocker": "Current exact master 19870190fc8b85aadfb11d4ab2c3e2bc6d32d373 passed Checks #209 (run 47310233609) on hosted Windows, Ubuntu and macOS Intel/ARM; this verifies CI/package paths, not physical UX. Still no physical macOS/Linux target, NVDA/JAWS/VoiceOver/Orca trial, independent users, reference hardware, sleep/wake, mixed-monitor 320% review or 8-hour soak. These gates remain unverified.",
+      "blocker": "Exact current master d841d78d9d78f1ee78bbe1e1118e0a152448c0bb passed hosted Checks #294 (run 47677864810) across Windows, Ubuntu and macOS Intel/ARM. This covers CI, synthetic performance canaries, and packages; it does not prove physical UX or hardware behavior. No physical target, assistive-technology, independent-user, reference-hardware, sleep/wake, mixed-monitor 320%, or 8-hour soak receipt exists.",
       "clarifications": [],
       "depends_on": [],
       "description": "Externí acceptance z G0/G1/G4 a AC/E/PR matic: assistive technology, usability, reference hardware, power/lifecycle, Linux desktop coverage and soak.",
       "kind": "code",
-      "next_action": "Obtain physical Windows/macOS/Linux targets, assistive technology, independent usability participants and reference SSD/hardware. Run NVDA/VoiceOver/Orca, mixed-monitor 320%, performance, sleep/wake and 8-hour soak. Hosted/offscreen evidence remains supplementary.",
+      "next_action": "Obtain physical Windows/macOS/Linux targets, NVDA/VoiceOver/Orca, independent users and reference SSD/hardware. Run scaled UI/accessibility, usability, performance, sleep/wake and 8-hour soak on exact candidate.",
       "title": "Physical UX, accessibility and reference-hardware acceptance",
       "work_status": "blocked"
     },
@@ -172,12 +172,12 @@
         "Action History localizes recognized app-owned event text in the UI while preserving raw stored and exported records.",
         "Each finding has fresh focused regression evidence; full required suite and static CI checks reported with limitations."
       ],
-      "blocker": "At the source checkpoint before this documentation update, local `master` and `origin/master` were `c2f135965985bb6ba21205cd02c6a05bb7bda215`; hosted Checks #293 (run 47674038364) completed successfully on that exact SHA. This is the verified app source candidate recorded by the ledger, not the subsequent documentation commit. Forwarding shared socket preservation, mismatch verification and restoration, and pre-termination argument/snapshot validation are covered by focused tests and that candidate's CI. Earlier rollback exits 0xC0000005 in #287/#290 remain unexplained, though not reproduced in #291/#292. Open external gates: daemon-wide manual-write exclusion and replacement/recovery acceptance, supported native Linux desktop, sanitized real incident, operator-owned SSH/SFTP/network coverage, and physical accessibility/usability/reference-hardware acceptance. Manual conflict writes remain disabled.",
+      "blocker": "Current master and origin/master are d841d78d9d78f1ee78bbe1e1118e0a152448c0bb. Hosted Checks #294 (run 47677864810) passed on that exact documentation checkpoint across Windows, Ubuntu 24.04, macOS 15 Intel/ARM and canonical four-target coverage. Source behavior is unchanged from c2f135965985bb6ba21205cd02c6a05bb7bda215; #293 passed on c2f135. Manual conflict writes remain disabled: no daemon-wide exclusion/recovery proof. Remaining gates include native Linux desktop install/file-manager acceptance, physical accessibility/usability/reference hardware, sanitized real incident, operator-owned SSH/SFTP/network matrix. WSL2 Ubuntu is present but PySide6 and Mutagen are absent; no dependencies were installed. Earlier Windows rollback access violation in #287/#290 remains unexplained, though not reproduced in #291/#292.",
       "clarifications": [],
       "depends_on": [],
       "description": "Dokončit repo audit z původního master 799ff1d a všechna repo-level doplnění; oddělené platformní a release brány zůstávají u vlastních úloh.",
       "kind": "code",
-      "next_action": "Continue only remaining source-backed repo criteria and attach fresh exact-candidate evidence. Preserve manual conflict writes as disabled until daemon-wide exclusion and replacement/recovery acceptance exist. Obtain supported native Linux, sanitized incident, physical assistive-technology/usability/reference-hardware, and operator-owned SSH/SFTP/network evidence. Do not equate exact v9.8.0 release evidence or hosted CI with those external gates.",
+      "next_action": "Address only a source-backed defect with a deterministic regression. Keep manual writes disabled until daemon-wide exclusion and replacement/recovery are proven. Run native Linux GUI/package acceptance only on a provisioned clean target; obtain sanitized incident and operator-owned network evidence. Keep physical UX, accessibility, hardware, and soak gates open.",
       "title": "Repo audit and complete acceptance crosswalk",
       "work_status": "in_progress"
     },
