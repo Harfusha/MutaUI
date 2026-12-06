@@ -150,3 +150,9 @@ The published unsigned v9.8.0 acceptance remains the separate tag receipt record
 - Before this documentation update, the clean source candidate on local `master` and `origin/master` was `c2f135965985bb6ba21205cd02c6a05bb7bda215`. Hosted Checks #293 (`47674038364`) completed successfully for that exact commit.
 - The remote annotated `v9.8.0` tag object `a61a049d453441953f49bfb3790da00cafcee809` peels to release commit `97257f0a006da6d51db4d468fb35ac791e6e1810`. The published unsigned release remains bound to that tag; this source checkpoint did not create a new release.
 - CI and offscreen fixtures do not close native acceptance. Open gates remain: daemon-wide exclusion and replacement/recovery proof for conflict writes (still disabled); native Linux distro/file-manager and operator-owned SSH/SFTP/network coverage; sanitized real-incident comparison; physical multi-OS accessibility/usability; reference-hardware performance and soak.
+
+## Conflict inspector empty-state check — 2026-12-06
+
+- Starting from master `27449ef24aef8cbcb7ffaa182a1d2e6a11584a2a`, added a focused GUI regression for stale/unavailable status versus a verified empty conflict snapshot. The committed candidate passed that test, Ruff, and format checks.
+- Screenshot `evidence/2026-12-06-conflict-state-unavailable-150pct.png` shows a synthetic stale-only dialog at 150% Qt scale. Offscreen run used installed Windows fonts; rendered status is legible. No user data, SSH, or live daemon involved.
+- No production-code defect found in this path. This fixture and screenshot do not establish native screen-reader, platform, or daemon acceptance. Manual conflict writes remain disabled.

@@ -229,6 +229,32 @@ def test_empty_conflict_dialog_and_recommendation_status_paths(tmp_path):
     dialog._manage_recommendations()
 
 
+def test_empty_conflict_state_distinguishes_stale_from_confirmed_empty(tmp_path):
+    unavailable = _dialog(tmp_path, conflicts=(), stale_reason="snapshot is stale")
+    unavailable.show()
+    _app().processEvents()
+    assert unavailable.table.rowCount() == 0
+    assert (
+        unavailable.results_status.text()
+        == "Current sync status is unavailable. Refresh sessions and try again."
+    )
+    assert unavailable.results_status.isVisible()
+    assert unavailable.results_status.wordWrap()
+    unavailable.close()
+
+    empty = _dialog(tmp_path, conflicts=())
+    empty.show()
+    _app().processEvents()
+    assert empty.table.rowCount() == 0
+    assert (
+        empty.results_status.text()
+        == "No active file conflicts were reported in the available snapshots."
+    )
+    assert empty.results_status.isVisible()
+    assert empty.results_status.wordWrap()
+    empty.close()
+
+
 def test_conflict_filter_and_selection_populate_details(tmp_path):
     dialog = _dialog(
         tmp_path,
