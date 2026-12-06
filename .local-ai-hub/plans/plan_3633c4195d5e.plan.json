@@ -172,12 +172,12 @@
         "Action History localizes recognized app-owned event text in the UI while preserving raw stored and exported records.",
         "Each finding has fresh focused regression evidence; full required suite and static CI checks reported with limitations."
       ],
-      "blocker": "Checks #288 (run 47664314637) passed on exact candidate HEAD f291ffef1085ffd24f207ce6dbd9e7cc9ea3d52f, including Windows install/upgrade/uninstall/rollback and four-target coverage. The #287 v9.7.0 rollback crash 0xC0000005 remains unexplained historically; no crash occurred in #288, so hosted Application Error diagnostics did not trigger. Remaining external gates: daemon-wide manual-write fence, compatible native Linux desktop, sanitized real incident, and physical accessibility/reference-hardware acceptance. Manual conflict writes remain disabled.",
+      "blocker": "Windows Checks #290 (run 47667240311) on documentation-only HEAD 19468988521dd6cfe237e3dad9e8b1619ffc1906 repeated the v9.7.0 rollback crash 0xC0000005 after success markers; no matching Application Error 1000/1001 event was available. A local PowerShell Core regression reproduced that the diagnostic failure overwrote LASTEXITCODE to -1; the wrapper now snapshots the child code before diagnostics, with 14 focused tests passing. The original native crash remains unexplained. Other external gates: daemon-wide manual-write fence, compatible native Linux desktop, sanitized real incident, and physical accessibility/reference-hardware acceptance. Manual conflict writes remain disabled.",
       "clarifications": [],
       "depends_on": [],
       "description": "Dokončit repo audit z původního master 799ff1d a všechna repo-level doplnění; oddělené platformní a release brány zůstávají u vlastních úloh.",
       "kind": "code",
-      "next_action": "History-clear timeout criterion passed on exact master 62c88e0: pending state stays visible, deletion reports complete only after the recorder result, and failure preserves cached history; 8 focused tests passed. Security scan of 348 files found one medium exec() in tests/test_coverage_evidence.py:129; source inspection confirms it executes test-generated sample.py under tmp_path, a safe test-fixture false positive. CI #288 passed on exact HEAD f291ffef1085ffd24f207ce6dbd9e7cc9ea3d52f across Windows, macOS ARM/Intel, Ubuntu and four-target coverage. The Windows diagnostic branch remains untriggered because rollback succeeded. Continue source-backed criteria; do not mask failures or claim external acceptance.",
+      "next_action": "Validate the focused PowerShell wrapper correction on its exact pushed SHA and hosted CI. Continue only source-backed repo fixes and independently verifiable criteria. Keep the Windows baseline crash unresolved if it recurs without an event; do not waive nonzero exit. Preserve the external conflict-write/Linux/incident/accessibility/performance gates and do not claim v9.8.0 release evidence covers newer master.",
       "title": "Repo audit and complete acceptance crosswalk",
       "work_status": "in_progress"
     },
@@ -189,14 +189,14 @@
         "Uninstall candidate, verify profile marker remains, reinstall prior release as rollback, and self-test it.",
         "No installer is run on the user's host and no signing is performed."
       ],
-      "blocker": null,
+      "blocker": "Checks #290 (run 47667240311) on documentation-only HEAD 19468988521dd6cfe237e3dad9e8b1619ffc1906 failed the v9.7.0 rollback self-test again with child exit 3221225477 (0xC0000005) after its success marker. The hosted runner had no matching Application events 1000/1001. The wrapper then reported -1 because diagnostic commands overwrote LASTEXITCODE; a narrow fix now snapshots it before diagnostics. Exact-candidate CI for that fix is still required. Historical root cause remains unknown; do not waive nonzero exit.",
       "clarifications": [],
       "depends_on": [],
       "description": "Validate the current candidate installer in an isolated Windows CI runner against an authenticated previous stable release, including preservation of user data through upgrade, uninstall, and rollback.",
       "kind": "code",
-      "next_action": "Checks #288 (run 47664314637) passed on exact candidate HEAD f291ffef1085ffd24f207ce6dbd9e7cc9ea3d52f. Hosted Windows verified prior v9.7.0 install, v9.8.0 upgrade, uninstall, rollback, profile marker retention, candidate and rollback self-tests, packaged launch, and crash recovery. No installer ran on the user's host; distribution remains unsigned. The earlier #287 0xC0000005 remains unexplained as an intermittent historical failure; #288 passed on the same hosted image/path, so failure-only event logging was not triggered.",
+      "next_action": "Commit and push the focused PowerShell exit-code snapshot plus the new PowerShell Core regression. Verify its exact-head hosted CI, including install/upgrade/uninstall/rollback and crash recovery. If Windows again returns 0xC0000005 with no Application event, keep the acceptance open and preserve the unresolved fault; never convert the failure to pass.",
       "title": "Windows unsigned install, upgrade, rollback and uninstall",
-      "work_status": "completed"
+      "work_status": "in_progress"
     }
   },
   "title": "MutaUI — Consolidated Completion and Release Acceptance"

@@ -1,4 +1,9 @@
+import os
+import shutil
+import subprocess
 from pathlib import Path
+
+import pytest
 
 from scripts import run_self_test
 
@@ -108,6 +113,43 @@ def test_success_marker_does_not_hide_native_shutdown_crash(monkeypatch, tmp_pat
     monkeypatch.setattr(run_self_test.subprocess, "Popen", CrashedProcess)
     assert run_self_test.run_self_test(tmp_path / "MutagenControl") == 139
     assert "exit code 139" in capsys.readouterr().err
+
+
+@pytest.mark.skipif(
+    os.name != "nt" or shutil.which("pwsh") is None, reason="requires PowerShell Core"
+)
+def test_powershell_wrapper_preserves_exit_code_when_crash_diagnostic_fails(monkeypatch):
+    wrapper = Path(__file__).parents[1] / "scripts" / "run-self-test.ps1"
+    command = """
+function python { $global:LASTEXITCODE = 3221225477 }
+function Get-WinEvent { $global:LASTEXITCODE = -1; throw 'synthetic event log unavailable' }
+try {
+    . $env:MUTAUI_TEST_WRAPPER -Executable 'MutagenControl.exe' -Label 'Rollback'
+    exit 4
+} catch {
+    [Console]::WriteLine($_.Exception.Message)
+    exit 0
+}
+"""
+    environment = os.environ.copy()
+    environment.update(
+        {
+            "GITHUB_ACTIONS": "true",
+            "RUNNER_ENVIRONMENT": "github-hosted",
+            "RUNNER_OS": "Windows",
+            "MUTAUI_TEST_WRAPPER": str(wrapper),
+        }
+    )
+    result = subprocess.run(
+        [shutil.which("pwsh"), "-NoProfile", "-Command", command],
+        capture_output=True,
+        text=True,
+        env=environment,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "Rollback EXE self-test failed (exit code 3221225477)" in result.stdout
 
 
 def test_success_marker_does_not_hide_stuck_process(monkeypatch, tmp_path):

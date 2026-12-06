@@ -11,7 +11,8 @@ $selfTestStartedAt = Get-Date
 $runnerArgs = @((Join-Path $PSScriptRoot "run_self_test.py"), $Executable)
 if ($RequireProjectHooks) { $runnerArgs += "--require-project-hooks" }
 & python @runnerArgs
-if ($LASTEXITCODE -ne 0) {
+$selfTestExitCode = $LASTEXITCODE
+if ($selfTestExitCode -ne 0) {
     if ($env:GITHUB_ACTIONS -eq "true" -and $env:RUNNER_ENVIRONMENT -eq "github-hosted" -and $env:RUNNER_OS -eq "Windows") {
         try {
             $executableName = [System.IO.Path]::GetFileName($Executable)
@@ -29,5 +30,5 @@ if ($LASTEXITCODE -ne 0) {
             Write-Warning "Could not collect Windows crash events: $($_.Exception.Message)"
         }
     }
-    throw "$Label EXE self-test failed (exit code $LASTEXITCODE)"
+    throw "$Label EXE self-test failed (exit code $selfTestExitCode)"
 }
