@@ -172,12 +172,12 @@
         "Action History localizes recognized app-owned event text in the UI while preserving raw stored and exported records.",
         "Each finding has fresh focused regression evidence; full required suite and static CI checks reported with limitations."
       ],
-      "blocker": "Current master is 33fc38f4ca13c5d0e7487e672bbef5a26e5ec54a. Checks #285 passed dependency/security, Linux, macOS ARM, and macOS Intel. Windows install/upgrade acceptance failed while testing prior stable v9.7.0: self-test emitted its success marker, then exited 3221225477 (0xC0000005). Checks #284 on d4f971b tested the same v9.7.0 baseline three times with clean exits; root cause remains unresolved. Manual conflict writer/recovery tests remain fixture-based; they do not prove a live Mutagen daemon-wide fence. MANUAL_RESOLUTION_ENABLED remains False. No sanitized incident ground truth or native Linux desktop acceptance is available.",
+      "blocker": "Exact candidate af3883bd5e3099b154fc7d1e2ee8f9aa643924cd passed every Checks #286 job (run 47658915165), including canonical four-target coverage and Windows install/upgrade/rollback/uninstall. A single v9.7.0 baseline shutdown anomaly in #285 (0xC0000005 after success marker) did not recur on the same windows-2025-vs2026 image; root cause remains unknown. Manual conflict writes remain disabled: upstream pause/resume semantics do not provide an enforceable daemon-wide fence against other clients. Local WSL has Ubuntu Python 3.14.4 only, while this project requires >=3.12,<3.13; no native Linux desktop acceptance was run. No sanitized real incident is available for Session Doctor comparison. CI's synthetic performance canary does not establish hardware soak or assistive-technology acceptance. These external gates remain open.",
       "clarifications": [],
       "depends_on": [],
       "description": "Dokončit repo audit z původního master 799ff1d a všechna repo-level doplnění; oddělené platformní a release brány zůstávají u vlastních úloh.",
       "kind": "code",
-      "next_action": "Investigate the intermittent v9.7.0 packaged self-test shutdown failure without weakening the acceptance gate or changing the released binary; keep the Windows installer acceptance task open. Keep manual conflict writes disabled until daemon-cooperative exclusion and candidate-bound Windows plus supported native Linux replacement, interruption-recovery, and overlapping-client tests pass. Do not use user files or a live daemon. Obtain an operator-sanitized incident account for Session Doctor comparison and native Linux desktop acceptance when available.",
+      "next_action": "Continue only source-backed fixes and exact-candidate verification for remaining repo criteria. Do not enable manual conflict writes without daemon-cooperative exclusion plus supported-platform replacement and interruption-recovery receipts. Obtain a compatible Linux desktop/test runtime and an operator-sanitized incident for external acceptance; schedule real-hardware/peripheral accessibility acceptance on the supported host. Keep v9.8.0 tag as the separate published release record.",
       "title": "Repo audit and complete acceptance crosswalk",
       "work_status": "in_progress"
     },
@@ -189,14 +189,14 @@
         "Uninstall candidate, verify profile marker remains, reinstall prior release as rollback, and self-test it.",
         "No installer is run on the user's host and no signing is performed."
       ],
-      "blocker": "Checks #285 (run 47655081106, job 146099690918) on candidate 33fc38f4ca13c5d0e7487e672bbef5a26e5ec54a failed the prior stable v9.7.0 packaged EXE self-test with exit 3221225477 (0xC0000005) after its success marker and before candidate installation. Checks #284 on d4f971b6988806c1a49f066f39b61475ea9d5b5b passed three v9.7.0 baseline self-tests. Both Windows jobs used image windows-2025-vs2026 version 20261129.326.1; cause remains undetermined. Exact candidate Windows install/upgrade/rollback/uninstall acceptance is not closed.",
+      "blocker": null,
       "clarifications": [],
       "depends_on": [],
       "description": "Validate the current candidate installer in an isolated Windows CI runner against an authenticated previous stable release, including preservation of user data through upgrade, uninstall, and rollback.",
       "kind": "code",
-      "next_action": "Investigate the intermittent v9.7.0 self-test shutdown failure from the isolated hosted runner; compare release self-test teardown and available crash evidence without modifying the published baseline or weakening clean-exit. Obtain one clean exact-candidate Windows install, upgrade, rollback, and uninstall receipt before marking complete. Never run the installer on the user's host.",
+      "next_action": "Windows installer acceptance passed on exact candidate af3883bd5e3099b154fc7d1e2ee8f9aa643924cd in hosted Checks #286 (run 47658915165), Windows job 146111689837. The authentic v9.7.0 baseline installed and self-tested cleanly; candidate v9.8.0 upgrade self-tested cleanly; profile marker remained through upgrade and uninstall; rollback to v9.7.0 self-tested cleanly. No installer ran on the user's host and no signing was performed. This closes only this exact candidate's Windows install/upgrade/rollback/uninstall gate; it does not create a new release.",
       "title": "Windows unsigned install, upgrade, rollback and uninstall",
-      "work_status": "in_progress"
+      "work_status": "completed"
     }
   },
   "title": "MutaUI — Consolidated Completion and Release Acceptance"
