@@ -172,12 +172,12 @@
         "Action History localizes recognized app-owned event text in the UI while preserving raw stored and exported records.",
         "Each finding has fresh focused regression evidence; full required suite and static CI checks reported with limitations."
       ],
-      "blocker": "Windows Checks #287 (run 47661134299) on plan-only HEAD 62c88e0 failed the v9.7.0 rollback self-test with exit 3221225477 (0xC0000005) after the success markers. The same runner image and same rollback path passed in #286; the faulting module is unknown. A diagnostic-only change now records matching Application Error events only on GitHub-hosted Windows Actions and preserves the original failing exit code; verify on the next exact-head run. External gates remain: no daemon-wide manual-write fence, no compatible native Linux desktop, no operator-sanitized incident, and no physical accessibility/reference-hardware acceptance. Manual conflict writes remain disabled.",
+      "blocker": "Checks #288 (run 47664314637) passed on exact candidate HEAD f291ffef1085ffd24f207ce6dbd9e7cc9ea3d52f, including Windows install/upgrade/uninstall/rollback and four-target coverage. The #287 v9.7.0 rollback crash 0xC0000005 remains unexplained historically; no crash occurred in #288, so hosted Application Error diagnostics did not trigger. Remaining external gates: daemon-wide manual-write fence, compatible native Linux desktop, sanitized real incident, and physical accessibility/reference-hardware acceptance. Manual conflict writes remain disabled.",
       "clarifications": [],
       "depends_on": [],
       "description": "Dokončit repo audit z původního master 799ff1d a všechna repo-level doplnění; oddělené platformní a release brány zůstávají u vlastních úloh.",
       "kind": "code",
-      "next_action": "History-clear timeout criterion verified on exact master 62c88e0: pending state stays visible, deletion reports complete only after the recorder result, and failure preserves cached history; 8 focused tests passed. Security scan of 348 files found one medium exec() in tests/test_coverage_evidence.py:129; source inspection confirms it executes test-generated sample.py under tmp_path, so it is a test-fixture false positive. Check the next exact-head CI for Windows crash-event details; do not mask failures. Continue source-backed criteria and external gates.",
+      "next_action": "History-clear timeout criterion passed on exact master 62c88e0: pending state stays visible, deletion reports complete only after the recorder result, and failure preserves cached history; 8 focused tests passed. Security scan of 348 files found one medium exec() in tests/test_coverage_evidence.py:129; source inspection confirms it executes test-generated sample.py under tmp_path, a safe test-fixture false positive. CI #288 passed on exact HEAD f291ffef1085ffd24f207ce6dbd9e7cc9ea3d52f across Windows, macOS ARM/Intel, Ubuntu and four-target coverage. The Windows diagnostic branch remains untriggered because rollback succeeded. Continue source-backed criteria; do not mask failures or claim external acceptance.",
       "title": "Repo audit and complete acceptance crosswalk",
       "work_status": "in_progress"
     },
@@ -189,14 +189,14 @@
         "Uninstall candidate, verify profile marker remains, reinstall prior release as rollback, and self-test it.",
         "No installer is run on the user's host and no signing is performed."
       ],
-      "blocker": "Checks #286 passed install/upgrade/uninstall/rollback, but current plan-only HEAD 62c88e0 run #287 failed only the rolled-back v9.7.0 EXE self-test: exit 3221225477 (0xC0000005) after the success marker. Same image/path passed on #286. Faulting module remains unknown; crash-event diagnostics are now restricted to GitHub-hosted Windows Actions. Keep acceptance open until the next exact-head run and diagnosis.",
+      "blocker": null,
       "clarifications": [],
       "depends_on": [],
       "description": "Validate the current candidate installer in an isolated Windows CI runner against an authenticated previous stable release, including preservation of user data through upgrade, uninstall, and rollback.",
       "kind": "code",
-      "next_action": "Inspect Windows Application Error 1000/1001 details from the next exact-head hosted run. Preserve nonzero exit; do not waive baseline crash. Close only after install/upgrade/uninstall/rollback passes on the exact candidate.",
+      "next_action": "Checks #288 (run 47664314637) passed on exact candidate HEAD f291ffef1085ffd24f207ce6dbd9e7cc9ea3d52f. Hosted Windows verified prior v9.7.0 install, v9.8.0 upgrade, uninstall, rollback, profile marker retention, candidate and rollback self-tests, packaged launch, and crash recovery. No installer ran on the user's host; distribution remains unsigned. The earlier #287 0xC0000005 remains unexplained as an intermittent historical failure; #288 passed on the same hosted image/path, so failure-only event logging was not triggered.",
       "title": "Windows unsigned install, upgrade, rollback and uninstall",
-      "work_status": "in_progress"
+      "work_status": "completed"
     }
   },
   "title": "MutaUI — Consolidated Completion and Release Acceptance"
