@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
 
@@ -104,6 +105,48 @@ def test_troubleshooter_dialog_healthy_session() -> None:
     assert dialog.session_combo.count() == 1
     assert "Healthy Sync" in dialog.session_combo.itemText(0)
     assert "🟢" in dialog.session_combo.itemText(0)
+    assert "Current:" in dialog.session_combo.itemText(0)
+    dialog.close()
+
+
+@pytest.mark.parametrize(
+    ("language", "kind", "expected"),
+    [
+        ("en", "error", "Error"),
+        ("en", "warning", "Warning"),
+        ("en", "current", "Current"),
+        ("en", "unknown", "Unverified"),
+        ("cs", "error", "Chyba"),
+        ("cs", "warning", "Varování"),
+        ("cs", "current", "Aktuální"),
+        ("cs", "unknown", "Neověřeno"),
+    ],
+)
+def test_session_selector_labels_health_without_color(
+    monkeypatch: Any, language: str, kind: str, expected: str
+) -> None:
+    _app()
+    monkeypatch.setattr("mutaui.ui.troubleshooter_dialog.active_language", lambda: language)
+    session = _dummy_session()
+    if kind == "error":
+        session = replace(session, state="halted")
+    if kind == "warning":
+        session = replace(session, conflicts=("path",))
+    report = (
+        None
+        if kind == "unknown"
+        else SessionDoctorReport(
+            issues=(),
+            authoritative=True,
+            generated_at=datetime.now(UTC),
+            session_count=1,
+            stale_kinds=(),
+        )
+    )
+
+    dialog = TroubleshooterDialog(sessions=[session], report=report)
+
+    assert expected in dialog.session_combo.itemText(0)
     dialog.close()
 
 

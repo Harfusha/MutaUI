@@ -174,12 +174,20 @@ class TroubleshooterDialog(QDialog):
 
             if has_error:
                 marker = "🔴"
+                health = "Chyba" if self._czech else "Error"
             elif has_warning:
                 marker = "🟠"
+                health = "Varování" if self._czech else "Warning"
             else:
-                marker = "🟢" if self._snapshot_is_current(session) else "⚪"
+                is_current = self._snapshot_is_current(session)
+                marker = "🟢" if is_current else "⚪"
+                health = (
+                    ("Aktuální" if is_current else "Neověřeno")
+                    if self._czech
+                    else ("Current" if is_current else "Unverified")
+                )
             state = translate_text(session.state, "cs" if self._czech else "en")
-            self.session_combo.addItem(f"{marker} {name} ({state})", ident)
+            self.session_combo.addItem(f"{marker} {health}: {name} ({state})", ident)
 
             if (has_error or has_warning) and first_problem_index is None:
                 first_problem_index = idx
