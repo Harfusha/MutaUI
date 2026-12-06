@@ -220,6 +220,10 @@ def test_empty_conflict_dialog_and_recommendation_status_paths(tmp_path):
     dialog = _dialog(tmp_path, conflicts=(), config={"excludedConflicts": 2})
     assert dialog.table.rowCount() == 0
     assert not dialog.manage_recommendations.isEnabled()
+    assert dialog.manage_recommendations.text() == dialog_module._text("Advice rules…")
+    assert dialog.manage_recommendations.accessibleName() == dialog_module._text(
+        "Manage advice rules"
+    )
     assert "settings location" in dialog.manage_recommendations.toolTip()
     assert any(
         "omitted 2 additional conflict(s)" in label.text() for label in dialog.findChildren(QLabel)
@@ -275,9 +279,9 @@ def test_large_text_conflict_inspector_keeps_close_action_on_screen(tmp_path, mo
         assert scroll is not None
         assert scroll.verticalScrollBar().maximum() > 0
         assert scroll.horizontalScrollBar().maximum() == 0
-        assert dialog.frameGeometry().bottom() < available.bottom()
+        assert available.contains(dialog.frameGeometry())
         assert close.isVisible()
-        assert close.mapTo(dialog, close.rect().bottomRight()).y() < dialog.height()
+        assert dialog.rect().contains(close.geometry())
     finally:
         dialog.close()
         app.setFont(previous_font)
