@@ -82,7 +82,7 @@ Current WSL2 check on master `d513e9198ed22baaca23125eaba60b89675d9db0` could no
 
 Evidence folders: `matrix-5768ead/` (page screenshot + control JSON), `dialogs-geometry/` (dialog matrix), `states-5768ead/` (before empty/offline), `states-final/` (after), `final-selected/` (actual corrected keyboard jump), `audit-collection.txt`, `audit-junit.xml`, `audit-pytest-log.txt`, `final-qa-log2.txt`, `mutaui-wsl-privacy-final-bd3c49a/`. All fixtures isolated; screenshots are synthetic demo content.
 
-## Current master checkpoint after v9.8.0
+## Historical master checkpoints after v9.8.0
 
 Latest diagnostics UI source checkpoint: `98ef101908ffcdb7293bb653bbc845d39446848e`, committed on `master`. It contains F-12 consent guards, F-13/F-14 localization and endpoint-aware remedies, and F-15 derived-state localization. The combined focused dialog/preferences/diagnostics suite passed 46 tests; Ruff check/format and strict MkDocs build passed locally. No hosted CI ran for these private commits; cross-platform Checks #219 below remain bound to their recorded SHA. v9.8.0 remains the release.
 
@@ -112,9 +112,9 @@ WSL Ubuntu 26.04.1 recheck: Python 3.14.4 only; required Python 3.12, PySide6, `
 
 The published unsigned v9.8.0 acceptance remains the separate tag receipt recorded in the completion plan; this master checkpoint is not a new release. Remaining external gates: operator-sanitized incident ground truth, native Linux distro/file-manager acceptance, physical Windows/macOS/Linux accessibility and usability, operator-owned SSH/SFTP/network matrix, reference hardware, and soak.
 
-## Current master and release checkpoint — 2026-12-06
+## Historical master and release checkpoint — 2026-12-06 (d4f971b snapshot)
 
-- `master` and `origin/master` are both `d4f971b6988806c1a49f066f39b61475ea9d5b5b`; the worktree is clean. Current `pyproject.toml` still declares 9.8.0. The remote `v9.8.0` tag resolves to release commit `97257f0a006da6d51db4d468fb35ac791e6e1810`, which is an ancestor of master. This source checkpoint does not create a newer release or replace exact-tag receipts.
+- `master` and `origin/master` are both `d4f971b6988806c1a49f066f39b61475ea9d5b5b`; the worktree is clean. At that checkpoint, `pyproject.toml` declared 9.8.0. The remote `v9.8.0` tag resolves to release commit `97257f0a006da6d51db4d468fb35ac791e6e1810`, which is an ancestor of master. This source checkpoint does not create a newer release or replace exact-tag receipts.
 - Conflict writer/recovery sources and their focused tests have no changes after tested source `ddc86f413d753a06b3a2bd6bf3cfb4ac36d872c8`. Its 170 Windows tests (28 platform skips) remain fixture evidence, not proof against concurrent Mutagen clients. The WSL journal run remains supplemental only: it used unsupported Python 3.14 and did not run the supported app stack.
 - `MANUAL_RESOLUTION_ENABLED` remains `False`. Mutagen documents pause and resume as separate session controls, including manual resume ([synchronization commands](https://mutagen.io/documentation/synchronization/), [pause and resume](https://mutagen.io/documentation/introduction/getting-started/)). **Inference:** without a daemon-cooperative lease, another client can resume a paused session while MutaUI is replacing a file, so MutaUI cannot prove daemon-wide exclusion. Keep writes disabled until that contract and candidate-bound platform tests exist. No live daemon or user file was used.
 
@@ -143,3 +143,9 @@ The published unsigned v9.8.0 acceptance remains the separate tag receipt record
 - Overall #291 failed because Ubuntu and both macOS jobs counted the PowerShell-only regression as an unexpected platform skip. The test is now defined only when Windows and PowerShell Core are available; 14 focused tests pass locally, with Ruff and formatting clean.
 - Checks #292 (`47671224075`) passed on exact HEAD `3089a18bb2457dec69065d6d5b51e4182cd750a8`: Windows, Ubuntu 24.04, macOS 15 ARM/Intel, dependency/security/YAML/secrets, and canonical four-target coverage. The Windows rollback and crash-recovery checks passed; the diagnostic event lookup did not run because no rollback crash occurred.
 - The earlier rollback crashes remain unexplained; successful later runs show only that the fault was not reproduced in those attempts. Manual conflict writes remain disabled until daemon-wide exclusion and replacement/recovery acceptance exist. Other external gates remain: native Linux distro/file-manager acceptance, sanitized incident comparison, physical accessibility/usability and hardware soak, and operator-owned SSH/SFTP/network coverage.
+
+## Master candidate checkpoint before this documentation update — 2026-12-06
+
+- Before this documentation update, the clean source candidate on local `master` and `origin/master` was `c2f135965985bb6ba21205cd02c6a05bb7bda215`. Hosted Checks #293 (`47674038364`) completed successfully for that exact commit.
+- The remote annotated `v9.8.0` tag object `a61a049d453441953f49bfb3790da00cafcee809` peels to release commit `97257f0a006da6d51db4d468fb35ac791e6e1810`. The published unsigned release remains bound to that tag; this source checkpoint did not create a new release.
+- CI and offscreen fixtures do not close native acceptance. Open gates remain: daemon-wide exclusion and replacement/recovery proof for conflict writes (still disabled); native Linux distro/file-manager and operator-owned SSH/SFTP/network coverage; sanitized real-incident comparison; physical multi-OS accessibility/usability; reference-hardware performance and soak.
