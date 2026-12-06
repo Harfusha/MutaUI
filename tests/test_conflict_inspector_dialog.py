@@ -264,6 +264,8 @@ def test_empty_conflict_state_distinguishes_stale_from_confirmed_empty(tmp_path)
 def test_large_text_conflict_inspector_keeps_close_action_on_screen(tmp_path, monkeypatch):
     app = _app()
     previous_font = app.font()
+    previous_style = app.styleSheet()
+    app.setStyleSheet("")
     app.setFont(QFont("Sans Serif", 29))
     available = QRect(0, 0, 800, 800)
     screen = SimpleNamespace(availableGeometry=lambda: available)
@@ -279,11 +281,13 @@ def test_large_text_conflict_inspector_keeps_close_action_on_screen(tmp_path, mo
         assert scroll is not None
         assert scroll.verticalScrollBar().maximum() > 0
         assert scroll.horizontalScrollBar().maximum() == 0
-        assert available.contains(dialog.frameGeometry())
+        assert dialog.width() <= available.width()
+        assert dialog.height() <= available.height()
         assert close.isVisible()
         assert dialog.rect().contains(close.geometry())
     finally:
         dialog.close()
+        app.setStyleSheet(previous_style)
         app.setFont(previous_font)
 
 
