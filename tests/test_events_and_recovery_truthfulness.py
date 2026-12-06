@@ -29,6 +29,34 @@ from mutaui.ui.controllers.settings_bundle_controller import SettingsBundleMixin
 # =========================================================================
 
 
+@pytest.mark.parametrize(
+    ("message", "localized"),
+    [
+        ("UI history cleared", "Zobrazený protokol vymazán"),
+        (
+            "Database event history permanently purged",
+            "Historie událostí z databáze byla trvale odstraněna",
+        ),
+    ],
+)
+def test_action_history_localizes_app_events_without_changing_stored_text(
+    message: str, localized: str, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(logging_controller, "active_language", lambda: "cs")
+    stored = []
+    host = SimpleNamespace(
+        logs=[],
+        recorder=SimpleNamespace(add_event=lambda text, severity: stored.append((text, severity))),
+        history=None,
+    )
+
+    LoggingMixin.add_log(host, message)
+
+    assert stored == [(message, "info")]
+    assert host.logs[0].endswith(message)
+    assert LoggingMixin._localized_log_entry(host.logs[0]).endswith(localized)
+
+
 def test_m23_clear_logs_leaves_database_intact(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """M23: Clearing UI log view must not wipe the SQLite events table."""
     db_path = tmp_path / "events.db"

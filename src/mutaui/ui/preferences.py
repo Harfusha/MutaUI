@@ -148,6 +148,8 @@ _TEXT_CATALOG = {
     "Recovery is uncertain; review Diagnostics before continuing.": "Stav obnovy je nejistý; před pokračováním zkontrolujte Diagnostiku.",
     "No recovery uncertainty was recorded.": "Obnova není označena jako nejistá.",
     "Technical details were recorded in Action History.": "Technické podrobnosti jsou zaznamenány v Historii akcí.",
+    "UI history cleared": "Zobrazený protokol vymazán",
+    "Database event history permanently purged": "Historie událostí z databáze byla trvale odstraněna",
     "Recover interrupted project action…": "Obnovit přerušenou akci projektu…",
     "Native project ID: {identifier}": "ID nativního projektu: {identifier}",
     "Project target changed after preview; refresh and review again.": "Cíl projektu se od náhledu změnil; aktualizujte jej a znovu zkontrolujte.",
