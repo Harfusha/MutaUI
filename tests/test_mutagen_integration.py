@@ -31,6 +31,7 @@ from mutaui.services.action_planner import ActionPlanner, ActionRequest
 from mutaui.services.conflict_inspector import conflicts_for_snapshot
 from mutaui.services.conflict_resolver import (
     MANUAL_RESOLUTION_ENABLED,
+    ManualFlushOutcome,
     apply_manual_resolution,
     manual_resolution_fingerprint,
     prepare_manual_resolution,
@@ -2209,13 +2210,14 @@ def test_real_native_conflict_resolution_flushes_and_verifies_exact_session(
             while time.monotonic() < deadline:
                 _, records = current_record()
                 if not any(item.relative_path == file_name for item in records):
-                    return (
+                    return ManualFlushOutcome(
+                        True,
                         (alpha / file_name).read_text(encoding="utf-8")
                         == (beta / file_name).read_text(encoding="utf-8")
-                        == "alpha wins"
+                        == "alpha wins",
                     )
                 time.sleep(0.2)
-            return False
+            return ManualFlushOutcome(True, False)
 
         receipt = apply_manual_resolution(
             resolution,

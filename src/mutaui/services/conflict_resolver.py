@@ -174,6 +174,12 @@ class ManualResolutionPlan:
 
 
 @dataclass(frozen=True, slots=True)
+class ManualFlushOutcome:
+    accepted: bool
+    convergence_verified: bool
+
+
+@dataclass(frozen=True, slots=True)
 class ManualResolutionReceipt:
     backup_directory: Path | None
     resolved_side: Path | None
@@ -182,6 +188,8 @@ class ManualResolutionReceipt:
     recovery_uncertain: bool
     message: str
     audit_complete: bool = True
+    local_update_applied: bool = False
+    flush_accepted: bool | None = None
 
     @property
     def recovery_instructions(self) -> str:
@@ -1526,7 +1534,7 @@ def _apply_manual_resolution(
     typed_confirmation: str,
     audit_path: str | Path,
     current_native_digest: Callable[[str, str], str | None],
-    flush_and_verify: Callable[[str], bool],
+    flush_and_verify: Callable[[str], ManualFlushOutcome],
 ) -> ManualResolutionReceipt:
     """Back up both local copies, recheck freshness, replace one file, verify or restore."""
     if not MANUAL_RESOLUTION_ENABLED:
@@ -1626,6 +1634,7 @@ def _apply_manual_resolution(
     )
     winner_bytes = alpha_bytes if plan.winner == "alpha" else beta_bytes
     replacement_applied = False
+    flush_accepted: bool | None = None
     try:
         current_target = target.read_bytes()
         if hashlib.sha256(current_target).hexdigest() != target_evidence.sha256:
@@ -1642,10 +1651,21 @@ def _apply_manual_resolution(
         expected_hash = plan.alpha.sha256 if plan.winner == "alpha" else plan.beta.sha256
         if hashlib.sha256(target.read_bytes()).hexdigest() != expected_hash:
             raise ConflictResolutionError("File convergence check failed.")
-        if not flush_and_verify(plan.session_identifier):
+        flush_outcome = flush_and_verify(plan.session_identifier)
+        if not isinstance(flush_outcome, ManualFlushOutcome):
+            raise ConflictResolutionError("Native flush outcome was not verified explicitly.")
+        flush_accepted = flush_outcome.accepted
+        if not flush_accepted:
+            raise ConflictResolutionError("Native flush was not accepted.")
+        if not flush_outcome.convergence_verified:
             raise ConflictResolutionError(
                 "Native flush was accepted, but healthy convergence was not verified."
             )
+        if any(
+            _file_evidence(root, plan.relative_path).sha256 != expected_hash
+            for root in (plan.alpha_root, plan.beta_root)
+        ):
+            raise ConflictResolutionError("Local endpoint files did not converge to the winner.")
     except Exception as exc:
         if not replacement_applied:
             return ManualResolutionReceipt(
@@ -1687,6 +1707,8 @@ def _apply_manual_resolution(
                 True,
                 True,
                 f"Resolution failed ({type(exc).__name__}); original file restore {'verified' if restored else 'uncertain'}.",
+                local_update_applied=True,
+                flush_accepted=flush_accepted,
             )
         except Exception as restore_exc:
             return ManualResolutionReceipt(
@@ -1696,6 +1718,8 @@ def _apply_manual_resolution(
                 True,
                 True,
                 f"Resolution failed ({type(exc).__name__}); restore uncertain ({type(restore_exc).__name__}).",
+                local_update_applied=True,
+                flush_accepted=flush_accepted,
             )
     try:
         _append_audit(
@@ -1711,6 +1735,8 @@ def _apply_manual_resolution(
             False,
             "One conflict file was resolved and verified; audit completion could not be recorded.",
             False,
+            local_update_applied=True,
+            flush_accepted=True,
         )
     return ManualResolutionReceipt(
         backup_directory,
@@ -1719,6 +1745,8 @@ def _apply_manual_resolution(
         False,
         False,
         "One conflict file was resolved and verified.",
+        local_update_applied=True,
+        flush_accepted=True,
     )
 
 
@@ -1729,7 +1757,7 @@ def apply_manual_resolution(
     typed_confirmation: str,
     audit_path: str | Path,
     current_native_digest: Callable[[str, str], str | None],
-    flush_and_verify: Callable[[str], bool],
+    flush_and_verify: Callable[[str], ManualFlushOutcome],
 ) -> ManualResolutionReceipt:
     """Run the gated resolver and close the exact-target ActionPlan lease."""
     try:

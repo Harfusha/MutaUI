@@ -283,17 +283,20 @@ def test_manual_resolution_ui_uses_fresh_exact_session_and_flushes_only_it(tmp_p
             "flush_overlap",
         ):
             FakeClient.listing_mode = mode
-            assert not kwargs["flush_and_verify"]("sync-exact-123")
+            outcome = kwargs["flush_and_verify"]("sync-exact-123")
+            assert outcome.accepted
+            assert not outcome.convergence_verified
         FakeClient.listing_mode = "flush_other_conflict"
-        assert kwargs["flush_and_verify"]("sync-exact-123")
+        outcome = kwargs["flush_and_verify"]("sync-exact-123")
+        assert outcome.accepted and outcome.convergence_verified
         FakeClient.listing_mode = "normal"
         FakeClient.flushed = False
         assert kwargs["current_native_digest"]("sync-exact-123", "src/main.py") == (
             record.native_digest
         )
-        assert kwargs["flush_and_verify"]("sync-exact-123")
+        assert kwargs["flush_and_verify"]("sync-exact-123").convergence_verified
         FakeClient.listing_mode = "flush_omitted_conflicts"
-        assert kwargs["flush_and_verify"]("sync-exact-123")
+        assert kwargs["flush_and_verify"]("sync-exact-123").convergence_verified
         return SimpleNamespace(
             verified=True, message="Conflict converged.", recovery_instructions=""
         )

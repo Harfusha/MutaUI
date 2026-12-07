@@ -34,6 +34,7 @@ from mutaui.services.conflict_inspector import ConflictRecord, conflicts_for_sna
 from mutaui.services.conflict_resolver import (
     MANUAL_RESOLUTION_ENABLED,
     ConflictResolutionError,
+    ManualFlushOutcome,
     apply_manual_resolution,
     ensure_conflict_observer_isolation,
     manual_resolution_fingerprint,
@@ -482,21 +483,21 @@ class DiagnosticsMixin:
                     return None
                 return matching[0].native_digest
 
-            def flush_and_verify(identifier: str) -> bool:
+            def flush_and_verify(identifier: str) -> ManualFlushOutcome:
                 flush_client = MutagenClient(client.binary)
                 flush_client.execute("sync", "flush", identifier, operator_consent=True)
                 listing = flush_client.list_sessions_checked("sync")
                 if listing.incomplete:
-                    return False
+                    return ManualFlushOutcome(True, False)
                 try:
                     ensure_scope(listing)
                 except ConflictResolutionError:
-                    return False
+                    return ManualFlushOutcome(True, False)
                 current_rows = [
                     row for row in listing.sessions if row.get("identifier") == identifier
                 ]
                 if len(current_rows) != 1:
-                    return False
+                    return ManualFlushOutcome(True, False)
                 current = current_rows[0]
                 endpoints = (current.get("alpha"), current.get("beta"))
                 excluded = current.get("excludedConflicts", 0)
@@ -511,13 +512,17 @@ class DiagnosticsMixin:
                         for endpoint in endpoints
                     )
                 ):
-                    return False
+                    return ManualFlushOutcome(True, False)
                 conflicts = current.get("conflicts", [])
-                return isinstance(conflicts, list) and all(
-                    isinstance(conflict, dict)
-                    and isinstance(conflict.get("root"), str)
-                    and conflict["root"] != record.relative_path
-                    for conflict in conflicts
+                return ManualFlushOutcome(
+                    True,
+                    isinstance(conflicts, list)
+                    and all(
+                        isinstance(conflict, dict)
+                        and isinstance(conflict.get("root"), str)
+                        and conflict["root"] != record.relative_path
+                        for conflict in conflicts
+                    ),
                 )
 
             receipt = apply_manual_resolution(

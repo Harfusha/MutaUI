@@ -16,6 +16,7 @@ from mutaui.services.action_planner import ActionPlanner
 from mutaui.services.conflict_inspector import ConflictRecord
 from mutaui.services.conflict_resolver import (
     ConflictResolutionError,
+    ManualFlushOutcome,
     apply_manual_resolution,
     manual_resolution_fingerprint,
     prepare_manual_resolution,
@@ -1602,7 +1603,7 @@ def test_manual_resolver_can_be_explicitly_disabled(tmp_path, monkeypatch):
             typed_confirmation=plan.typed_confirmation,
             audit_path=tmp_path / "audit.jsonl",
             current_native_digest=lambda *_: "native-conflict-1",
-            flush_and_verify=lambda *_: True,
+            flush_and_verify=lambda *_: ManualFlushOutcome(True, True),
         )
 
     assert (alpha / "same.txt").read_bytes() == b"ALPHA"
@@ -1624,10 +1625,14 @@ def test_one_file_resolution_backups_both_sides_and_verifies_convergence(tmp_pat
         typed_confirmation=plan.typed_confirmation,
         audit_path=audit,
         current_native_digest=lambda *_: "native-conflict-1",
-        flush_and_verify=lambda session: session == "sync-exact-123",
+        flush_and_verify=lambda session: ManualFlushOutcome(
+            accepted=session == "sync-exact-123", convergence_verified=True
+        ),
     )
 
     assert receipt.verified
+    assert receipt.local_update_applied
+    assert receipt.flush_accepted is True
     assert not receipt.recovery_uncertain
     assert plan.planner.audit[-1].decision == "finished"
     assert (alpha / "same.txt").read_bytes() == b"ALPHA"
@@ -1637,6 +1642,76 @@ def test_one_file_resolution_backups_both_sides_and_verifies_convergence(tmp_pat
     manifest = json.loads((receipt.backup_directory / "manifest.json").read_text())
     assert manifest["native_digest"] == "native-conflict-1"
     assert json.loads(audit.read_text().splitlines()[-1])["phase"] == "verified"
+
+
+def test_accepted_flush_without_convergence_is_reported_separately(tmp_path):
+    alpha, beta, _backups, plan = _case(tmp_path)
+
+    receipt = apply_manual_resolution(
+        plan,
+        consent=True,
+        typed_confirmation=plan.typed_confirmation,
+        audit_path=tmp_path / "audit.jsonl",
+        current_native_digest=lambda *_: "native-conflict-1",
+        flush_and_verify=lambda *_: ManualFlushOutcome(True, False),
+    )
+
+    assert receipt.local_update_applied
+    assert receipt.flush_accepted is True
+    assert not receipt.verified
+    assert receipt.rollback_attempted
+
+
+@pytest.mark.parametrize(
+    ("outcome", "accepted"),
+    [(ManualFlushOutcome(False, False), False), (RuntimeError("flush uncertain"), None)],
+)
+def test_flush_rejection_and_unknown_acceptance_are_not_conflated(tmp_path, outcome, accepted):
+    alpha, beta, _backups, plan = _case(tmp_path)
+
+    def flush_and_verify(_session):
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+    receipt = apply_manual_resolution(
+        plan,
+        consent=True,
+        typed_confirmation=plan.typed_confirmation,
+        audit_path=tmp_path / "audit.jsonl",
+        current_native_digest=lambda *_: "native-conflict-1",
+        flush_and_verify=flush_and_verify,
+    )
+
+    assert receipt.local_update_applied
+    assert receipt.flush_accepted is accepted
+    assert not receipt.verified
+    assert receipt.rollback_attempted
+    assert (alpha / "same.txt").read_bytes() == b"ALPHA"
+    assert (beta / "same.txt").read_bytes() == b"BETA!"
+
+
+def test_flush_claim_cannot_replace_both_endpoint_digest_check(tmp_path):
+    alpha, beta, _backups, plan = _case(tmp_path)
+
+    def flush_and_verify(_session):
+        alpha.joinpath("same.txt").write_bytes(b"unexpected change")
+        return ManualFlushOutcome(True, True)
+
+    receipt = apply_manual_resolution(
+        plan,
+        consent=True,
+        typed_confirmation=plan.typed_confirmation,
+        audit_path=tmp_path / "audit.jsonl",
+        current_native_digest=lambda *_: "native-conflict-1",
+        flush_and_verify=flush_and_verify,
+    )
+
+    assert not receipt.verified
+    assert receipt.flush_accepted is True
+    assert receipt.recovery_uncertain
+    assert alpha.joinpath("same.txt").read_bytes() == b"unexpected change"
+    assert beta.joinpath("same.txt").read_bytes() == b"BETA!"
 
 
 def test_changed_native_conflict_blocks_before_backup_or_file_write(tmp_path):
@@ -1649,7 +1724,7 @@ def test_changed_native_conflict_blocks_before_backup_or_file_write(tmp_path):
             typed_confirmation=plan.typed_confirmation,
             audit_path=tmp_path / "audit.jsonl",
             current_native_digest=lambda *_: "changed",
-            flush_and_verify=lambda *_: True,
+            flush_and_verify=lambda *_: ManualFlushOutcome(True, True),
         )
 
     assert (alpha / "same.txt").read_bytes() == b"ALPHA"
@@ -1669,7 +1744,7 @@ def test_changed_file_after_preview_blocks_before_backup_or_file_write(tmp_path)
             typed_confirmation=plan.typed_confirmation,
             audit_path=tmp_path / "audit.jsonl",
             current_native_digest=lambda *_: "native-conflict-1",
-            flush_and_verify=lambda *_: True,
+            flush_and_verify=lambda *_: ManualFlushOutcome(True, True),
         )
 
     assert (alpha / "same.txt").read_bytes() == b"ALPHA"
@@ -1686,7 +1761,7 @@ def test_failed_native_verification_restores_original_losing_copy(tmp_path):
         typed_confirmation=plan.typed_confirmation,
         audit_path=tmp_path / "audit.jsonl",
         current_native_digest=lambda *_: "native-conflict-1",
-        flush_and_verify=lambda *_: False,
+        flush_and_verify=lambda *_: ManualFlushOutcome(True, False),
     )
 
     assert not receipt.verified
@@ -1708,7 +1783,7 @@ def test_native_conflict_change_after_backup_retains_backups_without_replacement
         typed_confirmation=plan.typed_confirmation,
         audit_path=tmp_path / "audit.jsonl",
         current_native_digest=lambda *_: next(digests),
-        flush_and_verify=lambda *_: True,
+        flush_and_verify=lambda *_: ManualFlushOutcome(True, True),
     )
 
     assert not receipt.verified
@@ -1733,7 +1808,7 @@ def test_replace_failure_before_commit_keeps_sources_and_both_backups(tmp_path, 
         typed_confirmation=plan.typed_confirmation,
         audit_path=tmp_path / "audit.jsonl",
         current_native_digest=lambda *_: "native-conflict-1",
-        flush_and_verify=lambda *_: True,
+        flush_and_verify=lambda *_: ManualFlushOutcome(True, True),
     )
 
     assert not receipt.verified
@@ -1769,7 +1844,7 @@ def test_backup_fsync_failure_reports_partial_backup_without_touching_sources(
         typed_confirmation=plan.typed_confirmation,
         audit_path=tmp_path / "audit.jsonl",
         current_native_digest=lambda *_: "native-conflict-1",
-        flush_and_verify=lambda *_: True,
+        flush_and_verify=lambda *_: ManualFlushOutcome(True, True),
     )
 
     assert failed_backups == ["alpha.backup"]
@@ -1822,7 +1897,7 @@ def test_atomic_replace_failure_cleans_temporary_file_and_keeps_sources(
         typed_confirmation=plan.typed_confirmation,
         audit_path=tmp_path / "audit.jsonl",
         current_native_digest=lambda *_: "native-conflict-1",
-        flush_and_verify=lambda *_: True,
+        flush_and_verify=lambda *_: ManualFlushOutcome(True, True),
     )
 
     assert not receipt.verified
@@ -1858,7 +1933,7 @@ def test_failed_restore_keeps_backups_and_marks_recovery_uncertain(tmp_path, mon
         typed_confirmation=plan.typed_confirmation,
         audit_path=tmp_path / "audit.jsonl",
         current_native_digest=lambda *_: "native-conflict-1",
-        flush_and_verify=lambda *_: False,
+        flush_and_verify=lambda *_: ManualFlushOutcome(True, False),
     )
 
     assert replace_calls == 2
@@ -1888,7 +1963,7 @@ def test_verified_result_reports_when_final_audit_write_fails(tmp_path, monkeypa
         typed_confirmation=plan.typed_confirmation,
         audit_path=audit,
         current_native_digest=lambda *_: "native-conflict-1",
-        flush_and_verify=lambda *_: True,
+        flush_and_verify=lambda *_: ManualFlushOutcome(True, True),
     )
 
     assert receipt.verified
@@ -2447,7 +2522,7 @@ def test_apply_rejects_missing_consent_confirmation_or_audit_target(
             typed_confirmation=typed_confirmation,
             audit_path=tmp_path / audit_path,
             current_native_digest=lambda *_: "native-conflict-1",
-            flush_and_verify=lambda *_: True,
+            flush_and_verify=lambda *_: ManualFlushOutcome(True, True),
         )
 
     assert (alpha / "same.txt").read_bytes() == b"ALPHA"
@@ -2468,7 +2543,7 @@ def test_initial_audit_failure_stops_before_backup_or_file_changes(tmp_path, mon
             typed_confirmation=plan.typed_confirmation,
             audit_path=tmp_path / "audit.jsonl",
             current_native_digest=lambda *_: "native-conflict-1",
-            flush_and_verify=lambda *_: True,
+            flush_and_verify=lambda *_: ManualFlushOutcome(True, True),
         )
 
     assert not tuple(backups.iterdir())
@@ -2491,7 +2566,7 @@ def test_short_audit_write_stops_before_backup_or_file_changes(tmp_path, monkeyp
             typed_confirmation=plan.typed_confirmation,
             audit_path=tmp_path / "audit.jsonl",
             current_native_digest=lambda *_: "native-conflict-1",
-            flush_and_verify=lambda *_: True,
+            flush_and_verify=lambda *_: ManualFlushOutcome(True, True),
         )
 
     assert not tuple(backups.iterdir())
@@ -2511,7 +2586,7 @@ def test_incomplete_audit_stops_before_backup_or_file_changes(tmp_path):
             typed_confirmation=plan.typed_confirmation,
             audit_path=audit,
             current_native_digest=lambda *_: "native-conflict-1",
-            flush_and_verify=lambda *_: True,
+            flush_and_verify=lambda *_: ManualFlushOutcome(True, True),
         )
 
     assert audit.read_bytes() == b'{"event":"interrupted"'
@@ -2531,7 +2606,7 @@ def test_alpha_change_after_preview_blocks_before_backup(tmp_path):
             typed_confirmation=plan.typed_confirmation,
             audit_path=tmp_path / "audit.jsonl",
             current_native_digest=lambda *_: "native-conflict-1",
-            flush_and_verify=lambda *_: True,
+            flush_and_verify=lambda *_: ManualFlushOutcome(True, True),
         )
 
     assert not tuple(backups.iterdir())
@@ -2553,7 +2628,7 @@ def test_identical_replacement_after_preview_blocks_before_backup(tmp_path, side
             typed_confirmation=plan.typed_confirmation,
             audit_path=tmp_path / "audit.jsonl",
             current_native_digest=lambda *_: "native-conflict-1",
-            flush_and_verify=lambda *_: True,
+            flush_and_verify=lambda *_: ManualFlushOutcome(True, True),
         )
 
     assert not tuple(backups.iterdir())
@@ -2585,7 +2660,7 @@ def test_replaced_backup_directory_is_refused(tmp_path):
             typed_confirmation=plan.typed_confirmation,
             audit_path=tmp_path / "audit.jsonl",
             current_native_digest=lambda *_: "native-conflict-1",
-            flush_and_verify=lambda *_: True,
+            flush_and_verify=lambda *_: ManualFlushOutcome(True, True),
         )
 
     assert not tuple(backups.iterdir())
@@ -2614,7 +2689,7 @@ def test_identical_file_swap_before_backup_is_refused(tmp_path, monkeypatch):
         typed_confirmation=plan.typed_confirmation,
         audit_path=tmp_path / "audit.jsonl",
         current_native_digest=lambda *_: "native-conflict-1",
-        flush_and_verify=lambda *_: True,
+        flush_and_verify=lambda *_: ManualFlushOutcome(True, True),
     )
 
     assert not receipt.verified
@@ -2639,7 +2714,7 @@ def test_file_change_during_backup_stops_before_replacement(tmp_path, monkeypatc
         typed_confirmation=plan.typed_confirmation,
         audit_path=tmp_path / "audit.jsonl",
         current_native_digest=lambda *_: "native-conflict-1",
-        flush_and_verify=lambda *_: True,
+        flush_and_verify=lambda *_: ManualFlushOutcome(True, True),
     )
 
     assert not receipt.verified
@@ -2669,7 +2744,7 @@ def test_losing_side_changed_after_backup_stops_without_replacement(tmp_path, mo
         typed_confirmation=plan.typed_confirmation,
         audit_path=audit,
         current_native_digest=lambda *_: "native-conflict-1",
-        flush_and_verify=lambda *_: True,
+        flush_and_verify=lambda *_: ManualFlushOutcome(True, True),
     )
 
     assert not receipt.verified
@@ -2710,7 +2785,7 @@ def test_convergence_failure_refuses_automatic_restore_after_target_changes(tmp_
         typed_confirmation=plan.typed_confirmation,
         audit_path=audit,
         current_native_digest=lambda *_: "native-conflict-1",
-        flush_and_verify=lambda *_: True,
+        flush_and_verify=lambda *_: ManualFlushOutcome(True, True),
     )
 
     assert not receipt.verified
@@ -2733,7 +2808,7 @@ def test_apply_exception_does_not_cancel_action_that_is_not_consented(tmp_path, 
             typed_confirmation=plan.typed_confirmation,
             audit_path=tmp_path / "audit.jsonl",
             current_native_digest=lambda *_: "native-conflict-1",
-            flush_and_verify=lambda *_: True,
+            flush_and_verify=lambda *_: ManualFlushOutcome(True, True),
         )
 
     assert plan.action_plan.state == "prepared"
@@ -2756,7 +2831,7 @@ def test_apply_unverified_receipt_does_not_cancel_action_that_is_not_consented(
         typed_confirmation=plan.typed_confirmation,
         audit_path=tmp_path / "audit.jsonl",
         current_native_digest=lambda *_: "native-conflict-1",
-        flush_and_verify=lambda *_: True,
+        flush_and_verify=lambda *_: ManualFlushOutcome(True, True),
     )
 
     assert not receipt.verified
@@ -2773,7 +2848,9 @@ def test_beta_winner_updates_only_alpha_and_verifies(tmp_path):
         typed_confirmation=plan.typed_confirmation,
         audit_path=tmp_path / "audit.jsonl",
         current_native_digest=lambda *_: "native-conflict-1",
-        flush_and_verify=lambda session: session == "sync-exact-123",
+        flush_and_verify=lambda session: ManualFlushOutcome(
+            session == "sync-exact-123", session == "sync-exact-123"
+        ),
     )
 
     assert receipt.verified
