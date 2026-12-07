@@ -1093,18 +1093,25 @@ class DiagnosticsMixin:
             daemon_online = "online" if safe_report["daemon_running"] else "offline"
             sync_count = len(getattr(snap, "sync", [])) if snap else 0
             forward_count = len(getattr(snap, "forward", [])) if snap else 0
-            procs = getattr(snap, "processes", 0) if snap else 0
-            cpu = getattr(snap, "cpu", 0.0) if snap else 0.0
-            memory = getattr(snap, "memory", 0) if snap else 0
+            procs = safe_report["local_processes"]
+            cpu = safe_report["cpu_percent_total"]
+            memory = safe_report["memory_bytes_total"]
             registration = safe_report["registration"]
             stale = "stale" if safe_report["freshness"]["sessions_stale"] else "current"
+            resource_usage = " | ".join(
+                (
+                    f"{procs} processes" if procs is not None else "unknown processes",
+                    f"CPU: {cpu:.1f} %" if cpu is not None else "CPU: unknown",
+                    f"RAM: {human_bytes(memory)}" if memory is not None else "RAM: unknown",
+                )
+            )
 
             lines = [
                 "=== MutaUI Safe Diagnostic Summary (Sanitized) ===",
                 f"Application version: {safe_report['application_version']}",
                 f"Mutagen version: {mutagen_ver} (binary path redacted)",
                 f"Daemon status: {daemon_online} (registration: {registration})",
-                f"System resource usage: {procs} processes | CPU: {cpu:.1f} % | RAM: {human_bytes(memory)}",
+                f"System resource usage: {resource_usage}",
                 f"Session summary: {sync_count} sync sessions, {forward_count} forwarding sessions (data state: {stale})",
                 "Endpoints, session names, local paths, and private hostnames: [REDACTED FOR SAFE SHARING]",
             ]

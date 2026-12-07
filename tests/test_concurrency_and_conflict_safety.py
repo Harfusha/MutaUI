@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+from datetime import datetime
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -248,6 +249,7 @@ class DummyDiagnosticsHost(DiagnosticsMixin):
 
 def test_copy_diagnostics_defaults_to_safe(qapp: QApplication) -> None:
     host = DummyDiagnosticsHost()
+    host.snapshot.resource_observed_at = None
     host.application_version = "9.8.0-adam-laptop"
     host.snapshot.version = "Mutagen version 0.18.1-alice"
     host.snapshot.registration = "alice-private"
@@ -259,6 +261,9 @@ def test_copy_diagnostics_defaults_to_safe(qapp: QApplication) -> None:
     assert "Application version: 9.8.0" in clipboard_lines
     assert "Mutagen version: redacted (binary path redacted)" in clipboard_lines
     assert "Daemon status: online (registration: unknown)" in clipboard_lines
+    assert (
+        "System resource usage: unknown processes | CPU: unknown | RAM: unknown" in clipboard_lines
+    )
     assert "adam-laptop" not in clipboard_text
     assert "alice" not in clipboard_text
     assert "SecretUser" not in clipboard_text
@@ -266,6 +271,33 @@ def test_copy_diagnostics_defaults_to_safe(qapp: QApplication) -> None:
     assert "private-project" not in clipboard_text
     assert "REDACTED FOR SAFE SHARING" in clipboard_text
     assert any("Safe diagnostics summary copied" in log for log in host.logs)
+
+
+def test_copy_safe_diagnostics_includes_measured_resource_metrics(qapp: QApplication) -> None:
+    host = DummyDiagnosticsHost()
+    host.snapshot.resource_observed_at = datetime.now().astimezone()
+
+    host.copy_diagnostics(safe=True)
+
+    clipboard_lines = QApplication.clipboard().text().splitlines()
+    assert "System resource usage: 2 processes | CPU: 1.5 % | RAM: 50.0 MB" in clipboard_lines
+
+
+def test_copy_safe_diagnostics_rejects_untrusted_resource_values(qapp: QApplication) -> None:
+    host = DummyDiagnosticsHost()
+    host.snapshot.resource_observed_at = datetime.now().astimezone()
+    host.snapshot.processes = "private-user"
+    host.snapshot.cpu = "private.ssh.internal"
+    host.snapshot.memory = r"C:\Users\SecretUser"
+
+    host.copy_diagnostics(safe=True)
+
+    clipboard_text = QApplication.clipboard().text()
+    assert (
+        "System resource usage: unknown processes | CPU: unknown | RAM: unknown" in clipboard_text
+    )
+    for secret in ("private-user", "private.ssh.internal", "SecretUser"):
+        assert secret not in clipboard_text
 
 
 def test_copy_full_diagnostics_requires_consent(qapp: QApplication) -> None:
