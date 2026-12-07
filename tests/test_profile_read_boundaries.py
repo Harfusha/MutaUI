@@ -2,6 +2,7 @@
 
 import json
 import os
+import select
 import subprocess
 import sys
 from pathlib import Path
@@ -191,16 +192,32 @@ sys.path.insert(0, sys.argv[3])
 from mutaui.adapters import settings
 from mutaui.services import connection_profiles, ignore_presets
 readers={'settings':settings.load_settings,'profiles':connection_profiles.load_profile_store,'presets':ignore_presets.load_ignore_presets}
+print("READY", flush=True)
 result=readers[sys.argv[1]](Path(sys.argv[2]))
 assert result.warnings
+print("DONE", flush=True)
 """
-        completed = subprocess.run(
+        process = subprocess.Popen(
             [sys.executable, "-c", code, reader, str(fifo), str(Path(__file__).parents[1] / "src")],
-            timeout=3,
-            capture_output=True,
-            check=False,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
         )
-        assert completed.returncode == 0, completed.stderr.decode(errors="replace")
+        try:
+            assert process.stdout is not None
+            ready, _, _ = select.select([process.stdout], [], [], 15)
+            assert ready and process.stdout.readline() == b"READY\n", (
+                "reader subprocess did not initialize"
+            )
+            finished, _, _ = select.select([process.stdout], [], [], 3)
+            assert finished and process.stdout.readline() == b"DONE\n", (
+                "profile reader waited on the FIFO"
+            )
+            process.wait(timeout=3)
+            assert process.returncode == 0, process.stderr.read().decode(errors="replace")
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.wait()
 
 
 def test_unsafe_last_valid_sidecar_cannot_be_promoted_to_current_settings(tmp_path, monkeypatch):
