@@ -769,3 +769,25 @@ def test_windows_conflict_inspector_shows_real_recovery_record(tmp_path, monkeyp
         dialog.close()
         dialog.deleteLater()
         QCoreApplication.sendPostedEvents(dialog, QEvent.Type.DeferredDelete)
+
+
+def test_windows_recovery_rejects_missing_authority_before_native_calls(tmp_path):
+    from types import SimpleNamespace
+
+    from mutaui.services.conflict_recovery_windows import (
+        hold_windows_conflict_source,
+        journaled_windows_quarantine_install,
+        restore_windows_journaled_original,
+    )
+
+    with (
+        pytest.raises(RecoveryJournalError, match="identity snapshot"),
+        hold_windows_conflict_source(SimpleNamespace(parent_chain_identities=())),
+    ):
+        pytest.fail("A source without a pinned identity must not be opened.")
+
+    with pytest.raises(RecoveryJournalError, match="Invalid Windows recovery operation"):
+        journaled_windows_quarantine_install(tmp_path, {})
+
+    with pytest.raises(RecoveryJournalError, match="Invalid Windows recovery record name"):
+        restore_windows_journaled_original(tmp_path, "../record.json")

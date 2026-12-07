@@ -211,6 +211,76 @@ def test_posix_inspection_refuses_missing_nofollow_support(tmp_path, monkeypatch
             conflict_resolver._file_evidence_posix(tmp_path / "file")
 
 
+def test_posix_directory_chain_refuses_missing_native_flags(tmp_path, monkeypatch):
+    with monkeypatch.context() as patch:
+        patch.delattr(conflict_resolver.os, "O_NOFOLLOW", raising=False)
+        with pytest.raises(ConflictResolutionError, match="inspection is unsupported"):
+            conflict_resolver._open_posix_directory_chain(tmp_path)
+
+
+def test_posix_directory_chain_pins_each_component_and_closes_on_failure(tmp_path, monkeypatch):
+    calls = []
+
+    def open_directory(path, _flags, *, dir_fd=None):
+        calls.append((path, dir_fd))
+        return len(calls) + 10
+
+    with monkeypatch.context() as patch:
+        patch.setattr(conflict_resolver.os, "O_NOFOLLOW", 1, raising=False)
+        patch.setattr(conflict_resolver.os, "O_DIRECTORY", 2, raising=False)
+        patch.setattr(conflict_resolver.os, "open", open_directory)
+        patch.setattr(
+            conflict_resolver.os,
+            "fstat",
+            lambda descriptor: SimpleNamespace(st_dev=7, st_ino=descriptor),
+        )
+
+        root = Path(tmp_path.anchor)
+        descriptors, identities = conflict_resolver._open_posix_directory_chain(
+            root / "alpha" / "beta"
+        )
+
+        assert descriptors == [11, 12, 13]
+        assert identities == ((7, 11), (7, 12), (7, 13))
+        assert calls == [(str(root), None), ("alpha", 11), ("beta", 12)]
+
+
+def test_posix_directory_chain_closes_open_handles_after_component_failure(tmp_path, monkeypatch):
+    closed = []
+
+    def open_directory(_path, _flags, *, dir_fd=None):
+        if dir_fd is not None:
+            raise OSError("component changed")
+        return 41
+
+    with monkeypatch.context() as patch:
+        patch.setattr(conflict_resolver.os, "O_NOFOLLOW", 1, raising=False)
+        patch.setattr(conflict_resolver.os, "O_DIRECTORY", 2, raising=False)
+        patch.setattr(conflict_resolver.os, "open", open_directory)
+        patch.setattr(conflict_resolver.os, "close", closed.append)
+
+        with pytest.raises(OSError, match="component changed"):
+            conflict_resolver._open_posix_directory_chain(tmp_path / "child")
+
+        assert closed == [41]
+
+
+def test_directory_identities_uses_and_closes_posix_chain(tmp_path, monkeypatch):
+    closed = []
+    identities = ((7, 41),)
+    with monkeypatch.context() as patch:
+        patch.setattr(conflict_resolver.os, "name", "posix")
+        patch.setattr(
+            conflict_resolver,
+            "_open_posix_directory_chain",
+            lambda _path: ([41], identities),
+        )
+        patch.setattr(conflict_resolver.os, "close", closed.append)
+
+        assert conflict_resolver._directory_identities(tmp_path) == identities
+        assert closed == [41]
+
+
 def test_posix_no_replace_selects_macos_exclusive_rename(monkeypatch):
     import ctypes
 
@@ -2861,3 +2931,26 @@ def test_beta_winner_updates_only_alpha_and_verifies(tmp_path):
     assert receipt.resolved_side == alpha / "same.txt"
     assert (alpha / "same.txt").read_bytes() == b"BETA!"
     assert (beta / "same.txt").read_bytes() == b"BETA!"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows directory handle preflight")
+def test_windows_directory_chain_rejects_relative_path():
+    with pytest.raises(ConflictResolutionError, match="must be absolute"):
+        conflict_resolver._open_windows_directory_chain(Path("relative"))
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows directory identity preflight")
+def test_windows_atomic_replace_requires_directory_identity_chain(tmp_path):
+    target = tmp_path / "target"
+    target.write_bytes(b"before")
+
+    with pytest.raises(ConflictResolutionError, match="identity snapshot is required"):
+        conflict_resolver._atomic_replace(
+            target,
+            b"after",
+            mode=target.stat().st_mode,
+            expected_existing_sha256=hashlib.sha256(b"before").hexdigest(),
+            expected_parent_identity=(1, 2),
+        )
+
+    assert target.read_bytes() == b"before"
