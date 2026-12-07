@@ -164,3 +164,9 @@ The published unsigned v9.8.0 acceptance remains the separate tag receipt record
 - Source checkpoint `c0f671159b143466dc463dd322e4b906eaa6fa8c` localizes the two application-owned Action History messages for clearing the view and purging stored history. The recorder and raw in-memory log retain their original text.
 - The targeted Action History/recovery file and Czech UI-literal check passed: 30 passed. Ruff and format checks passed for the two changed Python files.
 - Offscreen Qt `QPlainTextEdit` capture, 760×150, Segoe UI: [Czech Action History messages](evidence/2026-12-06-action-history-localization-cs.png). Synthetic messages only; this does not establish native application, screen-reader, platform, or privacy acceptance.
+
+## HealthRing score wording — 2026-12-07
+
+- Source commit `177173bcbc15364ae573fbc10109d01344c4d344` changes the current-scope caption, tooltip and accessible name to “without errors” / “bez chyb”. The score calculation still counts only sessions classified as errors.
+- On that exact source commit, `tests/test_snapshot_truthfulness.py` passed 21 tests; Ruff, formatting and `git diff --check` passed.
+- Qt offscreen widget captures at 320%: [English](evidence/2026-12-07-177173b-health-ring-without-errors-en.png) and [Czech](evidence/2026-12-07-177173b-health-ring-without-errors-cs.png). These prove text rendering in the isolated widget only; native screen-reader, physical display and hardware acceptance remain open. No new release was created.
