@@ -22,6 +22,40 @@ from mutaui.services import conflict_recovery_windows as windows
 from mutaui.services import conflict_resolver as resolver
 
 
+@pytest.mark.parametrize(
+    "operation",
+    [
+        lambda _root: windows._private_windows_security_attributes(directory=True).__enter__(),
+        lambda root: windows._create_private_journal_directory(root),
+        lambda root: windows._require_private_journal_object(root, is_file=False).__enter__(),
+        lambda root: windows._require_fixed_ntfs(root),
+        lambda root: windows._flush_windows_directory(root),
+        lambda root: windows._open_windows_record(root, write=False),
+        lambda root: windows.hold_windows_conflict_source(None).__enter__(),
+        lambda root: windows._publish_windows_record(0, root / "record.json"),
+        lambda root: windows.journaled_windows_quarantine_install(root, {}),
+        lambda root: windows.restore_windows_journaled_original(root, "record.json"),
+    ],
+    ids=[
+        "security-attributes",
+        "journal-create",
+        "journal-object",
+        "ntfs-volume",
+        "directory-flush",
+        "record-open",
+        "source-hold",
+        "record-publish",
+        "quarantine-install",
+        "restore-original",
+    ],
+)
+def test_windows_recovery_primitives_fail_closed_off_windows(operation, tmp_path, monkeypatch):
+    monkeypatch.setattr(windows, "sys", SimpleNamespace(platform="linux"))
+
+    with pytest.raises(journal.RecoveryJournalError, match="Windows"):
+        operation(tmp_path)
+
+
 def _io_port(monkeypatch, **overrides):
     monkeypatch.setattr(windows, "os", SimpleNamespace(**{**vars(windows.os), **overrides}))
 
