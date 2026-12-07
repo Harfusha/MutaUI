@@ -187,3 +187,11 @@ The published unsigned v9.8.0 acceptance remains the separate tag receipt record
 - Source commit `b451ad2115bf6e0e93a79f16f0db7f274d9854fb` formats clipboard resource values only from `safe_diagnostic_report()`'s measured, allow-listed fields. Missing observations and invalid host/path-shaped values report `unknown`; measured numeric values remain available.
 - On that exact SHA, `tests/test_concurrency_and_conflict_safety.py` plus `tests/test_insights.py`: 36 passed, 2 skipped. Ruff, formatting and `git diff --check` passed.
 - Regression uses synthetic sentinel strings only; no real user incident or log was read. Sanitized real-incident comparison remains open.
+
+## Windows full-suite regression checkpoint — 2026-12-07
+
+- The first full Windows run at candidate tree `e618fd8879ec958e0ed9ed97380ac85a2db720e3` reported one failure in `test_remote_cancellation_closes_transport_during_setup[connect]`. The trigger thread had only a one-second startup wait; the test passed alone in 0.20 seconds. This isolated a test scheduling limit under full-suite load; production cancellation code was unchanged.
+- Increased this test's setup, release, cleanup and join waits from 1–2 seconds to 5 seconds. Both setup-stage variants passed (2 tests), then the complete Windows suite passed on commit `dc8218900c655342e9da0e4a7fb39a38333f0ebf` and its exact tree: 3,932 passed, 86 platform-approved skipped, branch coverage 7,379/7,750 (95.21%), 418.71 seconds. One existing `runpy` warning remains.
+- Mutagen CLI 0.18.1 was downloaded by the project installer and matched the official SHA256 manifest; the tested executable SHA256 was `D9829413DFD47304DED128FB6696C92E9726C0DAFD95C46F1909443EE17299FF`. Tests used isolated temporary daemon data.
+- `uv run --locked --offline python scripts/ci/run_static_checks.py` passed on the same commit: Ruff, formatting, mypy, settings reference, Markdown, strict MkDocs, static source and Qt layout checks. MkDocs emitted its upstream end-of-life notice.
+- This is Windows-local evidence. POSIX-only skip cases, native Linux/macOS, hardware/accessibility, operator SSH/network and sanitized incident gates remain separate. Manual conflict writes remain disabled. No release or tag changed.
