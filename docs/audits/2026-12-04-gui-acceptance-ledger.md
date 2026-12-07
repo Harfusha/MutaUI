@@ -206,3 +206,9 @@ The published unsigned v9.8.0 acceptance remains the separate tag receipt record
 
 - On exact master candidate `a75ad186466a1638e0b6191cca99d6633aceeccc`, `uv run --locked --offline pytest -q tests/test_manual_resolution_windows_candidate.py::test_candidate_rejects_disabled_manual_writes tests/test_conflict_inspector_dialog.py::test_manual_resolution_button_explains_safety_gate` passed (2 tests).
 - This verifies only fail-closed behavior in isolated fixtures; no live daemon, SSH endpoint, or user file was involved. It does not prove enabled conflict writes or recovery safe. Manual writes remain disabled pending an enforceable all-client fence.
+
+## Linux Python 3.12 conflict/recovery fixtures — 2026-12-07
+
+- Exact current master `eb6b45793a9f88332d93c9bede3130159a318569`, mounted read-only in a disposable Debian 13 container with Python 3.12.16, locked dependencies and Qt offscreen: `tests/test_conflict_recovery_posix_portable.py`, `tests/test_conflict_recovery_journal.py`, `tests/test_conflict_resolver.py`, `tests/test_manual_conflict_orchestration.py`, and `tests/test_conflict_inspector_dialog.py` passed: 284 passed, 25 skipped.
+- The first container attempt could not collect the Qt dialog suite because the slim image lacked `libglib-2.0.so.0`; installing the required Qt runtime libraries fixed collection. The passing run used the same locked project dependencies and exact source candidate.
+- This verifies Linux/Python 3.12 fixture behavior only. It does not establish Ubuntu/Fedora install, native desktop/file-manager workflows, daemon-wide fencing, live recovery, SSH, user-data safety, or physical accessibility. Manual conflict writes remain disabled; no release was created.
