@@ -6,22 +6,14 @@ For current work, use the [documentation index](index.md), [implementation map](
 
 ## Reports
 
-- [Phase 0 baseline](reports/phase-0.md)
-- [Phase 1 UX and configuration](reports/phase-1.md)
-- [Phase 2 profiles and projects](reports/phase-2.md)
-- [Phase 3 conflicts and reconfiguration](reports/phase-3.md)
-- [Phase 4 platform and release](reports/phase-4.md)
-- [Coverage snapshot, 2026-11-13](reports/coverage-2026-11-13.md)
-- [Coverage snapshot, 2026-11-14](reports/coverage-2026-11-14.md)
-- [Earlier release-candidate report](reports/release-candidate.md)
-- [Release-candidate report, 2026-11-15](reports/release-candidate-2026-11-15.md)
-- [Archived generated acceptance report](reports/acceptance-latest.md) — the historical filename does not make it the latest result
+The active requirements and acceptance status from the phase 0–4, 2026-11-13/14 coverage, pre-v9.8 release-candidate, and archived acceptance-latest reports were reconciled with the current [roadmap](roadmap.md), [implementation map](implementation-inventory.md), [acceptance traceability](acceptance-traceability.md), and [GUI acceptance ledger](audits/2026-12-04-gui-acceptance-ledger.md). Their dated files were removed from this working archive on 2026-12-07; their original contents remain in Git history and are not current acceptance evidence.
 
 ## Audits and handoffs
 
 - [F3 remaining-work handoff, 2026-11-17](audits/F3_REMAINING_WORK_2026-11-17.md)
 - [F3 agent continuation notes](audits/F3_AGENT_REMAINING.md)
 - [Audit fixes, 2026-11-24](MutaUI-audit-fixes-2026-11-24.md)
+- [UI/UX audit, 2026-12-01](reports/ui-ux-2026-12-01.md) — supplementary visual walkthrough and fix history; current open gates are in the roadmap and GUI acceptance ledger.
 - [Secret triage, 2026-11-15](security/secret-triage-2026-11-15.md)
 
 ## Specifications and task records

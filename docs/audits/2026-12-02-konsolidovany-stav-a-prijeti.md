@@ -2,7 +2,7 @@
 
 > Dated evidence only. Current outstanding work is maintained in the [live project plan](../roadmap.md).
 
-**Stav k 2026-12-02.** Tento dokument sjednocuje aktuální plány, specifikace, audity, handoffy a release záznamy. Jejich původní soubory zůstávají zachované jako historie a důkazy; jejich staré TODO ani stavové štítky samy o sobě neurčují dnešní stav.
+**Stav k 2026-12-02.** Tento dokument sjednocuje tehdejší plány, specifikace, audity, handoffy a release záznamy. Původní reporty zůstávají dostupné v historii Gitu; deset výslovně nahrazených souborů z `docs/reports/` bylo 2026-12-07 odstraněno z pracovní dokumentace. Jejich staré TODO ani stavové štítky samy o sobě neurčují dnešní stav.
 
 > Tento soubor je datovaný snímek, ne průběžný stav po vydání v9.8.0. Novější master CI a navazující demo/UI zjištění jsou v [auditním follow-upu z 2026-12-04](2026-12-02-comprehensive-audit-progress.md) a [UI/UX follow-upu](../reports/ui-ux-2026-12-01.md). Otevřené přejímací brány níže zůstávají otevřené, dokud pro ně nevznikne nový přesný důkaz.
 
@@ -108,8 +108,8 @@ Všechny cesty jsou pod `docs/superpowers/specs/`. Specifikace starších produk
 | [F3 remaining-work handoff](F3_REMAINING_WORK_2026-11-17.md) a [F3 agent continuation](F3_AGENT_REMAINING.md) | **ČÁSTEČNĚ HOTOVO / HISTORICKÉ.** Jejich dílčí CI a implementační výsledky jsou historické; relevantní dlouhé soak, nativní chování, dokumentační reconcile a externí gates jsou promítnuty výše. Staré release/policy úkoly znovu neotevírat bez aktuálního důvodu. |
 | [Audit fixes 2026-11-24](../MutaUI-audit-fixes-2026-11-24.md) | **HOTOVO / HISTORICKÉ** jako záznam oprav; aktuální úplné přijetí se řídí novějšími plány a branami výše. |
 | [Secret triage 2026-11-15](../security/secret-triage-2026-11-15.md) | **HOTOVO / HISTORICKÉ** pro tehdejší nálezy; dnešní baseline ověřit jen v aktuálním kandidátu CI. |
-| `docs/reports/phase-0.md` až `phase-4.md`, `coverage-2026-11-13.md`, `coverage-2026-11-14.md`, `release-candidate.md`, `release-candidate-2026-11-15.md` | **NAHRAZENO / HISTORICKÉ.** Důkazy patří starším SHA; neřídit podle nich dnešní acceptance. |
-| `docs/reports/acceptance-latest.md` | **NAHRAZENO / HISTORICKÉ.** Soubor sám výslovně říká, že jde o dirty stav z 2026-11-15, ne aktuální kandidát. |
+| `docs/reports/phase-0.md` až `phase-4.md`, `coverage-2026-11-13.md`, `coverage-2026-11-14.md`, `release-candidate.md`, `release-candidate-2026-11-15.md` | **NAHRAZENO / HISTORICKÉ; ODSTRANĚNO Z PRACOVNÍ DOKUMENTACE 2026-12-07.** Důkazy patří starším SHA; obsah zůstává v historii Gitu a neurčuje dnešní acceptance. |
+| `docs/reports/acceptance-latest.md` | **NAHRAZENO / HISTORICKÉ; ODSTRANĚNO Z PRACOVNÍ DOKUMENTACE 2026-12-07.** Šlo o dirty stav z 2026-11-15, ne aktuální kandidát; původní obsah zůstává v historii Gitu. |
 | [UI/UX audit 2026-12-01](../reports/ui-ux-2026-12-01.md) | **HOTOVO** v rozsahu vizuálního lokálního auditu; širší nativní přístupnost/performance **ČÁSTEČNĚ HOTOVO**. |
 | [Roadmap](../roadmap.md), [implementační mapa](../implementation-inventory.md), [acceptance traceability](../acceptance-traceability.md) | **AKTUÁLNÍ REFERENČNÍ ZDROJE.** Rozlišují implementaci, verifikační důkaz a nativní/external acceptance. Tento dokument sjednocuje jejich zbývající práci; jejich obsah se nekopíruje celý. |
 
