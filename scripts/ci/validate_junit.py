@@ -208,6 +208,9 @@ PLATFORM_SKIPS = {
         "tests/test_conflict_resolver.py::test_windows_atomic_replace_blocks_writers_until_rename",
         "tests/test_conflict_resolver.py::test_windows_atomic_replace_blocks_rename_based_writer_until_rename",
         "tests/test_conflict_resolver.py::test_windows_atomic_replace_refuses_target_with_existing_writer",
+        "tests/test_conflict_recovery_windows.py::test_windows_recovery_rejects_missing_authority_before_native_calls",
+        "tests/test_conflict_resolver.py::test_windows_atomic_replace_requires_directory_identity_chain",
+        "tests/test_conflict_resolver.py::test_windows_directory_chain_rejects_relative_path",
     },
     "darwin": {
         "tests/test_project_watch_child.py::test_pythonw_stdio_duplicates_full_width_handle_without_closing_original[True]",
@@ -361,6 +364,9 @@ PLATFORM_SKIPS = {
         "tests/test_conflict_resolver.py::test_windows_atomic_replace_blocks_writers_until_rename",
         "tests/test_conflict_resolver.py::test_windows_atomic_replace_blocks_rename_based_writer_until_rename",
         "tests/test_conflict_resolver.py::test_windows_atomic_replace_refuses_target_with_existing_writer",
+        "tests/test_conflict_recovery_windows.py::test_windows_recovery_rejects_missing_authority_before_native_calls",
+        "tests/test_conflict_resolver.py::test_windows_atomic_replace_requires_directory_identity_chain",
+        "tests/test_conflict_resolver.py::test_windows_directory_chain_rejects_relative_path",
     },
 }
 

@@ -607,3 +607,13 @@ def test_windows_platform_skip_set_includes_posix_yaml_cases() -> None:
         "tests/test_yaml_config_editor.py::test_apply_rejects_source_mode_change_since_preview",
         "tests/test_yaml_config_editor.py::test_apply_rechecks_source_mode_at_replace_boundary",
     } <= platform_skips("windows")
+
+
+def test_posix_platform_skip_sets_include_windows_only_cases() -> None:
+    expected = {
+        "tests/test_conflict_recovery_windows.py::test_windows_recovery_rejects_missing_authority_before_native_calls",
+        "tests/test_conflict_resolver.py::test_windows_atomic_replace_requires_directory_identity_chain",
+        "tests/test_conflict_resolver.py::test_windows_directory_chain_rejects_relative_path",
+    }
+    assert expected <= platform_skips("linux")
+    assert expected <= platform_skips("darwin")
