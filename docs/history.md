@@ -13,7 +13,7 @@ The active requirements and acceptance status from the phase 0–4, 2026-11-13/1
 - [F3 remaining-work handoff, 2026-11-17](audits/F3_REMAINING_WORK_2026-11-17.md)
 - [F3 agent continuation notes](audits/F3_AGENT_REMAINING.md)
 - [Audit fixes, 2026-11-24](MutaUI-audit-fixes-2026-11-24.md)
-- [UI/UX audit, 2026-12-01](reports/ui-ux-2026-12-01.md) — supplementary visual walkthrough and fix history; current open gates are in the roadmap and GUI acceptance ledger.
+- UI/UX walkthrough, 2026-12-01 — consolidated into the [GUI acceptance ledger](audits/2026-12-04-gui-acceptance-ledger.md); its detailed findings remain in Git history.
 - [Secret triage, 2026-11-15](security/secret-triage-2026-11-15.md)
 
 ## Specifications and task records

@@ -4,7 +4,7 @@
 
 **Stav k 2026-12-02.** Tento dokument sjednocuje tehdejší plány, specifikace, audity, handoffy a release záznamy. Původní reporty zůstávají dostupné v historii Gitu; deset výslovně nahrazených souborů z `docs/reports/` bylo 2026-12-07 odstraněno z pracovní dokumentace. Jejich staré TODO ani stavové štítky samy o sobě neurčují dnešní stav.
 
-> Tento soubor je datovaný snímek, ne průběžný stav po vydání v9.8.0. Novější master CI a navazující demo/UI zjištění jsou v [auditním follow-upu z 2026-12-04](2026-12-02-comprehensive-audit-progress.md) a [UI/UX follow-upu](../reports/ui-ux-2026-12-01.md). Otevřené přejímací brány níže zůstávají otevřené, dokud pro ně nevznikne nový přesný důkaz.
+> Tento soubor je datovaný snímek, ne průběžný stav po vydání v9.8.0. Novější master CI a navazující demo/UI zjištění jsou v [auditním follow-upu z 2026-12-04](2026-12-02-comprehensive-audit-progress.md) a [GUI acceptance ledgeru](2026-12-04-gui-acceptance-ledger.md). Otevřené přejímací brány níže zůstávají otevřené, dokud pro ně nevznikne nový přesný důkaz.
 
 ## Jak číst stav
 
@@ -21,7 +21,7 @@ Stav runtime a zdrojového kódu vztahuji k `c76d440`. `e5e75f0` je navazující
 | Vydání v9.6.0 | Tag, přesný kandidát, Windows/Ubuntu/macOS ARM64/macOS Intel release workflow a publikované balíčky byly ověřeny 2026-11-30. | Pouze SHA `1dd72baff4d80a7a7205d5be80b6ed96cc7bbfc8`; vydání je záměrně unsigned. [Přejímací stopa](../acceptance-traceability.md) |
 | Windows instalace a rollback | CI ověřilo instalaci kandidáta, upgrade, zachování profilu, odinstalaci a návrat na předchozí verzi. | Důkaz z běhu CI #152 pro konkrétní SHA; nejde o instalaci na tomto počítači. Zdroj: `.local-ai-hub/plans/plan_3633c4195d5e.plan.json`. |
 | Auditní opravy z 2026-11-29/30 | Zdokumentované lokální opravy, cílené regresní kontroly a místní quality gates jsou v odpovídajících plánech označené hotové. | Hosted CI, živé Mutagen/SSH a fyzická přejímka se tím neuzavírají. Zdroje: [historical 2026-11-29-mutagenapp-followup-audit.md](https://github.com/Harfusha/MutaUI/blob/6c9f2a0135003c6f15497b3cea03438abefb8564/docs/superpowers/plans/2026-11-29-mutagenapp-followup-audit.md), [historical 2026-11-30-mutagenapp-audit-remediation.md](https://github.com/Harfusha/MutaUI/blob/6c9f2a0135003c6f15497b3cea03438abefb8564/docs/superpowers/plans/2026-11-30-mutagenapp-audit-remediation.md). |
-| UI redesign 2026-12-01 | Osm kroků plánu dokončeno; report zaznamenává skutečné Qt demo captures, regresní kontroly, cílené testy a lokální lint/typecheck. | Zachycení se týká demo aplikace na Windows; nenahrazuje fyzickou přístupnost na všech platformách. Zdroje: [historical 2026-12-01-mutagenapp-ui-redesign.md](https://github.com/Harfusha/MutaUI/blob/6c9f2a0135003c6f15497b3cea03438abefb8564/docs/superpowers/plans/2026-12-01-mutagenapp-ui-redesign.md), [UI/UX audit](../reports/ui-ux-2026-12-01.md). |
+| UI redesign 2026-12-01 | Osm kroků plánu dokončeno; konsolidovaný ledger zachovává výsledky Qt demo captures, regresní kontroly a acceptance hranice. | Zachycení se týká demo aplikace na Windows; nenahrazuje fyzickou přístupnost na všech platformách. Zdroje: [historical 2026-12-01-mutagenapp-ui-redesign.md](https://github.com/Harfusha/MutaUI/blob/6c9f2a0135003c6f15497b3cea03438abefb8564/docs/superpowers/plans/2026-12-01-mutagenapp-ui-redesign.md), [GUI acceptance ledger](2026-12-04-gui-acceptance-ledger.md). |
 | Support Bundle a Performance Tuning Assistant | Původní implementační plány jsou odškrtnuté jako dokončené. | Nezávislá kontrola skutečného exportu a provozní měření zůstávají otevřená níže. Zdroje: [historical 2026-11-14-e20-support-bundle.md](https://github.com/Harfusha/MutaUI/blob/6c9f2a0135003c6f15497b3cea03438abefb8564/docs/superpowers/plans/2026-11-14-e20-support-bundle.md), `docs/superpowers/plans/2026-11-14-e22-performance-tuning-assistant.md`. |
 | Secret baseline / dřívější F3 CI | Staré handoffy dokládají úspěšné běhy a opravy na tehdejších SHA. | Historické výsledky, nikoli potvrzení dnešního kandidáta. [F3 handoff](F3_REMAINING_WORK_2026-11-17.md) |
 
@@ -68,7 +68,7 @@ Zdroj: [audit zbývající práce](2026-12-02-manual-conflict-zbyvajici-prace.md
 
 Tyto brány jsou z velké části závislé na nativních OS, operátorské topologii, hardwaru nebo nezávislém reviewerovi. Jejich absence neznamená automaticky chybějící produktovou implementaci.
 
-Zdroj: [roadmap validace](../roadmap.md), [audit zbývající práce](2026-12-02-manual-conflict-zbyvajici-prace.md), [UI/UX audit](../reports/ui-ux-2026-12-01.md).
+Zdroj: [roadmap validace](../roadmap.md), [audit zbývající práce](2026-12-02-manual-conflict-zbyvajici-prace.md), [GUI acceptance ledger](2026-12-04-gui-acceptance-ledger.md).
 
 ## HOTOVO / ČÁSTEČNĚ HOTOVO podle původních plánů
 
@@ -110,7 +110,7 @@ Všechny cesty jsou pod `docs/superpowers/specs/`. Specifikace starších produk
 | [Secret triage 2026-11-15](../security/secret-triage-2026-11-15.md) | **HOTOVO / HISTORICKÉ** pro tehdejší nálezy; dnešní baseline ověřit jen v aktuálním kandidátu CI. |
 | `docs/reports/phase-0.md` až `phase-4.md`, `coverage-2026-11-13.md`, `coverage-2026-11-14.md`, `release-candidate.md`, `release-candidate-2026-11-15.md` | **NAHRAZENO / HISTORICKÉ; ODSTRANĚNO Z PRACOVNÍ DOKUMENTACE 2026-12-07.** Důkazy patří starším SHA; obsah zůstává v historii Gitu a neurčuje dnešní acceptance. |
 | `docs/reports/acceptance-latest.md` | **NAHRAZENO / HISTORICKÉ; ODSTRANĚNO Z PRACOVNÍ DOKUMENTACE 2026-12-07.** Šlo o dirty stav z 2026-11-15, ne aktuální kandidát; původní obsah zůstává v historii Gitu. |
-| [UI/UX audit 2026-12-01](../reports/ui-ux-2026-12-01.md) | **HOTOVO** v rozsahu vizuálního lokálního auditu; širší nativní přístupnost/performance **ČÁSTEČNĚ HOTOVO**. |
+| [GUI acceptance ledger](2026-12-04-gui-acceptance-ledger.md) | **HOTOVO** v rozsahu zdokumentované vizuální lokální kontroly; širší nativní přístupnost/performance **ČÁSTEČNĚ HOTOVO**. |
 | [Roadmap](../roadmap.md), [implementační mapa](../implementation-inventory.md), [acceptance traceability](../acceptance-traceability.md) | **AKTUÁLNÍ REFERENČNÍ ZDROJE.** Rozlišují implementaci, verifikační důkaz a nativní/external acceptance. Tento dokument sjednocuje jejich zbývající práci; jejich obsah se nekopíruje celý. |
 
 ## Hub plány a stavové záznamy
