@@ -199,5 +199,5 @@ The published unsigned v9.8.0 acceptance remains the separate tag receipt record
 ## PR, refs, and release inventory — 2026-12-07
 
 - Fresh GitHub API state: PR #4 is closed and merged (2026-12-02), head `dc9638260412cb000a7e8fd22268af27fd8701e6`, merge commit `cef9a3b345f8d04682697e9b7612b7f5bbb1d5bb`, base `master`. Both PR head and merge commit are ancestors of current master. A cached GitHub HTML snapshot still displayed “Draft”; it was stale.
-- GitHub reports zero open PRs. Remote has one branch, `master`, at `27ee0882702a921d96734021c5d01c9424333a47`; local inventory has one worktree on `master`, no other local or remote-tracking branches. Historical release tags remain; latest is v9.8.0.
+- GitHub reports zero open PRs. Remote has one branch, `master`, at `68d1dbb233d75cb03d724c1fd9f99c09c2d3944e`; local inventory has one worktree on `master`, no other local or remote-tracking branches. Historical release tags remain; latest is v9.8.0.
 - v9.8.0 tag object `a61a049d453441953f49bfb3790da00cafcee809` peels to release commit `97257f0a006da6d51db4d468fb35ac791e6e1810`. No release tag or deployment was created during this work.
