@@ -1664,7 +1664,11 @@ def test_accepted_flush_without_convergence_is_reported_separately(tmp_path):
 
 @pytest.mark.parametrize(
     ("outcome", "accepted"),
-    [(ManualFlushOutcome(False, False), False), (RuntimeError("flush uncertain"), None)],
+    [
+        (ManualFlushOutcome(False, False), False),
+        (RuntimeError("flush uncertain"), None),
+        (None, None),
+    ],
 )
 def test_flush_rejection_and_unknown_acceptance_are_not_conflated(tmp_path, outcome, accepted):
     alpha, beta, _backups, plan = _case(tmp_path)

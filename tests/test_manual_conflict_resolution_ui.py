@@ -250,6 +250,7 @@ def test_manual_resolution_ui_uses_fresh_exact_session_and_flushes_only_it(tmp_p
     calls = []
     monkeypatch.setattr(controller, "MutagenClient", FakeClient)
     monkeypatch.setattr(controller, "manual_resolution_fingerprint", lambda *_args, **_kwargs: "fp")
+    verified_results = iter((True, False))
     monkeypatch.setattr(
         controller,
         "prepare_manual_resolution",
@@ -298,7 +299,9 @@ def test_manual_resolution_ui_uses_fresh_exact_session_and_flushes_only_it(tmp_p
         FakeClient.listing_mode = "flush_omitted_conflicts"
         assert kwargs["flush_and_verify"]("sync-exact-123").convergence_verified
         return SimpleNamespace(
-            verified=True, message="Conflict converged.", recovery_instructions=""
+            verified=next(verified_results),
+            message="Conflict result.",
+            recovery_instructions="Preserve both files and inspect the backups.",
         )
 
     monkeypatch.setattr(controller, "apply_manual_resolution", apply)
@@ -314,6 +317,8 @@ def test_manual_resolution_ui_uses_fresh_exact_session_and_flushes_only_it(tmp_p
         QMessageBox, "question", lambda *_args, **_kwargs: QMessageBox.StandardButton.Yes
     )
     monkeypatch.setattr(QMessageBox, "information", lambda *_args: None)
+    warnings = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *args: warnings.append(args))
 
     refreshes = []
     host = _host()
@@ -326,7 +331,8 @@ def test_manual_resolution_ui_uses_fresh_exact_session_and_flushes_only_it(tmp_p
     del host.refresh
     FakeClient.flushed = False
     FakeClient.listing_mode = "normal"
-    assert controller.DiagnosticsMixin.resolve_manual_conflict(host, record)
+    assert not controller.DiagnosticsMixin.resolve_manual_conflict(host, record)
+    assert warnings[-1][1] == "Conflict resolution incomplete"
 
 
 @pytest.mark.parametrize(
