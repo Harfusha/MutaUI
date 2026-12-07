@@ -10,6 +10,14 @@ MutaUI (Mutagen Control) is a Python 3.12 / PySide6 desktop client for the nativ
 - Keep work proportional to the task. A source checkpoint may contain unfinished work; state that clearly. Do not require a new plan, audit document, or release receipt for an ordinary change. Store regenerable test reports and coverage dumps in CI artifacts/ignored output, not duplicate tracked files.
 - Update the canonical guide when behavior changes. Keep EN/CZ UI and help aligned. Regenerate settings reference from its registry rather than editing generated rows.
 
+## Repository hygiene
+
+- Track source, necessary configuration and lockfiles, documentation, and intentionally maintained small fixtures. Do not commit build/install/release outputs, compiled binaries, downloaded dependencies, model weights, caches, logs, coverage, generated reports, backups, or dataset dumps.
+- Put reproducible outputs in ignored build directories or immutable release/artifact storage. Consumers must use a pinned version and SHA-256; fetch lazily and verify integrity. Preserve rollback paths and licenses.
+- Before every commit, inspect staged paths and file sizes. Reject generated artifacts; investigate any new file over 5 MiB or cumulative binary/generated data over 10 MiB. Keep unusually large additions only when they are indispensable source assets or fixtures, documented, and explicitly approved by the operator.
+- Update `.gitignore` for new output paths. Never force-add generated outputs; preserve generated source files that the build contract intentionally tracks.
+- Preserve existing user work. Do not reset, rewrite history, force-push, or delete an unverified branch, worktree, or artifact.
+
 ## Preserve product boundaries
 
 - Mutagen owns native sessions. Use exact IDs and existing preview/preflight/consent; do not target unrelated sessions or substitute display names for IDs.
