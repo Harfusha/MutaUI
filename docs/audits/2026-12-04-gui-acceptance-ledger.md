@@ -170,3 +170,9 @@ The published unsigned v9.8.0 acceptance remains the separate tag receipt record
 - Source commit `177173bcbc15364ae573fbc10109d01344c4d344` changes the current-scope caption, tooltip and accessible name to “without errors” / “bez chyb”. The score calculation still counts only sessions classified as errors.
 - On that exact source commit, `tests/test_snapshot_truthfulness.py` passed 21 tests; Ruff, formatting and `git diff --check` passed.
 - Qt offscreen widget captures at 320%: [English](evidence/2026-12-07-177173b-health-ring-without-errors-en.png) and [Czech](evidence/2026-12-07-177173b-health-ring-without-errors-cs.png). These prove text rendering in the isolated widget only; native screen-reader, physical display and hardware acceptance remain open. No new release was created.
+
+## Safe clipboard resource metrics — 2026-12-07
+
+- Source commit `b451ad2115bf6e0e93a79f16f0db7f274d9854fb` formats clipboard resource values only from `safe_diagnostic_report()`'s measured, allow-listed fields. Missing observations and invalid host/path-shaped values report `unknown`; measured numeric values remain available.
+- On that exact SHA, `tests/test_concurrency_and_conflict_safety.py` plus `tests/test_insights.py`: 36 passed, 2 skipped. Ruff, formatting and `git diff --check` passed.
+- Regression uses synthetic sentinel strings only; no real user incident or log was read. Sanitized real-incident comparison remains open.
