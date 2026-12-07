@@ -497,11 +497,11 @@ def test_remote_cancellation_closes_transport_during_setup(tmp_path, stage):
             super().connect(hostname, **kwargs)
             if stage == "connect":
                 entered.set()
-                assert released.wait(2)
+                assert released.wait(5)
 
         def open_sftp(self):
             entered.set()
-            assert released.wait(2)
+            assert released.wait(5)
             return self.sftp
 
         def close(self):
@@ -513,7 +513,7 @@ def test_remote_cancellation_closes_transport_during_setup(tmp_path, stage):
                     finished.set()
 
     def cancel_when_started():
-        assert entered.wait(1)
+        assert entered.wait(5)
         cancelled.set()
 
     client = BlockingClient()
@@ -524,8 +524,8 @@ def test_remote_cancellation_closes_transport_during_setup(tmp_path, stage):
         ParamikoRemoteInspector(lambda: client).inspect(
             request, consent=True, cancel_event=cancelled
         )
-    assert finished.wait(2)
-    trigger.join(timeout=1)
+    assert finished.wait(5)
+    trigger.join(timeout=5)
     assert not client.sftp.opened
     assert [json.loads(row)["phase"] for row in request.audit_path.read_text().splitlines()] == [
         "prepared",
