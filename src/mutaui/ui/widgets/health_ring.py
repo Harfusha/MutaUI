@@ -36,8 +36,8 @@ class HealthRing(QWidget):
         self.healthy = 0
         self.scope: Literal["current", "partial", "stale", "unavailable"] = "current"
         self.setFixedSize(104, 104)
-        set_localized_tooltip(self, "Share of sessions with no reported issues")
-        set_localized_accessible_name(self, "Share of sessions with no reported issues")
+        set_localized_tooltip(self, "Share of sessions without errors")
+        set_localized_accessible_name(self, "Share of sessions without errors")
 
     def set_ui_language(self, language: str) -> None:
         self.ui_language = language
@@ -112,11 +112,11 @@ class HealthRing(QWidget):
         caption_font.setPixelSize(9)
         p.setFont(caption_font)
         caption_key = {
-            "current": "no issues",
+            "current": "no errors",
             "partial": "partial scope",
             "stale": "last known",
             "unavailable": "unverified",
-        }.get(self.scope, "no issues")
+        }.get(self.scope, "no errors")
         p.drawText(
             QRectF(14, 77, 94, 13),
             Qt.AlignmentFlag.AlignCenter,

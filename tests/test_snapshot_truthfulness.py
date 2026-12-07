@@ -353,6 +353,7 @@ def test_m04_overview_scope_completely_offline():
 def test_m04_health_ring_widget_renders_scope_indicators(qapp):
     from PySide6.QtGui import QPixmap
 
+    from mutaui.ui.preferences import active_language, translate_text
     from mutaui.ui.widgets.health_ring import HealthRing
 
     ring = HealthRing()
@@ -362,6 +363,13 @@ def test_m04_health_ring_widget_renders_scope_indicators(qapp):
     assert ring.total == 10
     assert ring.healthy == 10
     assert ring.scope == "current"
+    assert ring.accessibleName() == (
+        "Podíl relací bez chyb" if active_language() == "cs" else "Share of sessions without errors"
+    )
+    assert ring.property("mutauiCzechAccessibleName") == "Podíl relací bez chyb"
+    assert ring.property("mutauiCzechTooltip") == "Podíl relací bez chyb"
+    assert ring.property("mutauiSourceAccessibleName") == "Share of sessions without errors"
+    assert translate_text("no errors", "cs") == "bez chyb"
     ring.render(pix)
 
     # In partial scope, amber/red ring color is used

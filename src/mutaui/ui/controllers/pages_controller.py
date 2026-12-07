@@ -121,7 +121,7 @@ class PagesMixin:
         quick_actions.addWidget(daemon_btn)
         textblock.addLayout(quick_actions)
         self.health_ring = HealthRing(hero)
-        set_localized_tooltip(self.health_ring, "Share of sessions with no reported issues")
+        set_localized_tooltip(self.health_ring, "Share of sessions without errors")
         htop.addWidget(self.health_ring)
         hl.addLayout(htop)
         l.addWidget(hero)
