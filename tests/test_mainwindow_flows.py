@@ -6687,6 +6687,7 @@ def test_close_event_hides_to_tray_when_enabled(qapp, monkeypatch):
     monkeypatch.setattr(_app_QSystemTrayIcon, "isSystemTrayAvailable", lambda: True)
     event = SimpleNamespace(ignored=False, ignore=lambda: setattr(event, "ignored", True))
     fake_window = SimpleNamespace(
+        demo=False,
         pending_action=False,
         conf={"tray": True},
         _allow_exit=False,
@@ -6697,6 +6698,32 @@ def test_close_event_hides_to_tray_when_enabled(qapp, monkeypatch):
 
     assert hidden == [True]
     assert event.ignored
+
+
+def test_demo_close_event_closes_instead_of_hiding_to_tray(qapp, monkeypatch):
+    class Timer:
+        def stop(self):
+            pass
+
+    monkeypatch.setattr(_app_QSystemTrayIcon, "isSystemTrayAvailable", lambda: True)
+    monkeypatch.setattr(_app_QApplication, "instance", lambda: None)
+    event = QCloseEvent()
+    fake_window = SimpleNamespace(
+        demo=True,
+        pending_action=False,
+        conf={"tray": True},
+        _allow_exit=False,
+        tail_timer=Timer(),
+        metric_timer=Timer(),
+        timer=Timer(),
+        workers=set(),
+        recorder=None,
+        history=SimpleNamespace(close=lambda: None),
+    )
+
+    app_module.MainWindow.closeEvent(fake_window, event)
+
+    assert event.isAccepted()
 
 
 def test_close_event_waits_for_workers_then_closes_history(qapp, monkeypatch):
@@ -6720,6 +6747,7 @@ def test_close_event_waits_for_workers_then_closes_history(qapp, monkeypatch):
     tail, metric, timer = Timer(), Timer(), Timer()
     shown = []
     fake_window = SimpleNamespace(
+        demo=False,
         pending_action=False,
         conf={"tray": False},
         _allow_exit=False,

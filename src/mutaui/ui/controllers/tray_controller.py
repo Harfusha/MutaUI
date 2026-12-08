@@ -174,7 +174,8 @@ class TrayMixin:
             )
             return
         if (
-            self.conf.get("tray", True)
+            not self.demo
+            and self.conf.get("tray", True)
             and QSystemTrayIcon.isSystemTrayAvailable()
             and not self._allow_exit
         ):
