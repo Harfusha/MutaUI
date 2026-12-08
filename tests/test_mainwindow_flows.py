@@ -1910,8 +1910,13 @@ def test_portable_bundle_actions_export_import_and_rollback_settings(window, tmp
     incoming_store = ConnectionProfileStore(tmp_path / "incoming-profiles.json")
     incoming = incoming_store.create("Incoming", "./input", "host:/output", kind="sync")
     incoming_path = tmp_path / "incoming.json"
+    imported_favorites = {"sync": ["sync-imported"], "forward": ["forward-imported"]}
     incoming_path.write_text(
-        build_bundle([incoming], {"theme": "dark"}, app_version="8.2").text,
+        build_bundle(
+            [incoming],
+            {"theme": "dark", "alerts": False, "favorites": imported_favorites},
+            app_version="8.2",
+        ).text,
         encoding="utf-8",
     )
     monkeypatch.setattr(
@@ -1932,7 +1937,7 @@ def test_portable_bundle_actions_export_import_and_rollback_settings(window, tmp
     monkeypatch.setattr(
         PortableImportPreviewDialog,
         "selected_preferences",
-        lambda _dialog: {"theme"},
+        lambda _dialog: {"theme", "alerts", "favorites"},
     )
     monkeypatch.setattr(
         _app_QMessageBox,
@@ -1958,6 +1963,11 @@ def test_portable_bundle_actions_export_import_and_rollback_settings(window, tmp
     current = load_settings(current_settings_path).values
     assert current["theme"] == "dark"
     assert window.theme_input.currentData() == "dark"
+    assert current["alerts"] is False
+    assert window.conf["alerts"] is False
+    assert window.alert_input.isChecked() is False
+    assert current["favorites"] == imported_favorites
+    assert window.favorites == {kind: set(ids) for kind, ids in imported_favorites.items()}
     assert current["session_prefs"]["local-id"]["note"] == "local note"
 
 
@@ -1977,8 +1987,13 @@ def test_portable_import_rolls_back_partial_profile_write(window, tmp_path, monk
         "Incoming", "./incoming", "./remote", kind="sync"
     )
     source = tmp_path / "bundle.json"
+    imported_favorites = {"sync": ["incoming-sync"], "forward": ["incoming-forward"]}
     source.write_text(
-        build_bundle([incoming], {"theme": "dark"}, app_version="8.2").text,
+        build_bundle(
+            [incoming],
+            {"theme": "dark", "alerts": False, "favorites": imported_favorites},
+            app_version="8.2",
+        ).text,
         encoding="utf-8",
     )
 
@@ -1990,7 +2005,7 @@ def test_portable_import_rolls_back_partial_profile_write(window, tmp_path, monk
             return _app_QDialog.DialogCode.Accepted
 
         def selected_preferences(self):
-            return {"theme"}
+            return {"theme", "alerts", "favorites"}
 
         def profile_choices(self):
             return {incoming.id: "create"}
@@ -2016,6 +2031,11 @@ def test_portable_import_rolls_back_partial_profile_write(window, tmp_path, monk
     monkeypatch.setattr(settings_bundle_controller_module, "apply_profile_import", write_then_fail)
     monkeypatch.setattr(QMessageBox, "question", lambda *_args: QMessageBox.StandardButton.Yes)
     monkeypatch.setattr(QMessageBox, "warning", lambda *args: warnings.append(args[2]))
+    window.set_page(5)
+    window.conf.update(theme="light", alerts=True)
+    window.alert_input.setChecked(True)
+    kept_favorites = {"sync": {"kept-sync"}, "forward": {"kept-forward"}}
+    window.favorites = {kind: set(ids) for kind, ids in kept_favorites.items()}
 
     window.import_portable_bundle()
 
@@ -2026,6 +2046,9 @@ def test_portable_import_rolls_back_partial_profile_write(window, tmp_path, monk
     assert settings_file.read_bytes() == settings_before
     assert len(warnings) == 1
     assert "injected failure after profile write" in warnings[0]
+    assert window.conf["alerts"] is True
+    assert window.alert_input.isChecked() is True
+    assert window.favorites == kept_favorites
     assert (
         settings_file.with_name(settings_file.name + ".last-valid.bak").read_bytes()
         == settings_before
