@@ -71,6 +71,12 @@ Before this documentation checkpoint, `master` and `origin/master` were `0fec5a9
 
 On the earlier `0fec5a9` checkpoint, focused Windows tests passed: `test_settings_import_sync.py` (2), `test_events_and_recovery_truthfulness.py` plus `test_project_recovery_async.py` (77), `test_insights.py` with synthetic privacy sentinels (18), `test_forward_configuration.py` plus `test_forward_configuration_replacement.py` (27), `test_endpoint_adoption_boundaries.py` plus `test_session_provenance.py` (66), and `test_reconfiguration.py` (23). These are 213 focused fixture tests, not a full-suite or native-platform acceptance. No real incident/log was read. The published unsigned v9.8.0 tag remains unchanged; source changes since it are a separate master candidate.
 
+## Current release and master evidence — 2026-12-08
+
+The published unsigned [v9.8.0 release](https://github.com/Harfusha/MutaUI/releases/tag/v9.8.0) remains tag `97257f0a006da6d51db4d468fb35ac791e6e1810` (2026-12-03); `pyproject.toml` still declares `9.8.0`. Current `master`/`origin/master` is `f212dd4fcadfb1a93964c2275509dd98ab3a7962`, 173 commits after that tag. It is a distinct master candidate; the published tag and assets were not changed.
+
+Exact-master Checks [#350](https://github.com/Harfusha/MutaUI/actions/runs/48039164493) are terminal: Ubuntu 24.04 and macOS 15 Intel passed; Windows failed during rollback to the genuine v9.7.0 installer because its self-test exited `3221225477` after UI/profile/history probes; macOS 15 ARM was cancelled after hosted-runner acquisition failures; canonical four-target coverage failed because the ARM report was absent. Dependency/workflow/YAML/secret checks passed. The previous #349 Windows pass on `c8a60a6` does not override this exact-master rollback failure. The legacy self-test teardown race is a source-supported hypothesis, not a confirmed cause. Do not treat this run as release acceptance or republish v9.8.0 from the newer master candidate until required gates are resolved.
+
 Earlier guide reconciliation in `23ba4a2` and `f148c2d` updated active installation/platform pages to v9.8.0 and aligned Czech macOS PR-runner text with `.github/workflows/ci.yml`. Historical v9.6.0 evidence remains explicitly version-pinned.
 
 ## Current product boundaries
