@@ -79,6 +79,8 @@ Exact-master Checks [#350](https://github.com/Harfusha/MutaUI/actions/runs/48039
 
 Earlier guide reconciliation in `23ba4a2` and `f148c2d` updated active installation/platform pages to v9.8.0 and aligned Czech macOS PR-runner text with `.github/workflows/ci.yml`. Historical v9.6.0 evidence remains explicitly version-pinned.
 
+Post-release master follow-up: `66be79676e5a506bda612a808e30f130f9e628ae` is pushed to `master` and `origin/master`. It corrects demo-mode labels that could imply a live daemon; the focused Qt smoke test passed (1 test), targeted Ruff passed, and a live demo accessibility-tree check showed the simulated-state labels. Full suite and current-head hosted CI were not run for this commit. This source checkpoint does not alter the published v9.8.0 tag or assets, and it does not close native screen-reader, runtime, privacy-incident, manual-conflict, reference-hardware, or soak gates.
+
 ## Current product boundaries
 
 Manual conflict writes remain disabled on all platforms until concurrent replacement is proven safe. Remote inspection stays read-only and conflict recommendations are advisory. Linux daemon registration is managed outside MutaUI, and no Finder/Services integration is shipped. See [capabilities](capability-matrix.md) before planning new support.
