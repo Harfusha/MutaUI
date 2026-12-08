@@ -301,7 +301,7 @@ When enabled, MutaUI requests public release metadata from the project’s GitHu
 - Effect: Health tracking only; no Mutagen configuration change. / Pouze sledování zdraví; nemění konfiguraci Mutagenu.
 - Mutagen mapping: Application preference; no Mutagen option.
 
-Monitor only is the default. Assisted shows a manual recommendation after sustained confirmed failures. Auto-safe records eligibility for an exact-session read-only status refresh; no Mutagen-changing action is connected. / Výchozí režim pouze sleduje. Asistovaný zobrazí ruční doporučení po potvrzených trvalých chybách. Auto-safe eviduje způsobilost k read-only kontrole přesného session; mutující akce Mutagenu nejsou připojené.
+Monitor only is the default. Assisted can suggest a manual next step after sustained confirmed failures. Auto-safe only records whether a read-only status refresh is eligible; it does not run commands or change sessions or files. / Výchozí režim pouze sleduje. Asistovaný může po delších potvrzených chybách doporučit další ruční krok. Auto-safe pouze zaznamenává, zda lze bezpečně obnovit stav; nespouští příkazy ani nemění relace nebo soubory.
 
 ## Confirmed failure count / Počet potvrzených chyb
 

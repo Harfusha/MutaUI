@@ -1203,10 +1203,9 @@ class PagesMixin:
         health, hl = card()
         hl.addWidget(label("Session Health and Recovery Policy", size=17, bold=True))
         health_desc = label(
-            "Monitor-only is the default. Assisted mode recommends verified manual steps. "
-            "Auto-safe triggers non-invasive diagnostic status checks (refresh_status) when errors persist, "
-            "within strict cooldown and attempt limits. Auto-safe never modifies files or sessions; "
-            "all session changes require human confirmation.",
+            "Monitor only is the default. Assisted can suggest a manual next step after sustained confirmed failures. "
+            "Auto-safe only records whether a read-only status refresh is eligible; it does not run commands "
+            "or change sessions or files.",
             muted=True,
         )
         health_desc.setWordWrap(True)

@@ -1854,6 +1854,32 @@ def test_health_settings_persist_and_update_tracker_without_running_recovery(win
     page.close()
 
 
+def test_health_description_localizes_and_describes_auto_safe_as_informational(window):
+    previous_language = _app_active_language()
+    page = None
+    try:
+        _app_set_active_language("cs")
+        page = window.alerts_page()
+        descriptions = [
+            widget.text()
+            for widget in page.findChildren(_app_QLabel)
+            if "Auto-safe" in widget.text()
+        ]
+
+        assert len(descriptions) == 1
+        assert "Auto-safe pouze zaznamenává" in descriptions[0]
+        assert "nespouští příkazy ani nemění relace nebo soubory" in descriptions[0]
+        assert "triggers non-invasive" not in descriptions[0]
+        tooltip = _app_setting_tooltip("health_mode", "cs")
+        assert "read-only" not in tooltip
+        assert "přesného session" not in tooltip
+        assert "nespouští příkazy" in tooltip
+    finally:
+        if page is not None:
+            page.close()
+        _app_set_active_language(previous_language)
+
+
 def test_portable_bundle_actions_export_import_and_rollback_settings(window, tmp_path, monkeypatch):
     from mutaui.adapters.settings import load_settings, write_settings
     from mutaui.services.connection_profiles import ConnectionProfileStore, load_profile_store
