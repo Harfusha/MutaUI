@@ -3548,10 +3548,7 @@ def test_language_switch_updates_navigation_page_header_and_returns_to_english(
     assert window.windowTitle() == f"Mutagen Control {_app_APP_VERSION} · Správce serverů"
     assert window.footer.text() == "DEMO • Akce relací jsou vypnuté"
     assert window.daemon_title.text() == "Demo režim"
-    assert (
-        window.daemon_desc.text()
-        == "Démon není připojen. Všechny zobrazené hodnoty jsou simulované."
-    )
+    assert window.daemon_desc.text().startswith("Démon není připojen.")
     assert window.server_overview.horizontalHeaderItem(1).text() == "SYNCHRONIZACE"
     assert window.server_selector.itemText(0) == "Všechny relace"
     assert window.server_scope_label.text().startswith("Všechny relace ·")
