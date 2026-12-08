@@ -14,6 +14,7 @@ from PySide6.QtWidgets import QApplication, QFrame, QScrollArea
 from app import MainWindow
 from mutaui.services.sync_profiles import PROFILES
 from mutaui.ui.formatters import read_settings
+from mutaui.ui.preferences import active_language, set_active_language
 from mutaui.ui.session_dialog import SessionDialog
 
 
@@ -127,3 +128,50 @@ def test_demo_ui_can_render_all_pages_and_charts(tmp_path, monkeypatch):
         window._allow_exit = True
         window.close()
         window.history.close()
+
+
+@pytest.mark.parametrize(
+    ("language", "expected"),
+    [
+        (
+            "en",
+            (
+                "Demo mode",
+                "Simulated data",
+                "No daemon is connected. All displayed values are simulated.",
+            ),
+        ),
+        (
+            "cs",
+            (
+                "Demo režim",
+                "Simulovaná data",
+                "Démon není připojen. Všechny zobrazené hodnoty jsou simulované.",
+            ),
+        ),
+    ],
+)
+def test_demo_status_copy_is_localized(tmp_path, monkeypatch, language, expected):
+    monkeypatch.setenv("MUTAGEN_CONTROL_CONFIG_DIR", str(tmp_path))
+    qapp = QApplication.instance() or QApplication([])
+    previous_language = active_language()
+    window = MainWindow(demo=True)
+    try:
+        window.apply_ui_language(language)
+        window.apply_snapshot(window.snapshot)
+        qapp.processEvents()
+        state, summary, detail = expected
+        assert window.side_state.text() == state
+        assert window.side_sub.text() == summary
+        assert window.hero_title.text() == state
+        assert window.hero_sub.text() == detail
+        assert window.daemon_title.text() == state
+        assert window.daemon_desc.text() == detail
+    finally:
+        window.timer.stop()
+        window.metric_timer.stop()
+        window.tail_timer.stop()
+        window._allow_exit = True
+        window.close()
+        window.history.close()
+        set_active_language(previous_language)
