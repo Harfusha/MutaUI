@@ -3547,8 +3547,11 @@ def test_language_switch_updates_navigation_page_header_and_returns_to_english(
     window.set_page(0)
     assert window.windowTitle() == f"Mutagen Control {_app_APP_VERSION} · Správce serverů"
     assert window.footer.text() == "DEMO • Akce relací jsou vypnuté"
-    assert window.daemon_title.text() == "●  Spuštěno"
-    assert window.daemon_desc.text() == "Služba Mutagen odpovídá."
+    assert window.daemon_title.text() == "Demo režim"
+    assert (
+        window.daemon_desc.text()
+        == "Démon není připojen. Všechny zobrazené hodnoty jsou simulované."
+    )
     assert window.server_overview.horizontalHeaderItem(1).text() == "SYNCHRONIZACE"
     assert window.server_selector.itemText(0) == "Všechny relace"
     assert window.server_scope_label.text().startswith("Všechny relace ·")
@@ -3561,8 +3564,8 @@ def test_language_switch_updates_navigation_page_header_and_returns_to_english(
     assert window.nav[5].toolTip() == f"{expected_nav_shortcut} · Nastavení aplikace"
     assert window.mode_selector.itemText(0) == "Základní"
     assert window.nav_section_labels["overview"].text() == "Pracovní prostor"
-    assert window.side_state.text() == "●  Služba Mutagen je spuštěna"
-    assert window.side_sub.text() == "3 relace · 1 přesměrování"
+    assert window.side_state.text() == "Demo režim"
+    assert window.side_sub.text() == "Simulovaná data"
     file_dialog_args = []
     monkeypatch.setattr(
         QFileDialog,

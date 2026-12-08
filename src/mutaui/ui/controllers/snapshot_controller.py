@@ -380,8 +380,8 @@ class SnapshotLifecycleMixin:
         side_title, side_sub, side_accent = format_side_status(snap, czech_plural=_czech_plural)
         accent_colors = {"teal": TEAL, "amber": AMBER, "red": RED}
         if self.demo:
-            set_localized_text(self.side_state, "Demo mode", czech="Demo režim")
-            set_localized_text(self.side_sub, "Simulated data", czech="Simulovaná data")
+            set_localized_text(self.side_state, "Demo mode")
+            set_localized_text(self.side_sub, "Simulated data")
         else:
             set_localized_text(self.side_state, side_title.en, czech=side_title.cs)
             set_localized_text(self.side_sub, side_sub.en, czech=side_sub.cs)
@@ -389,11 +389,10 @@ class SnapshotLifecycleMixin:
 
         hero_title, hero_sub = format_hero_status(snap)
         if self.demo:
-            set_localized_text(self.hero_title, "Demo mode", czech="Demo režim")
+            set_localized_text(self.hero_title, "Demo mode")
             set_localized_text(
                 self.hero_sub,
                 "No daemon is connected. All displayed values are simulated.",
-                czech="Démon není připojen. Všechny zobrazené hodnoty jsou simulované.",
             )
         else:
             set_localized_text(self.hero_title, hero_title.en, czech=hero_title.cs)
@@ -407,11 +406,10 @@ class SnapshotLifecycleMixin:
 
         daemon_title, daemon_desc, daemon_accent = format_daemon_status(snap)
         if self.demo:
-            set_localized_text(self.daemon_title, "Demo mode", czech="Demo režim")
+            set_localized_text(self.daemon_title, "Demo mode")
             set_localized_text(
                 self.daemon_desc,
                 "No daemon is connected. All displayed values are simulated.",
-                czech="Démon není připojen. Všechny zobrazené hodnoty jsou simulované.",
             )
         else:
             set_localized_text(self.daemon_title, daemon_title.en, czech=daemon_title.cs)
