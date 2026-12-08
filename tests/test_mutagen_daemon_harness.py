@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import shutil
 from pathlib import Path
+from unittest.mock import Mock
 
 import psutil
 import pytest
@@ -26,6 +27,24 @@ def _isolated_daemon_process(daemon: IsolatedMutagenDaemon) -> psutil.Process:
             matches.append(process)
     assert len(matches) == 1
     return matches[0]
+
+
+def _kill_and_wait(process: psutil.Process, timeout: float) -> None:
+    try:
+        process.kill()
+    except psutil.NoSuchProcess:
+        # Windows can reuse the PID after the isolated daemon exits between lookup and kill.
+        return
+    process.wait(timeout=timeout)
+
+
+def test_kill_and_wait_accepts_process_that_exited_before_kill() -> None:
+    process = Mock(spec=psutil.Process)
+    process.kill.side_effect = psutil.NoSuchProcess(123)
+
+    _kill_and_wait(process, timeout=1.0)
+
+    process.wait.assert_not_called()
 
 
 @pytest.mark.skipif(not _mutagen_binary(), reason="Mutagen CLI is not installed")
@@ -85,8 +104,7 @@ def test_isolated_daemon_recovers_after_process_crash(tmp_path: Path) -> None:
 
     with daemon:
         crashed_process = _isolated_daemon_process(daemon)
-        crashed_process.kill()
-        crashed_process.wait(timeout=daemon.stop_timeout)
+        _kill_and_wait(crashed_process, timeout=daemon.stop_timeout)
 
         daemon.start()
         assert daemon.phase == "ready"
