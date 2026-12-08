@@ -1090,6 +1090,7 @@ _TEXT_CATALOG = {
     "Checking daemon and active session status": "Kontroluje se služba Mutagen a stav aktivních relací",
     "Manage Daemon  →": "Spravovat službu  →",
     "Demo mode": "Demo režim",
+    "Demo mode — simulated data": "Demo režim — simulovaná data",
     "Simulated data": "Simulovaná data",
     "No daemon is connected. All displayed values are simulated.": "Démon není připojen. Všechny zobrazené hodnoty jsou simulované.",
     "No sessions loaded yet": "Zatím nebyly načteny žádné relace",

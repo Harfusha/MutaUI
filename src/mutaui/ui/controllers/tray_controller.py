@@ -109,6 +109,9 @@ class TrayMixin:
         return QIcon(pixmap)
 
     def update_tray_status(self: Any, snap: Any, states: Mapping[tuple[str, str], str]) -> None:
+        if self.demo:
+            set_localized_tooltip(self.tray, "Demo mode — simulated data")
+            return
         update_tray_status_ui(self.tray, self._tray_status_icon, snap, states)
 
     def open_notified_issue(self: Any) -> None:

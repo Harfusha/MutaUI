@@ -7953,6 +7953,7 @@ def test_tray_status_updates_icon_and_localized_tooltip(monkeypatch):
     tooltip = []
     icons = []
     fake = SimpleNamespace(
+        demo=False,
         tray=SimpleNamespace(setIcon=icons.append),
         _tray_status_icon=lambda status: f"icon:{status}",
     )
@@ -7968,6 +7969,44 @@ def test_tray_status_updates_icon_and_localized_tooltip(monkeypatch):
 
     assert tooltip == ["Status: session paused"]
     assert icons == ["icon:paused"]
+
+
+def test_demo_tray_tooltip_is_truthful_in_english_and_czech(qapp):
+    from PySide6.QtGui import QIcon
+
+    previous_language = _app_active_language()
+    icons = []
+    tray = _app_QSystemTrayIcon()
+    fake = SimpleNamespace(
+        demo=True,
+        tray=tray,
+        _tray_status_icon=lambda status: icons.append(status) or QIcon(),
+    )
+    snapshot = SimpleNamespace(daemon=True, sessions_stale=False)
+    states = {("sync", "simulated-id"): "watching"}
+
+    try:
+        for language, expected in (
+            ("en", "Demo mode — simulated data"),
+            ("cs", "Demo režim — simulovaná data"),
+        ):
+            _app_set_active_language(language)
+            app_module.MainWindow.update_tray_status(fake, snapshot, states)
+            assert tray.toolTip() == expected
+            assert icons == []
+
+        fake.demo = False
+        for language, expected in (
+            ("en", "Status: sessions active"),
+            ("cs", "Stav: relace aktivní"),
+        ):
+            _app_set_active_language(language)
+            app_module.MainWindow.update_tray_status(fake, snapshot, states)
+            assert tray.toolTip() == expected
+        assert icons == ["healthy", "healthy"]
+    finally:
+        tray.hide()
+        _app_set_active_language(previous_language)
 
 
 def test_session_preferences_invalid_proposal_is_rejected_then_valid_draft_saves(
