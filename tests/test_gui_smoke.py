@@ -27,6 +27,16 @@ def test_demo_ui_can_render_all_pages_and_charts(tmp_path, monkeypatch):
         qapp.processEvents()
         assert window.pages.count() == 11
         window.apply_snapshot(window.snapshot)
+        assert window.side_state.text().lower().startswith("demo")
+        assert window.side_sub.text().lower().startswith(("simulated", "simulovan"))
+        assert window.hero_title.text().lower().startswith("demo")
+        assert any(
+            term in window.hero_sub.text().lower() for term in ("simulated", "simulovan")
+        )
+        assert window.daemon_title.text().lower().startswith("demo")
+        assert any(
+            term in window.daemon_desc.text().lower() for term in ("simulated", "simulovan")
+        )
         import gc
 
         import shiboken6

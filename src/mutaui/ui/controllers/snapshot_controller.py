@@ -379,13 +379,25 @@ class SnapshotLifecycleMixin:
 
         side_title, side_sub, side_accent = format_side_status(snap, czech_plural=_czech_plural)
         accent_colors = {"teal": TEAL, "amber": AMBER, "red": RED}
-        set_localized_text(self.side_state, side_title.en, czech=side_title.cs)
+        if self.demo:
+            set_localized_text(self.side_state, "Demo mode", czech="Demo režim")
+            set_localized_text(self.side_sub, "Simulated data", czech="Simulovaná data")
+        else:
+            set_localized_text(self.side_state, side_title.en, czech=side_title.cs)
+            set_localized_text(self.side_sub, side_sub.en, czech=side_sub.cs)
         set_themed_style(self.side_state, f"color:{accent_colors.get(side_accent, AMBER)}")
-        set_localized_text(self.side_sub, side_sub.en, czech=side_sub.cs)
 
         hero_title, hero_sub = format_hero_status(snap)
-        set_localized_text(self.hero_title, hero_title.en, czech=hero_title.cs)
-        set_localized_text(self.hero_sub, hero_sub.en, czech=hero_sub.cs)
+        if self.demo:
+            set_localized_text(self.hero_title, "Demo mode", czech="Demo režim")
+            set_localized_text(
+                self.hero_sub,
+                "No daemon is connected. All displayed values are simulated.",
+                czech="Démon není připojen. Všechny zobrazené hodnoty jsou simulované.",
+            )
+        else:
+            set_localized_text(self.hero_title, hero_title.en, czech=hero_title.cs)
+            set_localized_text(self.hero_sub, hero_sub.en, czech=hero_sub.cs)
         if hasattr(self, "hero_badge"):
             if snap.version:
                 set_localized_text(self.hero_badge, snap.version)
@@ -394,12 +406,20 @@ class SnapshotLifecycleMixin:
                 self.hero_badge.setVisible(False)
 
         daemon_title, daemon_desc, daemon_accent = format_daemon_status(snap)
-        set_localized_text(self.daemon_title, daemon_title.en, czech=daemon_title.cs)
+        if self.demo:
+            set_localized_text(self.daemon_title, "Demo mode", czech="Demo režim")
+            set_localized_text(
+                self.daemon_desc,
+                "No daemon is connected. All displayed values are simulated.",
+                czech="Démon není připojen. Všechny zobrazené hodnoty jsou simulované.",
+            )
+        else:
+            set_localized_text(self.daemon_title, daemon_title.en, czech=daemon_title.cs)
+            set_localized_text(self.daemon_desc, daemon_desc.en, czech=daemon_desc.cs)
         set_themed_style(
             self.daemon_title,
             f"color:{accent_colors.get(daemon_accent, AMBER)};font-size:22px;font-weight:750",
         )
-        set_localized_text(self.daemon_desc, daemon_desc.en, czech=daemon_desc.cs)
 
         policy = compute_daemon_controls(
             snap, demo=bool(self.demo), pending_action=bool(self.pending_action)
