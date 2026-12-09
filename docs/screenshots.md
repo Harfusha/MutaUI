@@ -1,8 +1,19 @@
 # Actual UI screenshots
 
-These images were captured on **2026-12-01** from the v9.6.0 application code at commit [`1dd72baff4d80a7a7205d5be80b6ed96cc7bbfc8`](https://github.com/Harfusha/MutaUI/commit/1dd72baff4d80a7a7205d5be80b6ed96cc7bbfc8), using `scripts/gui_capture.py` in the locked Python 3.12 / PySide6 6.8.3 environment. The capture ran on Linux with Qt's offscreen backend and an isolated MutaUI profile.
+These images were captured on **2026-12-09** from the v9.8.0-based Windows
+master preview with Qt's offscreen backend, using locked Python 3.12 / PySide6
+6.8.3 dependencies. The source is based on commit
+`82365468419ecf686fc35dbb7d1ac2341fd09f92` plus the shared typography refresh.
+`scripts/gui_capture.py` rendered the offline demo; it did not run Mutagen CLI
+commands.
 
-The demo session data is synthetic and session operations are disabled. All images below use **Advanced mode, 100% scale, and a 1380 × 900 viewport**. They cover all 11 navigation pages, with a second Overview capture to show the other theme and language.
+The demo session data is synthetic and session-changing actions are disabled. All
+images below use **Advanced mode, 100% scale, and a 1380 × 900 viewport**. They
+cover all 11 navigation pages, with a second Overview capture to show the other
+theme and language. A separate offscreen matrix rendered 20 pairwise
+theme/language/mode/scale cases from 100% to 320%, plus a 720 × 520 compact-window
+capture. Two representative 320% Sync and Settings screens were visually
+inspected; this does not establish native accessibility acceptance.
 
 | Screen | Theme and language |
 | --- | --- |

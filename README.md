@@ -36,7 +36,7 @@ Release and pull-request workflows cover Windows, Ubuntu, and both macOS archite
 
 ## Screenshots
 
-Captured from the actual offline demo at the documented [source revision and settings](docs/screenshots.md). The session data is synthetic and session-changing actions are disabled.
+Refreshed on 2026-12-09 from the v9.8.0-based Windows master preview after the shared typography refresh. The documented [source revision and settings](docs/screenshots.md) identify its inputs; session data is synthetic and session-changing actions are disabled.
 
 | Overview — English, dark | Overview — Czech, light | Sync — English, light |
 | --- | --- | --- |

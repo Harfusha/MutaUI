@@ -20,4 +20,15 @@ The current matrix has **20 cases**, covering every pair of dark/light theme, En
 
 Inspect the resulting PNGs for clipped text, overlapping controls, scroll behavior, long English/Czech labels, keyboard focus and readability. Captures alone do not establish visual or accessibility acceptance; verify keyboard and native desktop behavior interactively as well. Record the platform, commit and inspected cases with any UI PR.
 
+## Check a compact window
+
+Use a 720 × 520 logical window to inspect wrapped settings navigation, independently scrolling navigation/content, and table overflow:
+
+```sh
+uv run --locked python scripts/gui_capture.py ui-preview/compact-cs-dark --theme dark --language cs --mode advanced --scale 1 --window-width 720 --window-height 520
+```
+
+This supplements the scale matrix. It does not represent every supported desktop
+size or replace native keyboard/accessibility review.
+
 Use actual application captures for the [screenshot gallery](screenshots.md); synthetic mockups do not show the implemented UI. Keep temporary matrices out of the repository unless specific reviewed images are being adopted as documentation assets.

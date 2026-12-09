@@ -10,7 +10,7 @@ __all__ = ["AMBER", "BG", "BLUE", "BORDER", "CARD", "CARD2", "CSS", "MUTED", "RE
 register_control_icons()
 
 CSS = f"""
-QWidget {{ color: {TEXT}; font-family: 'Segoe UI', 'Inter', sans-serif; font-size: 13px; }}
+QWidget {{ color: {TEXT}; font-family: 'Segoe UI', 'Inter', sans-serif; font-size: 14px; }}
 QMainWindow, QWidget#main, QScrollArea, QWidget#scrollbody {{ background: {BG}; }}
 QFrame#sidebar {{ background: #141D2B; border-right: 1px solid {BORDER}; }}
 QScrollArea#navscroll, QWidget#navcontent {{ background: #141D2B; border: 0; }}
@@ -25,9 +25,9 @@ QFrame#overviewLead {{
 }}
 QFrame#metricDivider {{ background: {BORDER}; }}
 QLabel#muted {{ color: {MUTED}; }}
-QLabel#eyebrow {{ color: {MUTED}; font-size: 11px; font-weight: 700; }}
-QLabel#hero {{ font-size: 25px; font-weight: 750; }}
-QLabel#logo {{ font-size: 21px; font-weight: 800; letter-spacing: .2px; }}
+QLabel#eyebrow {{ color: {MUTED}; font-size: 12px; font-weight: 700; }}
+QLabel#hero {{ font-size: 27px; font-weight: 750; }}
+QLabel#logo {{ font-size: 22px; font-weight: 800; letter-spacing: .2px; }}
 QLabel#metric {{ font-size: 28px; font-weight: 750; }}
 QLabel#section {{ font-size: 16px; font-weight: 700; }}
 QLabel#smallnum {{ font-size: 19px; font-weight: 700; }}
@@ -51,7 +51,7 @@ QPushButton#primary:disabled, QPushButton#danger:disabled {{
 QPushButton#danger {{ background: #3B2537; border-color: #734050; color: #FFACB8; }}
 QPushButton#danger:hover {{ background: #513044; }}
 QPushButton#nav {{ text-align: left; background: transparent; border: 1px solid transparent;
-                  color: {MUTED}; border-radius: 8px; padding: 6px; font-size: 13px; }}
+                  color: {MUTED}; border-radius: 8px; padding: 6px; font-size: 14px; }}
 QPushButton#nav:hover {{ background: #303F56; color: {TEXT}; }}
 QPushButton#nav:checked {{ background: #2B3F63; color: {TEXT}; font-weight: 700; }}
 QPushButton#nav:focus {{ border-color: {BLUE}; }}
@@ -87,7 +87,7 @@ QTableWidget::item:selected, QTableView::item:selected {{ color: white; }}
 QTableView#sessionTable::item:focus {{ border: 0; }}
 QTableView#sessionTable:focus {{ border: 2px solid {BLUE}; }}
 QHeaderView::section {{ background: {CARD}; color: {MUTED}; border: 0;
-                        border-bottom: 1px solid {BORDER}; padding: 8px 8px; font-size: 11px; font-weight: 700; }}
+                        border-bottom: 1px solid {BORDER}; padding: 8px 8px; font-size: 12px; font-weight: 700; }}
 QScrollBar:vertical {{ background: transparent; width: 8px; }}
 QScrollBar::handle:vertical {{ background: #526984; border-radius: 4px; min-height: 28px; }}
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
