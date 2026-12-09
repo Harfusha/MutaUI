@@ -139,6 +139,8 @@ def test_demo_ui_can_render_all_pages_and_charts(tmp_path, monkeypatch):
                 "Demo mode",
                 "Simulated data",
                 "No daemon is connected. All displayed values are simulated.",
+                "Demo values are simulated; no daemon is connected.",
+                "Daemon: not connected",
             ),
         ),
         (
@@ -147,6 +149,8 @@ def test_demo_ui_can_render_all_pages_and_charts(tmp_path, monkeypatch):
                 "Demo režim",
                 "Simulovaná data",
                 "Démon není připojen. Všechny zobrazené hodnoty jsou simulované.",
+                "Hodnoty dema jsou simulované; démon není připojen.",
+                "Démon: není připojen",
             ),
         ),
     ],
@@ -160,13 +164,16 @@ def test_demo_status_copy_is_localized(tmp_path, monkeypatch, language, expected
         window.apply_ui_language(language)
         window.apply_snapshot(window.snapshot)
         qapp.processEvents()
-        state, summary, detail = expected
+        state, summary, detail, diagnostic_demo, diagnostic_daemon = expected
         assert window.side_state.text() == state
         assert window.side_sub.text() == summary
         assert window.hero_title.text() == state
         assert window.hero_sub.text() == detail
         assert window.daemon_title.text() == state
         assert window.daemon_desc.text() == detail
+        assert diagnostic_demo in window.diag_summary.text()
+        assert diagnostic_daemon in window.diag_summary.text()
+        assert "Daemon: online" not in window.diag_summary.text()
     finally:
         window.timer.stop()
         window.metric_timer.stop()

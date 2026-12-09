@@ -601,16 +601,41 @@ class DiagnosticsMixin:
             self._active_troubleshooter = None
 
     def update_diagnostics(self: Any, snap: Snapshot) -> None:
-        summary = (
-            f"Mutagen: {snap.binary or 'not found'}\nVersion: {snap.version or 'unknown'}\n"
-            f"Daemon: {'online' if snap.daemon else 'offline'}\n"
-            f"Mutagen processes: {snap.processes} | CPU: {snap.cpu:.1f} % | RAM: {human_bytes(snap.memory)}\n"
-            f"Sync sessions: {len(snap.sync)} | Forwarding: {len(snap.forward)}\n"
-            f"Daemon autostart: {snap.registration}"
-        )
+        if self.demo:
+            summary = (
+                "Demo values are simulated; no daemon is connected.\n"
+                f"Mutagen: {snap.binary or 'not found'} (simulated)\n"
+                f"Version: {snap.version or 'unknown'} (simulated)\n"
+                "Daemon: not connected\n"
+                f"Mutagen processes: {snap.processes} (simulated) | CPU: {snap.cpu:.1f} % | "
+                f"RAM: {human_bytes(snap.memory)}\n"
+                f"Sync sessions: {len(snap.sync)} | Forwarding: {len(snap.forward)} (simulated)\n"
+                "Daemon autostart: simulated"
+            )
+            czech_summary = (
+                "Hodnoty dema jsou simulované; démon není připojen.\n"
+                f"Mutagen: {snap.binary or 'nenalezen'} (simulované)\n"
+                f"Verze: {snap.version or 'neznámá'} (simulovaná)\n"
+                "Démon: není připojen\n"
+                f"Procesy Mutagenu: {snap.processes} (simulované) | CPU: {snap.cpu:.1f} % | "
+                f"RAM: {human_bytes(snap.memory)}\n"
+                f"Synchronizace: {len(snap.sync)} | Přesměrování: {len(snap.forward)} "
+                "(simulované)\nAutomatické spuštění démona: simulované"
+            )
+        else:
+            summary = (
+                f"Mutagen: {snap.binary or 'not found'}\nVersion: {snap.version or 'unknown'}\n"
+                f"Daemon: {'online' if snap.daemon else 'offline'}\n"
+                f"Mutagen processes: {snap.processes} | CPU: {snap.cpu:.1f} % | RAM: {human_bytes(snap.memory)}\n"
+                f"Sync sessions: {len(snap.sync)} | Forwarding: {len(snap.forward)}\n"
+                f"Daemon autostart: {snap.registration}"
+            )
+            czech_summary = None
         if snap.error:
             summary += "\nCLI error: " + snap.error
-        set_localized_text(self.diag_summary, summary)
+            if self.demo:
+                czech_summary += "\nChyba CLI: " + snap.error
+        set_localized_text(self.diag_summary, summary, czech=czech_summary)
         sessions = []
         observed_sessions: tuple[
             tuple[Literal["sync", "forward"], list[dict[str, Any]], datetime | None], ...
