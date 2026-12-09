@@ -98,6 +98,10 @@ On that same exact head, `tests/test_mainwindow_flows.py::test_demo_tray_tooltip
 
 Live language-switch regression: on parent `4bee7d7089ebe49eaf27491bd1087637087b1f60`, extending the Qt preference test reproduced the tray staying English after switching the demo window to Czech. Commit `43439ae` refreshes tray status after a language change using the latest snapshot and cached states. On exact commit `43439ae`, six focused Qt/preference tests passed in Docker (41.85s); Ruff check and format check passed. Assertions cover demo EN/CZ copy and normal paused-session EN/CZ tooltip. Native desktop tray rendering remains unverified.
 
+## Current native Windows conflict candidate — 2026-12-09
+
+On exact master `419631d3498d84d901afd095c33379975b464818`, Windows Python 3.12.10 ran `tests/test_manual_resolution_windows_candidate.py`: 11 passed in 2.94s. The suite exercised candidate backup, native NTFS replacement, pause-state checks, and injected interruption recovery using synthetic files under `C:\Users\Adam\AppData\Local\Temp` (NTFS) and a fake Mutagen client. Tests temporarily enable the otherwise-disabled candidate flag; this proves NTFS fixture behavior only, not a daemon-wide fence or live-client safety. Production manual writes remain disabled.
+
 ## Historical master checkpoints after v9.8.0
 
 Latest diagnostics UI source checkpoint: `98ef101908ffcdb7293bb653bbc845d39446848e`, committed on `master`. It contains F-12 consent guards, F-13/F-14 localization and endpoint-aware remedies, and F-15 derived-state localization. The combined focused dialog/preferences/diagnostics suite passed 46 tests; Ruff check/format and strict MkDocs build passed locally. No hosted CI ran for these private commits; cross-platform Checks #219 below remain bound to their recorded SHA. v9.8.0 remains the release.
