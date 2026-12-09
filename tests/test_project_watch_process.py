@@ -256,6 +256,7 @@ def test_tray_close_waits_for_registered_project_watcher(
             return
 
     class MainWindowLifecycle(TrayMixin):
+        demo = False
         pending_action = False
         _allow_exit = True
         _shutdown_pending = False

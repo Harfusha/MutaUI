@@ -1090,7 +1090,6 @@ _TEXT_CATALOG = {
     "Checking daemon and active session status": "Kontroluje se služba Mutagen a stav aktivních relací",
     "Manage Daemon  →": "Spravovat službu  →",
     "Demo mode": "Demo režim",
-    "Demo mode — simulated data": "Demo režim — simulovaná data",
     "Simulated data": "Simulovaná data",
     "No daemon is connected. All displayed values are simulated.": "Démon není připojen. Všechny zobrazené hodnoty jsou simulované.",
     "No sessions loaded yet": "Zatím nebyly načteny žádné relace",
@@ -1381,6 +1380,7 @@ _TEXT_CATALOG = {
 _TOOLTIP_CATALOG = {
     "Browse ALPHA folder": "Vybrat složku ALPHA",
     "Browse BETA folder": "Vybrat složku BETA",
+    "Demo mode — simulated data": "Demo režim — simulovaná data",
     "This action is unavailable in demo mode.": "Tato akce není v demo režimu dostupná.",
     "A local audit path is required before editing project YAML.": "Úprava YAML projektu vyžaduje místní cestu k auditnímu záznamu.",
     "Export diagnostic reports, session snapshots, or logs": "Exportovat diagnostické zprávy, snímky relací nebo protokoly",
