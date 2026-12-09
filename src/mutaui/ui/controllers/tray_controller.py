@@ -122,7 +122,24 @@ class TrayMixin:
         if len(keys) == 1:
             kind, identifier = keys[0]
         else:
-            labels = [f"{kind}: {identifier}" for kind, identifier in keys]
+            snapshot = getattr(self, "snapshot", None)
+            language = active_language()
+            labels = []
+            for kind, identifier in keys:
+                sessions = (getattr(snapshot, kind, ()) or ()) if kind in ("sync", "forward") else ()
+                name = next(
+                    (
+                        str(session.get("name") or "").strip()
+                        for session in sessions
+                        if isinstance(session, Mapping) and session.get("identifier") == identifier
+                    ),
+                    "",
+                )
+                if name and name != identifier:
+                    kind_label = translate_text("Sync" if kind == "sync" else "Forward", language)
+                    labels.append(f"{kind_label}: {name} ({identifier})")
+                else:
+                    labels.append(f"{kind}: {identifier}")
             selected, accepted = QInputDialog.getItem(
                 self,
                 translate_text("Session issues", active_language()),
