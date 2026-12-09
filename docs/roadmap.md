@@ -12,13 +12,16 @@ Manual conflict writes remain **disabled on all platforms**. Existing resolver, 
 - [ ] macOS: verify a safe transaction including metadata and interruption handling, or explicitly leave writes disabled.
 - [ ] After a daemon-wide fence exists, prove the complete user flow: preview and exact consent, pause, journal, retained valid copy, truthful recovery state, and accessible EN/CZ recovery UI. Current fixture tests exercise gated components with simulated snapshots and temporary files; production writes remain disabled, so they do not prove complete live-session recovery. Exercise changed destinations, corrupted journals, and interruption at each boundary; preserve at least one valid copy.
 
-On source candidate `07c01e5`, Debian 13 / Python 3.12.16 in Docker image
-`python:3.12-slim` (`sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b`)
-passed `test_conflict_recovery_posix_portable.py`, `test_conflict_resolver.py`,
+On source candidate `8c64a90c3d34bf341843919dc96b3000f55c533d`, Debian 13 / Python
+3.12.16 in Docker image `python:3.12-slim`
+(`sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b`),
+`test_conflict_recovery_posix_portable.py`, `test_conflict_resolver.py`,
 `test_conflict_recovery_journal.py`, `test_manual_conflict_resolution_ui.py`, and
-`test_replacement_recovery_dialog.py`: 251 passed, 25 skipped. Fixtures used
-Docker overlay storage; this does not establish acceptance on supported native
-filesystems, a Linux desktop, a live daemon, or against cross-client races.
+`test_replacement_recovery_dialog.py` passed: 251 passed, 25 skipped.
+`tests/test_ui_responsive.py` passed 43 tests; the EN/CZ `QSystemTrayIcon`
+tooltip test passed 1 test. Qt used `QT_QPA_PLATFORM=offscreen`; filesystem
+fixtures used Docker overlay storage. This does not establish native desktop,
+system tray, supported filesystem, live daemon, or cross-client race acceptance.
 
 Upstream protocol evidence from Mutagen v0.18.1: [synchronization RPC schema](https://github.com/mutagen-io/mutagen/blob/v0.18.1/pkg/service/synchronization/synchronization.proto) exposes Create/List/Flush/Pause/Resume/Reset/Terminate, with no lease or atomic resolution operation; [daemon RPC schema](https://github.com/mutagen-io/mutagen/blob/v0.18.1/pkg/service/daemon/daemon.proto) exposes Version/Terminate; [daemon lock implementation](https://github.com/mutagen-io/mutagen/blob/v0.18.1/pkg/daemon/lock.go) says the lock allows only one daemon instance. Inference: this lock does not exclude other clients from session operations, so pause is not a write fence and a MutaUI-local lock cannot guarantee exclusion across independent clients or remote endpoints. Keep writes disabled until Mutagen provides a cooperative lease or another supported end-to-end fence is demonstrated, then test cross-client races and recovery. Mutagen documents pause/resume as user-managed session controls ([session management](https://mutagen.io/documentation/synchronization), [daemon](https://mutagen.io/documentation/introduction/daemon/)).
 
