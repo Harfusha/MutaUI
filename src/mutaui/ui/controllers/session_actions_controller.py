@@ -172,6 +172,11 @@ class SessionActionsMixin:
 
     def refresh_detail(self: Any, kind: str) -> None:
         sess = self.selected_session(kind)
+        table = self.sync_table if kind == "sync" else self.forward_table
+        getattr(self, f"{kind}_detail_card").setVisible(bool(sess))
+        getattr(self, f"{kind}_selection_hint").setVisible(
+            not sess and table.model().rowCount() > 0 and not table.isHidden()
+        )
         selection_actions = getattr(self, f"{kind}_selection_actions", None)
         if selection_actions is not None:
             selection_actions.setVisible(bool(sess))
@@ -211,7 +216,7 @@ class SessionActionsMixin:
             tag.setText("")
             set_localized_text(
                 details,
-                "Select a row to see details and actions. Double-click to open session settings.",
+                "Select a session to see its details and actions.",
             )
             return
         state, description = classify(sess, kind)

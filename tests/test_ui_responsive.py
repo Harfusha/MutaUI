@@ -5,7 +5,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from PySide6.QtCore import QPoint, QRect, Qt
+from PySide6.QtCore import QModelIndex, QPoint, QRect, Qt
 from PySide6.QtGui import QFontDatabase
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
@@ -102,6 +102,25 @@ def test_overview_fits_compact_window_with_accessible_icon_navigation(demo_windo
     app.processEvents()
     assert window.nav[0].text() == ""
     assert window.nav[0].accessibleName() != czech_name
+
+
+@pytest.mark.parametrize(("width", "height"), [(1380, 900), (720, 675)])
+@pytest.mark.parametrize("language", ["en", "cs"])
+def test_overview_resource_values_fit_on_first_sample(demo_window, width, height, language):
+    app, window = demo_window
+    window.resize(width, height)
+    window.apply_ui_language(language)
+    window.set_page(0)
+    values = (window.cpu_value, window.mem_value)
+    for value in values:
+        value.setText("—")
+    app.processEvents()
+
+    window.refresh_resources()
+
+    assert tuple(value.text() for value in values) == ("4.8 %", "121.0 MB")
+    for value in values:
+        assert value.contentsRect().width() >= value.sizeHint().width()
 
 
 def test_basic_navigation_keeps_only_the_current_advanced_route(demo_window):
@@ -232,9 +251,9 @@ def test_session_details_empty_state_explains_selection(demo_window, kind, page_
     app.processEvents()
     details = getattr(window, f"{kind}_details")
     expected = (
-        "Select a row to see details and actions. Double-click to open session settings."
+        "Select a session to see its details and actions."
         if language == "en"
-        else "Výběrem řádku zobrazíte podrobnosti a akce. Dvojklikem otevřete nastavení relace."
+        else "Vyberte relaci. Zobrazí se podrobnosti a dostupné akce."
     )
     assert details.text() == expected
     assert details.focusPolicy() == Qt.FocusPolicy.NoFocus
@@ -683,6 +702,63 @@ def test_selected_session_detail_starts_with_identity_and_status(
     if kind == "sync":
         endpoint = "Endpoint A (ALPHA)" if language == "en" else "Koncový bod A (ALPHA)"
         assert endpoint in text
+
+
+@pytest.mark.parametrize(("width", "height"), [(1380, 900), (720, 675)])
+@pytest.mark.parametrize(
+    ("language", "hint"),
+    [
+        ("en", "Select a session to see its details and actions."),
+        ("cs", "Vyberte relaci. Zobrazí se podrobnosti a dostupné akce."),
+    ],
+)
+def test_sync_empty_detail_collapses_without_selecting_and_restores_on_selection(
+    demo_window, width, height, language, hint
+):
+    app, window = demo_window
+    window.resize(width, height)
+    window.apply_ui_language(language)
+    window.set_page(1)
+    table = window.sync_table
+    table.selectionModel().clear()
+    table.setCurrentIndex(QModelIndex())
+    window.refresh_detail("sync")
+    app.processEvents()
+
+    detail_card = window.sync_details.parentWidget()
+    selection_hint = table.parentWidget().findChild(QLabel, "syncSelectionHint")
+    assert not table.currentIndex().isValid()
+    assert detail_card.isHidden()
+    assert selection_hint is not None and selection_hint.isVisible()
+    assert selection_hint.text() == hint
+    if width >= 1280:
+        assert table.width() >= window.pages.widget(1).viewport().width() - 80
+    header = table.horizontalHeader()
+    assert header.sectionResizeMode(0) == header.ResizeMode.Stretch
+    assert header.sectionResizeMode(2) == header.ResizeMode.Stretch
+    assert header.sectionResizeMode(3) == header.ResizeMode.Stretch
+    assert header.sectionResizeMode(4) == header.ResizeMode.ResizeToContents
+
+    table.selectRow(0)
+    table.setFocus()
+    app.processEvents()
+    assert table.currentIndex().isValid()
+    assert not detail_card.isHidden()
+    assert selection_hint.isHidden()
+    assert window.sync_details_button.isEnabled()
+    QTest.keyClick(table, Qt.Key.Key_D, Qt.KeyboardModifier.AltModifier)
+    app.processEvents()
+    assert window.sync_details.hasFocus()
+    page = window.pages.widget(1)
+    details_pos = window.sync_details.mapTo(page.viewport(), QPoint())
+    assert page.viewport().rect().contains(details_pos)
+
+    table.selectionModel().clear()
+    table.setCurrentIndex(QModelIndex())
+    app.processEvents()
+    assert not table.currentIndex().isValid()
+    assert detail_card.isHidden()
+    assert selection_hint.isVisible()
 
 
 @pytest.mark.parametrize("language", ["en", "cs"])

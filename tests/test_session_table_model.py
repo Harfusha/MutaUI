@@ -54,6 +54,27 @@ def test_session_model_sort_retains_stable_identifiers(qapp):
     assert model.row_for_identifier("b") == 1
 
 
+def test_session_model_exposes_full_cell_values_to_tooltips_and_accessibility(qapp):
+    model = SessionTableModel(["NAME", "STATUS", "ALPHA", "BETA", "CONFLICTS"], "sync")
+    model.set_sessions(
+        [
+            {
+                "identifier": "session-long",
+                "name": "A deliberately long session name that must remain available",
+                "status": 6,
+                "alpha": {"path": "C:/a/very/long/source/path/that/is/clipped/in/the/table"},
+                "beta": {"path": "user@example.test:/a/very/long/destination/path"},
+            }
+        ]
+    )
+
+    for column in (0, 2, 3):
+        index = model.index(0, column)
+        full_value = model.data(index, Qt.ItemDataRole.DisplayRole)
+        assert model.data(index, Qt.ItemDataRole.ToolTipRole) == full_value
+        assert model.data(index, Qt.ItemDataRole.AccessibleTextRole) == full_value
+
+
 def test_session_table_height_stays_bounded_for_large_snapshots(qapp):
     table = QTableWidget(1000, 1)
     table.setHorizontalHeaderLabels(["NAME"])

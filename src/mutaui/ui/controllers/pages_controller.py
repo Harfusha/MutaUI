@@ -273,8 +273,8 @@ class PagesMixin:
     def show_metric_menu(self: Any, metric_key: str) -> None:
         sessions_by_kind = {"sync": self.snapshot.sync, "forward": self.snapshot.forward}
         metric_titles = {
-            "all": "All sessions",
-            "running": "Active / working",
+            "all": "All Sessions",
+            "running": "Active / Working",
             "paused": "Paused",
             "errors": "Issues",
         }
@@ -284,7 +284,9 @@ class PagesMixin:
             sessions = sessions_by_kind[kind]
             wanted = state_sets.get(metric_key)
             count = sum(not wanted or classify(session, kind)[0] in wanted for session in sessions)
-            action = menu.addAction(f"{title} · {count} {metric_titles[metric_key].lower()}")
+            label = translate_text(title, active_language())
+            metric = translate_text(metric_titles[metric_key], active_language())
+            action = menu.addAction(f"{label} · {metric} ({count})")
             if action is not None:
                 action.triggered.connect(
                     lambda _checked=False, k=kind, m=metric_key: self.open_metric_sessions(k, m)
@@ -325,10 +327,10 @@ class PagesMixin:
         )
         graph_title.setWordWrap(True)
         top.addWidget(graph_title, 1)
-        top.addStretch()
         value = label("—", size=20, bold=True)
+        value.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         set_themed_style(value, f"color:{color};font-size:20px;font-weight:700")
-        top.addWidget(value)
+        top.addWidget(value, 1)
         vl.addLayout(top)
         graph = Graph(color, f, unit="percent" if suffix == "%" else "memory")
         graph.set_accessible_name(
@@ -548,9 +550,16 @@ class PagesMixin:
         details_button.setEnabled(False)
         filter_feedback_row.addWidget(details_button)
         table_l.addLayout(filter_feedback_row)
+        selection_hint = label("Select a session to see its details and actions.", muted=True)
+        selection_hint.setObjectName(f"{kind}SelectionHint")
+        set_localized_accessible_name(
+            selection_hint, "Select a session to see its details and actions."
+        )
+        selection_hint.hide()
+        table_l.addWidget(selection_hint)
         table_l.addWidget(table)
-        details_shortcut = QShortcut(QKeySequence("Alt+D"), table)
-        details_shortcut.setContext(Qt.ShortcutContext.WidgetShortcut)
+        details_shortcut = QShortcut(QKeySequence("Alt+D"), page)
+        details_shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
         details_shortcut.activated.connect(details_button.click)
 
         empty_frame = QFrame()
@@ -742,6 +751,8 @@ class PagesMixin:
             self.sync_clear_filters = clear_filters
             self.sync_table, self.sync_summary = table, summary
             self.sync_empty_state = empty_frame
+            self.sync_selection_hint = selection_hint
+            self.sync_detail_card = detail
             self.sync_details, self.sync_title, self.sync_tag = details, detail_title, detail_tag
             self.sync_selection_actions = selection_actions
             self.sync_details_button = details_button
@@ -756,6 +767,8 @@ class PagesMixin:
             self.forward_clear_filters = clear_filters
             self.forward_table, self.forward_summary = table, summary
             self.forward_empty_state = empty_frame
+            self.forward_selection_hint = selection_hint
+            self.forward_detail_card = detail
             self.forward_details, self.forward_title, self.forward_tag = (
                 details,
                 detail_title,

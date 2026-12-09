@@ -476,12 +476,18 @@ def test_open_metric_sessions_routes_to_correct_filter(window, kind, metric_key,
     assert favorites.isChecked() is False
 
 
+@pytest.mark.parametrize("language", ["en", "cs"])
 @pytest.mark.parametrize(
-    ("metric_key", "expected_counts"),
-    [("all", (2, 2)), ("running", (2, 0)), ("paused", (0, 1)), ("errors", (0, 1))],
+    ("metric_key", "expected_counts", "en", "cs"),
+    [
+        ("all", (2, 2), "All Sessions", "Všechny relace"),
+        ("running", (2, 0), "Active / Working", "Aktivní / pracuje"),
+        ("paused", (0, 1), "Paused", "Pozastaveno"),
+        ("errors", (0, 1), "Issues", "Problémy"),
+    ],
 )
 def test_show_metric_menu_counts_both_kinds_and_routes_actions(
-    window, monkeypatch, metric_key, expected_counts
+    window, monkeypatch, language, metric_key, expected_counts, en, cs
 ):
     class Signal:
         def connect(self, callback):
@@ -533,17 +539,19 @@ def test_show_metric_menu_counts_both_kinds_and_routes_actions(
         window, "open_metric_sessions", lambda kind, key: opened.append((kind, key))
     )
 
-    window.show_metric_menu(metric_key)
+    previous_language = preferences_module.active_language()
+    preferences_module.set_active_language(language)
+    try:
+        window.show_metric_menu(metric_key)
+    finally:
+        preferences_module.set_active_language(previous_language)
 
     menu = Menu.instance
     assert menu.executed
-    assert len(menu.actions) == 2
-    assert [
-        str(count) in action.text
-        for count, action in zip(expected_counts, menu.actions, strict=True)
-    ] == [
-        True,
-        True,
+    kinds = ("Sync", "Forwarding") if language == "en" else ("Synchronizace", "Přesměrování")
+    title = en if language == "en" else cs
+    assert [action.text for action in menu.actions] == [
+        f"{kind} · {title} ({count})" for kind, count in zip(kinds, expected_counts, strict=True)
     ]
     for action in menu.actions:
         action.triggered.callback(False)
@@ -7351,6 +7359,76 @@ def test_update_diagnostics_handles_fresh_partial_and_stale_native_rows(window):
     window.update_diagnostics(stale)
     assert "CLI error: daemon offline" in window.diag_summary.text()
     assert "Trend: unavailable" in window.diagnostics_view.toPlainText()
+
+
+@pytest.mark.parametrize(
+    ("language", "session_label", "show_label", "hide_label"),
+    [
+        ("en", "Session:", "Show technical details", "Hide technical details"),
+        ("cs", "Relace:", "Zobrazit technické podrobnosti", "Skrýt technické podrobnosti"),
+    ],
+)
+def test_diagnostics_default_to_named_summary_and_expand_technical_details(
+    window, monkeypatch, language, session_label, show_label, hide_label
+):
+    previous_language = preferences_module.active_language()
+    window.apply_ui_language(language)
+    now = datetime.now().astimezone()
+    issue = SimpleNamespace(
+        severity="warning",
+        certainty="confirmed",
+        session_identifier="private-session-id",
+        observed_at=now,
+        code="private-diagnostic-code",
+        explanation="A test finding.",
+        technical_detail="Private technical context.",
+        suggested_actions=("Refresh status",),
+        article_url="",
+    )
+    report = SimpleNamespace(
+        authoritative=True,
+        session_count=1,
+        issue_count=1,
+        issues=(issue,),
+    )
+    monkeypatch.setattr(diagnostics_controller_module, "diagnose_sessions", lambda _context: report)
+    snapshot = _app_Snapshot(
+        binary="mutagen",
+        daemon=True,
+        sync=[
+            {
+                "identifier": issue.session_identifier,
+                "name": "Readable project name",
+                "status": 1,
+                "alpha": {"path": "C:/project"},
+                "beta": {"path": "/srv/project"},
+            }
+        ],
+        sync_observed_at=now,
+        forward_observed_at=now,
+    )
+
+    try:
+        window.update_diagnostics(snapshot)
+
+        summary = window.diagnostics_summary_view.toPlainText()
+        assert "Readable project name" in summary
+        assert session_label in summary
+        assert "private-session-id" not in summary
+        assert "private-diagnostic-code" not in summary
+        assert "Private technical context." not in summary
+        assert window.diagnostics_view.isHidden()
+        assert window.diagnostics_technical_button.text() == show_label
+
+        window.diagnostics_technical_button.click()
+        details = window.diagnostics_view.toPlainText()
+        assert not window.diagnostics_view.isHidden()
+        assert "private-session-id" in details
+        assert "private-diagnostic-code" in details
+        assert "Private technical context." in details
+        assert window.diagnostics_technical_button.text() == hide_label
+    finally:
+        window.apply_ui_language(previous_language)
 
 
 def test_update_diagnostics_auto_safe_recovery_gate(window):

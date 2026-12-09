@@ -62,14 +62,14 @@ class SessionTableMixin:
             table.setUpdatesEnabled(True)
             selection_model.blockSignals(False)
             table.blockSignals(False)
-        if not dashboard and table.currentIndex().isValid():
-            self.on_select(kind)
         if not dashboard and kind == "sync" and hasattr(self, "sync_empty_state"):
             self.sync_empty_state.setVisible(len(sessions) == 0)
             table.setVisible(len(sessions) > 0)
         elif not dashboard and kind == "forward" and hasattr(self, "forward_empty_state"):
             self.forward_empty_state.setVisible(len(sessions) == 0)
             table.setVisible(len(sessions) > 0)
+        if not dashboard:
+            self.on_select(kind)
         self.fit_table_to_rows(table)
 
     def refresh_session_empty_state(self: Any, kind: str) -> None:
@@ -169,6 +169,9 @@ class SessionTableMixin:
         feedback.setVisible(filtered and total_rows > 0)
         clear.setVisible(filtered)
         table.setVisible(visible_rows > 0)
+        selection_hint = getattr(self, f"{kind}_selection_hint", None)
+        if selection_hint is not None:
+            selection_hint.setVisible(visible_rows > 0 and not table.currentIndex().isValid())
         self.fit_table_to_rows(table)
 
     def session_double_click(self: Any, kind: str, index: QModelIndex) -> None:

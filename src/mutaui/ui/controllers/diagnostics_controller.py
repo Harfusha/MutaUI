@@ -241,10 +241,32 @@ class DiagnosticsMixin:
         self.replacement_recovery_status.setWordWrap(True)
         findings.addWidget(self.replacement_recovery_status)
 
+        self.diagnostics_summary_view = QTextBrowser()
+        self.diagnostics_summary_view.setOpenExternalLinks(True)
+        self.diagnostics_summary_view.setMaximumHeight(180)
+        set_localized_accessible_name(self.diagnostics_summary_view, "Diagnostic summary")
+        set_themed_style(
+            self.diagnostics_summary_view,
+            f"background:{BG};color:{TEXT};border:1px solid {BORDER};border-radius:8px;",
+        )
+        findings.addWidget(self.diagnostics_summary_view)
+
+        self.diagnostics_technical_button = button("Show technical details")
+        self.diagnostics_technical_button.setCheckable(True)
+        set_localized_tooltip(
+            self.diagnostics_technical_button,
+            "Show diagnostic codes, identifiers, snapshot details, and session health history",
+        )
+        self.diagnostics_technical_button.toggled.connect(
+            self.set_diagnostics_technical_details_visible
+        )
+        findings.addWidget(self.diagnostics_technical_button)
+
         self.diagnostics_view = QTextBrowser()
         self.diagnostics_view.setOpenExternalLinks(True)
         self.diagnostics_view.setMinimumHeight(220)
-        set_localized_accessible_name(self.diagnostics_view, "Conflicts, Errors, and Issues")
+        self.diagnostics_view.setVisible(False)
+        set_localized_accessible_name(self.diagnostics_view, "Technical diagnostic details")
         set_themed_style(
             self.diagnostics_view,
             f"background:{BG};color:{TEXT};border:1px solid {BORDER};border-radius:8px;",
@@ -600,6 +622,13 @@ class DiagnosticsMixin:
         finally:
             self._active_troubleshooter = None
 
+    def set_diagnostics_technical_details_visible(self: Any, visible: bool) -> None:
+        self.diagnostics_view.setVisible(visible)
+        set_localized_text(
+            self.diagnostics_technical_button,
+            "Hide technical details" if visible else "Show technical details",
+        )
+
     def update_diagnostics(self: Any, snap: Snapshot) -> None:
         if self.demo:
             summary = (
@@ -734,6 +763,7 @@ class DiagnosticsMixin:
         theme = self.diagnostics_view.window().property("mutauiResolvedTheme") or "dark"
         link_color = theme_color(BLUE, theme)
         findings: list[str] = []
+        summary_findings: list[str] = []
         health_notes: list[str] = []
         affected: dict[str, int] = {}
         ambiguous_name = object()
@@ -775,18 +805,34 @@ class DiagnosticsMixin:
             finding_lines = [
                 f"<b>{finding_heading}</b>",
             ]
+            summary_lines = [f"<b>{finding_heading}</b>"]
             if issue.session_identifier:
                 matching_name = session_names.get(issue.session_identifier)
+                session_label = "Relace" if is_czech else "Session"
                 if (
                     matching_name is not ambiguous_name
                     and isinstance(matching_name, str)
                     and matching_name.strip()
                 ):
-                    session_label = "Relace" if is_czech else "Session"
+                    session_name = matching_name.strip()
                     finding_lines.append(
-                        f"<b>{html_escape(session_label)}: {html_escape(matching_name)}</b>"
+                        f"<b>{html_escape(session_label)}: {html_escape(session_name)}</b>"
                     )
+                else:
+                    session_name = (
+                        "Název relace není dostupný" if is_czech else "Session name unavailable"
+                    )
+                    finding_lines.append(f"<b>{html_escape(session_name)}</b>")
+                summary_lines.append(
+                    f"<b>{html_escape(session_label)}: {html_escape(session_name)}</b>"
+                )
+            else:
+                summary_lines.append(
+                    f"<b>{'Mutagen / globální' if is_czech else 'Mutagen / global'}</b>"
+                )
             finding_lines.extend((explanation, f"<small>{html_escape(observed)}</small>"))
+            summary_lines.append(explanation)
+            summary_findings.append(f"<p>{'<br>'.join(summary_lines)}</p>")
             details_label = "Technické podrobnosti" if is_czech else "Technical details"
             code_label = "Diagnostický kód" if is_czech else "Diagnostic code"
             identifier_label = "Identifikátor relace" if is_czech else "Session identifier"
@@ -815,13 +861,17 @@ class DiagnosticsMixin:
                     for action in issue.suggested_actions
                 )
                 heading = html_escape(translate_text("Suggested next steps", language))
-                findings.append(f"<p><b>{heading}</b></p><ul>{actions}</ul>")
+                action_list = f"<p><b>{heading}</b></p><ul>{actions}</ul>"
+                findings.append(action_list)
+                summary_findings.append(action_list)
             if issue.article_url:
                 safe_url = html_escape(issue.article_url, quote=True)
                 help_text = html_escape(translate_text("Mutagen documentation", language))
-                findings.append(
+                help_link = (
                     f'<p><a href="{safe_url}" style="color:{link_color};">{help_text}</a></p>'
                 )
+                findings.append(help_link)
+                summary_findings.append(help_link)
         for health in health_results:
             success_age = (
                 "unknown"
@@ -902,6 +952,21 @@ class DiagnosticsMixin:
             sections.extend(
                 (f"<h4>{health_heading}</h4>", "<br>".join(map(html_escape, health_notes)))
             )
+        if summary_findings:
+            summary_html = "".join(summary_findings)
+        elif not report.authoritative:
+            summary_html = (
+                "<p><b>Snapshot unknown or stale.</b> Refresh for current findings.</p>"
+                if language != "cs"
+                else "<p><b>Stav snímku není známý nebo je zastaralý.</b> Obnovte aktuální stav.</p>"
+            )
+        else:
+            summary_html = (
+                "<p>No findings in the latest snapshot.</p>"
+                if language != "cs"
+                else "<p>V posledním snímku nebyly nalezeny problémy.</p>"
+            )
+        self.diagnostics_summary_view.setHtml(summary_html)
         scroll = self.diagnostics_view.verticalScrollBar()
         scroll_position = scroll.value()
         self.diagnostics_view.setHtml("".join(sections))
