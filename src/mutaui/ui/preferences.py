@@ -1378,6 +1378,8 @@ _TEXT_CATALOG = {
 }
 
 _TOOLTIP_CATALOG = {
+    "All Sync Sessions →": "Všechny synchronizační relace →",
+    "All Forwarding Sessions →": "Všechna přesměrování →",
     "Browse ALPHA folder": "Vybrat složku ALPHA",
     "Browse BETA folder": "Vybrat složku BETA",
     "Demo mode — simulated data": "Demo režim — simulovaná data",
@@ -1394,6 +1396,7 @@ _TOOLTIP_CATALOG = {
     ),
     "Toggle dark/light theme": "Přepnout tmavý/světlý motiv",
     "Monitoring period": "Období monitorování",
+    "Open monitoring": "Otevřít monitorování",
     "5 minutes": "5 minut",
     "30 minutes": "30 minut",
     "2 hours": "2 hodiny",
