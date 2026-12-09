@@ -230,8 +230,12 @@ class MainWindow(
         self.ui_language = self.conf.get("language", "en")
         set_active_language(self.ui_language)
         set_localized_title(self, f"Mutagen Control {__version__} · Server Manager")
-        self.setMinimumSize(720, 520)
-        self.resize(1480, 940)
+        screen = self.screen()
+        available = screen.availableGeometry() if screen else None
+        width = min(1480, max(1, available.width() - 48)) if available else 1480
+        height = min(940, max(1, available.height() - 72)) if available else 940
+        self.setMinimumSize(min(720, width), min(520, height))
+        self.resize(width, height)
         self.setStyleSheet(CSS)
         self.setWindowIcon(self.make_icon())
         self.create_ui()
@@ -463,9 +467,11 @@ class MainWindow(
         logorow = QHBoxLayout()
         logorow.setSpacing(10)
         logo = QLabel()
+        self.sidebar_logo = logo
         logo.setPixmap(self.make_icon().pixmap(34, 34))
         logorow.addWidget(logo)
         brand = label("Mutagen Control", size=16, bold=True)
+        self.sidebar_brand = brand
         brand.setWordWrap(True)
         logorow.addWidget(brand, 1)
         logorow.addStretch()
@@ -499,11 +505,10 @@ class MainWindow(
                 section_label.setContentsMargins(9, 0, 0, 4)
                 nav_layout.addWidget(section_label)
                 self.nav_section_labels[route.route_id] = section_label
-            b = button(
-                translate_route(route.route_id, "title", self.ui_language, route.title),
-                partial(self.set_page, i),
-                kind="nav",
-            )
+            nav_title = translate_route(route.route_id, "title", self.ui_language, route.title)
+            b = button(nav_title, partial(self.set_page, i), kind="nav")
+            b.setProperty("mutauiLabel", nav_title)
+            b.setAccessibleName(nav_title)
             set_stroke_icon(b, route.route_id)
             b.setCheckable(True)
             b.setMinimumHeight(36)
@@ -516,6 +521,7 @@ class MainWindow(
         nav_scroller.setWidget(nav_content)
         sidelay.addWidget(nav_scroller, 1)
         statecard = QFrame()
+        self.sidebar_statecard = statecard
         statecard.setObjectName("inner")
         sc = QVBoxLayout(statecard)
         sc.setContentsMargins(12, 10, 12, 10)
@@ -528,6 +534,7 @@ class MainWindow(
         sc.addWidget(self.side_sub)
         sidelay.addWidget(statecard)
         version = label(f"v{__version__}", muted=True, size=11)
+        self.sidebar_version = version
         version.setContentsMargins(4, 0, 0, 0)
         sidelay.addWidget(version)
         outer.addWidget(sidebar)
@@ -609,20 +616,61 @@ class MainWindow(
         if hasattr(self, "sidebar"):
             w = event.size().width() if hasattr(event, "size") else self.width()
             compact = w < 1100
-            self.sidebar.setFixedWidth(190 if compact else 218)
+            narrow = w < 640
+            self.sidebar.setFixedWidth(64 if narrow else 190 if compact else 218)
+            self.nav_compact = narrow
+            self._update_compact_action_labels()
+            self.sidebar.layout().setContentsMargins(
+                *((8, 10, 8, 10) if narrow else (14, 22, 14, 16))
+            )
+            self.sidebar_logo.setVisible(not narrow)
+            self.sidebar_brand.setVisible(not narrow)
+            self.sidebar_statecard.setVisible(not narrow)
+            self.sidebar_version.setVisible(not narrow)
+            self.nav_scroller.setHorizontalScrollBarPolicy(
+                Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+                if narrow
+                else Qt.ScrollBarPolicy.ScrollBarAsNeeded
+            )
+            for nav_button in self.nav:
+                title = nav_button.property("mutauiLabel")
+                nav_button.setText("" if narrow else title)
+                nav_button.setAccessibleName(nav_button.property("mutauiLabel"))
+            for section_label in self.nav_section_labels.values():
+                section_label.setVisible(not narrow)
             self.page_header.setDirection(
                 QBoxLayout.Direction.TopToBottom if compact else QBoxLayout.Direction.LeftToRight
             )
-            margins = (18, 18, 18, 14) if compact else (28, 24, 28, 16)
+            margins = (
+                (10, 12, 10, 10) if narrow else (18, 18, 18, 14) if compact else (28, 24, 28, 16)
+            )
             self.content_layout.setContentsMargins(*margins)
-            self.content_layout.setSpacing(12 if compact else 16)
+            self.content_layout.setSpacing(8 if narrow else 12 if compact else 16)
             wide_overview = w >= 1280
             horizontal = QBoxLayout.Direction.LeftToRight
             vertical = QBoxLayout.Direction.TopToBottom
             self.overview_body.setDirection(horizontal if wide_overview else vertical)
-            self.overview_charts.setDirection(vertical if wide_overview else horizontal)
+            self.overview_hero_layout.setDirection(vertical if narrow else horizontal)
+            self.overview_metrics.setDirection(vertical if narrow else horizontal)
+            for divider in self.overview_metric_dividers:
+                divider.setVisible(not narrow)
+            self.overview_titlebar.setDirection(vertical if narrow else horizontal)
+            self.overview_activity.setDirection(vertical if narrow else horizontal)
+            self.overview_hero_layout.parentWidget().layout().setContentsMargins(
+                12 if narrow else 21, 14, 12 if narrow else 21, 14
+            )
+            self.overview_charts.setDirection(vertical if narrow or wide_overview else horizontal)
             for workspace in (self.sync_workspace, self.forward_workspace):
                 workspace.setDirection(horizontal if wide_overview else vertical)
+
+    def _update_compact_action_labels(self) -> None:
+        compact = getattr(self, "nav_compact", False)
+        for action, source in (
+            (self.dashboard_sync_all_button, "All Sync Sessions →"),
+            (self.dashboard_forward_all_button, "All Forwarding Sessions →"),
+            (self.dashboard_monitoring_button, "Open monitoring"),
+        ):
+            action.setText("" if compact else translate(source, self.ui_language))
 
     def closeEvent(self, event: Any) -> None:
         TrayMixin.closeEvent(self, event)

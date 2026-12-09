@@ -91,13 +91,14 @@ class PagesMixin:
         hero, hl = card()
         hero.setObjectName("overviewLead")
         hl.setContentsMargins(21, 14, 21, 14)
-        htop = QHBoxLayout()
+        htop = self.overview_hero_layout = QBoxLayout(QBoxLayout.Direction.LeftToRight)
         textblock = QVBoxLayout()
         textblock.setSpacing(6)
         eyebrow = FlowLayout()
         eyebrow.setSpacing(10)
         eyebrow.addWidget(label("Mutagen service", size=12, bold=True))
         self.hero_badge = label("", muted=True, size=11)
+        self.hero_badge.setWordWrap(True)
         eyebrow.addWidget(self.hero_badge)
         textblock.addLayout(eyebrow)
         self.hero_title = label("Checking connection…", size=26, bold=True)
@@ -131,9 +132,10 @@ class PagesMixin:
         metric_card, metric_box = card()
         metric_box.setContentsMargins(8, 8, 8, 10)
         metric_box.setSpacing(6)
-        metrics = QHBoxLayout()
+        metrics = self.overview_metrics = QBoxLayout(QBoxLayout.Direction.LeftToRight)
         metrics.setSpacing(0)
         self.metric_widgets = {}
+        self.overview_metric_dividers = []
         for key, title, color in [
             ("all", "Total Sessions", TEXT),
             ("running", "Active", TEAL),
@@ -145,6 +147,7 @@ class PagesMixin:
                 divider.setObjectName("metricDivider")
                 divider.setFixedWidth(1)
                 metrics.addWidget(divider)
+                self.overview_metric_dividers.append(divider)
             f = QWidget()
             c = QVBoxLayout(f)
             c.setContentsMargins(12, 4, 12, 2)
@@ -186,11 +189,17 @@ class PagesMixin:
         graphs.addWidget(cpu_card, 1)
         graphs.addWidget(mem_card, 1)
         recent, rr = card()
-        titlebar = QHBoxLayout()
+        titlebar = self.overview_titlebar = QBoxLayout(QBoxLayout.Direction.LeftToRight)
         recent_title = label("Sync Sessions", size=16, bold=True)
         recent_title.setWordWrap(True)
         titlebar.addWidget(recent_title, 1)
-        titlebar.addWidget(button("All Sync Sessions →", partial(self.set_page, 1), kind="quiet"))
+        self.dashboard_sync_all_button = button(
+            "All Sync Sessions →", partial(self.set_page, 1), kind="quiet"
+        )
+        set_stroke_icon(self.dashboard_sync_all_button, "sync")
+        set_localized_accessible_name(self.dashboard_sync_all_button, "All Sync Sessions →")
+        set_localized_tooltip(self.dashboard_sync_all_button, "All Sync Sessions →")
+        titlebar.addWidget(self.dashboard_sync_all_button)
         rr.addLayout(titlebar)
         self.dashboard_table = self.make_session_table(
             ["NAME", "STATUS", "ALPHA", "BETA"],
@@ -214,10 +223,17 @@ class PagesMixin:
         fwd_row = FlowLayout()
         fwd_row.addWidget(label("Forwarding:", muted=True, size=11))
         self.dashboard_forward_summary = label("—", size=11)
+        self.dashboard_forward_summary.setWordWrap(True)
         fwd_row.addWidget(self.dashboard_forward_summary)
-        fwd_row.addWidget(
-            button("All Forwarding Sessions →", partial(self.set_page, 2), kind="quiet")
+        self.dashboard_forward_all_button = button(
+            "All Forwarding Sessions →", partial(self.set_page, 2), kind="quiet"
         )
+        set_stroke_icon(self.dashboard_forward_all_button, "forwarding")
+        set_localized_accessible_name(
+            self.dashboard_forward_all_button, "All Forwarding Sessions →"
+        )
+        set_localized_tooltip(self.dashboard_forward_all_button, "All Forwarding Sessions →")
+        fwd_row.addWidget(self.dashboard_forward_all_button)
         rr.addLayout(fwd_row)
         overview_body = self.overview_body = QBoxLayout(QBoxLayout.Direction.TopToBottom)
         overview_body.setSpacing(16)
@@ -226,10 +242,16 @@ class PagesMixin:
         resource_layout = QVBoxLayout(resources)
         resource_layout.setContentsMargins(0, 0, 0, 0)
         resource_layout.setSpacing(8)
-        activity = QHBoxLayout()
+        activity = self.overview_activity = QBoxLayout(QBoxLayout.Direction.LeftToRight)
         activity.addWidget(label("Resource usage", size=18, bold=True))
         activity.addStretch()
-        activity.addWidget(button("Open monitoring", partial(self.set_page, 6), kind="quiet"))
+        self.dashboard_monitoring_button = button(
+            "Open monitoring", partial(self.set_page, 6), kind="quiet"
+        )
+        set_stroke_icon(self.dashboard_monitoring_button, "monitoring")
+        set_localized_accessible_name(self.dashboard_monitoring_button, "Open monitoring")
+        set_localized_tooltip(self.dashboard_monitoring_button, "Open monitoring")
+        activity.addWidget(self.dashboard_monitoring_button)
         resource_layout.addLayout(activity)
         resource_layout.addLayout(graphs)
         self.overview_history_warning = localized_label("")
@@ -239,9 +261,9 @@ class PagesMixin:
         self.overview_history_warning.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         self.overview_history_warning.hide()
         resource_layout.addWidget(self.overview_history_warning)
-        resource_layout.addWidget(
-            label("History since launch · current value", muted=True, size=11)
-        )
+        history_label = label("History since launch · current value", muted=True, size=11)
+        history_label.setWordWrap(True)
+        resource_layout.addWidget(history_label)
         overview_body.addWidget(resources, 1, Qt.AlignmentFlag.AlignTop)
         l.addLayout(overview_body)
         l.addStretch()
@@ -389,7 +411,7 @@ class PagesMixin:
             header.setSectionResizeMode(column, mode)
         table.setMinimumHeight(height)
         table.setSortingEnabled(True)
-        header.setMinimumSectionSize(85)
+        header.setMinimumSectionSize(52 if dashboard else 85)
         table.setWordWrap(False)
         table.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         return table

@@ -2,6 +2,7 @@
 
 import os
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from PySide6.QtCore import QPoint, QRect, Qt
@@ -44,6 +45,28 @@ def demo_window(monkeypatch, tmp_path):
         set_active_language(language)
 
 
+def test_initial_window_geometry_fits_small_high_dpi_screen(monkeypatch, tmp_path):
+    app = QApplication.instance() or QApplication([])
+    available = QRect(0, 0, 480, 270)
+    screen = SimpleNamespace(availableGeometry=lambda: available)
+    monkeypatch.setattr(MainWindow, "screen", lambda _self: screen)
+    monkeypatch.setenv("MUTAGEN_CONTROL_CONFIG_DIR", str(tmp_path))
+    language = active_language()
+    window = MainWindow(demo=True)
+    try:
+        window.show()
+        app.processEvents()
+        assert window.minimumWidth() <= available.width()
+        assert window.minimumHeight() <= available.height()
+        assert window.width() <= available.width()
+        assert window.height() <= available.height()
+    finally:
+        window._allow_exit = True
+        window.close()
+        window.history.close()
+        set_active_language(language)
+
+
 def test_czech_navigation_preserves_heading_and_buttons_in_narrow_window(demo_window):
     app, window = demo_window
     for index in range(len(PAGE_ROUTES)):
@@ -59,6 +82,26 @@ def test_czech_navigation_preserves_heading_and_buttons_in_narrow_window(demo_wi
     assert 0 <= bottom.y() < nav_viewport.height()
     active_bounds = active.rect().translated(active.mapTo(nav_viewport, active.rect().topLeft()))
     assert nav_viewport.rect().intersects(active_bounds)
+
+
+def test_overview_fits_compact_window_with_accessible_icon_navigation(demo_window):
+    app, window = demo_window
+    width = 432
+    if width < window.minimumWidth():
+        window.setMinimumSize(width, window.minimumHeight())
+    window.resize(width, 675)
+    app.processEvents()
+
+    assert window.sidebar.width() == 64
+    assert window.nav[0].text() == ""
+    czech_name = window.nav[0].accessibleName()
+    assert czech_name
+    assert window.pages.currentWidget().horizontalScrollBar().maximum() == 0
+
+    window.apply_ui_language("en")
+    app.processEvents()
+    assert window.nav[0].text() == ""
+    assert window.nav[0].accessibleName() != czech_name
 
 
 def test_basic_navigation_keeps_only_the_current_advanced_route(demo_window):
@@ -275,6 +318,8 @@ def test_session_status_foreground_follows_live_theme(demo_window):
 @pytest.mark.parametrize("width", [720, 900])
 def test_primary_scroll_pages_keep_actions_in_viewport(demo_window, width):
     app, window = demo_window
+    if width < window.minimumWidth():
+        window.setMinimumSize(width, window.minimumHeight())
     window.resize(width, 675)
     app.processEvents()
     for index in range(len(PAGE_ROUTES)):

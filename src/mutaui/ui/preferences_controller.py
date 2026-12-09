@@ -185,12 +185,16 @@ class PreferencesController:
         for index, route in enumerate(PAGE_ROUTES):
             title = translate_route(route.route_id, "title", window.ui_language, route.title)
             tooltip = translate_route(route.route_id, "tooltip", window.ui_language, route.tooltip)
-            window.nav[index].setText(title)
+            window.nav[index].setProperty("mutauiLabel", title)
+            window.nav[index].setText("" if getattr(window, "nav_compact", False) else title)
+            window.nav[index].setAccessibleName(title)
             window.nav[index].setToolTip(tooltip)
             section_label = window.nav_section_labels.get(route.route_id)
             if section_label is not None and route.section:
                 section_label.setText(translate_text(route.section, window.ui_language))
         current_route = PAGE_ROUTES[window.pages.currentIndex()]
+        if hasattr(window, "dashboard_sync_all_button"):
+            window._update_compact_action_labels()
         window.page_name.setText(
             translate_route(
                 current_route.route_id, "title", window.ui_language, current_route.title
