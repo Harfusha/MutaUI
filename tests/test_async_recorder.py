@@ -277,6 +277,25 @@ def test_unknown_internal_record_kind_is_reported(tmp_path):
     assert recorder.close()
 
 
+def test_out_of_range_metric_does_not_kill_recorder(tmp_path):
+    path = tmp_path / "metric-overflow.db"
+    recorder = AsyncRecorder(path, batch_size=1)
+    try:
+        assert recorder.add(Sample(ts=time.time(), memory=2**80))
+        assert recorder.wait_idle()
+        assert recorder.failed_metrics == 1
+        assert not recorder.finished
+        assert recorder.add_event("still recording")
+        assert recorder.wait_idle()
+    finally:
+        recorder.close()
+    store = HistoryStore(path)
+    try:
+        assert [message for _, _, message in store.events()] == ["still recording"]
+    finally:
+        store.close()
+
+
 def test_database_write_failure_is_counted_and_close_remains_nonblocking(tmp_path, monkeypatch):
     class BrokenDatabase:
         def __enter__(self):

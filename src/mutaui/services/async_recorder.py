@@ -273,7 +273,7 @@ class AsyncRecorder:
                                 store.db.execute("DELETE FROM events")
                             else:
                                 raise ValueError(f"Unknown async recorder record kind: {kind!r}")
-                except (sqlite3.Error, OSError, ValueError) as exc:
+                except (sqlite3.Error, OSError, ValueError, OverflowError) as exc:
                     with self._condition:
                         self._fail_records(batch)
                         self.last_error = str(exc)[:250]
