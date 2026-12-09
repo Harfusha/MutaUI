@@ -9603,7 +9603,7 @@ def test_graph_hover_handles_empty_outside_duplicate_and_both_series_modes(qapp,
     monkeypatch.setattr(graph, "update", lambda: updates.append(True))
     graph.mouseMoveEvent(event_at(0, 0))
     assert graph.hover_index == -1
-    assert updates == [True]
+    assert updates == []  # No repaint when the empty graph has no selected sample.
 
     graph.set_data([(1000, 1, 2), (1010, 3, 4)])
     area = graph._plot_rect()
