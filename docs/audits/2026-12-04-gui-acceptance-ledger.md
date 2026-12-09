@@ -96,6 +96,8 @@ After master advanced to `904bcc48b969eb1d409f095e1eed0e4cf68faf38`, which prese
 
 On that same exact head, `tests/test_mainwindow_flows.py::test_demo_tray_tooltip_is_truthful_in_english_and_czech` passed 1/1 in Docker with the same offscreen Qt, network-disabled, 2 GiB setup. It inspected the real `QSystemTrayIcon.toolTip()` for English and Czech demo labels, verified demo mode does not set a status icon from simulated data, then verified normal status tooltip text and icons in both languages.
 
+Live language-switch regression: on parent `4bee7d7089ebe49eaf27491bd1087637087b1f60`, extending the Qt preference test reproduced the tray staying English after switching the demo window to Czech. Commit `43439ae` refreshes tray status after a language change using the latest snapshot and cached states. On exact commit `43439ae`, six focused Qt/preference tests passed in Docker (41.85s); Ruff check and format check passed. Assertions cover demo EN/CZ copy and normal paused-session EN/CZ tooltip. Native desktop tray rendering remains unverified.
+
 ## Historical master checkpoints after v9.8.0
 
 Latest diagnostics UI source checkpoint: `98ef101908ffcdb7293bb653bbc845d39446848e`, committed on `master`. It contains F-12 consent guards, F-13/F-14 localization and endpoint-aware remedies, and F-15 derived-state localization. The combined focused dialog/preferences/diagnostics suite passed 46 tests; Ruff check/format and strict MkDocs build passed locally. No hosted CI ran for these private commits; cross-platform Checks #219 below remain bound to their recorded SHA. v9.8.0 remains the release.
