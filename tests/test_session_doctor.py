@@ -3,6 +3,8 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import pytest
+
 from mutaui.adapters.mutagen_snapshot import from_session_dict
 from mutaui.services.session_doctor import (
     SessionDoctorContext,
@@ -97,6 +99,25 @@ def test_sync_root_state_and_excluded_conflicts_are_included():
     assert all(issue.session_identifier == session["identifier"] for issue in report.issues)
 
 
+@pytest.mark.parametrize(
+    ("status", "detail"),
+    [
+        ("halted-on-root-emptied", "Halted: empty root"),
+        ("halted-on-root-deletion", "Halted: deleted root"),
+        ("halted-on-root-type-change", "Halted: root type change"),
+    ],
+)
+def test_sync_root_halts_from_mutagen_json_have_specific_diagnoses(status, detail):
+    session = _fixture("mutagen_sync.json")
+    session["status"] = status
+
+    report = diagnose_sessions(_context(("sync", session)), now=NOW)
+
+    assert [(issue.code, issue.severity, issue.technical_detail) for issue in report.issues] == [
+        ("root_problem", "error", detail)
+    ]
+
+
 def test_ssh_authentication_and_host_trust_errors_keep_evidence():
     auth = _fixture("mutagen_sync.json")
     auth["beta"]["lastError"] = "SSH authentication failed: permission denied"
@@ -112,12 +133,13 @@ def test_ssh_authentication_and_host_trust_errors_keep_evidence():
     assert all(not issue.can_auto_fix for issue in found.values())
 
 
-def test_disconnected_sync_status_only_flags_remote_ssh_sessions():
+@pytest.mark.parametrize("status", [0, "disconnected"])
+def test_disconnected_sync_status_only_flags_remote_ssh_sessions(status):
     disconnected = _fixture("mutagen_sync.json")
-    disconnected["status"] = 0
+    disconnected["status"] = status
     local = _fixture("mutagen_sync.json")
     local["identifier"] = "local-disconnected"
-    local["status"] = 0
+    local["status"] = status
     local["beta"] = {"protocol": 0, "path": "C:\\other"}
 
     report = diagnose_sessions(_context(("sync", disconnected), ("sync", local)), now=NOW)

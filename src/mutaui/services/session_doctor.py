@@ -15,6 +15,14 @@ HIGH_CPU_PERCENT = 90.0
 SYNC_HELP = "https://mutagen.io/documentation/synchronization/"
 FORWARD_HELP = "https://mutagen.io/documentation/forwarding/"
 DAEMON_HELP = "https://mutagen.io/documentation/introduction/daemon/"
+_SYNC_ROOT_HALT_DETAILS = {
+    "1": "Halted: empty root",
+    "2": "Halted: deleted root",
+    "3": "Halted: root type change",
+    "halted-on-root-emptied": "Halted: empty root",
+    "halted-on-root-deletion": "Halted: deleted root",
+    "halted-on-root-type-change": "Halted: root type change",
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -955,16 +963,9 @@ def diagnose_sessions(
                         },
                     ),
                 )
-            status = config.get("status")
-            if status in (1, 2, 3, "1", "2", "3"):
-                status_text = {
-                    1: "Halted: empty root",
-                    2: "Halted: deleted root",
-                    3: "Halted: root type change",
-                    "1": "Halted: empty root",
-                    "2": "Halted: deleted root",
-                    "3": "Halted: root type change",
-                }[status]
+            status = str(config.get("status"))
+            status_text = _SYNC_ROOT_HALT_DETAILS.get(status)
+            if status_text is not None:
                 add(
                     "root_problem",
                     "error",
@@ -980,7 +981,7 @@ def diagnose_sessions(
                 )
                 specialized_error = True
             elif (
-                status in (0, "0")
+                status in ("0", "disconnected")
                 and not paused
                 and not manual
                 and any(
