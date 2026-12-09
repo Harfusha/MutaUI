@@ -126,7 +126,9 @@ class TrayMixin:
             language = active_language()
             labels = []
             for kind, identifier in keys:
-                sessions = (getattr(snapshot, kind, ()) or ()) if kind in ("sync", "forward") else ()
+                sessions = (
+                    (getattr(snapshot, kind, ()) or ()) if kind in ("sync", "forward") else ()
+                )
                 name = next(
                     (
                         str(session.get("name") or "").strip()
