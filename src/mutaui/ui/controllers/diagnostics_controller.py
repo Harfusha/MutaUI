@@ -634,7 +634,7 @@ class DiagnosticsMixin:
         if snap.error:
             summary += "\nCLI error: " + snap.error
             if self.demo:
-                czech_summary += "\nChyba CLI: " + snap.error
+                czech_summary = (czech_summary or "") + "\nChyba CLI: " + snap.error
         set_localized_text(self.diag_summary, summary, czech=czech_summary)
         sessions = []
         observed_sessions: tuple[
