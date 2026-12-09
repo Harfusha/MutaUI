@@ -1249,6 +1249,8 @@ def test_session_actions_controller_branches() -> None:
                 ],
                 registration="registered",
             )
+            self.sync_detail_card = MagicMock(spec=QWidget)
+            self.sync_selection_hint = MagicMock(spec=QLabel)
             self.sync_details = QLabel()
             self.sync_title = QLabel()
             self.sync_tag = QLabel()
@@ -1262,6 +1264,8 @@ def test_session_actions_controller_branches() -> None:
             self.sync_autostart_button = QPushButton()
             self.sync_troubleshoot_button = QPushButton()
 
+            self.forward_detail_card = MagicMock(spec=QWidget)
+            self.forward_selection_hint = MagicMock(spec=QLabel)
             self.forward_details = QLabel()
             self.forward_title = QLabel()
             self.forward_tag = QLabel()
@@ -1297,10 +1301,12 @@ def test_session_actions_controller_branches() -> None:
     act = DummySessionActions()
     act.refresh_detail("sync")
     assert "off" in act.sync_autostart_button.text()
+    act.sync_detail_card.setVisible.assert_called_once_with(True)
 
     act._no_selected = True
     act.refresh_detail("sync")
     assert "Select a session" in act.sync_title.text()
+    act.sync_detail_card.setVisible.assert_called_with(False)
     act._no_selected = False
 
     act.edit_session("")
