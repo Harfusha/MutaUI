@@ -34,6 +34,10 @@ RUN_ID = "123456"
 ATTEMPT = "2"
 
 
+def artifact_dir(root: Path, target: str, attempt: str = ATTEMPT) -> Path:
+    return root / f"mutaui-native-evidence-{target}-attempt-{attempt}"
+
+
 @pytest.fixture
 def coverage_project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Policy:
     root = tmp_path / "checkout"
@@ -166,7 +170,7 @@ def native_bundles(
 ) -> tuple[Policy, Path]:
     root = tmp_path / "artifacts"
     for target in TARGETS:
-        make_bundle(coverage_project, root / target, target, monkeypatch)
+        make_bundle(coverage_project, artifact_dir(root, target), target, monkeypatch)
     return coverage_project, root
 
 
@@ -223,6 +227,46 @@ def test_four_target_gate_unions_actual_arcs_and_keeps_every_native_body(native_
     data = CoverageData(basename=str(result.parent / "coverage-data.sqlite"))
     data.read()
     assert len(data.measured_contexts()) == 4
+
+
+def test_four_target_gate_uses_latest_complete_bundle_per_target_across_attempts(
+    native_bundles, tmp_path, monkeypatch
+):
+    policy, root = native_bundles
+    monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "3")
+    make_bundle(policy, artifact_dir(root, "windows-x64", "3"), "windows-x64", monkeypatch)
+
+    result = aggregator.aggregate(
+        root,
+        tmp_path / "aggregate",
+        expected_commit=COMMIT,
+        expected_run_id=RUN_ID,
+        expected_run_attempt="3",
+        policy=policy,
+    )
+
+    manifest = json.loads(result.read_text())
+    assert manifest["ci_run_attempts"] == {
+        "linux-x64": "2",
+        "macos-arm64": "2",
+        "macos-x64": "2",
+        "windows-x64": "3",
+    }
+    assert manifest["targets"]["windows-x64"]["ci_run_attempt"] == "3"
+
+
+def test_four_target_gate_rejects_artifact_from_future_attempt(native_bundles, tmp_path, monkeypatch):
+    policy, root = native_bundles
+    make_bundle(policy, artifact_dir(root, "windows-x64", "3"), "windows-x64", monkeypatch)
+    with pytest.raises(ValueError, match="future CI run attempt"):
+        aggregator.aggregate(
+            root,
+            tmp_path / "aggregate",
+            expected_commit=COMMIT,
+            expected_run_id=RUN_ID,
+            expected_run_attempt=ATTEMPT,
+            policy=policy,
+        )
 
 
 @pytest.mark.parametrize(
@@ -317,12 +361,12 @@ def test_rehashed_line_only_database_cannot_supply_native_evidence(
 
 def test_missing_target_deletes_stale_aggregate_success(native_bundles, tmp_path):
     policy, root = native_bundles
-    (root / "macos-arm64" / "evidence.json").unlink()
+    artifact_dir(root, "macos-arm64").joinpath("evidence.json").unlink()
     output = tmp_path / "aggregate"
     output.mkdir()
     success = output / "aggregate-evidence.json"
     success.write_text('{"passed": true}')
-    with pytest.raises(ValueError, match="Exactly four"):
+    with pytest.raises(ValueError, match="target set is incomplete"):
         aggregator.aggregate(
             root,
             output,
@@ -334,13 +378,13 @@ def test_missing_target_deletes_stale_aggregate_success(native_bundles, tmp_path
     assert not success.exists()
 
 
-def test_duplicate_native_target_cannot_replace_missing_architecture(native_bundles, tmp_path):
+def test_native_artifact_name_cannot_replace_missing_architecture(native_bundles, tmp_path):
     import shutil
 
     policy, root = native_bundles
-    shutil.rmtree(root / "macos-arm64")
-    shutil.copytree(root / "macos-x64", root / "duplicate")
-    with pytest.raises(ValueError, match="Duplicate native"):
+    shutil.rmtree(artifact_dir(root, "macos-arm64"))
+    shutil.copytree(artifact_dir(root, "macos-x64"), artifact_dir(root, "macos-arm64"))
+    with pytest.raises(ValueError, match="artifact name and target disagree"):
         aggregator.aggregate(
             root,
             tmp_path / "out",
@@ -656,7 +700,7 @@ def test_raw_union_enforces_95_branch_even_when_all_platform_gates_pass(
 
     bundles = tmp_path / "native"
     for target in TARGETS:
-        make_bundle(policy, bundles / target, target, monkeypatch, exercise)
+        make_bundle(policy, artifact_dir(bundles, target), target, monkeypatch, exercise)
     output = tmp_path / "aggregate"
     with pytest.raises(ValueError, match="Coverage gates unmet.*branches"):
         aggregator.aggregate(

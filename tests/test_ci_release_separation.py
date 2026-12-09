@@ -77,7 +77,7 @@ def test_release_workflow_uploads_sha_bound_test_evidence() -> None:
     release = Path(".github/workflows/release.yml").read_text(encoding="utf-8")
     assert "Run isolated test suite" in release
     assert "Generate exact-commit release test evidence" in release
-    assert "mutaui-release-test-evidence-${{ matrix.os }}" in release
+    assert "mutaui-native-evidence-${{ matrix.coverage-target }}" in release
     assert "test-results/evidence.json" in release
     assert "test-results/acceptance.md" in release
 
@@ -91,7 +91,7 @@ def test_each_powershell_crash_recovery_process_stops_on_failure() -> None:
                 assert lines[index + 1].strip() == guard
 
 
-def test_native_workflows_upload_raw_arcs_and_require_same_attempt_aggregation() -> None:
+def test_native_workflows_upload_raw_arcs_and_bind_aggregation_to_run_and_target() -> None:
     import yaml
 
     for workflow in ("ci.yml", "release.yml"):
@@ -116,6 +116,7 @@ def test_native_workflows_upload_raw_arcs_and_require_same_attempt_aggregation()
         assert "test-results/coverage.raw.xml" in uploaded["path"]
         assert "test-results/coverage.platform.toml" in uploaded["path"]
         assert "${{ github.run_attempt }}" in uploaded["name"]
+        assert "${{ matrix.coverage-target }}" in uploaded["name"]
         aggregate = jobs["coverage-union"]
         download = next(
             step
@@ -124,7 +125,7 @@ def test_native_workflows_upload_raw_arcs_and_require_same_attempt_aggregation()
         )
         assert download["with"]["path"] == "test-results/native-inputs"
         assert download["with"]["merge-multiple"] is False
-        assert "${{ github.run_attempt }}" in download["with"]["pattern"]
+        assert download["with"]["pattern"] == "mutaui-native-evidence-*-attempt-*"
         assert any("aggregate_coverage.py" in step.get("run", "") for step in aggregate["steps"])
         if workflow == "release.yml":
             assert "coverage-union" in jobs["publish"]["needs"]

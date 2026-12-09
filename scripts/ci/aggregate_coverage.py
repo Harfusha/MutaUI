@@ -1,10 +1,11 @@
-"""Union four same-attempt native arc datasets and enforce canonical 95/95."""
+"""Union four same-run native arc datasets and enforce canonical 95/95."""
 
 from __future__ import annotations
 
 import argparse
 import datetime
 import os
+import re
 import sys
 from dataclasses import asdict
 from pathlib import Path
@@ -39,26 +40,42 @@ def aggregate(
     if verified_git_sha() != expected_commit or working_tree_is_dirty():
         raise ValueError("Aggregate checkout must be clean and match the exact native source SHA")
     policy = policy or Policy.load()
+    if not re.fullmatch(r"[1-9][0-9]*", expected_run_attempt):
+        raise ValueError("Expected current CI run attempt is invalid")
     bundles = sorted(artifact_root.glob("*/evidence.json"))
-    if len(bundles) != len(TARGETS) or len(list(artifact_root.rglob("evidence.json"))) != len(
-        TARGETS
-    ):
-        raise ValueError("Exactly four complete native evidence bundles are required")
+    if not bundles or len(list(artifact_root.rglob("evidence.json"))) != len(bundles):
+        raise ValueError("Native evidence must be stored as direct artifact children")
     verified: dict[str, tuple[dict[str, Any], dict[str, Path]]] = {}
+    seen_attempts: set[tuple[str, str]] = set()
+    artifact_name = re.compile(
+        r"mutaui-native-evidence-(windows-x64|linux-x64|macos-arm64|macos-x64)-attempt-([1-9][0-9]*)"
+    )
     for path in bundles:
         if path.parent.is_symlink():
             raise ValueError("Native artifact directory may not be a symlink")
+        match = artifact_name.fullmatch(path.parent.name)
+        if match is None:
+            raise ValueError("Native evidence artifact name is invalid")
+        named_target, attempt = match.groups()
+        if int(attempt) > int(expected_run_attempt):
+            raise ValueError("Native evidence is from a future CI run attempt")
         manifest, paths = validate_evidence_bundle(
             path.parent,
             expected_commit=expected_commit,
             expected_run_id=expected_run_id,
-            expected_run_attempt=expected_run_attempt,
+            expected_run_attempt=attempt,
             policy=policy,
         )
         target = manifest["target"]
-        if target in verified:
-            raise ValueError(f"Duplicate native coverage target: {target}")
-        verified[target] = (manifest, paths)
+        if target != named_target:
+            raise ValueError("Native evidence artifact name and target disagree")
+        attempt_key = (target, attempt)
+        if attempt_key in seen_attempts:
+            raise ValueError(f"Duplicate native coverage target attempt: {target} attempt {attempt}")
+        seen_attempts.add(attempt_key)
+        previous = verified.get(target)
+        if previous is None or int(attempt) > int(previous[0]["ci_run_attempt"]):
+            verified[target] = (manifest, paths)
     if set(verified) != set(TARGETS):
         raise ValueError("Native target set is incomplete")
     raw_path = output / "coverage-data.sqlite"
@@ -69,6 +86,7 @@ def aggregate(
         native_data = load_raw(paths["raw_data"], policy, context=manifest["context"])
         data.update(native_data, map_path=safe_relative)
         inputs[target] = {
+            "ci_run_attempt": manifest["ci_run_attempt"],
             "evidence_sha256": sha256(paths["junit"].parent / "evidence.json"),
             "raw_data_sha256": sha256(paths["raw_data"]),
         }
@@ -84,11 +102,15 @@ def aggregate(
     atomic_json(
         evidence_path,
         {
-            "schema": 1,
+            "schema": 2,
             "scope": "four-native-targets-canonical",
             "commit": expected_commit,
             "ci_run_id": expected_run_id,
             "ci_run_attempt": expected_run_attempt,
+            "ci_run_attempts": {
+                target: manifest["ci_run_attempt"]
+                for target, (manifest, _) in sorted(verified.items())
+            },
             "created_utc": datetime.datetime.now(datetime.UTC).isoformat(),
             "targets": inputs,
             "policy_inputs": policy.inputs,
