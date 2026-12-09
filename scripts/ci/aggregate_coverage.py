@@ -71,7 +71,9 @@ def aggregate(
             raise ValueError("Native evidence artifact name and target disagree")
         attempt_key = (target, attempt)
         if attempt_key in seen_attempts:
-            raise ValueError(f"Duplicate native coverage target attempt: {target} attempt {attempt}")
+            raise ValueError(
+                f"Duplicate native coverage target attempt: {target} attempt {attempt}"
+            )
         seen_attempts.add(attempt_key)
         previous = verified.get(target)
         if previous is None or int(attempt) > int(previous[0]["ci_run_attempt"]):

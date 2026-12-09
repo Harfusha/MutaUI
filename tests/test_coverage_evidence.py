@@ -255,7 +255,9 @@ def test_four_target_gate_uses_latest_complete_bundle_per_target_across_attempts
     assert manifest["targets"]["windows-x64"]["ci_run_attempt"] == "3"
 
 
-def test_four_target_gate_rejects_artifact_from_future_attempt(native_bundles, tmp_path, monkeypatch):
+def test_four_target_gate_rejects_artifact_from_future_attempt(
+    native_bundles, tmp_path, monkeypatch
+):
     policy, root = native_bundles
     make_bundle(policy, artifact_dir(root, "windows-x64", "3"), "windows-x64", monkeypatch)
     with pytest.raises(ValueError, match="future CI run attempt"):
