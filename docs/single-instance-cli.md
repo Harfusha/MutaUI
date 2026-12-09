@@ -67,4 +67,8 @@ Linux packages support opt-in Nautilus, Dolphin and Nemo hooks. [Linux setup](ge
 
 The installer verifies owned files before changing or removing them. Reinstalling at the same path is idempotent; if another valid executable still owns the hooks, remove them before registering a new path. Files modified outside MutaUI cause a conflict instead of being silently overwritten.
 
+If a Dolphin action installed by an older build fails to start an AppImage
+whose path contains special characters, remove the existing MutaUI hooks and
+install them again with the updated AppImage.
+
 macOS Finder/Services folder integration is not implemented.

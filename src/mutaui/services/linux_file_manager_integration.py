@@ -65,6 +65,9 @@ def _desktop_exec_arg(value: str) -> str:
     escaped = escaped.replace("\\", "\\\\")
     for char in ('"', "`", "$"):
         escaped = escaped.replace(char, "\\" + char)
+    # Desktop Entry string escapes are decoded before Exec quoting.
+    escaped = escaped.replace("\\", "\\\\")
+    escaped = escaped.replace("\t", r"\t").replace("\n", r"\n").replace("\r", r"\r")
     return f'"{escaped}"'
 
 

@@ -590,10 +590,16 @@ def test_linux_hooks_reject_non_linux_installation(integration_module, tmp_path)
     assert not data_home.exists()
 
 
-def test_dolphin_exec_argument_escapes_desktop_entry_syntax(integration_module):
-    encoded = integration_module._desktop_exec_arg('/tmp/Muta UI $`"%\\app')
-
-    assert encoded == '"/tmp/Muta UI \\$\\`\\"%%\\\\app"'
+@pytest.mark.parametrize(
+    ("path", "expected"),
+    [
+        ("/opt/Muta UI/app.AppImage", '"/opt/Muta UI/app.AppImage"'),
+        ('/opt/Muta UI $`"%\\app.AppImage', '"/opt/Muta UI \\\\$\\\\`\\\\"%%\\\\\\\\app.AppImage"'),
+        ("/opt/one\ttwo\nthree\rfour.AppImage", r'"/opt/one\ttwo\nthree\rfour.AppImage"'),
+    ],
+)
+def test_dolphin_exec_argument_escapes_desktop_entry_syntax(integration_module, path, expected):
+    assert integration_module._desktop_exec_arg(path) == expected
 
 
 def test_install_rejects_symlinked_hook_path(integration_module, monkeypatch, tmp_path):
