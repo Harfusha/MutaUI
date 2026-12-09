@@ -209,15 +209,23 @@ class SettingsBundleMixin:
             try:
                 raw = read_private_bytes(source_path, limit=5 * 1024 * 1024)
             except FileSizeLimitError as exc:
-                raise PortableBundleError("Portable bundle exceeds the 5 MiB size limit.") from exc
+                raise PortableBundleError(
+                    translate_text(
+                        "Portable bundle exceeds the 5 MiB size limit.", active_language()
+                    )
+                ) from exc
             if raw is None:
-                raise PortableBundleError("Portable bundle does not exist.")
+                raise PortableBundleError(
+                    translate_text("Portable bundle does not exist.", active_language())
+                )
             bundle = load_bundle(raw)
         except (OSError, PortableBundleError) as exc:
             QMessageBox.warning(
                 self,
                 translate_text("Portable Import", active_language()),
-                f"Could not read bundle: {exc}",
+                translate_text("Could not read bundle: {error}", active_language()).format(
+                    error=exc
+                ),
             )
             return
         if not bundle.valid:
@@ -389,7 +397,15 @@ class SettingsBundleMixin:
         QMessageBox.information(
             self,
             translate_text("Portable Import", active_language()),
-            f"Profiles: {outcomes.count('create')} created, {outcomes.count('merge')} merged, {outcomes.count('skip')} skipped.\n"
+            translate_text(
+                "Profiles: {created} created, {merged} merged, {skipped} skipped.",
+                active_language(),
+            ).format(
+                created=outcomes.count("create"),
+                merged=outcomes.count("merge"),
+                skipped=outcomes.count("skip"),
+            )
+            + "\n"
             + translate_text(
                 "Ignore presets: {count} selected for create/replace.", active_language()
             ).format(count=sum(value in {"create", "merge"} for value in ignore_choices.values()))
@@ -404,9 +420,12 @@ class SettingsBundleMixin:
             )
             + "\n"
             + (
-                f"Imported preferences: {', '.join(sorted(selected))}. Restart the app to apply theme/language changes."
+                translate_text(
+                    "Imported preferences: {preferences}. Restart the app to apply theme/language changes.",
+                    active_language(),
+                ).format(preferences=", ".join(sorted(selected)))
                 if selected
-                else "No application preferences changed."
+                else translate_text("No application preferences changed.", active_language())
             ),
         )
 

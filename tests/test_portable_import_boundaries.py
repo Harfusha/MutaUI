@@ -312,3 +312,22 @@ def test_project_picker_validation_failure_preserves_prior_review_choices(tmp_pa
         assert dialog.selected_preferences() == {"theme"}
     finally:
         dialog.close()
+
+
+def test_portable_import_summary_is_localized_in_czech(portable_ui, monkeypatch):
+    monkeypatch.setattr(controller, "active_language", lambda: "cs")
+    controller.SettingsBundleMixin.import_portable_bundle(portable_ui.host)
+    assert not portable_ui.warnings
+    notice = portable_ui.notices[-1]
+    assert "Profily: 0 vytvořeno, 0 sloučeno, 0 přeskočeno." in notice
+    assert "Importované předvolby: theme." in notice
+    assert "Restartujte aplikaci" in notice
+
+
+def test_portable_import_missing_file_explanation_is_localized(portable_ui, monkeypatch):
+    monkeypatch.setattr(controller, "active_language", lambda: "cs")
+    portable_ui.source.unlink()
+    controller.SettingsBundleMixin.import_portable_bundle(portable_ui.host)
+    assert "Balíček se nepodařilo načíst" in portable_ui.warnings[-1]
+    assert "Přenosný balíček neexistuje." in portable_ui.warnings[-1]
+    assert not portable_ui.published
