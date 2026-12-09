@@ -502,7 +502,6 @@ _TEXT_CATALOG = {
     "Technical diagnostic details": "Technické podrobnosti diagnostiky",
     "Show technical details": "Zobrazit technické podrobnosti",
     "Hide technical details": "Skrýt technické podrobnosti",
-    "Show diagnostic codes, identifiers, snapshot details, and session health history": "Zobrazí diagnostické kódy, identifikátory, podrobnosti snímku a historii stavu relací",
     "Export diagnostic reports, session snapshots, or logs": "Exportovat diagnostické zprávy, snímky relací nebo protokoly",
     "Endpoint Comparison": "Porovnání koncových bodů",
     "Session Overview": "Přehled relace",
@@ -1384,6 +1383,7 @@ _TEXT_CATALOG = {
 }
 
 _TOOLTIP_CATALOG = {
+    "Show diagnostic codes, identifiers, snapshot details, and session health history": "Zobrazí diagnostické kódy, identifikátory, podrobnosti snímku a historii stavu relací",
     "Browse ALPHA folder": "Vybrat složku ALPHA",
     "Browse BETA folder": "Vybrat složku BETA",
     "Demo mode — simulated data": "Demo režim — simulovaná data",
