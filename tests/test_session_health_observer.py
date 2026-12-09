@@ -2,8 +2,10 @@
 
 from datetime import datetime, timedelta
 
+import pytest
+
 from mutaui.domain.models import SessionIdentity, SessionSnapshot
-from mutaui.services.health_tracker import HealthObservation, HealthTracker
+from mutaui.services.health_tracker import HealthObservation, HealthPolicy, HealthTracker
 from mutaui.services.session_doctor import FRESHNESS_SECONDS
 from mutaui.services.session_health_observer import observe_session_health
 
@@ -121,3 +123,57 @@ def test_health_observation_preserves_failure_pause_and_scan_signals():
     assert observation.intentional_pause is True
     assert observation.scan_in_progress is True
     assert monotonic_now == 123.0
+
+
+@pytest.mark.parametrize(
+    ("kind", "status"),
+    [
+        ("sync", "connecting-beta"),
+        ("sync", 4),
+        ("forward", "connecting-destination"),
+        ("forward", 1),
+    ],
+)
+def test_connecting_observation_does_not_confirm_health_or_reconnect(kind, status):
+    tracker = HealthTracker(HealthPolicy(mode="auto_safe", failure_elapsed_seconds=0))
+    now = datetime.now().astimezone()
+
+    def observe(native_status, state, elapsed, failed=False):
+        at = now - timedelta(seconds=40 - elapsed)
+        session = make_session(
+            "remote", at, kind=kind, native_config={"status": native_status}, state=state
+        )
+        return observe_session_health(
+            tracker,
+            [session],
+            failed_sessions={"remote"} if failed else set(),
+            sync_observed_at=at,
+            forward_observed_at=at,
+            command_durations={},
+            now=elapsed,
+        )[0]
+
+    assert observe(status, "busy", 0).last_success_at is None
+    assert (
+        observe("watching" if kind == "sync" else "forwarding", "active", 10).last_success_at == 10
+    )
+    for elapsed in (20, 21, 22):
+        failed = observe("disconnected", "error", elapsed, failed=True)
+    assert failed.error_streak == 3
+    assert tracker.recovery_gate(
+        "remote", action="refresh_status", now=22, preconditions_stable=True
+    ).allowed
+
+    connecting = observe(status, "busy", 30)
+    assert connecting.state == "connecting"
+    assert connecting.last_success_at == 10
+    assert connecting.reconnect_count == 0
+    assert connecting.error_streak == 3
+    assert not tracker.recovery_gate(
+        "remote", action="refresh_status", now=30, preconditions_stable=True
+    ).allowed
+
+    recovered = observe("watching" if kind == "sync" else "forwarding", "active", 40)
+    assert recovered.last_success_at == 40
+    assert recovered.reconnect_count == 1
+    assert recovered.error_streak == 0

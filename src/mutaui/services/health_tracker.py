@@ -214,7 +214,7 @@ class HealthTracker:
                 state.failure_started_at = now
                 state.incident_id = self._incident_id_factory()
             state.error_streak += 1
-        else:
+        elif observation.state != "connecting":
             if previous_failure_streak:
                 state.reconnect_count += 1
             state.last_success_at = now
@@ -261,6 +261,8 @@ class HealthTracker:
             allowed, reason = False, "automatic recovery mode is disabled"
         elif state.intentional_pause:
             allowed, reason = False, "session is intentionally paused"
+        elif state.state == "connecting":
+            allowed, reason = False, "session is still connecting"
         elif now < self._environment_until:
             allowed, reason = False, "sleep/wake/network recovery grace is active"
         elif not preconditions_stable:
@@ -382,6 +384,7 @@ class HealthTracker:
             state.error_streak >= self.policy.failure_count_threshold
             and elapsed >= self.policy.failure_elapsed_seconds
             and not state.intentional_pause
+            and state.state != "connecting"
         )
         return SessionHealth(
             session_identifier=identifier,

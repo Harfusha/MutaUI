@@ -6,6 +6,10 @@ streaks, reconnect counts, incident IDs, last healthy observation and native
 list-command durations in memory for the current app run. Duplicate snapshot
 timestamps are idempotent. Stale snapshots never count as recovery or failure.
 
+An endpoint that is still connecting preserves the last healthy observation and
+any confirmed incident. The retry adds neither a failure nor a reconnect on
+its own. Assisted recommendations and Auto-safe refresh wait while it connects.
+
 The default mode is **Monitor only**. **Assisted** can recommend a manual next
 step after three confirmed consecutive failures and at least 120 seconds. A
 long scan, an external pause, or a recent sleep/wake/network change resets the
@@ -21,10 +25,10 @@ reset, terminate, and daemon stop are rejected. Every decision records the
 target, action, incident, result, and reason in a bounded in-memory audit. Stable preconditions,
 three confirmed failures, the elapsed threshold, a 60 second cooldown, at most
 two attempts in the configured window (30 minutes by default), and a circuit
-breaker that has not tripped are required. No recovery executor is connected, so the gate
-cannot run commands or mutate sessions or files. The app's status refresh lists
-all sync and forward sessions; it is not an exact-session backend and cannot
-serve as per-session Auto-safe execution. No recovery runs on opening a page.
+breaker that has not tripped are required. On an eligible session, Diagnostics
+can request a read-only refresh of the sync and forwarding lists. It coalesces
+with an active poll and defers while a user action is pending. The refresh
+never resumes a session or changes synchronization files.
 Defaults and thresholds are configurable on **Alerts → Session Health and
 Recovery Policy**: failure count, elapsed duration, cooldown, attempt limit and
 window, and sleep/network grace. Switch to Advanced or use **Ctrl+9** to open

@@ -44,13 +44,18 @@ def observe_session_health(
             else f"{session_kind}:stale"
         )
         raw_status = session.native_config.get("status")
+        status = str(raw_status).casefold()
+        connecting_codes = ("4", "5") if session_kind == "sync" else ("1", "2")
+        connecting = session.state == "busy" and (
+            status == "connecting" or status.startswith("connecting-") or status in connecting_codes
+        )
         results.append(
             tracker.observe(
                 HealthObservation(
                     session_identifier=session.identity.identifier,
                     observation_key=observation_key,
                     observed_at=session.measured_at,
-                    state=session.state,
+                    state="connecting" if connecting else session.state,
                     confirmed_failure=session.identity.identifier in failed_sessions,
                     intentional_pause=session.native_config.get("paused") is True,
                     scan_in_progress=raw_status in (7, "7") or "scan" in session.state.casefold(),
