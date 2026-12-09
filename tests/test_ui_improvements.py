@@ -353,7 +353,8 @@ def test_search_clear_buttons_and_shortcuts(tmp_path: Any, monkeypatch: Any) -> 
     window.ui_language = "cs"
     window.toggle_theme_quick()
     status_text = window.statusBar().currentMessage()
-    assert "Motiv přepnut na" in status_text
+    expected_theme = {"light": "světlý", "dark": "tmavý"}[window.conf["theme"]]
+    assert status_text == f"Motiv přepnut na {expected_theme}"
 
     # Test Ctrl+D troubleshooter shortcut
     from PySide6.QtGui import QShortcut

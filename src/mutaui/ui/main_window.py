@@ -438,10 +438,11 @@ class MainWindow(
             if idx >= 0:
                 self.theme_input.setCurrentIndex(idx)
         self._update_theme_toggle_icon()
+        theme_label = translate(f"appearance.{new_theme}", self.ui_language).lower()
         msg = (
-            f"Theme switched to {new_theme}"
+            f"Theme switched to {theme_label}"
             if self.ui_language == "en"
-            else f"Motiv přepnut na {new_theme}"
+            else f"Motiv přepnut na {theme_label}"
         )
         if hasattr(self, "statusBar") and self.statusBar():
             self.statusBar().showMessage(msg, 3000)
