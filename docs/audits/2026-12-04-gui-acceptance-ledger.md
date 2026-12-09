@@ -68,6 +68,8 @@ Exact-commit Windows validation for the integrated UI fixes: 3,879 passed, 86 pl
 
 Manual conflict writes remain disabled: Windows NTFS and POSIX candidate fixtures cover replacement/recovery primitives, but no end-to-end write path proves exclusion of overlapping Mutagen clients. Any future enablement needs fresh safety acceptance for the full path. The 86 skips include POSIX-only behavior and the intentionally disabled manual-write scenario.
 
+On exact master `68fedf0cb021530b7480696c27abf29b20111675`, four Windows Python 3.12.10 regressions passed: localized disabled-reason copy, conflict-inspector safety explanation, disabled-write rejection before filesystem access, and candidate API disabled by default (4 passed, 7.31s). Ruff check and format passed. This validates the truthful EN/CZ gate and fail-closed behavior; it does not prove a daemon-wide fence or enable writes.
+
 Current master candidate `c307a9c44afed0c53d4ac16e216f3682df8af539` passed eight focused fail-closed checks: `test_conflict_recovery_contracts.py`, the disabled resolver gate, rejection of caller-supplied `feature_enabled`, and the UI guard that performs no native reads when disabled. This proves the guard remains in place; it does not prove a safe replacement implementation.
 
 ## Privacy re-review and sanitized incident boundary
