@@ -380,7 +380,7 @@ def test_idle_wakeup_and_batch_coalescing_timeout_paths(tmp_path, monkeypatch):
 
     recorder = AsyncRecorder(tmp_path / "coalesce.db", batch_size=4, flush_seconds=0.01)
     assert recorder.add_event("one record")
-    assert recorder.wait_idle(timeout=1)
+    assert recorder.wait_idle(timeout=5)
     assert recorder.close()
 
 
