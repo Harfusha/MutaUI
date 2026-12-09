@@ -18,6 +18,8 @@ class _Text:
     def __init__(self) -> None:
         self.text = ""
         self.tooltip = ""
+        self.accessible_name = ""
+        self.properties: dict[str, object] = {}
 
     def setText(self, text: str) -> None:
         self.text = text
@@ -25,8 +27,14 @@ class _Text:
     def setToolTip(self, text: str) -> None:
         self.tooltip = text
 
-    def property(self, _name: str) -> None:
-        return None
+    def setAccessibleName(self, name: str) -> None:
+        self.accessible_name = name
+
+    def setProperty(self, name: str, value: object) -> None:
+        self.properties[name] = value
+
+    def property(self, name: str) -> object | None:
+        return self.properties.get(name)
 
 
 def test_basic_mode_hides_advanced_routes_and_leaves_hidden_page() -> None:
@@ -104,5 +112,7 @@ def test_apply_ui_language_updates_main_navigation_and_endpoints(monkeypatch) ->
 
     assert window.ui_language == "cs"
     assert nav[0].text and nav[0].tooltip
+    assert nav[0].property("mutauiLabel") == nav[0].text
+    assert nav[0].accessible_name == nav[0].text
     assert window.page_name.text == nav[0].text
     assert updates == [window.snapshot]
