@@ -9672,6 +9672,7 @@ def test_apply_ui_language_updates_dynamic_widget_text_and_accessibility(window,
 
     window.apply_ui_language("cs")
 
+    assert window.tray.toolTip() == "Demo režim — simulovaná data"
     assert group.title() == "Skupina"
     assert dialog.windowTitle() == "Dialog"
     assert button.text() == "Tlačítko"
@@ -9687,12 +9688,21 @@ def test_apply_ui_language_updates_dynamic_widget_text_and_accessibility(window,
 
     window.apply_ui_language("en")
 
+    assert window.tray.toolTip() == "Demo mode — simulated data"
     assert group.title() == "Source group"
     assert dialog.windowTitle() == "Source dialog"
     assert button.text() == "Source button"
     assert button.accessibleName() == "Source action"
     assert field.placeholderText() == "Source placeholder"
     assert endpoint_updates == [window.snapshot, window.snapshot]
+
+    window.demo = False
+    window.snapshot = SimpleNamespace(daemon=True, sessions_stale=False)
+    window.previous_states = {("sync", "fixture"): "paused"}
+    window.apply_ui_language("cs")
+    assert window.tray.toolTip() == "Stav: relace pozastavena"
+    window.apply_ui_language("en")
+    assert window.tray.toolTip() == "Status: session paused"
 
 
 def test_render_tail_rebuilds_filtered_lines_then_appends_without_losing_scroll(window):

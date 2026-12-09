@@ -245,3 +245,5 @@ class PreferencesController:
         refresh_resource_alert_label = getattr(window, "refresh_resource_alert_label", None)
         if callable(refresh_resource_alert_label):
             refresh_resource_alert_label()
+        if getattr(window, "tray", None) is not None:
+            window.update_tray_status(window.snapshot, window.previous_states or {})
