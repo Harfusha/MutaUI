@@ -330,7 +330,7 @@ class PagesMixin:
         value = label("—", size=20, bold=True)
         value.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         set_themed_style(value, f"color:{color};font-size:20px;font-weight:700")
-        top.addWidget(value, 1)
+        top.addWidget(value, 2)
         vl.addLayout(top)
         graph = Graph(color, f, unit="percent" if suffix == "%" else "memory")
         graph.set_accessible_name(
