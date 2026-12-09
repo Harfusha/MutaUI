@@ -203,3 +203,22 @@ def test_graph_refresh_preserves_selected_sample_until_it_expires(qapp):
     assert graph.hover_index == -1
     assert "30.0 %" not in graph.accessibleDescription()
     graph.close()
+
+def test_graph_append_preserves_selected_sample_until_it_expires(qapp):
+    graph = _app_Graph("#3b82f6", unit="percent")
+    for index in range(720):
+        graph.add(float(index), ts=1000 + index)
+    QTest.keyClick(graph, Qt.Key.Key_Home)
+    QTest.keyClick(graph, Qt.Key.Key_Right)
+    assert graph.hover_index == 1
+    assert "1.0 %" in graph.accessibleDescription()
+
+    graph.add(720.0, ts=1720)
+    assert graph.hover_index == 0
+    assert graph.points[graph.hover_index][0] == 1001
+    assert "1.0 %" in graph.accessibleDescription()
+
+    graph.add(721.0, ts=1721)
+    assert graph.hover_index == -1
+    assert "1.0 %" not in graph.accessibleDescription()
+    graph.close()

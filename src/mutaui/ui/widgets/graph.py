@@ -127,8 +127,14 @@ class Graph(QWidget):
         ts: float | None = None,
     ) -> None:
         stamp = float(time.time() if ts is None else ts)
+        evicts_oldest = len(self.points) == self.points.maxlen
         self.points.append((stamp, float(value), float(second) if second is not None else None))
         self.timestamps = [point[0] for point in self.points]
+        if evicts_oldest and self.hover_index >= 0:
+            self.hover_index -= 1
+            if self.hover_index == -1:
+                QToolTip.hideText()
+                self._update_accessible_reading(announce=True)
         self._geometry_revision += 1
         self._geometry_cache = None
         self.update()
