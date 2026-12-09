@@ -72,11 +72,11 @@ def test_interpolated_status_and_confirmation_messages_have_czech_templates():
 def test_manual_resolution_disabled_reason_explains_czech_safety_blocker():
     translated = translate_text(MANUAL_RESOLUTION_DISABLED_REASON, "cs").casefold()
 
-    assert "jiný klient mutagenu" in translated
-    assert "pozastavenou relaci" in translated
-    assert "bezpečné nahrazení" in translated
-    assert "obnova" in translated
-    assert "nebyly ověřeny" in translated
+    assert "nedokáže uzamknout všechny klienty mutagenu" in translated
+    assert "kontrolovaný soubor" in translated
+    assert "obnovit pozastavenou relaci" in translated
+    assert "výhradní zámek" in translated
+    assert "bezpečnou obnovu" in translated
     assert "mimo mutaui" in translated
 
 

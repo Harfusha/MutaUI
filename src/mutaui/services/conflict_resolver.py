@@ -26,13 +26,13 @@ from mutaui.services.action_planner import (
 from mutaui.services.conflict_inspector import ConflictRecord, safe_local_conflict_path
 
 Winner = Literal["alpha", "beta"]
-# No supported platform has a proven identity-conditional atomic replacement here.
+# No end-to-end writer is safe without a fence against other Mutagen clients.
 MANUAL_RESOLUTION_ENABLED = False
 MANUAL_RESOLUTION_DISABLED_REASON = (
-    "Manual file writes are disabled because another Mutagen client can replace the "
-    "inspected file or resume the paused session during resolution. Safe replacement "
-    "and recovery after interruption have not been verified; resolve conflicts "
-    "outside MutaUI for now."
+    "Manual file writes are disabled: MutaUI cannot lock every Mutagen client. Another "
+    "client could change the inspected file or resume the paused session during resolution. "
+    "Pausing is not an exclusive lock, so concurrent changes can make recovery unsafe. "
+    "Resolve conflicts outside MutaUI for now."
 )
 MAX_CONFLICT_BYTES = 16 * 1024 * 1024
 
