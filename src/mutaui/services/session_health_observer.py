@@ -46,7 +46,7 @@ def observe_session_health(
         raw_status = session.native_config.get("status")
         status = str(raw_status).casefold()
         connecting_codes = ("4", "5") if session_kind == "sync" else ("1", "2")
-        connecting = session.state == "busy" and (
+        connecting = session.state in ("busy", "error") and (
             status == "connecting" or status.startswith("connecting-") or status in connecting_codes
         )
         results.append(

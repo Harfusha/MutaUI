@@ -173,6 +173,14 @@ def test_connecting_observation_does_not_confirm_health_or_reconnect(kind, statu
         "remote", action="refresh_status", now=30, preconditions_stable=True
     ).allowed
 
+    confirmed_retry = observe(status, "error", 35, failed=True)
+    assert confirmed_retry.state == "connecting"
+    assert confirmed_retry.error_streak == 4
+    assert confirmed_retry.last_success_at == 10
+    assert not tracker.recovery_gate(
+        "remote", action="refresh_status", now=35, preconditions_stable=True
+    ).allowed
+
     recovered = observe("watching" if kind == "sync" else "forwarding", "active", 40)
     assert recovered.last_success_at == 40
     assert recovered.reconnect_count == 1
