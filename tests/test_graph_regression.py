@@ -125,6 +125,7 @@ def test_graph_leave_event_and_units_formatting(qapp):
     )
     graph.mouseMoveEvent(move_event)
     qapp.processEvents()
+    assert ":" in graph.accessibleDescription()
 
     outside_event = QMouseEvent(
         QEvent.Type.MouseMove,
@@ -135,6 +136,7 @@ def test_graph_leave_event_and_units_formatting(qapp):
         Qt.KeyboardModifier.NoModifier,
     )
     graph.mouseMoveEvent(outside_event)
+    assert ":" not in graph.accessibleDescription()
 
     graph.hover_index = 2
     graph.leaveEvent(QEvent(QEvent.Type.Leave))
@@ -182,4 +184,22 @@ def test_graph_keyboard_navigation_exposes_selected_sample(qapp):
     assert "10.5 %" in graph.accessibleDescription()
     QTest.keyClick(graph, Qt.Key.Key_Right)
     assert "30.5 %" in graph.accessibleDescription()
+    graph.close()
+
+
+def test_graph_refresh_preserves_selected_sample_until_it_expires(qapp):
+    graph = _app_Graph("#3b82f6", unit="percent")
+    graph.set_data([(1000, 10, None), (1010, 20, None)])
+    QTest.keyClick(graph, Qt.Key.Key_End)
+    assert "20.0 %" in graph.accessibleDescription()
+
+    graph.set_data([(1010, 20, None), (1020, 30, None)])
+    assert graph.hover_index == 0
+    assert "20.0 %" in graph.accessibleDescription()
+    QTest.keyClick(graph, Qt.Key.Key_Right)
+    assert "30.0 %" in graph.accessibleDescription()
+
+    graph.set_data([(1030, 40, None)])
+    assert graph.hover_index == -1
+    assert "30.0 %" not in graph.accessibleDescription()
     graph.close()

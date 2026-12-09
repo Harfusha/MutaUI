@@ -147,9 +147,18 @@ class Graph(QWidget):
         )
         if tuple(self.points) == tuple(values):
             return
+        selected_timestamp = (
+            self.points[self.hover_index][0] if 0 <= self.hover_index < len(self.points) else None
+        )
         self.points = deque(values, maxlen=720)
         self.timestamps = [point[0] for point in values]
-        self.hover_index = -1
+        self.hover_index = (
+            self.timestamps.index(selected_timestamp)
+            if selected_timestamp is not None and selected_timestamp in self.timestamps
+            else -1
+        )
+        if self.hover_index == -1 and selected_timestamp is not None:
+            QToolTip.hideText()
         self._update_accessible_reading(announce=True)
         self._geometry_revision += 1
         self._geometry_cache = None
@@ -173,9 +182,8 @@ class Graph(QWidget):
         items = list(self.points)
         area = self._plot_rect()
         if not items or not area.contains(event.position().toPoint()):
-            self.hover_index = -1
+            self._select_sample(-1)
             QToolTip.hideText()
-            self.update()
             return
         beginning = items[0][0]
         span = max(1.0, items[-1][0] - beginning)
