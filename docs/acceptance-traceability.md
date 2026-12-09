@@ -14,6 +14,8 @@ Checked against GitHub on **2026-12-09**. The [latest-release API](https://api.g
 
 The first two rows verify the defined hosted release gates for the tagged SHA. The third row is post-release validation of a different master candidate; it does not change the v9.8.0 tag or assets and is not a new release. These checks do not establish native desktop accessibility, every Linux distribution/file-manager combination, long-run performance, independent privacy review, or safe manual conflict writes. Distribution is unsigned and the workflow does not perform Apple notarization.
 
+The published v9.8.0 AppImage passed its bundled Qt offscreen self-test under a clean unprivileged user in Debian 13.7 Docker with networking disabled. Before opting in, the user data directory contained no file-manager hooks. The packaged CLI registered Nautilus, Nemo, and Dolphin hooks, preserved their bytes on a second installation, refused to remove any managed file after a local edit to the Nemo script, and removed the hooks after the original bytes were restored. The [release SHA-256 manifest](https://github.com/Harfusha/MutaUI/releases/download/v9.8.0/SHA256SUMS.txt) matched the AppImage (`040300d03edf4187d7a1d98eeabce3f76676338ca50902fc4e580ea4864ba094`). The container used extraction mode. Menu visibility, invocation from a running file manager, and FUSE launch remain open.
+
 ## Historical release baseline: v9.6.0
 
 Checked against GitHub on **2026-12-01**. The baseline is commit [`1dd72baff4d80a7a7205d5be80b6ed96cc7bbfc8`](https://github.com/Harfusha/MutaUI/commit/1dd72baff4d80a7a7205d5be80b6ed96cc7bbfc8), the source revision used by the following completed workflows. These results apply to that revision, not automatically to later documentation or code changes.
