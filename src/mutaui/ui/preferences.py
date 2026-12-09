@@ -1382,6 +1382,7 @@ _TOOLTIP_CATALOG = {
     "Browse BETA folder": "Vybrat složku BETA",
     "Demo mode — simulated data": "Demo režim — simulovaná data",
     "This action is unavailable in demo mode.": "Tato akce není v demo režimu dostupná.",
+    "Actions are disabled in demo mode.": "V demo režimu jsou akce vypnuté.",
     "A local audit path is required before editing project YAML.": "Úprava YAML projektu vyžaduje místní cestu k auditnímu záznamu.",
     "Export diagnostic reports, session snapshots, or logs": "Exportovat diagnostické zprávy, snímky relací nebo protokoly",
     "A local project action audit path is required.": "Je nutná místní cesta k auditnímu záznamu akcí projektu.",
