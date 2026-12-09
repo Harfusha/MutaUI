@@ -8,21 +8,13 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Literal
 
-from mutaui.domain.models import DiagnosticIssue, SessionSnapshot
+from mutaui.domain.models import SYNC_ROOT_HALT_DETAILS, DiagnosticIssue, SessionSnapshot
 
 FRESHNESS_SECONDS = 60
 HIGH_CPU_PERCENT = 90.0
 SYNC_HELP = "https://mutagen.io/documentation/synchronization/"
 FORWARD_HELP = "https://mutagen.io/documentation/forwarding/"
 DAEMON_HELP = "https://mutagen.io/documentation/introduction/daemon/"
-_SYNC_ROOT_HALT_DETAILS = {
-    "1": "Halted: empty root",
-    "2": "Halted: deleted root",
-    "3": "Halted: root type change",
-    "halted-on-root-emptied": "Halted: empty root",
-    "halted-on-root-deletion": "Halted: deleted root",
-    "halted-on-root-type-change": "Halted: root type change",
-}
 
 
 @dataclass(frozen=True, slots=True)
@@ -964,7 +956,7 @@ def diagnose_sessions(
                     ),
                 )
             status = str(config.get("status"))
-            status_text = _SYNC_ROOT_HALT_DETAILS.get(status)
+            status_text = SYNC_ROOT_HALT_DETAILS.get(status)
             if status_text is not None:
                 add(
                     "root_problem",

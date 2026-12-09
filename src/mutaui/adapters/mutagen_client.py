@@ -20,6 +20,7 @@ from typing import Any, Literal
 import psutil
 
 from mutaui.adapters.bounded_process import CommandOutputLimitError, run_bounded_command
+from mutaui.domain.models import SYNC_ROOT_HALT_DETAILS
 from mutaui.services.action_planner import (
     ActionPlan,
     ActionPlanner,
@@ -30,9 +31,9 @@ from mutaui.services.session_fingerprint import without_runtime_session_fields
 
 SYNC_STATUS = {
     0: "Disconnected",
-    1: "Halted: empty root",
-    2: "Halted: deleted root",
-    3: "Halted: root type change",
+    1: SYNC_ROOT_HALT_DETAILS["1"],
+    2: SYNC_ROOT_HALT_DETAILS["2"],
+    3: SYNC_ROOT_HALT_DETAILS["3"],
     4: "Connecting ALPHA",
     5: "Connecting BETA",
     6: "Watching",
@@ -429,7 +430,7 @@ def classify(session: dict[str, Any], kind: str) -> tuple[str, str]:
             }:
                 return ("error", raw) if text_status == "waiting-for-rescan" else ("busy", raw)
             if text_status.startswith("halted-"):
-                return "error", raw
+                return "error", SYNC_ROOT_HALT_DETAILS.get(text_status, raw)
             if text_status == "disconnected":
                 return "idle", raw
         else:

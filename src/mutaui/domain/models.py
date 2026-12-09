@@ -11,6 +11,15 @@ from typing import Literal, cast
 SessionKind = Literal["sync", "forward"]
 RiskTier = Literal["R0", "R1", "R2", "R3"]
 
+SYNC_ROOT_HALT_DETAILS = {
+    "1": "Halted: empty root",
+    "2": "Halted: deleted root",
+    "3": "Halted: root type change",
+    "halted-on-root-emptied": "Halted: empty root",
+    "halted-on-root-deletion": "Halted: deleted root",
+    "halted-on-root-type-change": "Halted: root type change",
+}
+
 
 def _freeze(value: object) -> object:
     if isinstance(value, Mapping):
