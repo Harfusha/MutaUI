@@ -204,6 +204,7 @@ def test_graph_refresh_preserves_selected_sample_until_it_expires(qapp):
     assert "30.0 %" not in graph.accessibleDescription()
     graph.close()
 
+
 def test_graph_append_preserves_selected_sample_until_it_expires(qapp):
     graph = _app_Graph("#3b82f6", unit="percent")
     for index in range(720):
