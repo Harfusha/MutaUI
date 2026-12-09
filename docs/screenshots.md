@@ -12,7 +12,7 @@ images below use **Advanced mode, 100% scale, and a 1380 × 900 viewport**. They
 cover all 11 navigation pages, with a second Overview capture to show the other
 theme and language. A separate offscreen matrix rendered 20 pairwise
 theme/language/mode/scale cases from 100% to 320%, plus a 720 × 520 compact-window
-capture. Two representative 320% Sync and Settings screens were visually
+capture. Three representative 320% Overview, Sync, and Settings screens were visually
 inspected; this does not establish native accessibility acceptance.
 
 | Screen | Theme and language |

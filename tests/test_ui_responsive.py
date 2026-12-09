@@ -407,6 +407,26 @@ def test_overview_exposes_both_creation_workflows(demo_window, monkeypatch):
     assert requested == ["sync", "forward"]
 
 
+def test_demo_overview_creation_buttons_explain_disabled_actions_in_both_languages(
+    demo_window,
+):
+    _, window = demo_window
+    sync_button = next(
+        button
+        for button in window.findChildren(QPushButton)
+        if button.property("mutauiActionId") == "overviewCreateSync"
+    )
+    forward_button = window.findChild(QPushButton, "overviewCreateForward")
+    buttons = (sync_button, forward_button)
+
+    assert all(button.isEnabled() for button in buttons)
+    assert all(button.toolTip() == "V demo režimu jsou akce vypnuté." for button in buttons)
+
+    window.apply_ui_language("en")
+
+    assert all(button.toolTip() == "Actions are disabled in demo mode." for button in buttons)
+
+
 def test_history_search_follows_selected_tab_and_finds_next_event(demo_window, monkeypatch):
     app, window = demo_window
     window.set_page(3)

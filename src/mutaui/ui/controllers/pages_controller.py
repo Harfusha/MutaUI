@@ -114,6 +114,9 @@ class PagesMixin:
         create_forward = button("New forward", lambda: self.create_session("forward"))
         set_stroke_icon(create_forward, "forwarding")
         create_forward.setObjectName("overviewCreateForward")
+        if self.demo:
+            set_localized_tooltip(create_sync, "Actions are disabled in demo mode.")
+            set_localized_tooltip(create_forward, "Actions are disabled in demo mode.")
         daemon_btn = button("Manage Daemon  →", partial(self.set_page, 4), kind="quiet")
         set_localized_tooltip(daemon_btn, "Go to the Daemon page to start, stop, or register it")
         quick_actions.addWidget(create_sync)
