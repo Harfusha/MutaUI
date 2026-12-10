@@ -260,6 +260,7 @@ def test_packaging_scripts_and_workflows_consistency() -> None:
     assert "ArchitecturesInstallIn64BitMode=x64compatible" in installer_script
     assert 'Description: "{cm:CreateDesktopIcon}"' in installer_script
     assert 'Description: "{cm:LaunchProgram,{#MyAppName}}"' in installer_script
+    assert 'Flags: postinstall nowait skipifsilent unchecked' in installer_script
 
 
 def test_appimage_apprun_reexecs_in_extract_mode_by_default(tmp_path: Path) -> None:

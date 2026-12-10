@@ -50,4 +50,4 @@ Name: "{autodesktop}\Mutagen Control"; Filename: "{app}\{#MyAppExeName}"; Tasks:
 Name: "{usersendto}\Mutagen Control.lnk"; Filename: "{app}\{#MyAppExeName}"; Parameters: "--open-folder"; Tasks: explorersendto
 
 [Run]
-Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#MyAppName}}"; Flags: postinstall nowait skipifsilent
+Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#MyAppName}}"; Flags: postinstall nowait skipifsilent unchecked
