@@ -7,11 +7,11 @@ This page separates implementation, automated execution, packaged checks, and na
 GitHub was checked on **2026-12-10**, before source commit `14718ff`.
 The [latest release](https://github.com/Harfusha/MutaUI/releases/latest) was
 `v9.8.0`, tag SHA `97257f0a006da6d51db4d468fb35ac791e6e1810`. At source
-checkpoint [`14718ff`](https://github.com/Harfusha/MutaUI/commit/14718ff),
-local `git rev-list` counted 277 commits beyond the release tag. The exact
-compare endpoint was last checked at parent `2dd88b4`; no hosted CI is recorded
-for `14718ff`. Later documentation-only commits do not alter its code evidence.
-Current source remains separate from the published v9.8.0 release.
+checkpoint `14718ff`, local `git rev-list` counted 277 commits beyond the
+release tag. The exact compare endpoint was last checked at parent `2dd88b4`;
+no hosted CI is recorded for `14718ff`. Later documentation-only commits do
+not alter its code evidence. Current source remains separate from the published
+v9.8.0 release.
 
 | Evidence | Result | Scope |
 | --- | --- | --- |
@@ -24,8 +24,9 @@ Current source remains separate from the published v9.8.0 release.
 
 The first two rows verify the defined hosted release gates for the tagged SHA. The post-release rows apply to their individual source commits. The v9.8.0 tag and assets are unchanged. These checks do not establish native desktop accessibility, every Linux distribution/file-manager combination, long-run performance, independent privacy review, or safe manual conflict writes. Distribution is unsigned and the workflow does not perform Apple notarization.
 
-Installer opt-in fix: commit [`14718ff`](https://github.com/Harfusha/MutaUI/commit/14718ff)
-sets the Inno Setup post-install launch checkbox to unchecked. The focused
+Installer opt-in fix at
+[`14718ff`](https://github.com/Harfusha/MutaUI/commit/14718ff) sets the Inno
+Setup post-install launch checkbox to unchecked. The focused
 packaging module passed 12 tests. The full Windows run reported 3,982 passed,
 118 skipped, one D-Bus test failure (`dbus-run-session` unavailable), five SSH
 fixture setup errors (OpenSSH tools unavailable), and one warning. No updated
