@@ -125,30 +125,27 @@ def test_global_yaml_metadata_is_tab_accessible_and_clears_when_path_changes(
     assert details_button.toolTip() == expected_action_hint
     assert details_button.accessibleDescription() == expected_action_hint
     dialogs = []
-    monkeypatch.setattr(
-        QMessageBox,
-        "exec",
-        lambda dialog: (
-            dialogs.append(
-                (
-                    dialog.windowTitle(),
-                    dialog.text(),
-                    dialog.textInteractionFlags(),
-                    dialog.buttons()[0].text(),
-                )
+
+    def record_dialog(dialog):
+        dialogs.append(
+            (
+                dialog.accessibleName(),
+                dialog.text(),
+                dialog.textInteractionFlags(),
+                dialog.buttons()[0].text(),
             )
-            or 0
-        ),
-    )
+        )
+        return 0
+
+    monkeypatch.setattr(QMessageBox, "exec", record_dialog)
     window.global_config_path_input.setFocus()
     QTest.keyClick(window.global_config_path_input, Qt.Key.Key_Tab)
     qapp.processEvents()
     assert qapp.focusWidget() is details_button
     QTest.keyClick(details_button, Qt.Key.Key_Space)
-    assert dialogs[0][0] == (
-        "Global YAML file details" if language == "en" else "Podrobnosti globálního YAML"
-    )
-    assert dialogs[0][1] == loaded_details
+    title = "Global YAML file details" if language == "en" else "Podrobnosti globálního YAML"
+    assert dialogs[0][0] == title
+    assert dialogs[0][1] == f"{title}\n\n{loaded_details}"
     assert dialogs[0][2] & Qt.TextInteractionFlag.TextSelectableByKeyboard
     assert dialogs[0][3] == ("Close" if language == "en" else "Zavřít")
     assert qapp.focusWidget() is details_button
@@ -162,7 +159,7 @@ def test_global_yaml_metadata_is_tab_accessible_and_clears_when_path_changes(
     assert digest in status.accessibleDescription()
     assert status.toolTip() == status.accessibleDescription()
     QTest.keyClick(details_button, Qt.Key.Key_Space)
-    assert dialogs[1][1] == saved_details
+    assert dialogs[1][1] == f"{title}\n\n{saved_details}"
 
     window.global_config_path_input.setText(str(tmp_path / "another-mutagen.yml"))
     assert status.toolTip() == ""

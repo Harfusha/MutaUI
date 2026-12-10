@@ -212,6 +212,7 @@ def load_global_config(window: Any) -> None:
         if not _yaml_request_is_current(window, request, path):
             return
         _finish_yaml_request(window, request)
+        _set_yaml_status(window, "Could not load Mutagen config")
         QMessageBox.warning(
             window, translate_text("Could not load Mutagen config", active_language()), error
         )
@@ -259,9 +260,11 @@ def show_global_yaml_file_details(window: Any) -> None:
         return
     details_button = window.global_yaml_details_button
     dialog = QMessageBox(window)
+    title = translate_text("Global YAML file details", active_language())
     set_localized_title(dialog, "Global YAML file details")
+    set_localized_accessible_name(dialog, "Global YAML file details")
     dialog.setTextFormat(Qt.TextFormat.PlainText)
-    dialog.setText(details)
+    dialog.setText(f"{title}\n\n{details}")
     dialog.setTextInteractionFlags(
         Qt.TextInteractionFlag.TextSelectableByMouse
         | Qt.TextInteractionFlag.TextSelectableByKeyboard
@@ -503,6 +506,7 @@ def _review_yaml_preview(
         if request != getattr(window, "_global_yaml_request", -1):
             return
         _finish_yaml_request(window, request)
+        _set_yaml_status(window, "Could not save Mutagen config")
         QMessageBox.warning(
             window, translate_text("Could not save Mutagen config", active_language()), error
         )

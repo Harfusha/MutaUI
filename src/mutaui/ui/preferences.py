@@ -134,6 +134,7 @@ _ROUTE_CATALOG = {
 }
 
 _TEXT_CATALOG = {
+    "File details…": "Podrobnosti o souboru…",
     "Application started": "Aplikace spuštěna",
     "Application started (DEMO mode)": "Aplikace spuštěna (demo režim)",
     "Real-time watching is unavailable. Periodic checks may detect changes with delay.": "Sledování v reálném čase není dostupné. Změny mohou být zjištěny se zpožděním.",
@@ -1407,6 +1408,7 @@ _TEXT_CATALOG = {
 }
 
 _TOOLTIP_CATALOG = {
+    "Show the current YAML file or backup path and SHA-256.": "Zobrazí cestu k aktuálnímu souboru YAML nebo záloze a kontrolní součet SHA-256.",
     "Show diagnostic codes, identifiers, snapshot details, and session health history": "Zobrazí diagnostické kódy, identifikátory, podrobnosti snímku a historii stavu relací",
     "Browse ALPHA folder": "Vybrat složku ALPHA",
     "Browse BETA folder": "Vybrat složku BETA",
@@ -1528,12 +1530,6 @@ _PLACEHOLDER_CATALOG = {
     "C:\\Program Files\\Mutagen\\mutagen.exe   (or blank = PATH)": "C:\\Program Files\\Mutagen\\mutagen.exe   (nebo prázdné = PATH)",
     "/usr/local/bin/mutagen   (or blank = PATH)": "/usr/local/bin/mutagen   (nebo prázdné = PATH)",
     "Select the Mutagen global YAML file": "Vyberte globální soubor YAML Mutagenu",
-    "File details…": "Podrobnosti o souboru…",
-    "Global YAML file details": "Podrobnosti globálního YAML",
-    "Show the current YAML file or backup path and SHA-256.": "Zobrazí cestu k aktuálnímu souboru YAML nebo záloze a kontrolní součet SHA-256.",
-    "Loading Mutagen global YAML…": "Načítá se globální YAML Mutagenu…",
-    "Saving Mutagen global YAML…": "Ukládá se globální YAML Mutagenu…",
-    "Saved safely.": "YAML byl bezpečně uložen.",
     "Load a global Mutagen YAML file to edit it safely.": "Načtěte globální soubor YAML Mutagenu pro bezpečné úpravy.",
     "Search name, status, server, or path…": "Hledat název, stav, server nebo cestu…",
     "C:\\Projects\\web": "C:\\Projects\\web",
@@ -1543,6 +1539,7 @@ _PLACEHOLDER_CATALOG = {
 }
 
 _TITLE_CATALOG = {
+    "Global YAML file details": "Podrobnosti globálního YAML",
     "Global YAML recovery": "Obnova globálního YAML",
     "Raw Mutagen session JSON": "Původní JSON relace Mutagenu",
     "Choose Local Sync Endpoint": "Vyberte místní koncový bod synchronizace",
@@ -1565,6 +1562,9 @@ _TITLE_CATALOG = {
 }
 
 _DIALOG_CATALOG = {
+    "Saved safely.": "YAML byl bezpečně uložen.",
+    "Saving Mutagen global YAML…": "Ukládá se globální YAML Mutagenu…",
+    "Loading Mutagen global YAML…": "Načítá se globální YAML Mutagenu…",
     "Mutagen projects (mutagen.yml mutagen.yaml)": "Projekty Mutagenu (mutagen.yml mutagen.yaml)",
     "Session Log Snapshot": "Snímek protokolů relace",
     "Sensitive Log Details": "Citlivé podrobnosti protokolu",

@@ -60,6 +60,8 @@ def test_global_config_editor_branches(monkeypatch: pytest.MonkeyPatch, tmp_path
     class FakeInput:
         def __init__(self, val: str = "") -> None:
             self._text = val
+            self._tooltip = ""
+            self._accessible_description = ""
 
         def text(self) -> str:
             return self._text
@@ -67,8 +69,20 @@ def test_global_config_editor_branches(monkeypatch: pytest.MonkeyPatch, tmp_path
         def setText(self, val: str) -> None:
             self._text = val
 
-        def setToolTip(self, _details: str) -> None:
+        def setToolTip(self, details: str) -> None:
+            self._tooltip = details
+
+        def toolTip(self) -> str:
+            return self._tooltip
+
+        def setProperty(self, _name: str, _value: Any) -> None:
             pass
+
+        def setAccessibleDescription(self, description: str) -> None:
+            self._accessible_description = description
+
+        def accessibleDescription(self) -> str:
+            return self._accessible_description
 
         def setEnabled(self, _enabled: bool) -> None:
             pass
@@ -128,6 +142,17 @@ def test_global_config_editor_branches(monkeypatch: pytest.MonkeyPatch, tmp_path
     load_global_config(window)
     assert any("Choose the config file first" in i for i in informed)
 
+    # Failed reads clear the transient progress text and retain the warning.
+    window.global_config_path_input.setText(str(tmp_path / "global.yml"))
+
+    def fail_load(_path: str) -> Any:
+        raise OSError("Permission denied reading config")
+
+    monkeypatch.setattr("mutaui.ui.global_config_editor.load_yaml_file", fail_load)
+    load_global_config(window)
+    assert window.global_config_status.text() == "Could not load Mutagen config"
+    assert any("Permission denied reading config" in w for w in warned)
+
     # 2.3 preview_global_config without loaded snapshot
     preview_global_config(window)
     assert any("Load a config file first" in i for i in informed)
@@ -184,6 +209,7 @@ def test_global_config_editor_branches(monkeypatch: pytest.MonkeyPatch, tmp_path
     monkeypatch.setattr("mutaui.ui.global_config_editor.apply_yaml_edit", fail_apply)
     preview_global_config(window)
     assert any("Permission denied saving config" in w for w in warned)
+    assert window.global_config_status.text() == "Could not save Mutagen config"
 
     # 2.7 preview_global_config apply success
     def succeed_apply(*_a: Any) -> Any:
@@ -200,6 +226,11 @@ def test_global_config_editor_branches(monkeypatch: pytest.MonkeyPatch, tmp_path
     )
     preview_global_config(window)
     assert "Saved safely" in window.global_config_status.text()
+    assert "global.yml.bak" in window.global_config_status.toolTip()
+    assert "abc12345" in window.global_config_status.toolTip()
+    assert (
+        window.global_config_status.accessibleDescription() == window.global_config_status.toolTip()
+    )
 
 
 # -----------------------------------------------------------------------------
