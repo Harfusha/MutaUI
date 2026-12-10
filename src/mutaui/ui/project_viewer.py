@@ -944,14 +944,18 @@ class NativeProjectActionDialog(QDialog):
                     )
                 typed_confirmation = None
                 if action_plan.requires_typed_confirmation:
-                    typed_confirmation, accepted = QInputDialog.getText(
-                        self,
-                        translate_text("Second Confirmation", active_language()),
+                    language = active_language()
+                    prompt = QInputDialog(self)
+                    prompt.setWindowTitle(translate_text("Second Confirmation", language))
+                    prompt.setLabelText(
                         translate_text(
-                            "Type {confirmation} to approve this destructive project action:",
-                            active_language(),
-                        ).format(confirmation=action_plan.typed_confirmation),
+                            "Type {confirmation} to approve this project action.", language
+                        ).format(confirmation=action_plan.typed_confirmation)
                     )
+                    prompt.setCancelButtonText(translate_text("Cancel", language))
+                    accepted = prompt.exec()
+                    typed_confirmation = prompt.textValue()
+                    prompt.deleteLater()
                     if not accepted:
                         self.action_planner.cancel(action_plan.plan_id)
                         return

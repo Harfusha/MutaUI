@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import pytest
 from PySide6.QtCore import QCoreApplication, QEvent, Qt, QThreadPool
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QInputDialog, QMessageBox, QPushButton
+from PySide6.QtWidgets import QApplication, QDialog, QInputDialog, QMessageBox, QPushButton
 from shiboken6 import isValid
 
 import mutaui.ui.project_viewer as viewer_module
@@ -297,12 +297,16 @@ def _interrupted(path):
 
 def _approved_dialog_planner(path, monkeypatch):
     planner = ActionPlanner(now=lambda: 1.0)
-    monkeypatch.setattr(
-        QInputDialog,
-        "getText",
-        lambda *_args: (f"APPLY {project_target_id(path)}", True),
-    )
+    _accept_project_confirmation(monkeypatch, f"APPLY {project_target_id(path)}")
     return planner
+
+
+def _accept_project_confirmation(monkeypatch, text):
+    def accept_prompt(prompt):
+        prompt.setTextValue(text)
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(QInputDialog, "exec", accept_prompt)
 
 
 @pytest.mark.parametrize("failure_stage", [None, "recovery", "completion_audit"])
@@ -605,9 +609,7 @@ def test_closed_project_dialog_discards_late_ui_without_cancelling_approved_work
     monkeypatch.setattr(QMessageBox, "question", lambda *_args: QMessageBox.StandardButton.Yes)
     monkeypatch.setattr(QMessageBox, "information", lambda *_args: messages.append(_args))
     monkeypatch.setattr(QMessageBox, "warning", lambda *_args: messages.append(_args))
-    monkeypatch.setattr(
-        QInputDialog, "getText", lambda *_args: (f"APPLY {project_target_id(path)}", True)
-    )
+    _accept_project_confirmation(monkeypatch, f"APPLY {project_target_id(path)}")
     monkeypatch.setattr(
         sys, "excepthook", lambda _type, error, _traceback: callback_errors.append(str(error))
     )
@@ -764,11 +766,7 @@ def test_native_identity_changed_after_ui_review_is_rejected_by_service_before_m
     dialog.consent.setChecked(True)
     project_lock_path(path).write_text(PROJECT_ID, encoding="ascii")
     warnings = []
-    monkeypatch.setattr(
-        QInputDialog,
-        "getText",
-        lambda *_args: (f"APPLY {project_target_id(path)}", True),
-    )
+    _accept_project_confirmation(monkeypatch, f"APPLY {project_target_id(path)}")
     monkeypatch.setattr(QMessageBox, "warning", lambda *_args: warnings.append(_args[-1]))
     dialog.execute(async_execution=True)
     _wait_action(qapp, dialog)
@@ -791,7 +789,7 @@ def test_wrong_typed_confirmation_releases_project_planner_lease(qapp, tmp_path,
     dialog.consent.setChecked(True)
     dialog.shell_consent.setChecked(True)
     warnings = []
-    monkeypatch.setattr(QInputDialog, "getText", lambda *_args: ("APPLY a different project", True))
+    _accept_project_confirmation(monkeypatch, "APPLY a different project")
     monkeypatch.setattr(QMessageBox, "warning", lambda *_args: warnings.append(_args[-1]))
     dialog.execute()
     assert executor.calls == []

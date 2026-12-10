@@ -52,6 +52,9 @@ arguments and applicable hooks. Start, terminate, and custom commands use typed
 high-risk confirmation; hooks and custom commands also require explicit shell
 consent. A changed source hash invalidates the reviewed action.
 
+Enter the exact token shown in the second confirmation dialog. **Cancel** closes
+the confirmation without running the action.
+
 Action previews load the current project in the background. Wait for the preview
 to finish, review it and grant consent again after any refresh. If recovery
 finishes but the subsequent reload fails, the warning distinguishes these steps.
@@ -62,6 +65,8 @@ appears alongside the action result.
 Náhled akce načítá aktuální projekt na pozadí. Počkejte na dokončení náhledu;
 po každém obnovení jej znovu zkontrolujte a potvrďte. Upozornění rozlišuje
 dokončenou obnovu od následné chyby při načítání.
+Ve druhém potvrzení opište zobrazený kód přesně. Tlačítko **Zrušit** zavře
+potvrzení bez spuštění akce.
 Po dokončení akce dialog zobrazí **Stav projektu byl ověřen**, pokud následná
 kontrola potvrdí očekávaný stav. Případná chyba ověření se zobrazí u výsledku akce.
 

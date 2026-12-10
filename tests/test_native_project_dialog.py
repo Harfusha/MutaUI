@@ -344,6 +344,14 @@ def test_project_action_preview_lists_hooks_and_resets_consent_on_change(tmp_pat
     assert not dialog.shell_consent.isChecked()
 
 
+def _accept_project_confirmation(monkeypatch, text):
+    def accept_prompt(prompt):
+        prompt.setTextValue(text)
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(QInputDialog, "exec", accept_prompt)
+
+
 def test_project_action_missing_shell_consent_cancels_planner_lock(tmp_path, monkeypatch):
     _app()
     project = tmp_path / "mutagen.yml"
@@ -368,7 +376,7 @@ def test_project_action_missing_shell_consent_cancels_planner_lock(tmp_path, mon
     typed_confirmation = preview_plan.typed_confirmation
     planner.cancel(preview_plan.plan_id)
 
-    monkeypatch.setattr(QInputDialog, "getText", lambda *_args: (typed_confirmation, True))
+    _accept_project_confirmation(monkeypatch, typed_confirmation)
     warnings = []
     monkeypatch.setattr(QMessageBox, "warning", lambda *args: warnings.append(args[-1]))
     dialog.consent.setChecked(True)
@@ -384,8 +392,6 @@ def test_project_action_missing_shell_consent_cancels_planner_lock(tmp_path, mon
 
 
 def test_replica_project_start_typed_confirmation_cancel_never_runs(tmp_path, monkeypatch):
-    from PySide6.QtWidgets import QInputDialog
-
     _app()
     project = tmp_path / "mutagen.yml"
     project.write_text(
@@ -412,8 +418,8 @@ def test_replica_project_start_typed_confirmation_cancel_never_runs(tmp_path, mo
     typed_prompts = []
     monkeypatch.setattr(
         QInputDialog,
-        "getText",
-        lambda *_args: typed_prompts.append(True) or ("", False),
+        "exec",
+        lambda _prompt: typed_prompts.append(True) or QDialog.DialogCode.Rejected,
     )
 
     dialog.execute()
@@ -963,11 +969,7 @@ def test_project_action_execute_reports_success_and_postcheck_failure(
     planner = ActionPlanner(now=lambda: 1.0)
     from mutaui.projects.project_actions import project_target_id
 
-    monkeypatch.setattr(
-        QInputDialog,
-        "getText",
-        lambda *_args: (f"APPLY {project_target_id(project)}", True),
-    )
+    _accept_project_confirmation(monkeypatch, f"APPLY {project_target_id(project)}")
     dialog = NativeProjectActionDialog(
         load_native_project(project), Executor(), tmp_path / "audit.jsonl", planner
     )
@@ -1025,7 +1027,21 @@ def test_project_action_preview_renders_risk_session_and_named_command_paths(tmp
     assert not dialog.shell_consent.isHidden()
 
 
-def test_project_action_cancels_r3_plan_when_second_confirmation_is_declined(tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    ("language", "title", "label", "cancel"),
+    [
+        (
+            "en",
+            "Second Confirmation",
+            "Type APPLY sync-project to approve this project action.",
+            "Cancel",
+        ),
+        ("cs", "Druhé potvrzení", "Akci projektu schválíte zadáním APPLY sync-project.", "Zrušit"),
+    ],
+)
+def test_project_action_cancels_r3_plan_when_second_confirmation_is_declined(
+    tmp_path, monkeypatch, language, title, label, cancel
+):
     _app()
     project = tmp_path / "mutagen.yml"
     project.write_text("sync: {}\n", encoding="utf-8")
@@ -1047,11 +1063,15 @@ def test_project_action_cancels_r3_plan_when_second_confirmation_is_declined(tmp
         )(),
     )
     prompts = []
-    monkeypatch.setattr(
-        QInputDialog,
-        "getText",
-        lambda *_args: (prompts.append("typed confirmation") or "", False),
-    )
+    monkeypatch.setattr(project_viewer_module, "active_language", lambda: language)
+
+    def decline_prompt():
+        prompt = QApplication.activeModalWidget()
+        if isinstance(prompt, QInputDialog):
+            prompts.append((prompt.windowTitle(), prompt.labelText(), prompt.cancelButtonText()))
+        if isinstance(prompt, QDialog):
+            prompt.reject()
+
     dialog = NativeProjectActionDialog(
         load_native_project(project),
         object(),
@@ -1061,9 +1081,10 @@ def test_project_action_cancels_r3_plan_when_second_confirmation_is_declined(tmp
     dialog.action.setCurrentText("reset")
     _wait_action_preview(dialog)
 
+    QTimer.singleShot(0, decline_prompt)
     dialog.execute()
 
-    assert prompts == ["typed confirmation"]
+    assert prompts == [(title, label, cancel)]
     assert cancelled == ["plan-exact"]
 
 
@@ -1140,13 +1161,15 @@ def test_project_action_forwards_optional_exact_confirmation_to_planner(
             return "consented-plan"
 
     prompts = []
-    monkeypatch.setattr(
-        QInputDialog,
-        "getText",
-        lambda *_args: (
-            prompts.append(True) or ("APPLY project:exact-id" if accepted else "", accepted)
-        ),
-    )
+
+    def finish_prompt(prompt):
+        prompts.append(True)
+        if accepted:
+            prompt.setTextValue("APPLY project:exact-id")
+            return QDialog.DialogCode.Accepted
+        return QDialog.DialogCode.Rejected
+
+    monkeypatch.setattr(QInputDialog, "exec", finish_prompt)
     receipt = SimpleNamespace(
         action_result=SimpleNamespace(stdout="completed"),
         postcheck_error=postcheck_error,

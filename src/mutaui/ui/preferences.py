@@ -176,7 +176,7 @@ _TEXT_CATALOG = {
     "History storage is unavailable. Measurements are kept only while the application is open.": "Úložiště historie není dostupné. Naměřená data zůstanou jen po dobu běhu aplikace.",
     "Project audit must be stored in a separate local file.": "Audit projektu musí být uložen do samostatného místního souboru.",
     "Second Confirmation": "Druhé potvrzení",
-    "Type {confirmation} to approve this destructive project action:": "Zadejte {confirmation} pro schválení této destruktivní akce projektu:",
+    "Type {confirmation} to approve this project action.": "Akci projektu schválíte zadáním {confirmation}.",
     "Running project action in background thread…": "Akce projektu běží na pozadí…",
     "Mutagen completed without output.": "Mutagen skončil bez výstupu.",
     "Action ran; verification or audit issue: {error}": "Akce proběhla; problém při ověřování nebo auditu: {error}",
