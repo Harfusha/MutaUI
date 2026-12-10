@@ -170,6 +170,13 @@ release or native accessibility evidence. These checks do not close the
 assistive-technology, installed-user, live Mutagen/SSH, privacy-incident,
 reference-hardware, or soak gates.
 
+A full Windows runner attempt on `79b183f` stopped at an unbounded nested Qt
+event loop in the session-table benchmark tests. Those tests now post an
+unrelated deferred-delete directly, then verify the benchmark leaves it
+pending and clean it up explicitly. The exact surrounding 220-test session/UI
+segment passed after this correction; the complete runner still needs a fresh
+candidate-bound pass.
+
 ## Historical master and candidate evidence through 2026-12-08
 
 Checks #348 / run 48010790229 on exact master `22440c3f7a8bd1994c3be1ae49918c99cff0115f` failed at `Scan tracked files for new secrets` (exit 123). Its report has not received an authorized redacted review, so exact-head security acceptance remains unresolved. The code candidate remains `dfc52eeb30bd0e0c5a79aa81bc2aec404e85db99`; 22440c3 is documentation-only. Published v9.8.0 remains the release; no newer release was created. These hosted results do not close native desktop, privacy-approved incident, live SSH, assistive-technology, reference-hardware, or soak gates.
