@@ -19,6 +19,21 @@ copy_legal_notices() {
   test -s "$destination/licenses/LGPL-3.0.txt"
   test -s "$destination/licenses/LGPL-2.1.txt"
 }
+copy_appimage_xcb_library() {
+  local package="$1"
+  local soname="$2"
+  local target="$APPDIR/usr/bin/mutagen-control/_internal/$soname"
+  local source
+  source="$(dpkg-query -L "$package:amd64" | awk -F / -v soname="$soname" '$NF == soname { print }')"
+  if [[ ! -f "$source" || -L "$target" || ( -e "$target" && ! -f "$target" ) ]]; then
+    echo "Expected an installed $soname from $package and a regular AppImage destination." >&2
+    return 1
+  fi
+  cp -L -- "$source" "$target"
+  test -s "/usr/share/doc/$package/copyright"
+  cp -L -- "/usr/share/doc/$package/copyright" \
+    "$APPDIR/usr/share/doc/mutagen-control/licenses/$package-copyright"
+}
 STAGING="$(mktemp -d)"
 trap 'rm -rf "$STAGING"' EXIT
 
@@ -29,6 +44,11 @@ APPDIR="$STAGING/MutagenControl.AppDir"
 mkdir -p "$APPDIR/usr/bin/mutagen-control" "$APPDIR/usr/share/icons/hicolor/scalable/apps"
 copy_legal_notices "$APPDIR/usr/share/doc/mutagen-control"
 cp -a "$APP_BUNDLE/." "$APPDIR/usr/bin/mutagen-control/"
+copy_appimage_xcb_library libxcb-icccm4 libxcb-icccm.so.4
+copy_appimage_xcb_library libxcb-keysyms1 libxcb-keysyms.so.1
+copy_appimage_xcb_library libxcb-shape0 libxcb-shape.so.0
+python3 "$ROOT/scripts/ci/audit_native_libraries.py" \
+  "$APPDIR/usr/bin/mutagen-control/_internal"
 cp "$ASSETS/AppRun" "$APPDIR/AppRun"
 cp "$ASSETS/mutagen-control-appimage.desktop" "$APPDIR/mutagen-control.desktop"
 cp "$ASSETS/mutagen-control.svg" "$APPDIR/mutagen-control.svg"

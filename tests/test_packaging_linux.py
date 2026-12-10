@@ -58,6 +58,32 @@ def test_appimage_manifest_is_only_source_of_download_metadata() -> None:
     assert "sha256sum --check" in script
 
 
+def test_appimage_bundles_installed_xcb_sonames_with_notices_and_glibc_audit() -> None:
+    script = Path("packaging/linux/build-packages.sh").read_text(encoding="utf-8")
+    appimage_copy = script.index('cp -a "$APP_BUNDLE/." "$APPDIR/usr/bin/mutagen-control/"')
+    deb_start = script.index('DEB="$STAGING/deb"')
+    expected = (
+        ("libxcb-icccm4", "libxcb-icccm.so.4"),
+        ("libxcb-keysyms1", "libxcb-keysyms.so.1"),
+        ("libxcb-shape0", "libxcb-shape.so.0"),
+    )
+    for package, soname in expected:
+        call = f"copy_appimage_xcb_library {package} {soname}"
+        assert call in script
+        assert appimage_copy < script.index(call) < deb_start
+
+    assert 'dpkg-query -L "$package:amd64"' in script
+    assert 'cp -L -- "$source" "$target"' in script
+    assert 'test -s "/usr/share/doc/$package/copyright"' in script
+    assert "$APPDIR/usr/share/doc/mutagen-control/licenses/$package-copyright" in script
+    assert (
+        'python3 "$ROOT/scripts/ci/audit_native_libraries.py" \\\n'
+        '  "$APPDIR/usr/bin/mutagen-control/_internal"'
+    ) in script
+    depends = next(line for line in script.splitlines() if line.startswith("Depends:"))
+    assert all(package in depends for package, _ in expected)
+
+
 @pytest.mark.parametrize(
     ("field", "value"),
     [

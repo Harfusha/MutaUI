@@ -34,6 +34,12 @@ The checksum-verified published v9.8.0 AppImage subscribed to the logind `Prepar
 
 The [CI AppImage](https://github.com/Harfusha/MutaUI/actions/runs/48512477205/artifacts/16387238134) from `3aed6e15194174198e9d1878ab63f05ecc051c82` also passed the packaged probe. Its SHA-256 was `3d0308d1c7ac3706e085838c7296543d84959500e492464b2855a99bfc46c94f`. In Debian 13 Docker with offscreen Qt, AppRun subscribed and stayed running through both boolean signals. Its separate packaged self-test exited with code 0. The private D-Bus fixture supplied both notifications without suspending the host.
 
+### Candidate desktop checks
+
+The [AppImage from f8a8e83](https://github.com/Harfusha/MutaUI/actions/runs/48525464882/artifacts/16397325383) passed a live file-manager check in Nemo 6.4.5 on Debian 13 Docker with X11. Nemo passed the exact folder path with spaces and Czech diacritics. Qt's accessibility tree showed the matching live Mutagen 0.18.1 session selected. Choosing two folders left the app closed. The clean fixture initially lacked three Qt XCB libraries. Adding them let the unchanged AppImage run. A separate staged launch passed the X11 self-test with the three libraries beside the bundled Qt libraries and the corresponding system packages removed.
+
+The [Windows installer from f8a8e83](https://github.com/Harfusha/MutaUI/actions/runs/48525464882/artifacts/16398331151) passed checksum verification and completed interactive setup in a disposable install directory. Windows registered version 9.8.0 and the Start menu shortcut pointed to the tested executable. The installed demo opened a session through keyboard navigation. The demo profile sentinel was unchanged, and uninstall removed the executable, shortcut, and exact registration. Installed Narrator speech verification remains open.
+
 ### macOS startup in the v9.8.0 source
 
 On source `7572b0d70022c00f68a839fdd7d28a980c16091b`, the native AppKit regression failed on [Intel](https://github.com/Harfusha/MutaUI/actions/runs/48517152804/job/149050097405) and [Apple Silicon](https://github.com/Harfusha/MutaUI/actions/runs/48517152804/job/149050096483). The observer raised an exception before registration because Python's superclass lookup could not call the Objective-C initializer. The v9.8.0 source tag contains the same observer and calls it during normal application startup.
