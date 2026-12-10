@@ -10977,3 +10977,49 @@ def test_forward_replacement_rejects_unreproducible_or_cancelled_plans(tmp_path,
     else:
         assert len(errors) == 1
         assert cancelled == []
+
+
+@pytest.mark.parametrize("language", ["en", "cs"])
+def test_navigator_commands_are_localized_and_searchable_in_both_languages(
+    window, monkeypatch, language
+):
+    window.apply_ui_language(language)
+    cases = (
+        (("doctor", None, None), "Open Doctor", "Otevřít diagnostiku relací"),
+        (("open_project", None, None), "Open native project…", "Otevřít projekt Mutagenu…"),
+        (
+            ("focus_session", "sync", "sync_demo_alpha"),
+            "Focus sync: web-project",
+            "Přejít na synchronizaci: web-project",
+        ),
+        (
+            ("focus_session", "forward", "fwrd_demo"),
+            "Focus forward: database-tunnel",
+            "Přejít na přesměrování: database-tunnel",
+        ),
+        (
+            ("flush_session", "sync", "sync_demo_alpha"),
+            "Flush sync: web-project",
+            "Synchronizovat nyní: web-project",
+        ),
+    )
+
+    class Navigator(QuickNavigator):
+        def exec(self):
+            for command, english, czech in cases:
+                expected = czech if language == "cs" else english
+                for query in (english, czech):
+                    self.filter(query)
+                    results = {}
+                    for row in range(self.list.count()):
+                        item = self.list.item(row)
+                        payload = item.data(Qt.ItemDataRole.UserRole)
+                        if isinstance(payload, tuple):
+                            results[payload[1:]] = item.text()
+                    assert results.get(command) == expected
+            return QDialog.DialogCode.Rejected
+
+    monkeypatch.setattr(pages_controller_module, "QuickNavigator", Navigator)
+    with monkeypatch.context() as scoped:
+        scoped.setattr(window, "demo", False)
+        window.open_navigator()

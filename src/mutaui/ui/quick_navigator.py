@@ -129,7 +129,8 @@ class QuickNavigator(QDialog):
                     self.list.addItem(item)
         for action, kind, identifier, title, searchable in self.commands:
             title_localized = translate_text(title, lang)
-            searchable_full = _search_text(f"{title} {title_localized} {searchable}")
+            czech_title = translate_text(title, "cs")
+            searchable_full = _search_text(f"{title} {czech_title} {searchable}")
             if all(word in searchable_full for word in query):
                 item = QListWidgetItem(title_localized)
                 item.setData(Qt.ItemDataRole.UserRole, ("command", action, kind, identifier))

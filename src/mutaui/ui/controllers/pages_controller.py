@@ -1426,6 +1426,7 @@ class PagesMixin:
         self.add_log("Alert rules and health policy saved")
 
     def open_navigator(self: Any) -> None:
+        language = active_language()
         commands: list[tuple[str, str | None, str | None, str, str]] = [
             ("doctor", None, None, "Open Doctor", "health diagnostics"),
             ("open_project", None, None, "Open native project…", "mutagen yaml project"),
@@ -1451,9 +1452,8 @@ class PagesMixin:
                 if isinstance(tags, (list, tuple, set)):
                     search_terms.extend(str(tag) for tag in tags)
                 searchable = " ".join(search_terms)
-                commands.append(
-                    ("focus_session", kind, identifier, f"Focus {kind}: {title}", searchable)
-                )
+                focus_template = "Focus sync: {name}" if kind == "sync" else "Focus forward: {name}"
+                session_commands = [("focus_session", focus_template)]
                 if (
                     kind == "sync"
                     and not session.get("paused")
@@ -1461,8 +1461,18 @@ class PagesMixin:
                     and not self.pending_action
                     and not self.snapshot.sessions_stale
                 ):
+                    session_commands.append(("flush_session", "Flush sync: {name}"))
+                for action, template in session_commands:
+                    english = template.format(name=title)
+                    czech = translate_text(template, "cs").format(name=title)
                     commands.append(
-                        ("flush_session", kind, identifier, f"Flush sync: {title}", searchable)
+                        (
+                            action,
+                            kind,
+                            identifier,
+                            czech if language == "cs" else english,
+                            f"{searchable} {english} {czech}",
+                        )
                     )
         dialog = QuickNavigator(self, commands=commands)
         if dialog.exec() != QDialog.DialogCode.Accepted:
