@@ -297,6 +297,20 @@ def test_macos_workspace_monitor_forwards_only_device_sleep_and_wake(monkeypatch
     monitor.stop()
     assert center.removed == [observer]
 
+    repeated = []
+    next_monitor = install_macos_power_event_monitor(object(), repeated.append)
+    assert next_monitor is not None
+    second_observer = center.observers[2][0]
+    try:
+        assert type(second_observer) is type(observer)
+        assert second_observer is not observer
+        second_observer.didWake_(None)
+        assert received == ["sleep", "wake"]
+        assert repeated == ["wake"]
+    finally:
+        next_monitor.stop()
+    assert center.removed == [observer, second_observer]
+
 
 def test_platform_power_monitor_dispatches_by_operating_system(monkeypatch):
     app = object()

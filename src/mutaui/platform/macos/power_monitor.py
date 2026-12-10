@@ -4,9 +4,26 @@ from __future__ import annotations
 
 import sys
 from collections.abc import Callable
+from functools import cache
 from typing import Any, Literal
 
 PowerEvent = Literal["sleep", "wake"]
+
+
+@cache
+def _workspace_power_observer_class(NSObject: type[Any]) -> type[Any]:
+    """Reuse the class registered in Objective-C for all observer instances."""
+
+    class WorkspacePowerObserver(NSObject):  # type: ignore[misc]
+        _event_callback: Callable[[PowerEvent], None]
+
+        def willSleep_(self, _notification: Any) -> None:
+            self._event_callback("sleep")
+
+        def didWake_(self, _notification: Any) -> None:
+            self._event_callback("wake")
+
+    return WorkspacePowerObserver
 
 
 def install_macos_power_event_monitor(
@@ -27,18 +44,10 @@ def install_macos_power_event_monitor(
     except ImportError:
         return None
 
-    class WorkspacePowerObserver(NSObject):  # type: ignore[misc]
-        _event_callback: Callable[[PowerEvent], None]
-
-        def willSleep_(self, _notification: Any) -> None:
-            self._event_callback("sleep")
-
-        def didWake_(self, _notification: Any) -> None:
-            self._event_callback("wake")
-
+    observer_class = _workspace_power_observer_class(NSObject)
     workspace = NSWorkspace.sharedWorkspace()
     center = workspace.notificationCenter()
-    observer = WorkspacePowerObserver.alloc().init()
+    observer = observer_class.alloc().init()
     if observer is None:
         return None
     observer._event_callback = callback

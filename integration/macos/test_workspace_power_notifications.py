@@ -57,6 +57,16 @@ def _exercise_workspace_notifications() -> None:
     center.postNotificationName_object_(NSWorkspaceWillSleepNotification, workspace)
     assert observed == ["sleep", "wake"]
 
+    reinstalled: list[PowerEvent] = []
+    monitor = install_macos_power_event_monitor(None, reinstalled.append)
+    assert monitor is not None
+    try:
+        center.postNotificationName_object_(NSWorkspaceDidWakeNotification, workspace)
+        assert reinstalled == ["wake"]
+        assert observed == ["sleep", "wake"]
+    finally:
+        monitor.stop()
+
 
 if __name__ == "__main__":
     _exercise_workspace_notifications()
