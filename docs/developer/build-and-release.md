@@ -39,6 +39,8 @@ The release workflow resolves the tag to one commit, verifies that the tag, appl
 
 Build on each target OS; the workflows do not cross-compile. Linux packages are built on Ubuntu 24.04 and declare glibc 2.39 as the runtime floor. macOS DMGs are configured for Apple Silicon and Intel. The v9.8.0 release completed the four-platform matrix; the [acceptance record](../acceptance-traceability.md) links its exact commit and run. This hosted result does not replace manual checks of each supported desktop environment.
 
+The AppImage build verifies the SHA-256 of both the build tool and the embedded runtime against `packaging/linux/supply-chain.json`. It passes the verified runtime file to `appimagetool`.
+
 The Windows CI installer check uses a disposable profile. It verifies retained settings, history, and profile data through installation, upgrade, rollback, and uninstall. Upgrade and rollback depend on an earlier stable installer being available.
 
 Installed Windows executable identity is checked from the actual PE version resource: both `FileVersion` and `ProductVersion` strings and all four numeric components of each must match the selected release. The CI Windows build embeds `assets/version_info.txt`, as the release builds already do. The current candidate also runs `--version`, `--help`, and an invalid-option probe with captured stdout/stderr pipes, bounded timeouts, and checked exit codes. Version output must be exactly one expected version line with a single LF or CRLF terminator; extra whitespace or lines are rejected. Historical baseline and rollback executables use PE identity checks because their windowed builds may not expose CLI output; their real process self-tests and profile-preservation checks still run. The verifier reads metadata using [Windows FileVersionInfo](https://learn.microsoft.com/en-us/dotnet/api/system.diagnostics.fileversioninfo), without launching or modifying the executable to obtain its version.
@@ -48,6 +50,8 @@ See [installation](../installation.md) and the [capability matrix](../capability
 ## Česky
 
 Použijte příkazy v sekci výše pro aktuální Python, uv a prostředí z lockfile; soubory `requirements*.txt` jsou generované exporty pro pip. Živé relace vyžadují samostatně nainstalované Mutagen CLI. Spuštění ze zdrojů na Linuxu vyžaduje systémové knihovny Qt a Python 3.12, nikoli libovolný výchozí Python distribuce.
+
+Sestavení AppImage ověří SHA-256 balicího nástroje i přibaleného runtime podle `packaging/linux/supply-chain.json`. Nástroji `appimagetool` předá ověřený soubor runtime.
 
 Windows skripty vytvářejí přenosnou složku, samostatné EXE nebo diagnostickou složku s konzolí podle tabulky. Před sestavením kontrolují zdroje a testy, po sestavení spouštějí self-test balíčku. Starý soubor v `dist*` nedokládá úspěch nového buildu. `build_debug.cmd` potřebuje již vytvořené `.venv`.
 

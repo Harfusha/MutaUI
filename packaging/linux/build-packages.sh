@@ -83,12 +83,19 @@ dpkg-deb --root-owner-group --build "$DEB" "$OUTPUT_DIR/MutagenControl-$VERSION-
 # Validate the pinned repository manifest before executing any third-party binary.
 APPIMAGETOOL_METADATA="$(python3 "$ROOT/scripts/ci/appimage_manifest.py" "$ASSETS/supply-chain.json")"
 read -r APPIMAGETOOL_VERSION APPIMAGETOOL_SHA256 APPIMAGETOOL_URL <<< "$APPIMAGETOOL_METADATA"
+RUNTIME_METADATA="$(python3 "$ROOT/scripts/ci/appimage_manifest.py" "$ASSETS/supply-chain.json" --runtime)"
+read -r RUNTIME_VERSION RUNTIME_SHA256 RUNTIME_URL <<< "$RUNTIME_METADATA"
 
 curl --fail --location --retry 3 --connect-timeout 15 --max-time 120 \
   --output "$STAGING/appimagetool.AppImage" \
   "$APPIMAGETOOL_URL"
-echo "${APPIMAGETOOL_SHA256}  $STAGING/appimagetool.AppImage" | sha256sum --check
+curl --fail --location --retry 3 --connect-timeout 15 --max-time 120 \
+  --output "$STAGING/runtime-x86_64" \
+  "$RUNTIME_URL"
+printf '%s  %s\n' "$APPIMAGETOOL_SHA256" "$STAGING/appimagetool.AppImage" \
+  "$RUNTIME_SHA256" "$STAGING/runtime-x86_64" | sha256sum --check
 chmod 755 "$STAGING/appimagetool.AppImage"
 TMPDIR="$STAGING" ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 "$STAGING/appimagetool.AppImage" \
+  --runtime-file "$STAGING/runtime-x86_64" \
   "$APPDIR" "$OUTPUT_DIR/MutagenControl-$VERSION-linux-x86_64.AppImage"
 chmod 755 "$OUTPUT_DIR/MutagenControl-$VERSION-linux-x86_64.AppImage"

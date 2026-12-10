@@ -58,6 +58,43 @@ def test_appimage_manifest_is_only_source_of_download_metadata() -> None:
     assert "sha256sum --check" in script
 
 
+def test_appimage_runtime_is_pinned_before_packing() -> None:
+    from scripts.ci.appimage_manifest import load_pinned_runtime
+
+    version, digest, url = load_pinned_runtime(Path("packaging/linux/supply-chain.json"))
+    assert version == "20251108"
+    assert digest == "2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d"
+    assert (
+        url == "https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64"
+    )
+    script = Path("packaging/linux/build-packages.sh").read_text(encoding="utf-8")
+    assert "sha256sum --check" in script
+    assert '--runtime-file "$STAGING/runtime-x86_64"' in script
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("architecture", "aarch64"),
+        ("sha256", "deadbeef"),
+        (
+            "url",
+            "https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64",
+        ),
+        ("version", "continuous"),
+    ],
+)
+def test_appimage_runtime_manifest_fails_closed(tmp_path: Path, field: str, value: str) -> None:
+    from scripts.ci.appimage_manifest import load_pinned_runtime
+
+    manifest = json.loads(Path("packaging/linux/supply-chain.json").read_text(encoding="utf-8"))
+    manifest["runtime"][field] = value
+    path = tmp_path / "manifest.json"
+    path.write_text(json.dumps(manifest), encoding="utf-8")
+    with pytest.raises(ValueError):
+        load_pinned_runtime(path)
+
+
 def test_appimage_bundles_installed_xcb_sonames_with_notices_and_glibc_audit() -> None:
     script = Path("packaging/linux/build-packages.sh").read_text(encoding="utf-8")
     appimage_copy = script.index('cp -a "$APP_BUNDLE/." "$APPDIR/usr/bin/mutagen-control/"')
