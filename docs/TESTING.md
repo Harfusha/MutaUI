@@ -103,7 +103,9 @@ uv run --locked python -m pytest -q integration/ssh --tb=short
 
 This suite starts its own loopback OpenSSH server, creates temporary client and host keys, and uses fixture-owned configuration and known-hosts files. It checks wrong/changed host-key rejection, acceptance of a pinned key, recovery after a server interruption and SFTP inspection/audit behavior. It does not need an external host or personal credentials. Run it as a normal user with `sshd`, `ssh` and `ssh-keygen` installed; Linux CI prepares `/run/sshd`.
 
-This verifies the application's SSH/SFTP integration. End-to-end Mutagen recovery against a real remote host is separate: use a disposable account/path and a `two-way-safe` session, interrupt the endpoint, restore it and verify a new marker transfers. Record the host/platform and result without sharing credentials.
+For end-to-end Mutagen recovery, use a disposable SSH peer, keys, pinned host file, and a dedicated `MUTAGEN_DATA_DIRECTORY`. Select a fixture-owned SSH client configuration for the daemon and set `MUTAGEN_CONTROL_CONFIG_DIR` to a separate test profile before opening MutaUI. For a container peer on a Windows host, publish the SSH port on loopback. See the [Mutagen SSH transport guide](https://mutagen.io/documentation/transports/ssh/) for client selection.
+
+Create a `two-way-safe` sync and a loopback TCP forwarding session. Record both native session IDs, interrupt the SSH server and its active connections, then restore it. Check that a new file matches across endpoints by SHA-256, a TCP request receives the expected response, and both original IDs remain. Distinguish a local container peer from an external host when recording results. Use the same isolated daemon for any desktop checks, then stop its sessions and daemon and remove the disposable peer and keys.
 
 ## Packaged application
 
