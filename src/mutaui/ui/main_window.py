@@ -656,7 +656,7 @@ class MainWindow(
             self.overview_metrics.setDirection(vertical if narrow else horizontal)
             for divider in self.overview_metric_dividers:
                 divider.setVisible(not narrow)
-            self.overview_titlebar.setDirection(vertical if narrow else horizontal)
+            self.overview_titlebar.setDirection(vertical if w < 800 else horizontal)
             self.overview_activity.setDirection(vertical if narrow else horizontal)
             self.overview_hero_layout.parentWidget().layout().setContentsMargins(
                 12 if narrow else 21, 14, 12 if narrow else 21, 14
