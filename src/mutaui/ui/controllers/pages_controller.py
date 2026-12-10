@@ -156,7 +156,7 @@ class PagesMixin:
             val = localized_button("—")
             val.setObjectName("metricValue")
             val.setCursor(Qt.CursorShape.PointingHandCursor)
-            val.setAccessibleName(f"{title}. Open matching sessions")
+            set_localized_accessible_name(val, f"{title}. Open matching sessions")
             set_localized_tooltip(val, "Choose Sync or Forwarding sessions")
             val.setStyleSheet(
                 f"QPushButton#metricValue {{ color:{color}; font-size:30px; font-weight:700; "

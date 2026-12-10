@@ -4,6 +4,8 @@
 
 The **Overview** page reads the local Mutagen session inventory. Switch between **Sync** and **Forwarding** in the **Sessions** card. Double-click a row or select it and press Enter to open the corresponding session and clear filters that might hide it. Server groups use endpoint strings and opening the page performs no DNS lookups or SSH connections.
 
+Activate a session count to choose Sync or Forwarding and open the matching list. Screen readers announce the count button’s category and purpose in the selected language.
+
 Unknown telemetry stays unknown rather than being shown as zero. Monitoring counts are unavailable while either session list is stale or incomplete. Forwarding rates are unavailable until fresh counters can be compared; after startup or a stale or incomplete period, the first fresh counter reading establishes a baseline. CSV blanks preserve unknown values, while a fresh empty session list reports zero. The application can follow an existing local Mutagen log file, but does not stream the remote agent's complete internal debug log.
 
 The refresh status stays on one line below the workspace. Hover over it for the full text or open **Diagnostics** for more details.
@@ -23,6 +25,8 @@ See [screenshots](../screenshots.md), [session health](../session-health.md), an
 ## Česky
 
 Přehled čte seznam relací z místního Mutagenu. Na kartě **Relace** přepínejte mezi záložkami **Synchronizace** a **Přesměrování**. Dvojklik nebo Enter otevře vybranou relaci a zruší filtry, které by ji mohly skrývat. Skupiny serverů vycházejí z adres koncových bodů. Otevření stránky neprovádí DNS dotazy ani SSH spojení.
+
+Aktivujte některý z počtů relací a vyberte Synchronizaci nebo Přesměrování. Otevře se odpovídající seznam. Čtečka obrazovky oznámí kategorii a účel tlačítka ve zvoleném jazyce.
 
 Neznámé metriky zůstávají neznámé, nezobrazují se jako nula. Počty v monitoringu nejsou dostupné, pokud je některý seznam relací zastaralý nebo neúplný. Rychlost přesměrování je dostupná až po porovnání čerstvých čítačů; po spuštění nebo zastaralém či neúplném období první čerstvý vzorek pouze nastaví výchozí hodnotu. Prázdná pole CSV zachovávají neznámé hodnoty, zatímco čerstvý prázdný seznam relací znamená nulu. Aplikace může sledovat existující místní log Mutagenu, ale nezobrazuje úplný interní ladicí log vzdáleného agenta.
 

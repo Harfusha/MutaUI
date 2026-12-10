@@ -299,6 +299,37 @@ def test_dashboard_metric_values_follow_light_and_dark_theme(window):
         assert color in value.styleSheet()
 
 
+def test_dashboard_metric_accessible_names_follow_language(window):
+    values = window.findChildren(QPushButton, "metricValue")
+    assert len(values) == 4
+
+    for language, names in (
+        (
+            "cs",
+            [
+                "Celkem relací. Otevřít odpovídající relace",
+                "Aktivní. Otevřít odpovídající relace",
+                "Pozastaveno. Otevřít odpovídající relace",
+                "Problémy. Otevřít odpovídající relace",
+            ],
+        ),
+        (
+            "en",
+            [
+                "Total Sessions. Open matching sessions",
+                "Active. Open matching sessions",
+                "Paused. Open matching sessions",
+                "Issues. Open matching sessions",
+            ],
+        ),
+    ):
+        window.apply_ui_language(language)
+        assert [
+            QAccessible.queryAccessibleInterface(value).text(QAccessible.Text.Name)
+            for value in values
+        ] == names
+
+
 def test_global_yaml_actions_are_exported_from_their_ui_module():
     from mutaui.ui import global_config_editor
 
