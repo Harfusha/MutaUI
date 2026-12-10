@@ -32,6 +32,8 @@ On isolated Ubuntu 26.04.1, the SHA-verified published `.deb` packages installed
 
 The checksum-verified published v9.8.0 AppImage subscribed to the logind `PrepareForSleep` signal in isolated Debian 13. The extracted AppRun exited with SIGSEGV after a valid boolean sleep notification on the private D-Bus. On `a7e349bcf43821f8e3bad2a9265d39432fa87cc9`, native Qt 6.8.3 received both sleep and wake on a private D-Bus. The check verified the recovery grace and its expiry, rejection of the wrong sender, object path or payload type, monitor teardown, and delivery through normal application startup. The published AppImage remains v9.8.0. A fixture service supplied the power notifications.
 
+The [CI AppImage](https://github.com/Harfusha/MutaUI/actions/runs/48512477205/artifacts/16387238134) from `3aed6e15194174198e9d1878ab63f05ecc051c82` also passed the packaged probe. Its SHA-256 was `3d0308d1c7ac3706e085838c7296543d84959500e492464b2855a99bfc46c94f`. In Debian 13 Docker with offscreen Qt, AppRun subscribed and stayed running through both boolean signals. Its separate packaged self-test exited with code 0. The private D-Bus fixture supplied both notifications without suspending the host.
+
 ## Historical release baseline: v9.6.0
 
 Checked against GitHub on **2026-12-01**. The baseline is commit [`1dd72baff4d80a7a7205d5be80b6ed96cc7bbfc8`](https://github.com/Harfusha/MutaUI/commit/1dd72baff4d80a7a7205d5be80b6ed96cc7bbfc8), the source revision used by the following completed workflows. These results apply to that revision, not automatically to later documentation or code changes.

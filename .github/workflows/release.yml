@@ -143,6 +143,9 @@ jobs:
       - name: Run Linux logind regression
         if: runner.os == 'Linux'
         run: python -m pytest -q integration/linux --tb=short
+      - name: Run macOS workspace notification regression
+        if: runner.os == 'macOS'
+        run: python -m pytest -q integration/macos --tb=short
       - name: Generate exact-commit release test evidence
         env:
           MUTAUI_EXPECTED_SOURCE_SHA: ${{ needs.security.outputs.source_sha }}

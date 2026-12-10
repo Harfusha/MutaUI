@@ -97,6 +97,8 @@ Each fixture sets `MUTAGEN_DATA_DIRECTORY` to its own temporary location and cle
 
 Run the logind regression with `uv run --locked python -m pytest -q integration/linux --tb=short`. Install the distribution package that provides `dbus-run-session` (`dbus-daemon` on Ubuntu and Debian). A private bus delivers synthetic sleep and wake notifications through the production Qt adapter. CI and the Linux release job run this check.
 
+On macOS, run `uv run --locked python -m pytest -q integration/macos --tb=short`. AppKit's workspace notification center delivers synthetic device sleep and wake to the production observer. The test also checks that screen sleep is ignored and that stopping the monitor removes its observer. Both macOS CI architectures and release tests run it. Physical power, display and accessibility behavior require hardware acceptance.
+
 ## Real OpenSSH acceptance
 
 Linux PR CI installs OpenSSH server/client tools and runs:

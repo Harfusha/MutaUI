@@ -134,6 +134,9 @@ jobs:
       - name: Run native Linux D-Bus and OpenSSH tests
         if: runner.os == 'Linux'
         run: python -m pytest -q integration/linux integration/ssh --tb=short
+      - name: Run macOS workspace notification regression
+        if: runner.os == 'macOS'
+        run: python -m pytest -q integration/macos --tb=short
       - name: Upload test report
         if: always()
         uses: actions/upload-artifact@v7
