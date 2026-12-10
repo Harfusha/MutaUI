@@ -2,7 +2,7 @@
   "default_target_ref": "refs/heads/master",
   "description": "Specifikace: docs/superpowers/specs/2026-11-12-mutagenapp-quality-gates.md. Přidat měřitelné statické kontroly a testy napříč aplikací, zachovat lokální změny.",
   "id": "plan_af94bba41219",
-  "lifecycle": "completed",
+  "lifecycle": "archived",
   "schema_version": 1,
   "spec_refs": [
     {

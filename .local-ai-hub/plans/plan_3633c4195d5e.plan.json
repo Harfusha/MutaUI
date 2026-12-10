@@ -1,6 +1,6 @@
 {
   "default_target_ref": "refs/heads/master",
-  "description": "Versioned task history and remaining acceptance work. Documentation reconciliation 2026-12-01: use AGENTS.md, current source/workflows, docs/implementation-inventory.md and docs/acceptance-traceability.md for the checkout. Nested tasks retain their original SHA, release, environment, authorization scope and completion evidence; completed v9.5.0 tasks are historical receipts, not a claim about current master. The recorded v9.6.0 baseline is 1dd72baff4d80a7a7205d5be80b6ed96cc7bbfc8, with successful Checks run 46508098819 and release run 46509536980. Current distribution is unsigned; old blanket signing-secret/notarization prerequisites in F3 handoffs are superseded. Reconcile a remaining task with the current user request before execution; do not infer authorization to publish, run native acceptance, or perform destructive live tests from this metadata. Preserve all historical task evidence and do not substitute it for current-candidate receipts.",
+  "description": "MutaUI consolidated completion backlog. master and origin/master are at acd88041bcc36831c8bf9b1d5db67304609a2437 (style-only Ruff fix). Local Ruff format check passed; tests/test_packaging_and_distribution_truthfulness.py: 12 passed. Checks run 48599539371: Ubuntu and dependency checks passed; Windows and macOS 15 Intel were running, macOS 15 queued at last job-status check. v9.8.0 release anchor remains 97257f0a006da6d51db4d468fb35ac791e6e1810. The approved setup from run 48540005547/head 2dd88b4 was installed in a dedicated temp folder; Windows UI navigation worked and Basic/Advanced was restored. CLI was absent; no daemon/session actions ran. Setup launched after Finish while Launch was unchecked. Standard uninstall removed registration and uninstaller but left app files/process. Direct cleanup was blocked by host safety review; a same-candidate repair setup is open but Computer Use currently reports an active request. See task_f3_physical_acceptance. Manual conflict writes remain disabled pending a supported daemon-wide fence. Linux/macOS, privacy incident review, accessibility/usability, reference hardware and soak gates remain open.",
   "id": "plan_3633c4195d5e",
   "lifecycle": "active",
   "schema_version": 1,
@@ -18,24 +18,21 @@
       "depends_on": [],
       "description": "Verify current master/origin and branches before deciding if integration work exists; preserve the local Hub plan artifacts. Do not repeat commits already contained in master.",
       "kind": "code",
-      "next_action": "At the branch/worktree inventory before the plan-only checkpoint, master and origin/master aligned, with only master/origin/master refs and one clean worktree at C:/Ostatní/MutagenApp. The subsequent plan-only checkpoint was pushed normally and passed CI #295; no branch-only source work or cleanup was needed.",
+      "next_action": "Current master and origin/master match at acd88041bcc36831c8bf9b1d5db67304609a2437. The only source commit since ae532f1 is the one-line Ruff formatting fix; no source WIP or branch integration is pending. The active Hub plan has current UI acceptance state; three archived Hub plan JSONs remain dirty and untouched.",
       "title": "Reconcile branches and worktrees without losing changes",
       "work_status": "completed"
     },
     "task_f3_audit_checkpoint": {
       "acceptance_criteria": [
-        "Current local/master/origin SHAs, dirty state, branches and worktrees reconciled.",
-        "Run #93 attempt 2 terminal outcome verified on exact SHA; classify attempt-1 hdiutil failure from attempt-2 log.",
-        "Historical runs #87–92 retained as history, never substituted for current candidate receipts.",
-        "Outdated report, traceability, inventory, roadmap, review-plan and composite F3 audit files identify historical/superseded scope and link to current status.",
-        "Older continuation snapshots, including future-dated 2026-11-18 entry, are not treated as current evidence."
+        "Record the public unsigned v9.8.0 tag 97257f0a006da6d51db4d468fb35ac791e6e1810 and its exact release evidence at candidate 7ce112585f964bd67b612df71fe325a4baccb064, Checks #354/run 48127460472; label Checks #351 at 4e56c9c historical.",
+        "Record post-release master 0327a3f74a7fefb54ebd87228548d6d6f833d6af with Checks #368/run 48198425122 success, four-platform coverage and package results; explicitly state 0327a3f is not a release/tag."
       ],
       "blocker": null,
       "clarifications": [],
       "depends_on": [],
-      "description": "Refresh F3 checkpoint only from current source, GitHub run attempt, exact SHA and owner gate evidence. Mark stale release/acceptance snapshots and old implementation checklists clearly as historical without deleting audit evidence.",
+      "description": "The public unsigned v9.8.0 release/tag remains the published baseline at peeled SHA 97257f0a006da6d51db4d468fb35ac791e6e1810. Current source master/origin HEAD is 94091acc33384ca2362e7c3946517a195ed47559, a docs-only performance evidence commit; src/mutaui and tests are unchanged from tested code HEAD 959b9a553cd47d531b6c0465cf523c8619d8a3e5. Focused local runs on 959b9a5 passed 201 tests across GUI/regression, privacy/Session Doctor, responsive/performance helper, and F10 guard/journal suites. Checks #368 passed on earlier exact SHA 0327a3f only. No v9.9.0 tag/release exists; current master is not a published release.",
       "kind": "code",
-      "next_action": "Application/source candidate d841d78d9d78f1ee78bbe1e1118e0a152448c0bb passed hosted Checks #294 (run 47677864810). Subsequent plan-only commit 022c1d940d4acb415f053ee68f469dbaed9a51f8 passed Checks #295 (run 47680088570); no application or runtime source changed after d841. The v9.8.0 tag remains the unsigned release at 97257f0a006da6d51db4d468fb35ac791e6e1810. The active plan retains native Linux, physical accessibility/usability/hardware, sanitized incident and operator-owned SSH/SFTP/network gates as open. Older F3 receipts remain historical.",
+      "next_action": "Full Windows suite (3982 passed, 124 skipped, 1 warning) and Ruff passed on ae532f1. Current master/origin is acd88041bcc36831c8bf9b1d5db67304609a2437 with only the one-line Ruff formatting fix; focused Ruff check and all 12 tests in tests/test_packaging_and_distribution_truthfulness.py passed. GitHub Checks run 48599539371 was in progress at last status check (Ubuntu and dependency jobs succeeded; Windows/macOS jobs remained pending or running). Preserve this as historical suite evidence; do not claim full-suite verification on acd880 until CI completes.",
       "title": "Reconcile current F3 checkpoint and label historical snapshots",
       "work_status": "completed"
     },
@@ -45,14 +42,14 @@
         "File-manager integration passes in Nautilus, Dolphin, and Nemo across the supported distro matrix.",
         "Every additional declared Linux distribution outside Ubuntu has a clean-user smoke; unsupported distributions are explicitly excluded."
       ],
-      "blocker": "Application/source candidate d841d78d9d78f1ee78bbe1e1118e0a152448c0bb passed hosted Checks #294 (run 47677864810). Subsequent plan-only commit 022c1d940d4acb415f053ee68f469dbaed9a51f8 passed Checks #295 (run 47680088570); no application or runtime source changed after d841. Hosted Linux package and logic tests passed. This does not prove a clean-user native desktop install or file-manager acceptance. WSL2 Ubuntu is available but PySide6 and Mutagen are absent; no dependencies were installed. Fedora, Nautilus/Dolphin/Nemo, visible launch, install/remove and data-retention behavior remain unverified.",
+      "blocker": "Exact candidate 2dd88b4004e24efbacba811802b0bfa0a18400e3 .deb (SHA-256 8f93b2238511c810fb4365eb7051c9c0b0c23c2792772bb41ae62194549428fe) installed in Ubuntu 24.04 Docker after provisioning only declared system dependencies; package verification passed. Offscreen UI process stayed running under a synthetic non-root home and wrote metrics/migration state; it was stopped by SIGINT (exit 1), so graceful UI close is NOT verified. dpkg removal passed and retained synthetic user state. App execution occurred on a Docker internal network without external route. Exact AppImage SHA has separate Debian 13 Docker Orca/AT-SPI evidence. These are isolated-container checks, not installed-user/native desktop acceptance.",
       "clarifications": [],
       "depends_on": [],
       "description": "Clean-user release acceptance AppImage/DEB v Ubuntu a cílové Fedoře; doplnit podporované distribuce mimo Ubuntu podle PR-034/E14, bez obecného tvrzení 'Linux'.",
       "kind": "code",
-      "next_action": "Run AppImage/DEB clean-user install, visible launch, data-retention/removal, and Nautilus/Dolphin/Nemo acceptance on supported native Ubuntu and Fedora targets. Keep WSL and hosted CI as supplementary evidence; update supported distro claims only from actual tested matrix.",
+      "next_action": "Still verify candidate AppImage and DEB install/run/uninstall on operator-owned Ubuntu 24.04 and target Fedora, graceful close, native file-manager integration, and data retention/removal against actual user-facing documentation. Preserve blocker until these native acceptance gates exist.",
       "title": "Linux installed-user and distro acceptance",
-      "work_status": "in_progress"
+      "work_status": "blocked"
     },
     "task_f3_macos_acceptance": {
       "acceptance_criteria": [
@@ -60,14 +57,14 @@
         "Visible native UI, sleep/wake, keyboard, VoiceOver/accessibility and platform behavior are recorded on both architectures; hosted/offscreen CI cannot substitute for physical UX acceptance.",
         "Static checks pass and any unsupported packaging/signing/notarization claim remains explicitly out of scope unless separately evidenced."
       ],
-      "blocker": "Application/source candidate d841d78d9d78f1ee78bbe1e1118e0a152448c0bb passed hosted Checks #294 (run 47677864810). Subsequent plan-only commit 022c1d940d4acb415f053ee68f469dbaed9a51f8 passed Checks #295 (run 47680088570); no application or runtime source changed after d841. Hosted macOS 15 Intel and ARM tests/package steps passed. Hosted runners do not prove physical visible UI behavior. Physical sleep/wake, keyboard, VoiceOver/accessibility and platform interaction remain unverified.",
+      "blocker": "Current exact master 2dd88b4004e24efbacba811802b0bfa0a18400e3 CI run 48540005547 passed macOS 15 Intel and ARM jobs. This proves CI build/test coverage only. No operator-owned Mac run of the exact candidate package; installed-user persistence, keyboard, VoiceOver, sleep/wake, close and uninstall remain unverified. v9.8.0 remains release anchor; no new release requested.",
       "clarifications": [],
       "depends_on": [],
       "description": "Native macOS runtime and unsigned DMG acceptance on Intel and Apple Silicon; signing and notarization remain outside current v9.8.0 audit scope.",
       "kind": "code",
-      "next_action": "Obtain physical Intel and Apple Silicon Macs. Verify visible UI, sleep/wake, keyboard and VoiceOver/accessibility on exact candidate. Keep hosted CI as supplementary evidence.",
+      "next_action": "On operator-owned Intel and Apple Silicon Macs, verify the exact current candidate package for launch, persistence, sleep/wake, keyboard, VoiceOver, close and uninstall. Keep blocked until candidate-bound native evidence exists.",
       "title": "macOS native acceptance without signing",
-      "work_status": "in_progress"
+      "work_status": "blocked"
     },
     "task_f3_network_hooks": {
       "acceptance_criteria": [
@@ -77,15 +74,15 @@
         "G2/AC-009: SSH host-key, key setup a disconnect/reconnect/network flapping na Windows/macOS plus aktuální hosted Linux evidence.",
         "G3/AC-023/E11: SSH/SFTP traversal/symlink containment napříč platformami a multi-endpoint latency trial.",
         "Network fault/latency matrix doložena pro každou cílovou platformu a přesný candidate SHA.",
-        "Mutagen compatibility matrix covers the latest and immediately preceding stable releases with SHA-verified CLIs and isolated integration evidence; claims remain limited to tested OS/scenario rows.",
+        "Mutagen compatibility matrix covers the latest and immediately preceding stable releases with SHA-verified CLIs and isolated integration evidence.",
         "Destructive live conflict tests remain disabled; no real user session/files mutated."
       ],
-      "blocker": "Application/source candidate d841d78d9d78f1ee78bbe1e1118e0a152448c0bb passed hosted Checks #294 (run 47677864810). Subsequent plan-only commit 022c1d940d4acb415f053ee68f469dbaed9a51f8 passed Checks #295 (run 47680088570); no application or runtime source changed after d841. Hosted Linux real OpenSSH host-key acceptance passed. No operator-owned SSH/SFTP endpoints or cross-platform live Mutagen/forward/socket/network-fault evidence is attached. Traversal containment and latency matrix remain unverified. Destructive live conflict tests remain disabled.",
+      "blocker": "Candidate master 2dd88b4004e24efbacba811802b0bfa0a18400e3. Isolated offline Ubuntu 24.04 Docker: exact candidate app source SHA verified. Real Mutagen sync test passed on current v0.18.1 (1.94s) and previous stable v0.18.0 (0.66s). v0.18.1 actual daemon tests: 12 passed across isolated sync, live ignore semantics, global defaults, TCP forward port conflict/protocol/defaults/replacement, project start/terminate and safe-report export; 1 manual-conflict write test skipped by explicit guard 'Manual conflict writes are disabled until concurrent replacement is safe'. Existing fixture suites 217 passed/30 skipped. No ordinary daemon, user session, network or host files touched. This proves selected Linux Docker integrations only; native installed-user Windows/Linux/macOS and daemon-wide fence/recovery remain unverified.",
       "clarifications": [],
       "depends_on": [],
       "description": "Uzavřít G2/G3/AC live matrix s kandidátním SHA: reálný Mutagen, forward/socket, network fault/reconnect, SSH host-key, remote inspection containment, SFTP latency. Nový lokální důkaz: Windows + Mutagen 0.18.1, izolovaný project hook se odmítne bez shell consentu; při explicitním shell consentu proběhne hook, sync i terminate. Zbývající kandidátní CI/cross-platform síťová matice stále otevřená. Pouze izolované test sessions; nikdy netestovat destruktivní zásahy na uživatelských datech.",
       "kind": "code",
-      "next_action": "Obtain operator-owned SSH/SFTP acceptance for traversal/symlink containment and latency; test live daemon reconnect, forwarding and Unix socket behavior on exact candidate. Keep user data and destructive conflict writes out of scope.",
+      "next_action": "Keep manual conflict writes disabled. Obtain native installed-user acceptance for supported desktop platforms and independently prove cross-process writer fencing plus crash/recovery before changing the gate. Continue with bounded offline Linux packaging/accessibility and privacy evidence; do not call the project complete.",
       "title": "Live Mutagen, SSH/SFTP and project-hook acceptance",
       "work_status": "blocked"
     },
@@ -128,12 +125,12 @@
         "PR-034/E14: file-manager integration ověřena na podporovaných Linux distribucích mimo Ubuntu; podporované distro matrix aktualizována.",
         "8-hour soak na reálném kandidátu bez nevysvětleného pádu, orphan procesu nebo ztráty dat."
       ],
-      "blocker": "Application/source candidate d841d78d9d78f1ee78bbe1e1118e0a152448c0bb passed hosted Checks #294 (run 47677864810). Subsequent plan-only commit 022c1d940d4acb415f053ee68f469dbaed9a51f8 passed Checks #295 (run 47680088570); no application or runtime source changed after d841. Hosted CI covers Windows, Ubuntu and macOS Intel/ARM, synthetic performance canaries, and packages; it does not prove physical UX or hardware behavior. No physical target, assistive-technology, independent-user, reference-hardware, sleep/wake, mixed-monitor 320%, or 8-hour soak receipt exists.",
+      "blocker": "Approved v9.8.0 installer SHA-256 423303C6377B719B7ECD07AACAF7B98B10FD1C184E24CEEEBCD58533E4860BC3 was installed only in a dedicated user-temp folder. UI navigation Sync/Forwarding/Settings/Diagnostics worked; Basic/Advanced was toggled and restored. CLI was absent; no daemon/session actions ran. Setup launched the app after Finish despite an unchecked Launch checkbox. Standard uninstall removed its registration and uninstaller but left the app executable and _internal tree. The owned app process was stopped. Direct recursive cleanup of that exact test folder was rejected by the host safety review; no alternate deletion used. A same-candidate repair setup was reopened, but the Computer Use helper now reports an active request and its UI state cannot be safely read. Installation cleanup and fresh-launch behavior remain unaccepted.",
       "clarifications": [],
       "depends_on": [],
       "description": "Externí acceptance z G0/G1/G4 a AC/E/PR matic: assistive technology, usability, reference hardware, power/lifecycle, Linux desktop coverage and soak.",
       "kind": "code",
-      "next_action": "Obtain physical Windows/macOS/Linux targets, NVDA/VoiceOver/Orca, independent users and reference SSD/hardware. Run scaled UI/accessibility, usability, performance, sleep/wake and 8-hour soak on exact candidate.",
+      "next_action": "Wait for a fresh Computer Use window state, then continue only if the repair wizard confirms the dedicated user-temp target. Keep Launch unchecked; verify Finish behavior; exit the app through its UI; run the standard uninstaller and verify removal. Do not force-delete the remaining test folder. If the helper stays unavailable or the safety review still blocks cleanup, preserve the residue and report the exact blocker. Keep accessibility, reference hardware, multi-user usability, macOS lifecycle, Linux distro and soak gates open.",
       "title": "Physical UX, accessibility and reference-hardware acceptance",
       "work_status": "blocked"
     },
@@ -170,16 +167,17 @@
         "macOS docs agree; legacy settings behavior follows the current migration-only policy.",
         "Session Doctor findings are compared against one real, sanitized incident; synthetic fixtures are not represented as real evidence.",
         "Action History localizes recognized app-owned event text in the UI while preserving raw stored and exported records.",
+        "Superseded historical reports are removed from docs/reports with their Git history preserved; unique UI/UX detail, current screenshots, roadmap, acceptance traceability, and active gates remain reachable.",
         "Each finding has fresh focused regression evidence; full required suite and static CI checks reported with limitations."
       ],
-      "blocker": "Checks #300 did not reach acceptance: all four platform test jobs were cancelled at 30:13–30:19 against workflow timeout-minutes: 30; the common log reached 25% then stopped. Source/test inspection found a modal QMessageBox.exec not mocked by test_coverage_maximizer.py::test_diagnostics_controller_branches; a bounded local reproduction timed out at 8s. Another early failure was test_branch_maximizer_f3.py using a non-QWidget parent. Both cases and the stale mainwindow snapshot mock are now corrected; focused tests pass. No proof of a human cancellation actor; do not infer it from the triggering actor.",
+      "blocker": null,
       "clarifications": [],
       "depends_on": [],
       "description": "Dokončit repo audit z původního master 799ff1d a všechna repo-level doplnění; oddělené platformní a release brány zůstávají u vlastních úloh.",
       "kind": "code",
-      "next_action": "Run focused Windows regressions and static checks at the exact committed candidate. Then push normal master for one full four-platform run; inspect artifacts and next failing/hanging test if any. Preserve manual conflict writes disabled until daemon-wide exclusion and replacement/recovery proof; external native Linux, sanitized incident, accessibility/network/hardware gates remain open.",
+      "next_action": "Exact candidate crosswalk completed at master SHA 7ce112585f964bd67b612df71fe325a4baccb064. Checks run #354 passed all five jobs: Ubuntu, Windows, macOS 15 Intel, macOS 15 ARM, canonical four-target coverage, dependency/YAML/secret checks. Manual conflict writes remain fail-closed; physical accessibility/reference-hardware/soak and real sanitized-incident acceptance remain separately blocked in task_f3_physical_acceptance.",
       "title": "Repo audit and complete acceptance crosswalk",
-      "work_status": "in_progress"
+      "work_status": "completed"
     },
     "task_f3_windows_acceptance": {
       "acceptance_criteria": [
@@ -187,14 +185,14 @@
         "A genuine prior stable installer is selected and its release metadata SHA-256 is checked when available.",
         "Install prior release, upgrade to candidate, self-test both, and verify pre-existing profile marker survives.",
         "Uninstall candidate, verify profile marker remains, reinstall prior release as rollback, and self-test it.",
-        "No installer is run on the user's host and no signing is performed."
+        "At the historical CI checkpoint, no installer was run on the user's host and no signing was performed. A later exact-candidate 2dd88b4 host install was explicitly approved and is recorded separately under physical acceptance; it does not replace the hosted upgrade/rollback evidence."
       ],
       "blocker": null,
       "clarifications": [],
       "depends_on": [],
       "description": "Validate the current candidate installer in an isolated Windows CI runner against an authenticated previous stable release, including preservation of user data through upgrade, uninstall, and rollback.",
       "kind": "code",
-      "next_action": "Windows acceptance passed on exact source HEAD 55bb570abd7e31d8f7821b2e1ec56ce7d9f318bd in Checks #291 (run 47669246064), Windows job 146144261611. Hosted Windows verified prior v9.7.0 install, v9.8.0 upgrade, profile marker retention, uninstall, rollback, candidate/rollback self-tests, packaged launch, and crash recovery. The run's global failure came from an unexpected platform skip in the new PowerShell-only regression on Linux/macOS, not from Windows acceptance. Local test gating is corrected for the follow-up run. The earlier #287/#290 0xC0000005 remains unexplained; successful #291 did not reproduce it. No user-host installer, signing, or release was performed.",
+      "next_action": "CI acceptance remains complete for candidate 7ce1125 / run 48127460472. Later user-authorized candidate 2dd88b4 temporary install/uninstall is recorded under physical acceptance; do not treat it as native navigation or full desktop acceptance.",
       "title": "Windows unsigned install, upgrade, rollback and uninstall",
       "work_status": "completed"
     }

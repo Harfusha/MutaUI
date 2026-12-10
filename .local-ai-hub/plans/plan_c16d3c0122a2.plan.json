@@ -2,7 +2,7 @@
   "default_target_ref": "refs/heads/master",
   "description": "Audit, doložené opravy, optimalizace obnovování a vizuální polish. Zachovat lokální diffy.",
   "id": "plan_c16d3c0122a2",
-  "lifecycle": "completed",
+  "lifecycle": "archived",
   "schema_version": 1,
   "spec_refs": [
     {
