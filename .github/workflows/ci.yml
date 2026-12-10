@@ -372,6 +372,24 @@ jobs:
           path: ${{ runner.temp }}/mutagen-control-self-test.log
           if-no-files-found: ignore
           retention-days: 7
+      - name: Checksum Windows installer acceptance candidate
+        if: runner.os == 'Windows' && github.event_name == 'push' && github.ref == 'refs/heads/master'
+        shell: pwsh
+        run: |
+          $setup = "dist/MutagenControl-$env:MUTAUI_VERSION-windows-x64-setup.exe"
+          $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $setup).Hash.ToLowerInvariant()
+          "$hash  $([IO.Path]::GetFileName($setup))" | Set-Content -LiteralPath 'dist/SHA256SUMS.txt' -Encoding utf8NoBOM
+      - name: Upload Windows installer acceptance candidate
+        if: runner.os == 'Windows' && github.event_name == 'push' && github.ref == 'refs/heads/master'
+        uses: actions/upload-artifact@v7
+        with:
+          name: mutaui-windows-installer-${{ github.run_attempt }}
+          path: |
+            dist/MutagenControl-${{ env.MUTAUI_VERSION }}-windows-x64-setup.exe
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
       - name: Upload Windows SBOM
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v7

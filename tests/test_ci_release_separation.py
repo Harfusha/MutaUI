@@ -48,6 +48,49 @@ def test_pull_request_ci_exercises_windows_installer_rollback() -> None:
     assert "Rollback removed user data." in commands[uninstall:rollback]
 
 
+def test_master_push_uploads_verified_windows_acceptance_installer_and_checksum() -> None:
+    import yaml
+
+    workflow = yaml.safe_load(Path(".github/workflows/ci.yml").read_text(encoding="utf-8"))
+    steps = workflow["jobs"]["checks"]["steps"]
+    checksum_name = "Checksum Windows installer acceptance candidate"
+    upload_name = "Upload Windows installer acceptance candidate"
+    checksum_index = next(i for i, step in enumerate(steps) if step.get("name") == checksum_name)
+    upload_index = next(i for i, step in enumerate(steps) if step.get("name") == upload_name)
+    verify_index = next(
+        i
+        for i, step in enumerate(steps)
+        if step.get("name") == "Verify Windows install, upgrade, rollback and uninstall"
+    )
+    sbom_index = next(
+        i for i, step in enumerate(steps) if step.get("name") == "Upload Windows SBOM"
+    )
+    checksum, upload = steps[checksum_index], steps[upload_index]
+    master_push = (
+        "runner.os == 'Windows' && github.event_name == 'push' && github.ref == 'refs/heads/master'"
+    )
+    assert checksum["if"] == master_push
+    assert upload["if"] == master_push
+    assert verify_index < checksum_index < upload_index < sbom_index
+    assert upload_index == checksum_index + 1
+
+    checksum_command = checksum["run"]
+    assert "Get-FileHash -Algorithm SHA256" in checksum_command
+    assert "dist/MutagenControl-$env:MUTAUI_VERSION-windows-x64-setup.exe" in checksum_command
+    assert "dist/SHA256SUMS.txt" in checksum_command
+
+    assert upload["uses"] == "actions/upload-artifact@v7"
+    settings = upload["with"]
+    assert settings["name"] == "mutaui-windows-installer-${{ github.run_attempt }}"
+    assert settings["path"].splitlines() == [
+        "dist/MutagenControl-${{ env.MUTAUI_VERSION }}-windows-x64-setup.exe",
+        "dist/SHA256SUMS.txt",
+    ]
+    assert settings["if-no-files-found"] == "error"
+    assert settings["compression-level"] == 0
+    assert settings["retention-days"] == 7
+
+
 def test_pull_requests_and_releases_validate_every_supported_platform() -> None:
     ci = Path(".github/workflows/ci.yml").read_text(encoding="utf-8")
     release = Path(".github/workflows/release.yml").read_text(encoding="utf-8")
