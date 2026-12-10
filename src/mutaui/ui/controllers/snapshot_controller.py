@@ -6,6 +6,7 @@ import sys
 import time
 from collections.abc import Callable
 from datetime import datetime
+from html import escape
 from typing import Any, Literal
 
 from mutaui.adapters.mutagen_client import (
@@ -358,6 +359,7 @@ class SnapshotLifecycleMixin:
                 overview.updated_banner.en,
                 czech=overview.updated_banner.cs,
             )
+            self.updated.setToolTip(f"<qt>{escape(self.updated.text())}</qt>")
 
         self._version_label_text = snap.version or "Version: unavailable"
         if hasattr(self, "version_label"):
@@ -485,7 +487,7 @@ class SnapshotLifecycleMixin:
         set_localized_text(
             self.sync_summary,
             f"{sync_count} sync {'session' if sync_count == 1 else 'sessions'} "
-            f"· {sync_paused} paused · {sync_state.en}",
+            f"• {sync_paused} paused · {sync_state.en}",
             czech=f"{sync_count} {sync_form} · {sync_paused} pozastaveno · {sync_state.cs}",
         )
         forward_count = len(snap.forward)

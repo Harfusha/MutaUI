@@ -33,6 +33,7 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
     QWizard,
@@ -568,7 +569,8 @@ class MainWindow(
         )
         header_actions.addWidget(self.mode_selector)
         self.updated = label("Not updated", muted=True, size=11)
-        self.updated.setWordWrap(True)
+        self.updated.setTextFormat(Qt.TextFormat.PlainText)
+        self.updated.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self.updated.setVisible(not self.demo)
         nav_btn = button("Go to…", self.open_navigator, kind="quiet")
         set_stroke_icon(nav_btn, "search")
@@ -604,9 +606,10 @@ class MainWindow(
                 self.pages.addWidget(factory())
         bottom = QHBoxLayout()
         self.footer = label("Mutagen CLI  /  local connection", muted=True, size=11)
-        bottom.addWidget(self.footer)
-        bottom.addStretch()
-        bottom.addWidget(self.updated)
+        self.footer.setTextFormat(Qt.TextFormat.PlainText)
+        self.footer.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        bottom.addWidget(self.footer, 1)
+        bottom.addWidget(self.updated, 1)
         self.writer_status = label("History: waiting for samples", muted=True, size=10)
         bottom.addWidget(self.writer_status)
         cr.addLayout(bottom)

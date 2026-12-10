@@ -615,6 +615,7 @@ _TEXT_CATALOG = {
     "The local Mutagen daemon is unavailable.": "Místní služba Mutagen není dostupná.",
     "status from the local daemon": "stav z místní služby",
     "Unverified status": "Neověřený stav",
+    "Connection unverified": "Neověřené připojení",
     "Status: {status}": "Stav: {status}",
     "Select a session to compare its endpoints.": "Vyberte relaci pro porovnání jejích koncových bodů.",
     "No demo sessions are available.": "Ukázkové relace nejsou dostupné.",

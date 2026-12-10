@@ -6,7 +6,7 @@ MutaUI delegates session transport to Mutagen. Use the New Sync or New Forward w
 
 If the profile's default settings contain invalid JSON, correct it in the same form. The other fields keep their values. Before creating a session, inspect the endpoint strings and command preview. For SSH aliases and strict host-key checks, see [SSH profiles](ssh.md). For endpoint capabilities, see the [capability matrix](../capability-matrix.md).
 
-Use **Endpoints** to find a session by name, status, host, or path and compare both sides. **Unverified status** means the latest check could not confirm the displayed connection state. Refresh status to check again. If the selected session disappears, choose another from the list. In demo mode, the **Endpoints** and **Servers** pages show sample sessions, and server bulk actions are disabled.
+Use **Endpoints** to find a session by name, status, host, or path and compare both sides. If the latest check could not verify the session, both connection badges show **Connection unverified**. Refresh status to check again. If the selected session disappears, choose another from the list. In demo mode, the **Endpoints** and **Servers** pages show sample sessions, and server bulk actions are disabled.
 
 ## Česky
 
@@ -14,4 +14,4 @@ Přenos dat zajišťuje Mutagen. V průvodci **Nová synchronizace** nebo **Nov�
 
 Chybu v JSON výchozího nastavení opravíte přímo ve formuláři profilu. Ostatní hodnoty zůstanou vyplněné. Před vytvořením relace zkontrolujte koncové body a náhled příkazu. Nastavení aliasů SSH a ověření klíče hostitele popisují [SSH profily](ssh.md). Podporované kombinace uvádí [matice schopností](../capability-matrix.md).
 
-Na stránce **Koncové body** vyhledejte relaci podle názvu, stavu, hostitele nebo cesty a porovnejte obě strany. Hláška **Neověřený stav** znamená, že se při poslední kontrole stav připojení nepodařilo ověřit. Zkuste obnovit stav. Pokud vybraná relace zmizí, vyberte jinou. V demo režimu stránky **Koncové body** a **Servery** zobrazují ukázkové relace a hromadné akce na serverech jsou vypnuté.
+Na stránce **Koncové body** vyhledejte relaci podle názvu, stavu, hostitele nebo cesty a porovnejte obě strany. Když se při poslední kontrole nepodaří relaci ověřit, oba koncové body zobrazí **Neověřené připojení**. Zkuste obnovit stav. Pokud vybraná relace zmizí, vyberte jinou. V demo režimu stránky **Koncové body** a **Servery** zobrazují ukázkové relace a hromadné akce na serverech jsou vypnuté.

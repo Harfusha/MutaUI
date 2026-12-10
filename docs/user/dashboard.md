@@ -6,6 +6,8 @@ The **Overview** page reads the local Mutagen session inventory. Switch between 
 
 Unknown telemetry stays unknown rather than being shown as zero. Monitoring counts are unavailable while either session list is stale or incomplete. Forwarding rates are unavailable until fresh counters can be compared; after startup or a stale or incomplete period, the first fresh counter reading establishes a baseline. CSV blanks preserve unknown values, while a fresh empty session list reports zero. The application can follow an existing local Mutagen log file, but does not stream the remote agent's complete internal debug log.
 
+The refresh status stays on one line below the workspace. Hover over it for the full text or open **Diagnostics** for more details.
+
 The history status reports rejected records and the cumulative number of records lost to failed writes or queue pressure.
 
 In **Action History**, **Clear View** clears the current view. **Delete saved history…** asks for confirmation before removing saved events. In demo mode, the session lists show sample data, events stay in the demo window, and deleting saved history is unavailable.
@@ -23,6 +25,8 @@ See [screenshots](../screenshots.md), [session health](../session-health.md), an
 Přehled čte seznam relací z místního Mutagenu. Na kartě **Relace** přepínejte mezi záložkami **Synchronizace** a **Přesměrování**. Dvojklik nebo Enter otevře vybranou relaci a zruší filtry, které by ji mohly skrývat. Skupiny serverů vycházejí z adres koncových bodů. Otevření stránky neprovádí DNS dotazy ani SSH spojení.
 
 Neznámé metriky zůstávají neznámé, nezobrazují se jako nula. Počty v monitoringu nejsou dostupné, pokud je některý seznam relací zastaralý nebo neúplný. Rychlost přesměrování je dostupná až po porovnání čerstvých čítačů; po spuštění nebo zastaralém či neúplném období první čerstvý vzorek pouze nastaví výchozí hodnotu. Prázdná pole CSV zachovávají neznámé hodnoty, zatímco čerstvý prázdný seznam relací znamená nulu. Aplikace může sledovat existující místní log Mutagenu, ale nezobrazuje úplný interní ladicí log vzdáleného agenta.
+
+Stav obnovování je na jednom řádku pod pracovním prostorem. Když nad ním podržíte ukazatel, zobrazí se celý text. Další podrobnosti najdete v **Diagnostice**.
 
 Stav historie upozorňuje na nepřijatý záznam a uvádí součet záznamů ztracených chybou zápisu nebo kvůli zatížení fronty.
 

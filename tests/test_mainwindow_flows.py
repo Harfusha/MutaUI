@@ -9653,9 +9653,16 @@ def test_endpoint_details_distinguish_last_known_status_per_session_kind(window)
     window.endpoint_combo.setCurrentIndex(0)
     window.update_endpoint_details()
     assert window.endpoint_status.text().endswith("Unverified status")
+    assert {card_widgets["conn"].text() for card_widgets in window.endpoint_cards.values()} == {
+        "Connection unverified"
+    }
 
     window.endpoint_combo.setCurrentIndex(len(previous.sync))
     assert window.endpoint_status.text().endswith("status from the local daemon")
+    assert all(
+        card_widgets["conn"].text() != "Connection unverified"
+        for card_widgets in window.endpoint_cards.values()
+    )
 
 
 def test_endpoint_refresh_does_not_switch_to_another_session_when_selection_disappears(window):

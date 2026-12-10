@@ -1026,3 +1026,31 @@ def test_demo_sessions_and_history_explain_their_data(
 
     monkeypatch.setattr(QMessageBox, "question", unexpected_confirmation)
     window.purge_database_history()
+
+
+def test_offline_footer_keeps_the_workspace_visible_in_compact_window(demo_window):
+    app, window = demo_window
+    window.demo = False
+    window.updated.show()
+    window.resize(720, 520)
+    window.apply_snapshot(window.snapshot)
+    app.processEvents()
+    healthy_height = window.pages.height()
+
+    offline = replace(
+        window.snapshot,
+        binary="C:/" + "long-directory/" * 16 + "mutagen.exe",
+        daemon=False,
+        daemon_state="unavailable",
+        sessions_stale=True,
+        sync_status="stale",
+        forward_status="stale",
+        error="Unreachable test daemon.",
+    )
+    window.apply_snapshot(offline)
+    app.processEvents()
+
+    line_height = window.updated.fontMetrics().lineSpacing()
+    assert window.pages.height() >= healthy_height - line_height
+    assert window.updated.height() <= line_height
+    assert window.updated.text() in window.updated.toolTip()

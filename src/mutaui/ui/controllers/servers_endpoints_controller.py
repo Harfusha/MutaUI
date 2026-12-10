@@ -294,9 +294,12 @@ class ServersEndpointsMixin:
                 view["stage"].hide()
             return
         data = inspect_session(session, kind)
+        show_connection_state = demo or (
+            snapshot.daemon and getattr(snapshot, f"{kind}_status") == "fresh"
+        )
         if demo:
             endpoint_source = "Simulated data"
-        elif snapshot.daemon and getattr(snapshot, f"{kind}_status") == "fresh":
+        elif show_connection_state:
             endpoint_source = "status from the local daemon"
         else:
             endpoint_source = "Unverified status"
@@ -311,13 +314,15 @@ class ServersEndpointsMixin:
             set_localized_text(widgets["title"], endpoint.side)
             set_localized_text(widgets["address"], endpoint.address, czech=endpoint.address)
             widgets["address"].setToolTip(endpoint.address)
-            set_localized_text(
-                widgets["conn"], "● Connected" if endpoint.connected else "● Disconnected"
-            )
-            set_themed_style(
-                widgets["conn"],
-                f"color:{TEAL if endpoint.connected else AMBER};font-size:17px;font-weight:700",
-            )
+            connection_style = "font-size:17px;font-weight:700"
+            if show_connection_state:
+                connection_text = "● Connected" if endpoint.connected else "● Disconnected"
+                color = TEAL if endpoint.connected else AMBER
+                connection_style = f"color:{color};{connection_style}"
+            else:
+                connection_text = "Connection unverified"
+            set_localized_text(widgets["conn"], connection_text)
+            set_themed_style(widgets["conn"], connection_style)
             if kind == "sync":
 
                 def count(number: int | float | None) -> str:
