@@ -692,12 +692,14 @@ class MutagenClient:
         *,
         action_planner: ActionPlanner | None = None,
         process_environment: Mapping[str, str] | None = None,
+        readonly_cancel_event: threading.Event | None = None,
     ):
         self.binary = clean_executable(binary)
         # A disposable daemon must never require process-wide environment changes.
         self._process_environment = (
             dict(process_environment) if process_environment is not None else None
         )
+        self._readonly_cancel_event = readonly_cancel_event
         self.action_planner = action_planner or ActionPlanner(now=time.monotonic)
         self.last_created_session: tuple[str, str, tuple[str, ...]] | None = None
         self._cli_launch_lock = threading.Lock()
@@ -1217,6 +1219,7 @@ class MutagenClient:
                 timeout=timeout,
                 creationflags=creationflags,
                 shell=False,
+                cancel_event=self._readonly_cancel_event if readonly else None,
             )
         except CommandOutputLimitError as exc:
             self._record_cli_launch()

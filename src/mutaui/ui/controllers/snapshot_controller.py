@@ -86,7 +86,7 @@ class SnapshotLifecycleMixin:
         generation = self._refresh_generation
         self._poll_started_at = time.monotonic()
         binary = self.client.binary
-        client = MutagenClient(binary)
+        client = MutagenClient(binary, readonly_cancel_event=self._refresh_cancel_event)
         cached_version, cache_at, cache_binary = self._version_cache
         version_valid = cache_binary == binary and time.monotonic() - cache_at < 600
 

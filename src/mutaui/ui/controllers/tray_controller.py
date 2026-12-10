@@ -204,6 +204,9 @@ class TrayMixin:
             self.hide()
             event.ignore()
         else:
+            refresh_cancel_event = getattr(self, "_refresh_cancel_event", None)
+            if refresh_cancel_event is not None:
+                refresh_cancel_event.set()
             self.tail_timer.stop()
             if hasattr(self, "metric_timer"):
                 self.metric_timer.stop()

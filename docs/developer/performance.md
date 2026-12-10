@@ -12,6 +12,8 @@ uv run --locked python benchmarks/session_table_benchmark.py --output benchmark-
 
 The `refresh_cases` section measures unchanged snapshots, a single-row change and small insert/remove changes at 1,000 and 5,000 sessions. It checks that these cases preserve the view without `modelReset`, with the expected `dataChanged`, `rowsInserted` and `rowsRemoved` signals. A signal-contract regression fails the benchmark.
 
+When the user quits MutaUI, the session refresh cancels its pending Mutagen list and version reads. Session changes finish through the existing command flow. Hiding the window to the tray keeps refreshing sessions.
+
 These are synthetic, offscreen measurements. They exclude the native compositor, live Mutagen, network I/O and remote endpoint performance. Compare equivalent workloads on the same OS/hardware; older files under `benchmarks/results/` are dated measurements, not current release guarantees. Reference-hardware acceptance requires a fresh run on that hardware.
 
 ### Historical local observation (not acceptance)
@@ -31,6 +33,8 @@ See [performance tuning](../advanced/performance-tuning.md) and [session health]
 Příkaz výše spustí syntetický benchmark `benchmarks/session_table_benchmark.py`. Měří produkční model tabulky a Qt pohled bez obrazovky pro 0 až 10 000 relací. Navíc otevírá skutečné demo MainWindow s 1 000 a 10 000 relacemi a měří start, filtrování a vykreslení přes produkční controller. JSON obsahuje p50/p95/max, paměť procesu a údaje o prostředí; CI ukládá výsledek konkrétního běhu.
 
 Část `refresh_cases` měří nezměněný snapshot, změnu jednoho řádku a malé vložení/odebrání řádků pro 1 000 a 5 000 relací. Ověřuje zachování pohledu bez `modelReset` a správné signály `dataChanged`, `rowsInserted` a `rowsRemoved`; porušení tohoto kontraktu benchmark ukončí chybou.
+
+Při ukončení MutaUI se zruší probíhající načítání seznamu relací a verze Mutagenu. Rozpracované změny relací se dokončí běžným způsobem. Po skrytí okna do oznamovací oblasti se přehled dál obnovuje.
 
 Měření nepokrývá nativní compositor, živý Mutagen, síť ani vzdálené endpointy. Porovnávejte stejné zátěže na stejném OS/hardwaru. Starší soubory v `benchmarks/results/` jsou datované výsledky; akceptace referenčního hardwaru vyžaduje nové měření na daném zařízení.
 

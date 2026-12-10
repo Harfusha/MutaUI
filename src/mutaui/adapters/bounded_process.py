@@ -8,10 +8,15 @@ import subprocess
 import tempfile
 import time
 from collections.abc import Mapping, Sequence
+from threading import Event
 
 
 class CommandOutputLimitError(RuntimeError):
     """The process exceeded its combined stdout/stderr capture budget."""
+
+
+class CommandCancelledError(RuntimeError):
+    """The caller cancelled the subprocess before it completed."""
 
 
 def run_bounded_command(
@@ -23,6 +28,7 @@ def run_bounded_command(
     stdin: int = subprocess.DEVNULL,
     shell: bool = False,
     max_output_bytes: int = 16 * 1024 * 1024,
+    cancel_event: Event | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """Capture UTF-8 CLI output with a finite byte budget and wall-clock deadline.
 
@@ -40,6 +46,8 @@ def run_bounded_command(
         or max_output_bytes < 1
     ):
         raise ValueError("A finite timeout, positive output limit and shell=False are required.")
+    if cancel_event is not None and cancel_event.is_set():
+        raise CommandCancelledError("CLI command cancelled.")
     with (
         tempfile.TemporaryFile() as output,
         tempfile.TemporaryFile() as errors,
@@ -56,6 +64,8 @@ def run_bounded_command(
         deadline = time.monotonic() + timeout
         try:
             while True:
+                if cancel_event is not None and cancel_event.is_set():
+                    raise CommandCancelledError("CLI command cancelled.")
                 captured = os.fstat(output.fileno()).st_size + os.fstat(errors.fileno()).st_size
                 if captured > max_output_bytes:
                     raise CommandOutputLimitError(

@@ -163,7 +163,7 @@ def test_m84_independent_sync_and_forward_combinations(
     from mutaui.adapters.mutagen_client import validate_session_rows
 
     class DualClient:
-        def __init__(self, binary):
+        def __init__(self, binary, **_kwargs):
             self.binary = binary
 
         def list_sessions_checked(self, kind):
@@ -239,7 +239,7 @@ def test_m85_refresh_with_empty_version_retains_sessions_without_crash(window, m
     from mutaui.adapters.mutagen_client import validate_session_rows
 
     class EmptyVersionClient:
-        def __init__(self, binary):
+        def __init__(self, binary, **_kwargs):
             self.binary = binary
 
         def list_sessions_checked(self, kind):

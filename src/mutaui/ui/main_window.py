@@ -10,6 +10,7 @@ from collections.abc import Callable
 from datetime import datetime
 from functools import partial
 from pathlib import Path
+from threading import Event
 from typing import Any
 
 from PySide6.QtCore import QEvent, Qt, QThreadPool, QTimer
@@ -208,6 +209,7 @@ class MainWindow(
         self._worker_dispatcher_connection = None
         self._worker_callbacks: dict[int, tuple[Any, Any, Any]] = {}
         self._shutdown_pending = False
+        self._refresh_cancel_event = Event()
         self.pool = QThreadPool.globalInstance()
         self.pool.setMaxThreadCount(4)
         self._resource_pending = False

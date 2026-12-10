@@ -1787,9 +1787,11 @@ def test_close_event_defers_application_exit_while_worker_is_active(window):
         window.closeEvent(event)
         assert not event.isAccepted()
         assert window._shutdown_pending
+        assert window._refresh_cancel_event.is_set()
     finally:
         window.workers.clear()
         window._shutdown_pending = False
+        window._refresh_cancel_event.clear()
 
 
 def test_endpoint_session_selector_and_details_follow_language(window):
@@ -5238,7 +5240,9 @@ def test_refresh_ignores_result_from_obsolete_generation(window, monkeypatch):
     window.demo = False
     window.poll_backoff.can_retry = lambda _force: True
     monkeypatch.setattr(
-        snapshot_controller_module, "MutagenClient", lambda binary: SimpleNamespace(binary=binary)
+        snapshot_controller_module,
+        "MutagenClient",
+        lambda binary, **_kwargs: SimpleNamespace(binary=binary),
     )
     monkeypatch.setattr(
         snapshot_controller_module, "read_registration", lambda _binary: ("registered", "")
@@ -6548,7 +6552,7 @@ def test_refresh_builds_snapshot_for_cli_failures_and_version_cache(
     from mutaui.adapters.mutagen_client import validate_session_rows
 
     class FakeClient:
-        def __init__(self, binary):
+        def __init__(self, binary, **_kwargs):
             self.binary = binary
 
         def list_sessions_checked(self, kind):
@@ -6703,7 +6707,7 @@ def test_blocked_cli_refresh_never_overlaps_and_forces_one_retry(window, monkeyp
     peak_calls = 0
 
     class SlowClient:
-        def __init__(self, binary):
+        def __init__(self, binary, **_kwargs):
             self.binary = binary
 
         def list_sessions_checked(self, kind):
@@ -6763,12 +6767,15 @@ def test_close_event_keeps_window_open_during_command(qapp, monkeypatch):
     event = SimpleNamespace(
         ignored=False, accepted=False, ignore=lambda: setattr(event, "ignored", True)
     )
-    fake_window = SimpleNamespace(pending_action=True, _allow_exit=True)
+    fake_window = SimpleNamespace(
+        pending_action=True, _allow_exit=True, _refresh_cancel_event=threading.Event()
+    )
 
     app_module.MainWindow.closeEvent(fake_window, event)
 
     assert event.ignored
     assert not event.accepted
+    assert not fake_window._refresh_cancel_event.is_set()
     assert messages == ["Wait for the current command to finish first."]
 
 
@@ -6781,6 +6788,7 @@ def test_close_event_hides_to_tray_when_enabled(qapp, monkeypatch):
         pending_action=False,
         conf={"tray": True},
         _allow_exit=False,
+        _refresh_cancel_event=threading.Event(),
         hide=lambda: hidden.append(True),
     )
 
@@ -6788,6 +6796,7 @@ def test_close_event_hides_to_tray_when_enabled(qapp, monkeypatch):
 
     assert hidden == [True]
     assert event.ignored
+    assert not fake_window._refresh_cancel_event.is_set()
 
 
 def test_demo_close_event_closes_instead_of_hiding_to_tray(qapp, monkeypatch):

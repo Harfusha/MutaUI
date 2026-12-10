@@ -4,17 +4,61 @@ import json
 import os
 import subprocess
 import sys
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
 from mutaui.adapters.bounded_process import CommandOutputLimitError, run_bounded_command
 from mutaui.adapters.mutagen_client import (
+    MutagenClient,
     MutagenError,
     classify,
     parse_sessions_checked,
     validate_session_entry,
 )
+
+
+def test_running_cli_capture_can_be_cancelled_before_its_timeout(tmp_path):
+    from mutaui.adapters.bounded_process import CommandCancelledError
+
+    marker = tmp_path / "started"
+    code = "from pathlib import Path; import sys, time; Path(sys.argv[1]).touch(); time.sleep(30)"
+    cancel_event = threading.Event()
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        future = pool.submit(
+            run_bounded_command,
+            [sys.executable, "-c", code, str(marker)],
+            env=os.environ.copy(),
+            timeout=10,
+            cancel_event=cancel_event,
+        )
+        try:
+            deadline = time.monotonic() + 5
+            while not marker.is_file() and not future.done() and time.monotonic() < deadline:
+                time.sleep(0.01)
+            assert marker.is_file(), "the child must be running when cancellation is requested"
+        finally:
+            cancel_event.set()
+        with pytest.raises(CommandCancelledError):
+            future.result(timeout=3)
+
+
+def test_client_cancellation_stops_only_readonly_commands(tmp_path):
+    from mutaui.adapters.bounded_process import CommandCancelledError
+
+    marker = tmp_path / "ran"
+    code = "from pathlib import Path; import sys; Path(sys.argv[1]).touch()"
+    cancel_event = threading.Event()
+    cancel_event.set()
+    client = MutagenClient(sys.executable, readonly_cancel_event=cancel_event)
+    with pytest.raises(CommandCancelledError):
+        client.command(["-c", code, str(marker)], readonly=True)
+    assert not marker.exists()
+
+    client.command(["-c", code, str(marker)])
+    assert marker.is_file()
 
 
 @pytest.mark.parametrize(
