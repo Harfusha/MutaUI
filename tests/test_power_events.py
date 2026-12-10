@@ -91,6 +91,8 @@ def test_decodes_only_device_sleep_and_wake_notifications(name, expected):
 
 
 def test_linux_logind_monitor_subscribes_and_disconnects(monkeypatch):
+    from PySide6.QtCore import Q_ARG, QMetaObject, Qt
+
     monkeypatch.setattr(power_events.sys, "platform", "linux")
     received = []
 
@@ -116,8 +118,14 @@ def test_linux_logind_monitor_subscribes_and_disconnects(monkeypatch):
     assert monitor is not None
     assert len(connection.connected) == 1
     receiver = connection.connected[0][-2]
-    receiver.handle_prepare_for_sleep(True)
-    receiver.handle_prepare_for_sleep(False)
+    assert receiver.metaObject().indexOfSlot("handle_prepare_for_sleep(bool)") >= 0
+    for starting in (True, False):
+        assert QMetaObject.invokeMethod(
+            receiver,
+            "handle_prepare_for_sleep",
+            Qt.ConnectionType.DirectConnection,
+            Q_ARG(bool, starting),
+        )
     receiver.handle_prepare_for_sleep(1)
     assert received == ["sleep", "wake"]
 

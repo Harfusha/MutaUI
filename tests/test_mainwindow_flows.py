@@ -9216,7 +9216,20 @@ def test_diagnostics_escape_untrusted_finding_text_and_render_help_link(window, 
     assert window._doctor_current_issue_count == 1
 
 
-def test_diagnostics_render_fresh_session_health_transitions(window, monkeypatch):
+@pytest.mark.parametrize(
+    ("language", "environment_event", "expected_environment"),
+    [
+        ("en", "resume grace", "Environment grace: resume grace"),
+        ("cs", "sleep", "Ochranná lhůta: uspávání zařízení"),
+        ("cs", "wake", "Ochranná lhůta: probuzení zařízení"),
+        ("cs", "network_change", "Ochranná lhůta: změna sítě"),
+        ("cs", "future_event", "Ochranná lhůta: future_event"),
+    ],
+)
+def test_diagnostics_render_fresh_session_health_transitions(
+    window, monkeypatch, language, environment_event, expected_environment
+):
+    monkeypatch.setattr(diagnostics_controller_module, "active_language", lambda: language)
     observed_at = datetime.now().astimezone()
     session = SimpleNamespace(
         identity=SimpleNamespace(kind="sync", identifier="sync-1"),
@@ -9239,7 +9252,7 @@ def test_diagnostics_render_fresh_session_health_transitions(window, monkeypatch
         last_command_duration_seconds=1.75,
         incident_id="incident-1",
         transitions=(transition,),
-        environment_event="resume grace",
+        environment_event=environment_event,
         recommend_manual_action=True,
     )
     report = SimpleNamespace(
@@ -9286,7 +9299,7 @@ def test_diagnostics_render_fresh_session_health_transitions(window, monkeypatch
     rendered = window.diagnostics_view.toPlainText()
     assert "Incident: incident-1" in rendered
     assert "Transition: initial → healthy" in rendered
-    assert "Environment grace: resume grace" in rendered
+    assert expected_environment in rendered
     assert "Assisted recommendation is ready" in rendered
     assert "✓" in window.diag_problem_count.text()
 

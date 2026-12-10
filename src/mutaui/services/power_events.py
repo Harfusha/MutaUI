@@ -89,14 +89,15 @@ def install_linux_logind_power_event_monitor(
         return None
 
     class LogindPowerReceiver(QObject):
-        @Slot(bool, name="handlePrepareForSleep")
+        # Qt D-Bus calls the Python method by its registered slot name.
+        @Slot(bool)
         def handle_prepare_for_sleep(self, starting: bool) -> None:
             event = decode_logind_prepare_for_sleep(starting)
             if event is not None:
                 callback(event)
 
     receiver = LogindPowerReceiver()
-    slot = SLOT("handlePrepareForSleep(bool)")
+    slot = SLOT("handle_prepare_for_sleep(bool)")
     args = (
         _LOGIND_SERVICE,
         _LOGIND_PATH,

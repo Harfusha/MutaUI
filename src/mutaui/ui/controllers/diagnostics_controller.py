@@ -896,7 +896,16 @@ class DiagnosticsMixin:
                     f"({transition.observed_at.isoformat(timespec='seconds')})"
                 )
             if health.environment_event:
-                health_notes.append(f"  Environment grace: {health.environment_event}")
+                environment_label = "Environment grace"
+                environment_event: str = health.environment_event
+                if language == "cs":
+                    environment_label = "Ochranná lhůta"
+                    environment_event = {
+                        "sleep": "uspávání zařízení",
+                        "wake": "probuzení zařízení",
+                        "network_change": "změna sítě",
+                    }.get(environment_event, environment_event)
+                health_notes.append(f"  {environment_label}: {environment_event}")
             if health.recommend_manual_action:
                 health_notes.append(
                     "  Assisted recommendation is ready; no recovery action was executed."
