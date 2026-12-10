@@ -112,8 +112,8 @@ _ROUTE_CATALOG = {
     "endpoints": {
         "title": ("Endpoints", "Koncové body"),
         "caption": (
-            "ALPHA/BETA and forwarding status from local Mutagen daemon",
-            "Stav koncových bodů ALPHA/BETA a přesměrování z místní služby Mutagen",
+            "Compare endpoints for the selected session",
+            "Porovnání koncových bodů vybrané relace",
         ),
         "tooltip": (
             "Ctrl+0 · ALPHA / BETA endpoint status",
@@ -614,6 +614,13 @@ _TEXT_CATALOG = {
     "The Mutagen daemon returned no sessions.": "Služba Mutagen nevrátila žádné relace.",
     "The local Mutagen daemon is unavailable.": "Místní služba Mutagen není dostupná.",
     "status from the local daemon": "stav z místní služby",
+    "Unverified status": "Neověřený stav",
+    "Status: {status}": "Stav: {status}",
+    "Select a session to compare its endpoints.": "Vyberte relaci pro porovnání jejích koncových bodů.",
+    "No demo sessions are available.": "Ukázkové relace nejsou dostupné.",
+    "The session list could not be verified. Refresh status to check again.": (
+        "Seznam relací se nepodařilo ověřit. Zkuste obnovit stav."
+    ),
     "● Connected": "● Připojeno",
     "● Disconnected": "● Odpojeno",
     "Busy": "Zaneprázdněno",
@@ -1116,7 +1123,9 @@ _TEXT_CATALOG = {
     "Manage Daemon  →": "Spravovat službu  →",
     "Demo mode": "Demo režim",
     "Simulated data": "Simulovaná data",
-    "No daemon is connected. All displayed values are simulated.": "Démon není připojen. Všechny zobrazené hodnoty jsou simulované.",
+    "No daemon is connected. Mutagen sessions and metrics are simulated.": (
+        "Démon není připojen. Relace a metriky Mutagenu jsou simulované."
+    ),
     "No sessions loaded yet": "Zatím nebyly načteny žádné relace",
     "Daemon is running": "Služba Mutagen běží",
     "Daemon is unavailable": "Služba Mutagen není dostupná",
@@ -1148,6 +1157,7 @@ _TEXT_CATALOG = {
     "⏸ Pause All": "⏸ Pozastavit vše",
     "▶ Resume All": "▶ Pokračovat ve všem",
     "Current Sessions": "Aktuální relace",
+    "Sample Sessions": "Ukázkové relace",
     "Select a row for details": "Podrobnosti zobrazíte výběrem řádku",
     "Select a session": "Vyberte relaci",
     "☆ Add to Favorites": "☆ Přidat k oblíbeným",
@@ -1397,7 +1407,8 @@ _TEXT_CATALOG = {
     "External version compared. Draft retained; merge manually, review the new diff, then save.": "Porovnána externí verze. Koncept zachován; proveďte ruční sloučení, zkontrolujte nový rozdíl a uložte.",
     "Mutagen daemon started successfully.": "Démon Mutagen byl úspěšně spuštěn.",
     "Previously selected group is no longer available · Choose another group or All Sessions": "Dříve vybraná skupina již není dostupná · Zvolte jinou skupinu nebo Všechny relace",
-    "Purge DB...": "Vyčistit DB...",
+    "Delete saved history…": "Smazat uloženou historii…",
+    "Demo events are kept only in this window.": "Ukázkové události jsou jen v tomto okně.",
     "Scope · checking sync and forwarding freshness…": "Rozsah · ověřování čerstvosti synchronizace a přesměrování…",
     "Search pages, sessions, and commands": "Hledat stránky, relace a příkazy",
     "Search pages, sessions, and commands · ↑/↓ to navigate · Enter to choose · Escape to close": "Hledat stránky, relace a příkazy · ↑/↓ pro navigaci · Enter pro výběr · Escape pro zavření",
@@ -1486,7 +1497,12 @@ _TOOLTIP_CATALOG = {
     "Select a local log file to monitor in real time (read-only)": "Vybere místní soubor protokolu ke sledování v reálném čase (pouze ke čtení)",
     "Share of sessions without errors": "Podíl relací bez chyb",
     "Show only sessions marked as favorites": "Zobrazit pouze oblíbené relace",
-    "Shows more bulk actions: terminate sessions, reset, and group diagnostics.": "Zobrazí další hromadné akce: ukončení relací, reset a diagnostiku skupiny.",
+    "Show options to reset sync history or terminate sessions in the selected group.": (
+        "Zobrazí možnosti resetu historie synchronizace nebo ukončení relací ve vybrané skupině."
+    ),
+    "Server groups use simulated sessions. Actions are disabled in demo mode.": (
+        "Skupiny serverů vycházejí z ukázkových relací. V demo režimu jsou akce vypnuté."
+    ),
     "Shows only lines containing the entered text (case-insensitive)": "Zobrazí pouze řádky obsahující zadaný text (bez rozlišení velikosti písmen)",
     "Source: local address where forwarding will listen.\nExample: tcp:localhost:8080": "Zdroj: místní adresa, na které bude přesměrování naslouchat.\nPříklad: tcp:localhost:8080",
     "Starts a sync cycle for all active (unpaused) sessions": "Spustí synchronizační cyklus pro všechny aktivní (nepozastavené) relace",

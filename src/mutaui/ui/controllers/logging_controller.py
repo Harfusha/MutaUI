@@ -71,7 +71,7 @@ class LoggingMixin:
 
     def purge_database_history(self: Any) -> None:
         """Permanently delete stored event history from database after explicit confirmation."""
-        if getattr(self, "_history_purge_pending", False):
+        if getattr(self, "demo", False) or getattr(self, "_history_purge_pending", False):
             return
         reply = QMessageBox.question(
             self,

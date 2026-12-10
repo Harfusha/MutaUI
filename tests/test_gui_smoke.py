@@ -138,7 +138,7 @@ def test_demo_ui_can_render_all_pages_and_charts(tmp_path, monkeypatch):
             (
                 "Demo mode",
                 "Simulated data",
-                "No daemon is connected. All displayed values are simulated.",
+                "No daemon is connected. Mutagen sessions and metrics are simulated.",
                 "Demo values are simulated; no daemon is connected.",
                 "Daemon: not connected",
             ),
@@ -148,7 +148,7 @@ def test_demo_ui_can_render_all_pages_and_charts(tmp_path, monkeypatch):
             (
                 "Demo režim",
                 "Simulovaná data",
-                "Démon není připojen. Všechny zobrazené hodnoty jsou simulované.",
+                "Démon není připojen. Relace a metriky Mutagenu jsou simulované.",
                 "Hodnoty dema jsou simulované; démon není připojen.",
                 "Démon: není připojen",
             ),

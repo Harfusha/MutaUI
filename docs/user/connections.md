@@ -6,8 +6,12 @@ MutaUI delegates session transport to Mutagen. Use the New Sync or New Forward w
 
 If the profile's default settings contain invalid JSON, correct it in the same form. The other fields keep their values. Before creating a session, inspect the endpoint strings and command preview. For SSH aliases and strict host-key checks, see [SSH profiles](ssh.md). For endpoint capabilities, see the [capability matrix](../capability-matrix.md).
 
+Use **Endpoints** to find a session by name, status, host, or path and compare both sides. **Unverified status** means the latest check could not confirm the displayed connection state. Refresh status to check again. If the selected session disappears, choose another from the list. In demo mode, the **Endpoints** and **Servers** pages show sample sessions, and server bulk actions are disabled.
+
 ## Česky
 
-Přenos relací zajišťuje Mutagen. V průvodci New Sync nebo New Forward vyberte místní cesty, SSH či Docker endpointy a podporované endpointy přeposílání. Connection Profiles ukládají opakovatelné dvojice endpointů a výchozí hodnoty do samostatného místního souboru; profil nastavuje výchozí hodnoty pouze pro novou relaci a nemění běžící relaci.
+Přenos dat zajišťuje Mutagen. V průvodci **Nová synchronizace** nebo **Nové přesměrování** vyberte místní cesty, koncové body SSH či Dockeru nebo podporované cíle přesměrování. **Profily připojení** ukládají dvojice koncových bodů a výchozí nastavení do samostatného místního souboru. Vybraný profil předvyplní údaje pro novou relaci.
 
-Chybu v JSON výchozího nastavení opravíte přímo ve formuláři profilu. Ostatní pole si ponechají vyplněné hodnoty. Před vytvořením zkontrolujte endpointy a náhled příkazu. SSH aliasy a striktní kontrolu host klíče popisují [SSH profily](ssh.md). Schopnosti endpointů jsou v [matici schopností](../capability-matrix.md).
+Chybu v JSON výchozího nastavení opravíte přímo ve formuláři profilu. Ostatní hodnoty zůstanou vyplněné. Před vytvořením relace zkontrolujte koncové body a náhled příkazu. Nastavení aliasů SSH a ověření klíče hostitele popisují [SSH profily](ssh.md). Podporované kombinace uvádí [matice schopností](../capability-matrix.md).
+
+Na stránce **Koncové body** vyhledejte relaci podle názvu, stavu, hostitele nebo cesty a porovnejte obě strany. Hláška **Neověřený stav** znamená, že se při poslední kontrole stav připojení nepodařilo ověřit. Zkuste obnovit stav. Pokud vybraná relace zmizí, vyberte jinou. V demo režimu stránky **Koncové body** a **Servery** zobrazují ukázkové relace a hromadné akce na serverech jsou vypnuté.

@@ -24,6 +24,7 @@ from mutaui.adapters.mutagen_client import (
 from mutaui.services.quiet_hours import quiet_hours_active
 from mutaui.services.session_doctor import FRESHNESS_SECONDS
 from mutaui.services.snapshot_status import (
+    LocalizedPair,
     compute_daemon_controls,
     compute_overview_scope,
     format_daemon_status,
@@ -392,7 +393,7 @@ class SnapshotLifecycleMixin:
             set_localized_text(self.hero_title, "Demo mode")
             set_localized_text(
                 self.hero_sub,
-                "No daemon is connected. All displayed values are simulated.",
+                "No daemon is connected. Mutagen sessions and metrics are simulated.",
             )
         else:
             set_localized_text(self.hero_title, hero_title.en, czech=hero_title.cs)
@@ -409,7 +410,7 @@ class SnapshotLifecycleMixin:
             set_localized_text(self.daemon_title, "Demo mode")
             set_localized_text(
                 self.daemon_desc,
-                "No daemon is connected. All displayed values are simulated.",
+                "No daemon is connected. Mutagen sessions and metrics are simulated.",
             )
         else:
             set_localized_text(self.daemon_title, daemon_title.en, czech=daemon_title.cs)
@@ -478,11 +479,14 @@ class SnapshotLifecycleMixin:
         sync_count = len(snap.sync)
         sync_paused = sum(bool(x.get("paused")) for x in snap.sync)
         sync_form = _czech_plural(sync_count, ("synchronizace", "synchronizace", "synchronizací"))
+        sync_state, forward_state = overview.sync_state_tag, overview.forward_state_tag
+        if self.demo:
+            sync_state = forward_state = LocalizedPair("Simulated data", "Simulovaná data")
         set_localized_text(
             self.sync_summary,
             f"{sync_count} sync {'session' if sync_count == 1 else 'sessions'} "
-            f"• {sync_paused} paused · {overview.sync_state_tag.en}",
-            czech=f"{sync_count} {sync_form} · {sync_paused} pozastaveno · {overview.sync_state_tag.cs}",
+            f"· {sync_paused} paused · {sync_state.en}",
+            czech=f"{sync_count} {sync_form} · {sync_paused} pozastaveno · {sync_state.cs}",
         )
         forward_count = len(snap.forward)
         forward_form = _czech_plural(
@@ -491,8 +495,8 @@ class SnapshotLifecycleMixin:
         set_localized_text(
             self.forward_summary,
             f"{forward_count} forwarding {'session' if forward_count == 1 else 'sessions'} "
-            f"· {overview.forward_state_tag.en}",
-            czech=f"{forward_count} {forward_form} · {overview.forward_state_tag.cs}",
+            f"· {forward_state.en}",
+            czech=f"{forward_count} {forward_form} · {forward_state.cs}",
         )
         if hasattr(self, "dashboard_forward_summary"):
             fwd_active = sum(
@@ -505,18 +509,18 @@ class SnapshotLifecycleMixin:
                     self.dashboard_forward_summary,
                     (
                         f"{fwd_total} total · {fwd_active} active · {fwd_open} with open connections"
-                        f" · {overview.forward_state_tag.en}"
+                        f" · {forward_state.en}"
                     ),
                     czech=(
                         f"{fwd_total} celkem · {fwd_active} aktivní · {fwd_open} s otevřeným spojením"
-                        f" · {overview.forward_state_tag.cs}"
+                        f" · {forward_state.cs}"
                     ),
                 )
             else:
                 set_localized_text(
                     self.dashboard_forward_summary,
-                    f"No forwarding sessions · {overview.forward_state_tag.en}",
-                    czech=f"Žádná přesměrování · {overview.forward_state_tag.cs}",
+                    f"No forwarding sessions · {forward_state.en}",
+                    czech=f"Žádná přesměrování · {forward_state.cs}",
                 )
 
         tables = [

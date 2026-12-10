@@ -200,21 +200,32 @@ class ServersEndpointsMixin:
         combo = self.endpoint_combo
         current = combo.currentData()
         entries = []
+        language = self.ui_language
         for kind, session in options:
             sid = str(session.get("identifier") or "")
-            kind_name = "SYNC" if kind == "sync" else "PORT"
+            kind_name = translate_text("Sync" if kind == "sync" else "Forwarding", language)
             name = session.get("name") or sid[:22]
             _, status = classify(session, kind)
-            status = translate_text(status, self.ui_language)
+            status = translate_text(status, language)
             source = endpoint_text(session.get("alpha" if kind == "sync" else "source"), kind)
             target = endpoint_text(session.get("beta" if kind == "sync" else "destination"), kind)
             short_id = sid[:8] if sid else "—"
-            text = f"{kind_name} · {name} ({short_id}) · {status}"
-            tooltip = f"{kind_name} · {name}\nID: {sid}\nStatus: {status}\nSource: {source}\nTarget: {target}"
+            text = f"{kind_name} · {name} ({short_id})"
+            source_label, target_label = (
+                ("ALPHA", "BETA")
+                if kind == "sync"
+                else (translate_text("Source", language), translate_text("Destination", language))
+            )
+            status_line = translate_text("Status: {status}", language).format(status=status)
+            tooltip = (
+                f"{kind_name} · {name}\nID: {sid}\n{status_line}\n"
+                f"{source_label}: {source}\n{target_label}: {target}"
+            )
             entries.append((kind, sid, text, tooltip))
         keys = [(kind, sid) for kind, sid, _, _ in entries]
         signature = tuple(entries)
-        changed = signature != getattr(self, "_endpoint_entries", None)
+        previous_entries = getattr(self, "_endpoint_entries", None)
+        changed = signature != previous_entries
         editor = combo.lineEdit()
         draft = combo.currentText()
         preserve_draft = editor is not None and draft != combo.itemText(combo.currentIndex())
@@ -237,6 +248,8 @@ class ServersEndpointsMixin:
                 self._endpoint_entries = signature
                 if current in keys:
                     combo.setCurrentIndex(keys.index(current))
+                elif previous_entries:
+                    combo.setCurrentIndex(-1)
             if preserve_draft and combo.currentText() != draft:
                 combo.setEditText(draft)
                 editor.setCursorPosition(cursor)
@@ -249,18 +262,25 @@ class ServersEndpointsMixin:
         if not hasattr(self, "endpoint_combo"):
             return
         key = self.endpoint_combo.currentData()
+        snapshot = self.snapshot
+        demo = getattr(self, "demo", False)
         session = None
         if key:
             kind, identifier = key
-            group = self.snapshot.sync if kind == "sync" else self.snapshot.forward
+            group = snapshot.sync if kind == "sync" else snapshot.forward
             session = next((s for s in group if s.get("identifier") == identifier), None)
         if not session:
-            set_localized_text(
-                self.endpoint_status,
-                "The Mutagen daemon returned no sessions."
-                if self.snapshot.daemon
-                else "The local Mutagen daemon is unavailable.",
-            )
+            if snapshot.sync or snapshot.forward:
+                status = "Select a session to compare its endpoints."
+            elif demo:
+                status = "No demo sessions are available."
+            elif not snapshot.daemon:
+                status = "The local Mutagen daemon is unavailable."
+            elif snapshot.sync_status == snapshot.forward_status == "fresh":
+                status = "The Mutagen daemon returned no sessions."
+            else:
+                status = "The session list could not be verified. Refresh status to check again."
+            set_localized_text(self.endpoint_status, status)
             set_localized_text(self.endpoint_session_info, "—")
             for side, view in self.endpoint_cards.items():
                 set_localized_text(view["title"], "ALPHA" if side == "left" else "BETA")
@@ -274,9 +294,12 @@ class ServersEndpointsMixin:
                 view["stage"].hide()
             return
         data = inspect_session(session, kind)
-        endpoint_source = (
-            "Simulated data" if getattr(self, "demo", False) else "status from the local daemon"
-        )
+        if demo:
+            endpoint_source = "Simulated data"
+        elif snapshot.daemon and getattr(snapshot, f"{kind}_status") == "fresh":
+            endpoint_source = "status from the local daemon"
+        else:
+            endpoint_source = "Unverified status"
         endpoint_status = f"{data['name']} · {data['state_text']} · {endpoint_source}"
         endpoint_status_cs = (
             f"{data['name']} · {translate_text(data['state_text'], 'cs')} · "
@@ -486,12 +509,15 @@ class ServersEndpointsMixin:
         advanced = button("More Bulk Actions ▾", self.show_server_advanced_actions)
         self.server_advanced_button = advanced
         set_localized_tooltip(
-            advanced, "Shows more bulk actions: terminate sessions, reset, and group diagnostics."
+            advanced,
+            "Show options to reset sync history or terminate sessions in the selected group.",
         )
         ac.addWidget(advanced, alignment=Qt.AlignmentFlag.AlignLeft)
         self.b_server_advanced = advanced
         warning = label(
-            "Bulk commands use only the selected IDs. Pausing and resuming take effect immediately "
+            "Server groups use simulated sessions. Actions are disabled in demo mode."
+            if getattr(self, "demo", False)
+            else "Bulk commands use only the selected IDs. Pausing and resuming take effect immediately "
             "and also affect these sessions after the daemon's next start. "
             "To start at Windows sign-in, register the daemon on the Daemon page.",
             muted=True,
@@ -672,7 +698,7 @@ class ServersEndpointsMixin:
             return
         for btn in action_buttons:
             if btn is not None:
-                btn.setEnabled(True)
+                btn.setEnabled(not getattr(self, "demo", False))
         selection_name = (
             "All Sessions" if selection_key == "__all__" else self.server_selector.currentText()
         )

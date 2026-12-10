@@ -1,6 +1,6 @@
 # Acceptance criteria and evidence
 
-Implemented features are described in the [implementation map](implementation-inventory.md). This page records environment-specific acceptance criteria and dated evidence; it is not a task tracker. The active status and ownership live in Hub plan `plan_3633c4195d5e`. An unchecked criterion here is a gate, not a current task status.
+This project plan records remaining requirements, acceptance criteria, and dated evidence. See the [implementation map](implementation-inventory.md) for delivered features. Hub plan `plan_3633c4195d5e` tracks execution status and ownership for this work.
 
 ## Manual conflict resolution acceptance (P0)
 
@@ -30,6 +30,8 @@ Rechecked against upstream `master` on 2026-12-08: the [synchronization service]
 Technical detail: [manual-conflict audit](audits/2026-12-02-manual-conflict-zbyvajici-prace.md). This dated audit is evidence, not a second backlog.
 
 ## Candidate and environment acceptance criteria
+
+The [Connections guide](user/connections.md) describes the demo and unverified states shown by Endpoints and Servers. Desktop acceptance includes switching between English and Czech, comparing both endpoint kinds by keyboard, and checking that unavailable actions have a visible explanation. Demo session lists and history are covered in the [Overview guide](user/dashboard.md).
 
 | Area | What to establish | Existing starting point |
 | --- | --- | --- |
@@ -139,4 +141,4 @@ Distribution is unsigned; signing and notarization are not current release prere
 
 ## Planning policy and history
 
-The [historical archive](history.md) retains prior reports/specifications. The earlier [PR-001–041 roadmap](https://github.com/Harfusha/MutaUI/blob/1dd72baff4d80a7a7205d5be80b6ed96cc7bbfc8/docs/roadmap.md) remains available in Git history. Hub plan `plan_3633c4195d5e` is the only live task backlog; this page preserves acceptance criteria and dated evidence without duplicating task status. Reconcile historical results with the exact current candidate before treating them as acceptance.
+The [historical archive](history.md) retains prior reports and specifications. The earlier [PR-001–041 roadmap](https://github.com/Harfusha/MutaUI/blob/1dd72baff4d80a7a7205d5be80b6ed96cc7bbfc8/docs/roadmap.md) remains available in Git history. Record current criteria here and keep execution status in Hub plan `plan_3633c4195d5e`. Reconcile historical results with the exact current candidate before treating them as acceptance.

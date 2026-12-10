@@ -3,6 +3,7 @@
 import json
 import os
 import threading
+from dataclasses import replace
 from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -1766,13 +1767,17 @@ def test_endpoint_session_selector_and_details_follow_language(window):
     assert window.endpoint_combo.count() > 0
     window.apply_ui_language("cs")
 
-    assert "Sledování změn" in window.endpoint_combo.currentText()
+    current = window.endpoint_combo.currentIndex()
+    tooltip_role = _app_Qt.ItemDataRole.ToolTipRole
+    assert "Sledování změn" not in window.endpoint_combo.currentText()
+    assert "Stav: Sledování změn" in window.endpoint_combo.itemData(current, tooltip_role)
     assert "Sledování změn" in window.endpoint_status.text()
     assert window.endpoint_cards["left"]["conn"].text() == "● Připojeno"
 
     window.apply_ui_language("en")
 
-    assert "Watching" in window.endpoint_combo.currentText()
+    assert "Watching" not in window.endpoint_combo.currentText()
+    assert "Status: Watching" in window.endpoint_combo.itemData(current, tooltip_role)
     assert "Watching" in window.endpoint_status.text()
     assert window.endpoint_cards["left"]["conn"].text() == "● Connected"
 
@@ -9611,20 +9616,67 @@ def test_bulk_action_registration_prompt_scopes_impact_and_honors_cancel(window,
 
 
 @pytest.mark.parametrize(
-    ("daemon_running", "expected_status"),
+    ("daemon_running", "forward_status", "expected_status"),
     [
-        (False, "local Mutagen daemon is unavailable"),
-        (True, "Mutagen daemon returned no sessions"),
+        (False, "unavailable", "local Mutagen daemon is unavailable"),
+        (True, "fresh", "Mutagen daemon returned no sessions"),
+        (True, "incomplete", "The session list could not be verified."),
     ],
 )
-def test_endpoint_details_explain_empty_snapshot(window, daemon_running, expected_status):
+def test_endpoint_details_explain_empty_snapshot(
+    window, daemon_running, forward_status, expected_status
+):
+    window.demo = False
     window.endpoint_combo.setCurrentIndex(-1)
-    window.snapshot = SimpleNamespace(daemon=daemon_running, sync=[], forward=[])
+    window.snapshot = _app_Snapshot(
+        binary="mutagen", daemon=daemon_running, sync_status="fresh", forward_status=forward_status
+    )
 
     window.update_endpoint_details()
 
     assert expected_status in window.endpoint_status.text()
     assert window.endpoint_session_info.text() == "—"
+
+
+def test_endpoint_details_distinguish_last_known_status_per_session_kind(window):
+    window.demo = False
+    previous = window.snapshot
+    window.snapshot = _app_Snapshot(
+        binary="mutagen",
+        daemon=True,
+        sync=previous.sync,
+        forward=previous.forward,
+        sync_status="stale",
+        forward_status="fresh",
+    )
+    window.update_endpoint_sessions(window.snapshot)
+    window.endpoint_combo.setCurrentIndex(0)
+    window.update_endpoint_details()
+    assert window.endpoint_status.text().endswith("Unverified status")
+
+    window.endpoint_combo.setCurrentIndex(len(previous.sync))
+    assert window.endpoint_status.text().endswith("status from the local daemon")
+
+
+def test_endpoint_refresh_does_not_switch_to_another_session_when_selection_disappears(window):
+    window.set_page(9)
+    combo = window.endpoint_combo
+    combo.setCurrentIndex(1)
+    _, identifier = combo.currentData()
+    window.snapshot = replace(
+        window.snapshot,
+        sync=[session for session in window.snapshot.sync if session["identifier"] != identifier],
+    )
+    window.update_endpoint_sessions(window.snapshot)
+
+    assert combo.currentIndex() == -1
+    assert window.endpoint_status.text() == "Select a session to compare its endpoints."
+    assert window.endpoint_cards["left"]["address"].text() == "—"
+
+    window.apply_ui_language("cs")
+    assert combo.currentIndex() == -1
+    combo.setCurrentIndex(0)
+    assert combo.currentData()[1] != identifier
 
 
 def test_endpoint_details_ignore_calls_before_endpoint_page_exists(window, monkeypatch):

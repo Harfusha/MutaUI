@@ -98,7 +98,7 @@ PAGE_ROUTES = (
     PageRoute(
         "endpoints",
         "Endpoints",
-        "ALPHA/BETA and forwarding status from local Mutagen daemon",
+        "Compare endpoints for the selected session",
         "ALPHA/BETA endpoint status from the daemon",
         "◎",
         "Ctrl+0 · ALPHA / BETA endpoint status",

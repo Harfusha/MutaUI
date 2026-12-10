@@ -8,6 +8,8 @@ Unknown telemetry stays unknown rather than being shown as zero. Monitoring coun
 
 The history status reports rejected records and the cumulative number of records lost to failed writes or queue pressure.
 
+In **Action History**, **Clear View** clears the current view. **Delete saved history…** asks for confirmation before removing saved events. In demo mode, the session lists show sample data, events stay in the demo window, and deleting saved history is unavailable.
+
 On the Monitoring page, a missing reading leaves a gap for that metric across its chart interval. If graph history cannot be refreshed, a warning identifies the displayed data as previous data.
 
 If local history cannot be read, the Overview page shows a keyboard-accessible warning above its resource graphs and clears it after a successful refresh.
@@ -23,6 +25,8 @@ Přehled čte seznam relací z místního Mutagenu. Na kartě **Relace** přepí
 Neznámé metriky zůstávají neznámé, nezobrazují se jako nula. Počty v monitoringu nejsou dostupné, pokud je některý seznam relací zastaralý nebo neúplný. Rychlost přesměrování je dostupná až po porovnání čerstvých čítačů; po spuštění nebo zastaralém či neúplném období první čerstvý vzorek pouze nastaví výchozí hodnotu. Prázdná pole CSV zachovávají neznámé hodnoty, zatímco čerstvý prázdný seznam relací znamená nulu. Aplikace může sledovat existující místní log Mutagenu, ale nezobrazuje úplný interní ladicí log vzdáleného agenta.
 
 Stav historie upozorňuje na nepřijatý záznam a uvádí součet záznamů ztracených chybou zápisu nebo kvůli zatížení fronty.
+
+V **Historii akcí** volba **Vymazat zobrazení** vyčistí aktuální pohled. Volba **Smazat uloženou historii…** si před smazáním uložených událostí vyžádá potvrzení. V demo režimu seznamy obsahují ukázkové relace, události zůstávají v okně a smazání uložené historie je vypnuté.
 
 Na stránce Monitoring chybějící měření ponechá pro danou metriku mezeru v příslušném intervalu grafu. Pokud se historii grafu nepodaří obnovit, upozornění označí zobrazená data jako předchozí.
 

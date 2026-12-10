@@ -456,7 +456,9 @@ class PagesMixin:
         row = QHBoxLayout()
         summary_box = QVBoxLayout()
         summary_box.setSpacing(3)
-        summary_box.addWidget(label("Current Sessions", size=19, bold=True))
+        summary_box.addWidget(
+            label("Sample Sessions" if self.demo else "Current Sessions", size=19, bold=True)
+        )
         summary = label("No sessions loaded yet", muted=True)
         summary.setWordWrap(True)
         summary_box.addWidget(summary)
@@ -841,12 +843,17 @@ class PagesMixin:
             clear_logs_btn, "Clears entries from this view (does not delete database history)"
         )
         row.addWidget(clear_logs_btn)
-        purge_logs_btn = button("Purge DB...", self.purge_database_history, kind="danger")
+        purge_logs_btn = button("Delete saved history…", self.purge_database_history, kind="danger")
+        purge_logs_btn.setEnabled(not self.demo)
         set_localized_tooltip(
             purge_logs_btn, "Permanently delete event history from the SQLite database"
         )
         row.addWidget(purge_logs_btn)
         c.addLayout(row)
+        if self.demo:
+            history_hint = label("Demo events are kept only in this window.", muted=True, size=11)
+            history_hint.setWordWrap(True)
+            c.addWidget(history_hint)
         event_find = FlowLayout()
         self.event_search = QLineEdit()
         self.event_search.setMinimumWidth(200)

@@ -941,3 +941,88 @@ def test_demo_endpoint_status_discloses_simulated_source(demo_window, language, 
     window.update_endpoint_details()
     app.processEvents()
     assert expected in window.endpoint_status.text()
+
+
+@pytest.mark.parametrize(
+    ("language", "hint"),
+    [
+        ("en", "Server groups use simulated sessions. Actions are disabled in demo mode."),
+        ("cs", "Skupiny serverů vycházejí z ukázkových relací. V demo režimu jsou akce vypnuté."),
+    ],
+)
+def test_demo_server_groups_keep_bulk_actions_unavailable(demo_window, language, hint):
+    app, window = demo_window
+    window.set_page(10)
+    window.apply_ui_language(language)
+    window.server_selector.setCurrentIndex(1)
+    app.processEvents()
+
+    controls = (
+        window.b_srv_sync,
+        window.b_srv_pause,
+        window.b_srv_resume,
+        window.b_fwd_pause,
+        window.b_fwd_resume,
+        window.server_advanced_button,
+    )
+    assert all(not control.isEnabled() for control in controls)
+    assert any(label.text() == hint for label in window.pages.currentWidget().findChildren(QLabel))
+
+
+def test_demo_labels_distinguish_mutagen_samples_from_local_application_measures(demo_window):
+    _, window = demo_window
+    window.apply_ui_language("en")
+    assert (
+        window.hero_sub.text()
+        == "No daemon is connected. Mutagen sessions and metrics are simulated."
+    )
+
+    window.set_page(9)
+    tooltip = window.endpoint_combo.itemData(0, Qt.ItemDataRole.ToolTipRole)
+    assert "ALPHA:" in tooltip and "BETA:" in tooltip
+    window.apply_ui_language("cs")
+    tooltip = window.endpoint_combo.itemData(0, Qt.ItemDataRole.ToolTipRole)
+    assert "\nStav: " in tooltip
+    assert window.page_caption.text() == "Porovnání koncových bodů vybrané relace"
+
+
+@pytest.mark.parametrize(
+    ("language", "sample_status", "delete_history", "history_hint"),
+    [
+        (
+            "en",
+            "Simulated data",
+            "Delete saved history…",
+            "Demo events are kept only in this window.",
+        ),
+        (
+            "cs",
+            "Simulovaná data",
+            "Smazat uloženou historii…",
+            "Ukázkové události jsou jen v tomto okně.",
+        ),
+    ],
+)
+def test_demo_sessions_and_history_explain_their_data(
+    demo_window, language, sample_status, delete_history, history_hint, monkeypatch
+):
+    _, window = demo_window
+    window.apply_ui_language(language)
+    assert window.sync_summary.text().endswith(sample_status)
+    assert window.forward_summary.text().endswith(sample_status)
+
+    window.set_page(3)
+    page = window.pages.currentWidget()
+    purge = next(
+        (button for button in page.findChildren(QPushButton) if button.text() == delete_history),
+        None,
+    )
+    assert purge is not None
+    assert not purge.isEnabled()
+    assert any(label.text() == history_hint for label in page.findChildren(QLabel))
+
+    def unexpected_confirmation(*_args):
+        pytest.fail("Demo offered permanent history deletion")
+
+    monkeypatch.setattr(QMessageBox, "question", unexpected_confirmation)
+    window.purge_database_history()
