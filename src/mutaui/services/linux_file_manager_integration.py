@@ -98,6 +98,7 @@ def _hook_contents(executable: Path) -> dict[Path, bytes]:
         "Type=Service\n"
         "MimeType=inode/directory;\n"
         "X-KDE-ServiceTypes=KonqPopupMenu/Plugin\n"
+        "X-KDE-RequiredNumberOfUrls=1\n"
         "Actions=mutauiOpenFolder;\n"
         "X-KDE-Priority=TopLevel\n"
         "\n"

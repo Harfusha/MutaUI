@@ -76,6 +76,7 @@ def test_install_is_opt_in_idempotent_and_adds_all_user_level_hooks(integration_
     assert "--open-folder" in nautilus.read_text(encoding="utf-8")
     assert dolphin.is_file()
     assert "MimeType=inode/directory;" in dolphin.read_text(encoding="utf-8")
+    assert "X-KDE-RequiredNumberOfUrls=1" in dolphin.read_text(encoding="utf-8")
     assert "Exec=/usr/bin/env APPIMAGE_EXTRACT_AND_RUN=1 " in dolphin.read_text(encoding="utf-8")
     assert "--open-folder %f" in dolphin.read_text(encoding="utf-8")
     if os.name == "posix":
