@@ -2,12 +2,12 @@
 
 ## English
 
-The **New Sync** wizard previews endpoints, sync mode, direction, native arguments, and known effective configuration before starting. Basic mode offers a smaller set of safer choices. Advanced exposes additional native modes, including resolved and replica, with explicit risk confirmation. Ignore presets are ordered and previewed; `.gitignore`/`.dockerignore` conversion is staged and does not edit the source file. The preview must be reviewed because Mutagen can propagate deletions.
+The **New Sync** wizard previews endpoints, sync mode, direction, native arguments, and known effective configuration before starting. Under **Review and create**, scroll the argument preview to check the full command. **Create Session** and **Cancel** stay visible as you scroll the form. Basic mode offers a smaller set of choices. Advanced exposes additional native modes, including resolved and replica, with explicit risk confirmation. Ignore presets are ordered and previewed. `.gitignore`/`.dockerignore` conversion leaves the source file intact. Review the preview before continuing because Mutagen can propagate deletions.
 
 Begin with [First sync](../getting-started/first-sync.md). See the [installation overview](../installation.md) and [capability limits](../capability-matrix.md).
 
 ## Česky
 
-Průvodce **New Sync** před spuštěním zobrazuje endpointy, režim a směr synchronizace, nativní argumenty a známou výslednou konfiguraci. Základní režim nabízí menší sadu bezpečnějších voleb. Pokročilý zpřístupňuje další nativní režimy včetně resolved a replica s výslovným potvrzením rizika. Ignore presety jsou seřazené a zobrazují náhled; převod `.gitignore`/`.dockerignore` je pouze návrh a zdrojový soubor neupravuje. Náhled vždy zkontrolujte, protože Mutagen může přenášet i mazání.
+Průvodce **Nová synchronizace** před spuštěním zobrazuje koncové body, režim a směr synchronizace, nativní argumenty a známou výslednou konfiguraci. V části **Kontrola před vytvořením** můžete posouvat náhled argumentů a zkontrolovat celý příkaz. Tlačítka **Vytvořit relaci** a **Zrušit** zůstávají při posouvání formuláře viditelná. Základní režim nabízí menší sadu voleb. Pokročilý zpřístupňuje další nativní režimy včetně resolved a replica s výslovným potvrzením rizika. Předvolby ignorování jsou seřazené a mají náhled. Převod `.gitignore`/`.dockerignore` ponechává zdrojový soubor beze změny. Náhled zkontrolujte před potvrzením, protože Mutagen může přenášet i mazání.
 
 Začněte [první synchronizací](../getting-started/first-sync.md). Viz [instalační přehled](../installation.md) a omezení v [matici schopností](../capability-matrix.md).

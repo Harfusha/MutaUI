@@ -10,7 +10,7 @@ On the Monitoring page, a missing reading leaves a gap for that metric across it
 
 If local history cannot be read, the Overview page shows a keyboard-accessible warning above its resource graphs and clears it after a successful refresh.
 
-On the Sync and Forwarding pages, select a session and use **Show details** to move to its settings. When the session table has keyboard focus, `Alt+D` does the same.
+On the Sync and Forwarding pages, select a session and use **Show details** to reach its details. `Alt+D` also works while you focus the page's search field or table.
 
 See [screenshots](../screenshots.md), [session health](../session-health.md), and [settings reference](../settings-reference.md).
 

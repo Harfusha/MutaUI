@@ -41,15 +41,16 @@ def configure_yaml_view(editor: QPlainTextEdit) -> None:
 
 def show_config_compare_dialog(parent: Any, external_text: str, draft_text: str) -> None:
     language = active_language()
-    diff_lines = list(
-        difflib.unified_diff(
-            external_text.splitlines(keepends=True),
-            draft_text.splitlines(keepends=True),
-            fromfile=translate_text("External file (on disk)", language),
-            tofile=translate_text("Your draft (in editor)", language),
-        )
+    diff_lines = difflib.unified_diff(
+        external_text.splitlines(keepends=True),
+        draft_text.splitlines(keepends=True),
+        fromfile=translate_text("External file (on disk)", language),
+        tofile=translate_text("Your draft (in editor)", language),
     )
-    diff_text = "".join(diff_lines) or translate_text("No textual differences detected.", language)
+    missing_newline = translate_text("No newline at end of file", language)
+    diff_text = "".join(
+        line if line.endswith("\n") else f"{line}\n\\ {missing_newline}\n" for line in diff_lines
+    )
     dialog = QDialog(parent)
     set_localized_title(dialog, "Compare External Config vs Draft")
     layout = QVBoxLayout(dialog)
@@ -64,7 +65,7 @@ def show_config_compare_dialog(parent: Any, external_text: str, draft_text: str)
     view = QPlainTextEdit(dialog)
     set_localized_accessible_name(view, "YAML differences")
     configure_yaml_view(view)
-    view.setPlainText(diff_text)
+    view.setPlainText(diff_text or translate_text("No textual differences detected.", language))
     view.setReadOnly(True)
     layout.addWidget(view, 1)
     layout.addWidget(button("Close", dialog.accept), alignment=Qt.AlignmentFlag.AlignRight)
@@ -253,7 +254,9 @@ def show_global_yaml_recovery(window: Any) -> None:
             active_language(),
         )
     )
-    summary_layout.addWidget(label(guidance, muted=True))
+    recovery_guidance = label(guidance, muted=True)
+    recovery_guidance.setWordWrap(True)
+    summary_layout.addWidget(recovery_guidance)
     details = label(
         translate_text("Source path: {path}\\nParse error: {error}", active_language())
         .replace("\\n", "\n")
@@ -265,6 +268,7 @@ def show_global_yaml_recovery(window: Any) -> None:
         size=11,
     )
     details.setTextFormat(Qt.TextFormat.PlainText)
+    details.setWordWrap(True)
     details.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
     summary_layout.addWidget(details)
     layout.addWidget(summary)

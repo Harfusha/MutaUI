@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, QRect, QSize, Qt
-from PySide6.QtGui import QColor, QFont, QPainter
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter
 from PySide6.QtWidgets import (
     QApplication,
     QStyle,
@@ -30,8 +30,12 @@ class SessionStatusDelegate(QStyledItemDelegate):
     """Draw a readable, textual status on the standard selectable table cell."""
 
     def sizeHint(self, option: QStyleOptionViewItem, index: QModelIndex) -> QSize:
-        size = super().sizeHint(option, index)
-        size.setWidth(size.width() + 16)
+        cell = QStyleOptionViewItem(option)
+        self.initStyleOption(cell, index)
+        size = super().sizeHint(cell, index)
+        # Match the outer and inner horizontal margins used by paint().
+        text_width = QFontMetrics(cell.font).horizontalAdvance(cell.text)
+        size.setWidth(max(size.width() + 16, text_width + 35))
         return QSize(size)
 
     def paint(self, painter: QPainter, option: QStyleOptionViewItem, index: QModelIndex) -> None:
@@ -48,7 +52,9 @@ class SessionStatusDelegate(QStyledItemDelegate):
         tint = QColor(ink)
         tint.setAlpha(31)
         available = max(0, cell.rect.width() - 15)
-        width = min(available, cell.fontMetrics.horizontalAdvance(text) + 18)
+        metrics = QFontMetrics(cell.font)
+        text_width = metrics.horizontalAdvance(text)
+        width = min(available, text_width + 18)
         badge = QRect(cell.rect.x() + 7, cell.rect.center().y() - 11, width, 23)
         painter.save()
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -57,7 +63,11 @@ class SessionStatusDelegate(QStyledItemDelegate):
         painter.drawRoundedRect(badge, 11, 11)
         painter.setPen(ink)
         painter.setFont(cell.font)
-        label = cell.fontMetrics.elidedText(text, Qt.TextElideMode.ElideRight, max(0, width - 18))
+        label = (
+            text
+            if text_width <= width - 18
+            else metrics.elidedText(text, Qt.TextElideMode.ElideRight, max(0, width - 18))
+        )
         painter.drawText(badge.adjusted(9, 0, -9, 0), Qt.AlignmentFlag.AlignVCenter, label)
         painter.restore()
 

@@ -264,12 +264,11 @@ class DiagnosticsMixin:
 
         self.diagnostics_view = QTextBrowser()
         self.diagnostics_view.setOpenExternalLinks(True)
-        self.diagnostics_view.setMinimumHeight(220)
         self.diagnostics_view.setVisible(False)
         set_localized_accessible_name(self.diagnostics_view, "Technical diagnostic details")
         set_themed_style(
             self.diagnostics_view,
-            f"background:{BG};color:{TEXT};border:1px solid {BORDER};border-radius:8px;",
+            f"background:{BG};color:{TEXT};border:1px solid {BORDER};border-radius:8px;min-height:320px;",
         )
         findings.addWidget(self.diagnostics_view, 1)
         layout.addWidget(problems, 1)

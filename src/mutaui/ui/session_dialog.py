@@ -350,7 +350,8 @@ class SessionDialog(QDialog):
                     self.ignore_presets[title] = preset.patterns
             elif saved_ignores.warnings:
                 self.ignore_store_warning = " ".join(saved_ignores.warnings)
-            self.ignore_preset.addItems(list(self.ignore_presets))
+            add_localized_item(self.ignore_preset, "No ignore preset", "None")
+            self.ignore_preset.addItems([name for name in self.ignore_presets if name != "None"])
             set_localized_accessible_name(self.ignore_preset, "Ignore preset")
             self.ignore_preset.activated.connect(self.apply_ignore_preset)
             preset_row = FlowLayout()
@@ -373,7 +374,7 @@ class SessionDialog(QDialog):
         preview_caption = "Exact CLI argument preview (JSON array; no shell parsing)"
         self.command_preview = QPlainTextEdit()
         self.command_preview.setReadOnly(True)
-        self.command_preview.setFixedHeight(96)
+        self.command_preview.setFixedHeight(156)
         set_localized_accessible_name(self.command_preview, preview_caption)
         review.addWidget(label(preview_caption, muted=True))
         review.addWidget(self.command_preview)
@@ -445,7 +446,8 @@ class SessionDialog(QDialog):
             self.b.setText(selected.replace("/", "\\") if os.name == "nt" else selected)
 
     def apply_ignore_preset(self, index: int) -> None:
-        preset = self.ignore_presets.get(self.ignore_preset.itemText(index), ())
+        name = self.ignore_preset.itemData(index) or self.ignore_preset.itemText(index)
+        preset = self.ignore_presets.get(name, ())
         existing = self.ignore.toPlainText().splitlines()
         self.ignore.setPlainText("\n".join(dict.fromkeys([*existing, *preset])))
 

@@ -12,6 +12,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import argparse
 import sys
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -21,6 +22,21 @@ from PySide6.QtGui import QFontDatabase
 from PySide6.QtWidgets import QApplication
 
 from app import MainWindow
+from mutaui.ui.quick_navigator import QuickNavigator
+from mutaui.ui.session_dialog import SessionDialog
+
+
+def capture_application() -> QApplication:
+    app = QApplication.instance() or QApplication([])
+    if os.name == "nt" and not QFontDatabase.families():
+        font_dir = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts"
+        for font_name in ("segoeui.ttf", "seguisym.ttf", "seguiemj.ttf", "consola.ttf"):
+            font_file = font_dir / font_name
+            if font_file.is_file():
+                QFontDatabase.addApplicationFont(str(font_file))
+        if not QFontDatabase.families():
+            raise RuntimeError("Qt found no usable fonts for Windows screenshots")
+    return app
 
 
 def main() -> None:
@@ -34,19 +50,29 @@ def main() -> None:
     parser.add_argument("--scale", choices=("1", "1.25", "1.5", "2", "3.2"), default="1")
     parser.add_argument("--window-width", type=int, default=1380)
     parser.add_argument("--window-height", type=int, default=900)
+    parser.add_argument(
+        "--dialogs", action="store_true", help="Also capture creation and navigation dialogs"
+    )
     args = parser.parse_args(sys.argv[1:])
     if args.window_width < 1 or args.window_height < 1:
         parser.error("Window dimensions must be positive.")
     os.environ["QT_SCALE_FACTOR"] = args.scale
     root = Path(args.output)
     root.mkdir(parents=True, exist_ok=True)
-    app = QApplication.instance() or QApplication([])
-    if os.name == "nt" and not QFontDatabase.families():
-        font_dir = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts"
-        for font_name in ("segoeui.ttf", "seguisym.ttf", "seguiemj.ttf"):
-            font_file = font_dir / font_name
-            if font_file.is_file():
-                QFontDatabase.addApplicationFont(str(font_file))
+    app = capture_application()
+    previous_profile = os.environ.get("MUTAGEN_CONTROL_CONFIG_DIR")
+    with TemporaryDirectory(prefix="mutaui-capture-") as profile:
+        os.environ["MUTAGEN_CONTROL_CONFIG_DIR"] = profile
+        try:
+            capture_pages(app, args, root)
+        finally:
+            if previous_profile is None:
+                os.environ.pop("MUTAGEN_CONTROL_CONFIG_DIR", None)
+            else:
+                os.environ["MUTAGEN_CONTROL_CONFIG_DIR"] = previous_profile
+
+
+def capture_pages(app: QApplication, args: argparse.Namespace, root: Path) -> None:
     window = MainWindow(demo=True)
     try:
         window.set_ui_mode(args.mode)
@@ -65,6 +91,22 @@ def main() -> None:
             if not window.grab().save(str(path)):
                 raise RuntimeError(f"Unable to capture screenshot {path}")
             print(path)
+        if args.dialogs:
+            for name in ("sync", "forward", "navigator"):
+                dialog = (
+                    QuickNavigator(window)
+                    if name == "navigator"
+                    else SessionDialog(name, window, ui_mode=args.mode)
+                )
+                try:
+                    dialog.show()
+                    app.processEvents()
+                    path = root / f"dialog-{name}.png"
+                    if not dialog.grab().save(str(path)):
+                        raise RuntimeError(f"Unable to capture screenshot {path}")
+                    print(path)
+                finally:
+                    dialog.close()
     finally:
         window.timer.stop()
         window.metric_timer.stop()

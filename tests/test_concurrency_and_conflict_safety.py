@@ -9,7 +9,7 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QDialog, QPlainTextEdit
 
 from mutaui.projects.project_actions import (
     ProjectActionError,
@@ -107,11 +107,18 @@ def test_session_provenance_full_store_raises_clear_error(tmp_path: Path) -> Non
 
 
 def test_global_config_compare_dialog(qapp: QApplication) -> None:
-    external_text = "sync:\n  mode: two-way-safe\n"
-    draft_text = "sync:\n  mode: one-way-replica\n"
-    # Verify show_config_compare_dialog constructs and displays diff cleanly without exception
-    with patch("PySide6.QtWidgets.QDialog.exec"):
+    external_text = "sync:\n  mode: two-way-safe"
+    draft_text = "sync:\n  mode: one-way-replica"
+    lines: list[str] = []
+
+    def read_diff(dialog: QDialog) -> None:
+        lines.extend(dialog.findChild(QPlainTextEdit).toPlainText().splitlines())
+
+    with patch.object(QDialog, "exec", read_diff):
         show_config_compare_dialog(None, external_text, draft_text)
+    assert "-  mode: two-way-safe" in lines
+    assert "+  mode: one-way-replica" in lines
+    assert sum(line.startswith("\\ ") for line in lines) == 2
 
 
 # ============================================================================

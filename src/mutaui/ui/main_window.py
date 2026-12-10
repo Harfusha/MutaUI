@@ -79,6 +79,7 @@ from mutaui.ui.preferences import (
     set_active_language,
     translate,
     translate_route,
+    translate_text,
 )
 from mutaui.ui.preferences_controller import PreferencesController
 from mutaui.ui.styles import CSS
@@ -671,7 +672,7 @@ class MainWindow(
             (self.dashboard_forward_all_button, "All Forwarding Sessions →"),
             (self.dashboard_monitoring_button, "Open monitoring"),
         ):
-            action.setText("" if compact else translate(source, self.ui_language))
+            action.setText("" if compact else translate_text(source, self.ui_language))
 
     def closeEvent(self, event: Any) -> None:
         TrayMixin.closeEvent(self, event)

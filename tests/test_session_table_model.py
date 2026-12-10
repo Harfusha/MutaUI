@@ -7,16 +7,32 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
 from PySide6.QtCore import QModelIndex, QPersistentModelIndex, Qt
-from PySide6.QtWidgets import QApplication, QTableView, QTableWidget
+from PySide6.QtWidgets import QApplication, QStyleOptionViewItem, QTableView, QTableWidget
 
 from app import MainWindow
 from mutaui.ui.preferences import theme_color
-from mutaui.ui.widgets.session_table import BLUE, SessionTableModel
+from mutaui.ui.widgets.session_table import BLUE, SessionStatusDelegate, SessionTableModel
 
 
 @pytest.fixture
 def qapp():
     return QApplication.instance() or QApplication([])
+
+
+def test_forward_status_width_includes_badge_margins(qapp):
+    table = QTableView()
+    model = SessionTableModel(["Name", "Status", "Source", "Destination", "Connection"], "forward")
+    model.set_sessions([{"identifier": "fwrd_fixture", "status": "forwarding"}])
+    table.setModel(model)
+    delegate = SessionStatusDelegate(table)
+    table.setItemDelegateForColumn(1, delegate)
+    option = QStyleOptionViewItem()
+    option.initFrom(table)
+    index = model.index(0, 1)
+    delegate.initStyleOption(option, index)
+
+    assert option.text == "forwarding"
+    assert table.sizeHintForColumn(1) >= option.fontMetrics.horizontalAdvance(option.text) + 33
 
 
 def test_session_model_handles_reviewed_snapshot_sizes(qapp):

@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QWheelEvent
 from PySide6.QtWidgets import (
     QComboBox,
     QFormLayout,
@@ -41,6 +42,11 @@ from mutaui.ui.widgets.basic import (
     scroll_page,
 )
 from mutaui.ui.widgets.flow_layout import FlowLayout
+
+
+class _SettingsSpinBox(QSpinBox):
+    def wheelEvent(self, event: QWheelEvent) -> None:
+        event.ignore()
 
 
 def build_settings_page(window: Any) -> QScrollArea:
@@ -161,7 +167,7 @@ def build_settings_page(window: Any) -> QScrollArea:
     form = QFormLayout()
     form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
     form.setVerticalSpacing(18)
-    window.interval_input = QSpinBox()
+    window.interval_input = _SettingsSpinBox()
     window.interval_input.setRange(2, 30)
     window.interval_input.setSuffix(" s")
     window.interval_input.setMinimumWidth(160)
@@ -182,21 +188,21 @@ def build_settings_page(window: Any) -> QScrollArea:
     window.adaptive_input.setChecked(bool(window.conf.get("adaptive_poll", True)))
     window.adaptive_input.setToolTip(setting_tooltip("adaptive_poll", window.ui_language))
     add_localized_row(form, "Adaptive Status Polling", window.adaptive_input)
-    window.fast_interval_input = QSpinBox()
+    window.fast_interval_input = _SettingsSpinBox()
     window.fast_interval_input.setRange(2, 15)
     window.fast_interval_input.setValue(int(window.conf.get("adaptive_fast", 2)))
     window.fast_interval_input.setSuffix(" s")
     window.fast_interval_input.setMinimumWidth(160)
     window.fast_interval_input.setToolTip(setting_tooltip("adaptive_fast", window.ui_language))
     add_localized_row(form, "During Activity", window.fast_interval_input)
-    window.idle_interval_input = QSpinBox()
+    window.idle_interval_input = _SettingsSpinBox()
     window.idle_interval_input.setRange(5, 180)
     window.idle_interval_input.setValue(int(window.conf.get("adaptive_idle", 30)))
     window.idle_interval_input.setSuffix(" s")
     window.idle_interval_input.setMinimumWidth(160)
     window.idle_interval_input.setToolTip(setting_tooltip("adaptive_idle", window.ui_language))
     add_localized_row(form, "When Idle", window.idle_interval_input)
-    window.quiet_after_input = QSpinBox()
+    window.quiet_after_input = _SettingsSpinBox()
     window.quiet_after_input.setRange(15, 900)
     window.quiet_after_input.setValue(int(window.conf.get("adaptive_quiet", 90)))
     window.quiet_after_input.setSuffix(" s")

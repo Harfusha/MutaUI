@@ -2,6 +2,8 @@
 
 `scripts/gui_capture.py` renders the offline demo without executing Mutagen CLI commands. It captures the navigation pages visible in the requested Basic/Advanced mode. Use the [locked development environment](developer/build-and-release.md).
 
+Each run gets a temporary MutaUI profile. On Windows, if Qt's offscreen backend finds no font families, the script registers local Segoe UI and Consolas fonts before creating the window. If Windows fonts are unavailable, it reports an error instead of saving unreadable captures.
+
 ## Capture one page set
 
 ```sh
@@ -9,6 +11,8 @@ uv run --locked python scripts/gui_capture.py ui-preview/light-cs-advanced-1_25x
 ```
 
 Theme, language, mode and scale are explicit CLI options. Supported scales are 1, 1.25, 1.5, 2 and 3.2; `--window-width` and `--window-height` set logical dimensions. The script sets `QT_SCALE_FACTOR` from `--scale`, so an environment-only scale override is not sufficient. On Windows, `gui_preview.cmd` passes explicit scales of 1, 1.5, and 2 with Advanced mode to capture all navigation pages.
+
+Add `--dialogs` to also capture New Sync, New Forward, and Quick Navigation. The dialogs open on synthetic data without submitting changes.
 
 ## Capture the matrix
 
@@ -32,3 +36,9 @@ This supplements the scale matrix. It does not represent every supported desktop
 size or replace native keyboard/accessibility review.
 
 Use actual application captures for the [screenshot gallery](screenshots.md); synthetic mockups do not show the implemented UI. Keep temporary matrices out of the repository unless specific reviewed images are being adopted as documentation assets.
+
+## Review dialog states
+
+At compact size, check both themes and languages through selection, filtering, previews, validation errors, disabled actions, cancellation, and keyboard focus. Let Qt settle after showing a panel or changing the selection before judging its geometry. Check that the labels and action buttons remain visible after wrapping.
+
+Use the isolated demo and disposable project/YAML fixtures for capture. The dialog sweep includes creation and session settings, onboarding, navigation, profiles and OpenSSH, ignore rules, project creation and management, diagnostics and support, import, and conflict and replacement recovery. Use the focused GUI tests for action boundaries that require mocked CLI responses, permissions, or failures. Native file pickers, tray, and screen readers require the target desktop.

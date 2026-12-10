@@ -1,10 +1,19 @@
 # MutaUI — Mutagen Control
 
-A desktop companion for the [Mutagen CLI](https://mutagen.io/): create and manage synchronization and forwarding sessions, inspect conflicts, edit configuration, and see diagnostics in one place. MutaUI uses Python and PySide6; Mutagen's CLI and daemon remain responsible for synchronization and forwarding.
+**Manage Mutagen sync and port forwarding in one clear desktop workspace.** Create and review sessions, understand their health, and troubleshoot from one place—while the native Mutagen CLI remains responsible for synchronization and forwarding.
 
-[Downloads](https://github.com/Harfusha/MutaUI/releases) · [Documentation](docs/index.md) · [First sync](docs/getting-started/first-sync.md) · [Contributing](CONTRIBUTING.md)
+[Download for Windows, macOS, or Linux](https://github.com/Harfusha/MutaUI/releases) · [Start a first sync](docs/getting-started/first-sync.md) · [Explore the documentation](docs/index.md)
 
-[![Support me on Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/harfusha)
+Requires a separately installed Mutagen CLI. MutaUI is an independent community project, not an official Mutagen application.
+
+![MutaUI overview showing session health and recent activity](docs/assets/images/actual-ui/overview-en-dark.png)
+
+## Why use MutaUI?
+
+- **Review before acting.** Preview session creation and supported configuration changes before they reach Mutagen.
+- **See what is happening.** Follow session history, health diagnostics, resource graphs, and alerts in one interface.
+- **Keep your workflow.** Reuse connection and project settings, and use desktop integrations such as the system tray and quick navigator.
+- **Inspect conflicts carefully.** Compare local copies and, with explicit consent, inspect remote files over SSH/SFTP. Manual conflict writes remain disabled.
 
 ## Get started
 
@@ -34,9 +43,9 @@ Release and pull-request workflows cover Windows, Ubuntu, and both macOS archite
 
 **Basic** mode shows Overview, Sync, Forwarding, Settings, and Diagnostics. **Advanced** also shows Action History, Daemon, Monitoring, Alerts, Endpoints, and Servers, and exposes advanced wizard options. Switching mode preserves drafts and does not change Mutagen sessions. The mode is temporary; theme and language are saved with application settings. English is the default, with Czech available in **Settings → Display and Language**.
 
-## Screenshots
+## More screenshots
 
-Refreshed on 2026-12-09 from the v9.8.0-based Windows master preview after the shared typography refresh. The documented [source revision and settings](docs/screenshots.md) identify its inputs; session data is synthetic and session-changing actions are disabled.
+Explore the workspace and creation forms with sample sessions from the Windows demo. See the [complete gallery and capture settings](docs/screenshots.md).
 
 | Overview — English, dark | Overview — Czech, light | Sync — English, light |
 | --- | --- | --- |
@@ -46,7 +55,9 @@ Refreshed on 2026-12-09 from the v9.8.0-based Windows master preview after the s
 | --- | --- | --- |
 | ![Czech forwarding page in dark mode](docs/assets/images/actual-ui/forward-cs-dark.png) | ![English settings page in dark mode](docs/assets/images/actual-ui/settings-en-dark.png) | ![Czech monitoring page in light mode](docs/assets/images/actual-ui/monitoring-cs-light.png) |
 
-The [gallery](docs/screenshots.md) covers all navigation pages. These captures illustrate the interface; native OS acceptance and accessibility checks are recorded separately.
+| New sync — Czech, light | New forwarding session — English, dark |
+| --- | --- |
+| ![New sync dialog in Czech, showing endpoint and sync options](docs/assets/images/actual-ui/new-sync-cs-light.png) | ![New forwarding dialog in dark mode, showing the listening and destination addresses](docs/assets/images/actual-ui/new-forward-en-dark.png) |
 
 ## How MutaUI uses Mutagen
 
@@ -111,4 +122,6 @@ Verification belongs to the commit, platform, and artifact that produced it. Cur
 
 Use [GitHub Issues](https://github.com/Harfusha/MutaUI/issues) with the app/Mutagen versions, OS, reproduction steps, and relevant redacted diagnostics. Read [Support](SUPPORT.md) and the [Security policy](SECURITY.md) before sharing logs or reporting a vulnerability.
 
-MutaUI's code uses the [MIT License](LICENSE); dependency and redistribution notices are in [NOTICE.md](NOTICE.md). This is an independent project, not an official Mutagen application.
+MutaUI's code uses the [MIT License](LICENSE); dependency and redistribution notices are in [NOTICE.md](NOTICE.md).
+
+[![Support MutaUI on Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/harfusha)

@@ -709,13 +709,18 @@ class MonitoringMixin:
             line.setSpacing(14)
             for key, title, subtitle, color, secondary, unit in chart_specs[index : index + 2]:
                 panel, content = card()
-                top = FlowLayout()
-                top.addWidget(label(title, size=15, bold=True))
-                val = label("—", size=16, bold=True)
+                title_label = label(title, size=15, bold=True)
+                val = label("—", size=12 if key in {"disk", "traffic"} else 16, bold=True)
                 val.setWordWrap(True)
                 self.monitor_labels[key] = val
-                top.addWidget(val)
-                content.addLayout(top)
+                if key in {"disk", "traffic"}:
+                    content.addWidget(title_label)
+                    content.addWidget(val)
+                else:
+                    top = FlowLayout()
+                    top.addWidget(title_label)
+                    top.addWidget(val)
+                    content.addLayout(top)
                 detail = label(subtitle, muted=True, size=10)
                 detail.setWordWrap(True)
                 content.addWidget(detail)

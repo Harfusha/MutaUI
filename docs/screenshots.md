@@ -2,13 +2,12 @@
 
 These images were captured on **2026-12-09** from the v9.8.0-based Windows
 master preview with Qt's offscreen backend, using locked Python 3.12 / PySide6
-6.8.3 dependencies. The source is based on commit
-`82365468419ecf686fc35dbb7d1ac2341fd09f92` plus the shared typography refresh.
-`scripts/gui_capture.py` rendered the offline demo; it did not run Mutagen CLI
-commands.
+6.8.3 dependencies. The source was the working tree based on commit
+`2885837112f066bf55535883eee247c0e4af8639`. The capture script used an isolated
+temporary profile and the offline demo, with no Mutagen CLI commands.
 
-The demo session data is synthetic and session-changing actions are disabled. All
-images below use **Advanced mode, 100% scale, and a 1380 × 900 viewport**. They
+The demo session data is synthetic and session-changing actions are disabled. The
+page images use **Advanced mode, 100% scale, and a 1380 × 900 viewport**. They
 cover all 11 navigation pages, with a second Overview capture to show the other
 theme and language. A separate offscreen matrix rendered 20 pairwise
 theme/language/mode/scale cases from 100% to 320%, plus a 720 × 520 compact-window
@@ -30,12 +29,22 @@ inspected; this does not establish native accessibility acceptance.
 | ![Endpoints in English with the dark theme](assets/images/actual-ui/endpoints-en-dark.png) | Endpoints — English, dark |
 | ![Server groups in Czech with the light theme](assets/images/actual-ui/servers-cs-light.png) | Servers — Czech, light |
 
+## Dialogs
+
+These dialog captures use 100% scale and their natural window sizes.
+
+| Dialog | Theme and language |
+| --- | --- |
+| ![New sync dialog with Czech labels](assets/images/actual-ui/new-sync-cs-light.png) | New Sync — Czech, light |
+| ![New forwarding dialog showing TCP endpoint fields](assets/images/actual-ui/new-forward-en-dark.png) | New Forward — English, dark |
+| ![Quick Navigator showing the first workspace pages](assets/images/actual-ui/navigator-en-dark.png) | Quick Navigation — English, dark |
+
 ## Reproduce a page set
 
-After [setting up the development environment](developer/build-and-release.md), set `MUTAGEN_CONTROL_CONFIG_DIR` to a new temporary directory and run:
+After [setting up the development environment](developer/build-and-release.md), run:
 
 ```sh
-uv run --locked python scripts/gui_capture.py ui-preview/en-dark --theme dark --language en --mode advanced --scale 1
+uv run --locked python scripts/gui_capture.py ui-preview/en-dark --theme dark --language en --mode advanced --scale 1 --dialogs
 ```
 
 Change theme/language to capture the other combinations. Files `page-00.png` through `page-10.png` correspond to the route order in `src/mutaui/ui/page_shell.py`. The gallery uses English/dark pages 00, 03, 05, 09; Czech/light pages 00, 04, 06, 10; English/light pages 01, 07; and Czech/dark pages 02, 08.

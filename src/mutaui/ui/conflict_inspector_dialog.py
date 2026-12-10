@@ -32,7 +32,6 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
-    QScrollArea,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -75,7 +74,7 @@ from mutaui.services.remote_inspector import (
 )
 from mutaui.ui.conflict_recommendations_dialog import ConflictRecommendationsDialog
 from mutaui.ui.preferences import active_language, translate_text
-from mutaui.ui.widgets.basic import button, label
+from mutaui.ui.widgets.basic import button, label, scroll_page
 from mutaui.ui.widgets.flow_layout import FlowLayout
 
 
@@ -196,9 +195,8 @@ class ConflictInspectorDialog(QDialog):
         root_layout = QVBoxLayout(self)
         root_layout.setContentsMargins(20, 16, 20, 16)
         root_layout.setSpacing(8)
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
         content = QWidget()
+        content.setObjectName("scrollbody")
         layout = QVBoxLayout(content)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(8)
@@ -358,8 +356,7 @@ class ConflictInspectorDialog(QDialog):
         self.preview_status = label("", muted=True)
         self.preview_status.setWordWrap(True)
         layout.addWidget(self.preview_status)
-        scroll.setWidget(content)
-        root_layout.addWidget(scroll, 1)
+        root_layout.addWidget(scroll_page(content), 1)
         footer = QHBoxLayout()
         footer.addStretch()
         footer.addWidget(self.resolve_selected)

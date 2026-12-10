@@ -5,8 +5,8 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from PySide6.QtCore import QModelIndex, QPoint, QRect, Qt
-from PySide6.QtGui import QFontDatabase
+from PySide6.QtCore import QModelIndex, QPoint, QPointF, QRect, Qt
+from PySide6.QtGui import QFontDatabase, QWheelEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
     QApplication,
@@ -43,6 +43,30 @@ def demo_window(monkeypatch, tmp_path):
         window.close()
         window.history.close()
         set_active_language(language)
+
+
+def test_settings_numeric_field_leaves_wheel_for_scroll_and_allows_keys(demo_window):
+    app, window = demo_window
+    window.set_page(5)
+    field = window.quiet_after_input
+    field.setFocus()
+    app.processEvents()
+    before = field.value()
+    event = QWheelEvent(
+        QPointF(),
+        QPointF(),
+        QPoint(),
+        QPoint(0, -120),
+        Qt.MouseButton.NoButton,
+        Qt.KeyboardModifier.NoModifier,
+        Qt.ScrollPhase.ScrollUpdate,
+        False,
+    )
+    QApplication.sendEvent(field, event)
+    assert not event.isAccepted()
+    assert field.value() == before
+    QTest.keyClick(field, Qt.Key.Key_Up)
+    assert field.value() == before + 1
 
 
 def test_initial_window_geometry_fits_small_high_dpi_screen(monkeypatch, tmp_path):
@@ -193,12 +217,13 @@ def test_sync_search_description_and_status_search_follow_language(demo_window):
 
 
 @pytest.mark.parametrize(("kind", "page_index"), [("sync", 1), ("forward", 2)])
+@pytest.mark.parametrize("focus_suffix", ["table", "search"])
 @pytest.mark.parametrize(
     ("language", "button_text"),
     [("en", "Show details · Alt+D"), ("cs", "Zobrazit detail · Alt+D")],
 )
 def test_short_session_page_has_localized_keyboard_jump_to_selected_details(
-    demo_window, kind, page_index, language, button_text
+    demo_window, kind, page_index, language, button_text, focus_suffix
 ):
     app, window = demo_window
     window.resize(720, 520)
@@ -206,7 +231,8 @@ def test_short_session_page_has_localized_keyboard_jump_to_selected_details(
     window.set_page(page_index)
     table = getattr(window, f"{kind}_table")
     table.setCurrentIndex(table.model().index(0, 0))
-    table.setFocus()
+    focused = getattr(window, f"{kind}_{focus_suffix}")
+    focused.setFocus()
     app.processEvents()
 
     button = getattr(window, f"{kind}_details_button")
@@ -215,7 +241,7 @@ def test_short_session_page_has_localized_keyboard_jump_to_selected_details(
     page = window.pages.widget(page_index)
     button_pos = button.mapTo(page.viewport(), button.rect().topLeft())
     assert page.viewport().rect().contains(button_pos)
-    QTest.keyClick(table, Qt.Key.Key_D, Qt.KeyboardModifier.AltModifier)
+    QTest.keyClick(focused, Qt.Key.Key_D, Qt.KeyboardModifier.AltModifier)
     app.processEvents()
     target = getattr(window, f"{kind}_details")
     target_pos = target.mapTo(page.viewport(), target.rect().topLeft())
