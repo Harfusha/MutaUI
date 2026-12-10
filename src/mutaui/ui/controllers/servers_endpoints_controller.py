@@ -63,9 +63,15 @@ class ServersEndpointsMixin:
         title = label("Endpoint Comparison", size=18, bold=True)
         title.setWordWrap(True)
         heading.addWidget(title)
-        ep_refresh_btn = button("↻ Refresh from Mutagen", lambda: self.refresh(force=True))
+        ep_refresh_btn = button(
+            "Refresh status" if getattr(self, "demo", False) else "↻ Refresh from Mutagen",
+            lambda: self.refresh(force=True),
+        )
         set_localized_tooltip(
-            ep_refresh_btn, "Immediately refreshes status from the local Mutagen daemon."
+            ep_refresh_btn,
+            "Demo mode — simulated data"
+            if getattr(self, "demo", False)
+            else "Immediately refreshes status from the local Mutagen daemon.",
         )
         heading.addWidget(ep_refresh_btn)
         il.addLayout(heading)
@@ -268,10 +274,13 @@ class ServersEndpointsMixin:
                 view["stage"].hide()
             return
         data = inspect_session(session, kind)
-        endpoint_status = f"{data['name']} · {data['state_text']} · status from the local daemon"
+        endpoint_source = (
+            "Simulated data" if getattr(self, "demo", False) else "status from the local daemon"
+        )
+        endpoint_status = f"{data['name']} · {data['state_text']} · {endpoint_source}"
         endpoint_status_cs = (
             f"{data['name']} · {translate_text(data['state_text'], 'cs')} · "
-            f"{translate_text('status from the local daemon', 'cs')}"
+            f"{translate_text(endpoint_source, 'cs')}"
         )
         set_localized_text(self.endpoint_status, endpoint_status, czech=endpoint_status_cs)
         for side, endpoint in (("left", data["left"]), ("right", data["right"])):

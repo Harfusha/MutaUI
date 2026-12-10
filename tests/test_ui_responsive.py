@@ -929,3 +929,15 @@ def test_demo_daemon_registration_controls_are_disabled(demo_window):
     }
     assert set(controls) == {"Register", "Unregister"}
     assert all(not button.isEnabled() for button in controls.values())
+
+
+@pytest.mark.parametrize(
+    ("language", "expected"), [("en", "Simulated data"), ("cs", "Simulovaná data")]
+)
+def test_demo_endpoint_status_discloses_simulated_source(demo_window, language, expected):
+    app, window = demo_window
+    window.apply_ui_language(language)
+    window.set_page(9)
+    window.update_endpoint_details()
+    app.processEvents()
+    assert expected in window.endpoint_status.text()
