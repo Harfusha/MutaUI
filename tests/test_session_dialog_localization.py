@@ -1,22 +1,61 @@
-"""Localization checks for sync/forward creation dialogs."""
+"""Presentation checks for sync and forwarding creation dialogs."""
 
 from __future__ import annotations
 
 from types import SimpleNamespace
 
 import pytest
-from PySide6.QtWidgets import QApplication, QDialogButtonBox, QMessageBox, QPushButton
+from PySide6.QtGui import QPalette
+from PySide6.QtWidgets import (
+    QApplication,
+    QDialogButtonBox,
+    QFileDialog,
+    QListView,
+    QMainWindow,
+    QMessageBox,
+    QPushButton,
+    QTreeView,
+)
 
 import mutaui.ui.session_dialog as session_dialog_module
 from mutaui.services.connection_profiles import ConnectionProfileStore
 from mutaui.services.ignore_presets import IgnorePresetError
-from mutaui.ui.preferences import active_language, set_active_language
+from mutaui.ui.preferences import (
+    active_language,
+    set_active_language,
+    theme_color,
+    theme_stylesheet,
+)
 from mutaui.ui.session_dialog import SessionDialog
+from mutaui.ui.styles.main_stylesheet import CSS
+from mutaui.ui.theme_constants import CARD, TEXT
 
 
 @pytest.fixture(scope="module")
 def qapp():
     return QApplication.instance() or QApplication([])
+
+
+@pytest.mark.parametrize("theme", ["dark", "light"])
+def test_file_picker_lists_use_the_selected_theme(qapp, tmp_path, theme):
+    window = QMainWindow()
+    window.setStyleSheet(theme_stylesheet(CSS, theme))
+    dialog = QFileDialog(window, "Select a file", str(tmp_path))
+    dialog.setOption(QFileDialog.Option.DontUseNativeDialog)
+    dialog.ensurePolished()
+
+    role = QPalette.ColorRole
+    expected_colors = {
+        role.Base: theme_color(CARD, theme),
+        role.Text: theme_color(TEXT, theme),
+        role.Highlight: theme_color("#233D4F", theme),
+        role.HighlightedText: theme_color(TEXT, theme),
+    }
+    for view in (dialog.findChild(QTreeView, "treeView"), dialog.findChild(QListView, "listView")):
+        assert view is not None
+        view.ensurePolished()
+        for color_role, expected in expected_colors.items():
+            assert view.palette().color(color_role).name().upper() == expected
 
 
 def test_standard_dialog_buttons_follow_the_application_language(qapp):

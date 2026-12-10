@@ -85,6 +85,9 @@ QTabBar::tab:hover, QTabBar::tab:focus {{ background: #303F56; }}
 QLineEdit:focus, QComboBox:focus, QAbstractSpinBox:focus, QPlainTextEdit:focus, QTextEdit:focus {{ border-color: {TEAL}; }}
 QListWidget:focus, QTableWidget:focus, QTableView:focus {{ border: 2px solid {BLUE}; }}
 QComboBox QAbstractItemView {{ background: #17243A; border: 1px solid {BORDER}; selection-background-color: #2D4955; }}
+QFileDialog QTreeView, QFileDialog QListView {{ background-color: {CARD}; alternate-background-color: {CARD2};
+                                               selection-background-color: #233D4F; selection-color: {TEXT}; }}
+QFileDialog QHeaderView {{ background-color: {CARD}; }}
 QTableWidget, QTableView {{ background: {CARD}; color: {TEXT}; alternate-background-color: #1E2A3A; border: 0; border-radius: 10px;
                 gridline-color: transparent; selection-background-color: #233D4F; }}
 QTableWidget::item, QTableView::item {{ padding: 8px 8px; border-bottom: 1px solid #283649; }}
