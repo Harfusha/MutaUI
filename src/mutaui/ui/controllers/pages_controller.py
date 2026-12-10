@@ -1178,7 +1178,7 @@ class PagesMixin:
                 sys.platform, "Built-in daemon register command is not supported on this platform."
             ),
         )
-        reg_btn.setEnabled(sys.platform in {"win32", "darwin"})
+        reg_btn.setEnabled(not self.demo and sys.platform in {"win32", "darwin"})
         row.addWidget(reg_btn)
         unreg_btn = button("Unregister", partial(self.daemon_action, "unregister"), kind="danger")
         unreg_tooltips = {
@@ -1192,7 +1192,7 @@ class PagesMixin:
                 "Built-in daemon unregister command is not supported on this platform.",
             ),
         )
-        unreg_btn.setEnabled(sys.platform in {"win32", "darwin"})
+        unreg_btn.setEnabled(not self.demo and sys.platform in {"win32", "darwin"})
         row.addWidget(unreg_btn)
         reg.addLayout(row)
         # card() returns (QFrame, QVBoxLayout). Only the frame is a QWidget.

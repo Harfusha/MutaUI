@@ -915,3 +915,17 @@ def test_diagnostics_informational_pause_is_not_a_red_problem(demo_window, langu
     assert expected in label.text()
     style = label.property("mutauiBaseStyleSheet")
     assert BLUE in style and RED not in style
+
+
+def test_demo_daemon_registration_controls_are_disabled(demo_window):
+    app, window = demo_window
+    window.apply_ui_language("en")
+    window.set_page(4)
+    app.processEvents()
+    controls = {
+        button.text(): button
+        for button in window.pages.currentWidget().findChildren(QPushButton)
+        if button.text() in {"Register", "Unregister"}
+    }
+    assert set(controls) == {"Register", "Unregister"}
+    assert all(not button.isEnabled() for button in controls.values())
