@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import csv
 import hashlib
 import re
 from collections.abc import Mapping, Sequence
@@ -55,6 +56,13 @@ class EffectiveSessionConfiguration:
 
     def origin_for(self, key: str) -> str | None:
         return next((origin for field, _value, origin in self.values if field == key), None)
+
+
+def render_ignore_argument(pattern: str) -> str:
+    """Encode one pattern for Mutagen’s CSV-valued --ignore option."""
+    if "," in pattern or '"' in pattern:
+        pattern = '"' + pattern.replace('"', '""') + '"'
+    return "--ignore=" + pattern
 
 
 def build_effective_sync_configuration(
@@ -137,7 +145,14 @@ def build_effective_sync_configuration(
         elif argument.startswith("--scan-mode="):
             overrides["scanMode"] = argument.partition("=")[2]
         elif argument.startswith("--ignore="):
-            command_ignore_paths.append(argument.partition("=")[2])
+            try:
+                command_ignore_paths.extend(
+                    next(csv.reader((argument.partition("=")[2],), strict=True))
+                )
+            except csv.Error:
+                return EffectiveSessionConfiguration(
+                    False, source_path=source_path, error="CLI ignore rules contain invalid CSV."
+                )
         elif argument == "--ignore-vcs":
             overrides["ignore.vcs"] = True
         elif argument == "--no-ignore-vcs":

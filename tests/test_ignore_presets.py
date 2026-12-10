@@ -165,8 +165,14 @@ def test_quick_ignore_returns_root_relative_rule_and_blocks_unsafe_paths(tmp_pat
     syntax_name = root / "#literal.txt"
     syntax_name.write_text("syntax", encoding="utf-8")
 
+    root_target = root / target.name
+    root_target.write_text("distinct file at the root", encoding="utf-8")
+
+    assert path_aware_ignore_rule(root, root_target) == "/report file.txt"
     assert path_aware_ignore_rule(root, target) == "folder/report file.txt"
-    for candidate in (outside, syntax_name, nested):
+    braced_name = root / "{private,public}.txt"
+    braced_name.write_text("literal braces", encoding="utf-8")
+    for candidate in (outside, syntax_name, braced_name, nested):
         with pytest.raises(IgnorePresetError):
             path_aware_ignore_rule(root, candidate)
 

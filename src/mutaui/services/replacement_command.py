@@ -5,7 +5,11 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping, Sequence
 
-from mutaui.services.sync_configuration import SYNC_CONFIG_FIELDS, validate_sync_proposal
+from mutaui.services.sync_configuration import (
+    SYNC_CONFIG_FIELDS,
+    render_ignore_argument,
+    validate_sync_proposal,
+)
 
 _FIELD_FLAGS = {
     "mode": "--mode",
@@ -87,7 +91,7 @@ def render_sync_replacement_arguments(
                 not isinstance(item, str) or not item or "\x00" in item for item in value
             ):
                 raise ValueError("Ignore path proposal must be a list of nonempty strings.")
-            result.extend(f"{flag}={item}" for item in value)
+            result.extend(render_ignore_argument(item) for item in value)
         elif isinstance(value, (str, int)) and not isinstance(value, bool):
             result.append(f"{flag}={value}")
         else:

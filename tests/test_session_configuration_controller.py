@@ -124,7 +124,7 @@ def test_sync_arguments_preserve_profile_ignore_and_endpoint_order():
         mode="two-way-safe",
         profile="events",
         ignore_vcs=False,
-        ignore_patterns=[" *.tmp ", "", " logs/ "],
+        ignore_patterns=[" *.tmp ", "", " logs/ ", "data,archive.txt"],
         alpha=" local/path ",
         beta=" remote/path ",
         socket_options={"source": (None, "", "", ""), "destination": (None, "", "", "")},
@@ -137,6 +137,7 @@ def test_sync_arguments_preserve_profile_ignore_and_endpoint_order():
         "--no-ignore-vcs",
         "--ignore=*.tmp",
         "--ignore=logs/",
+        '--ignore="data,archive.txt"',
         "local/path",
         "remote/path",
     ]

@@ -105,8 +105,19 @@ def test_effective_sync_configuration_merges_cli_overrides_and_ignore_paths():
     }
     assert result.origin_for("ignore.paths") == "global config + command line (appended)"
 
-    without_inherited = build_effective_sync_configuration(None, ["--ignore=build"])
+    without_inherited = build_effective_sync_configuration(
+        None, ["--ignore=build,tmp", '--ignore="data,archive.txt"', '--ignore="""quoted"".txt"']
+    )
+    assert without_inherited.as_mapping()["ignore.paths"] == [
+        "build",
+        "tmp",
+        "data,archive.txt",
+        '"quoted".txt',
+    ]
     assert without_inherited.origin_for("ignore.paths") == "command line"
+
+    invalid_csv = build_effective_sync_configuration(None, ['--ignore="unterminated'])
+    assert not invalid_csv.valid
 
     empty_mapping = build_effective_sync_configuration(b"sync:\n  defaults:\n    watch: {}\n", [])
     assert empty_mapping.as_mapping() == {"watch": {}}

@@ -123,9 +123,10 @@ def path_aware_ignore_rule(sync_root: str | Path, selected_file: str | Path) -> 
     ):
         raise IgnorePresetError("Symlinked path components cannot be used for Quick Ignore.")
     pattern = relative_input.as_posix()
-    if any(character in pattern for character in "*?[]") or pattern.startswith(("!", "#")):
+    if any(character in pattern for character in "*?[]{}") or pattern.startswith(("!", "#")):
         raise IgnorePresetError("This filename uses ignore syntax characters; add a rule manually.")
-    return validate_ignore_pattern(pattern)
+    # A bare filename would also match files with that name in subdirectories.
+    return validate_ignore_pattern(f"/{pattern}" if "/" not in pattern else pattern)
 
 
 def _timestamp() -> str:

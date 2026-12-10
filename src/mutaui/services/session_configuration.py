@@ -3,7 +3,11 @@ from collections.abc import Mapping
 from typing import Any
 
 from mutaui.services.forward_configuration import ForwardConfigField, ForwardConfigurationDraft
-from mutaui.services.sync_configuration import SyncConfigField, SyncConfigurationDraft
+from mutaui.services.sync_configuration import (
+    SyncConfigField,
+    SyncConfigurationDraft,
+    render_ignore_argument,
+)
 from mutaui.services.sync_profiles import profile_flags
 
 
@@ -61,7 +65,9 @@ def build_session_arguments(
             args.append("--ignore-vcs")
         elif ignore_vcs is False:
             args.append("--no-ignore-vcs")
-        args.extend("--ignore=" + entry.strip() for entry in ignore_patterns if entry.strip())
+        args.extend(
+            render_ignore_argument(entry.strip()) for entry in ignore_patterns if entry.strip()
+        )
     elif any(
         endpoint.startswith("unix:") or ":unix:" in endpoint
         for endpoint in (alpha.lower(), beta.lower())

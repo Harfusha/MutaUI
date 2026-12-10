@@ -463,8 +463,8 @@ def test_session_note_save_failure_preserves_persisted_and_visible_metadata(
         ([], "", True),
         (["already-ignored/"], "", True),
         (["already-ignored/"], '["draft-only/"]', True),
-        (["private.txt", "!private.txt"], "", True),
-        (["native-only/"], '["private.txt", "!private.txt"]', True),
+        (["/private.txt", "!/private.txt"], "", True),
+        (["native-only/"], '["/private.txt", "!/private.txt"]', True),
         (["already-ignored/"], '{"invalid":"shape"}', False),
         (["already-ignored/"], "[null]", False),
         (["already-ignored/"], "[", False),
@@ -516,7 +516,7 @@ def test_quick_ignore_draft_does_not_change_native_snapshot_when_dialog_is_cance
         quick_ignore.click()
         if valid:
             previous = json.loads(draft) if draft else existing_rules
-            assert json.loads(table.item(row, 5).text()) == [*previous, "private.txt"]
+            assert json.loads(table.item(row, 5).text()) == [*previous, "/private.txt"]
             assert not warnings
         else:
             assert table.item(row, 5).text() == draft

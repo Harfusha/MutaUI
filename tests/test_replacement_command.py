@@ -15,7 +15,9 @@ def test_renderer_preserves_exact_endpoints_and_overlays_only_reviewed_flags():
     original = ("sync", "create", "--mode=two-way-safe", "--name=work", "/alpha", "/beta")
 
     rendered = render_sync_replacement_arguments(
-        original, {"mode": "one-way-safe", "ignore.paths": ["build", "*.tmp"]}, HELP
+        original,
+        {"mode": "one-way-safe", "ignore.paths": ["build", "*.tmp", "data,archive.txt"]},
+        HELP,
     )
 
     assert rendered == (
@@ -27,6 +29,7 @@ def test_renderer_preserves_exact_endpoints_and_overlays_only_reviewed_flags():
         "--mode=one-way-safe",
         "--ignore=build",
         "--ignore=*.tmp",
+        '--ignore="data,archive.txt"',
         "--no-global-configuration",
         "--paused",
     )
