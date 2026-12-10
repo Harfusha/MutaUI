@@ -28,6 +28,10 @@ The CLI and preview routes `--doctor` and `--demo` do not show a blocking startu
 
 A profile-preparation failure stops startup before the main window opens. Migration and recovery paths preserve originals and create backups where needed, but a failed preparation does not guarantee that every profile file stayed unchanged. Keep the profile and all backups intact while diagnosing; do not replace them with defaults.
 
+## The v9.8.0 Linux AppImage closes during suspend
+
+Reopen MutaUI after waking the system. The published v9.8.0 AppImage can exit when logind announces suspend. The repair is in source. [Linux suspend verification](acceptance-traceability.md#linux-suspend-in-v980-and-repaired-source)
+
 ## Share diagnostics safely
 
 Use the app’s diagnostics or the relevant session status and local logs only when needed. Remove private paths, hostnames, account names, tokens, and key material before sharing output. Never share private key contents. Report reproducible issues through the project issue tracker with the versions and steps needed to reproduce them.
@@ -59,6 +63,10 @@ Při běžném spuštění z plochy i při GUI trasách `--open-session`, `--ope
 CLI a ukázková trasa `--doctor` a `--demo` nezobrazují blokující dialog. Sledujte stderr, pokud je dostupné, a návratový kód procesu; chyba při spuštění vrací kód 2. `--self-test` také nezobrazuje dialog a výsledek zapisuje do svého výstupu nebo logu.
 
 Při chybě přípravy se hlavní okno neotevře. Migrační a obnovovací postupy podle potřeby zachovávají originály a vytvářejí zálohy, ale neúspěšná příprava nezaručuje, že všechny soubory profilu zůstaly beze změny. Při diagnostice ponechte profil i všechny zálohy nedotčené; nenahrazujte je výchozím nastavením.
+
+## AppImage v9.8.0 se při uspání Linuxu ukončí
+
+Po probuzení systému spusťte MutaUI znovu. Vydaný AppImage v9.8.0 se může ukončit, když logind oznámí uspání. Oprava je ve zdrojovém kódu. [Ověření uspání Linuxu](acceptance-traceability.md#linux-suspend-in-v980-and-repaired-source)
 
 ## Bezpečné sdílení diagnostiky
 
