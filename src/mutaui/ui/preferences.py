@@ -153,6 +153,8 @@ _TEXT_CATALOG = {
     "Recover interrupted project action…": "Obnovit přerušenou akci projektu…",
     "Native project ID: {identifier}": "ID nativního projektu: {identifier}",
     "Project target changed after preview; refresh and review again.": "Cíl projektu se od náhledu změnil; aktualizujte jej a znovu zkontrolujte.",
+    "Native project changed after preview; reload and review it again.": "Nativní projekt se od náhledu změnil. Načtěte ho znovu a zkontrolujte jej.",
+    "Explicit consent is required for project hooks or shell commands.": "Skripty a příkazy shellu projektu vyžadují výslovný souhlas.",
     "The current action preview is not ready; refresh and review it.": "Náhled aktuální akce není připraven; obnovte jej a znovu zkontrolujte.",
     "Loading action preview…": "Načítání náhledu akce…",
     "Unable to plan project action.": "Akci projektu nelze naplánovat.",

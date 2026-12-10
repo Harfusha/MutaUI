@@ -16,6 +16,7 @@ from PySide6.QtWidgets import QApplication, QWidget
 from mutaui.adapters.cli_executor import CommandResult
 from mutaui.projects.native_project import load_native_project
 from mutaui.services.action_planner import ActionPlanner
+from mutaui.ui.preferences import active_language, translate_text
 from mutaui.ui.project_viewer import NativeProjectActionDialog
 
 
@@ -124,10 +125,17 @@ def run_project_hook_acceptance() -> None:
             dialog.action.setCurrentText("start")
             return dialog
 
+        language = active_language()
+        confirmation_template = translate_text(
+            "Type {confirmation} to approve this destructive project action:", language
+        )
+        prefix, suffix = confirmation_template.split("{confirmation}", 1)
+
         def typed_confirmation(
             _parent: QWidget | None, _title: str, prompt: str
         ) -> tuple[str, bool]:
-            return prompt.removeprefix("Type ").split(" to approve", 1)[0], True
+            assert prompt.startswith(prefix) and prompt.endswith(suffix)
+            return prompt.removeprefix(prefix).removesuffix(suffix), True
 
         with (
             patch("mutaui.ui.project_viewer.QInputDialog.getText", typed_confirmation),
@@ -141,7 +149,9 @@ def run_project_hook_acceptance() -> None:
             denied.execute()
             _wait_for_preview_workers(app, denied)
             assert denied_executor.calls == []
-            assert "Explicit consent is required for project hooks" in str(warning.call_args)
+            assert warning.call_args.args[2] == translate_text(
+                "Explicit consent is required for project hooks or shell commands.", language
+            )
             denied.close()
 
             stale_executor = FakeExecutor()
@@ -153,7 +163,9 @@ def run_project_hook_acceptance() -> None:
             stale.execute()
             _wait_for_preview_workers(app, stale)
             assert stale_executor.calls == []
-            assert "changed after preview" in str(warning.call_args)
+            assert warning.call_args.args[2] == translate_text(
+                "Native project changed after preview; reload and review it again.", language
+            )
             stale.close()
 
             project.write_text(original.replace("./destination", "./changed"), encoding="utf-8")

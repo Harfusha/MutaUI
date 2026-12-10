@@ -10983,7 +10983,6 @@ def test_forward_replacement_rejects_unreproducible_or_cancelled_plans(tmp_path,
 def test_navigator_commands_are_localized_and_searchable_in_both_languages(
     window, monkeypatch, language
 ):
-    window.apply_ui_language(language)
     cases = (
         (("doctor", None, None), "Open Doctor", "Otevřít diagnostiku relací"),
         (("open_project", None, None), "Open native project…", "Otevřít projekt Mutagenu…"),
@@ -11020,6 +11019,11 @@ def test_navigator_commands_are_localized_and_searchable_in_both_languages(
             return QDialog.DialogCode.Rejected
 
     monkeypatch.setattr(pages_controller_module, "QuickNavigator", Navigator)
-    with monkeypatch.context() as scoped:
-        scoped.setattr(window, "demo", False)
-        window.open_navigator()
+    previous_language = _app_active_language()
+    try:
+        window.apply_ui_language(language)
+        with monkeypatch.context() as scoped:
+            scoped.setattr(window, "demo", False)
+            window.open_navigator()
+    finally:
+        _app_set_active_language(previous_language)

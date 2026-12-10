@@ -8,10 +8,17 @@ from mutaui.services.packaged_project_acceptance import (
     _wait_for_preview_workers,
     run_project_hook_acceptance,
 )
+from mutaui.ui.preferences import active_language, set_active_language
 
 
-def test_project_hook_acceptance_self_test_uses_no_real_cli():
-    run_project_hook_acceptance()
+@pytest.mark.parametrize("language", ["en", "cs"])
+def test_project_hook_acceptance_self_test_uses_no_real_cli(language):
+    previous_language = active_language()
+    set_active_language(language)
+    try:
+        run_project_hook_acceptance()
+    finally:
+        set_active_language(previous_language)
 
 
 def test_self_test_timeout_preserves_temp_dir_until_its_worker_finishes(tmp_path):
