@@ -1518,4 +1518,5 @@ class PagesMixin:
             return False
         table.selectRow(row)
         table.scrollTo(table.model().index(row, 0))
+        table.setFocus(Qt.FocusReason.ShortcutFocusReason)
         return True

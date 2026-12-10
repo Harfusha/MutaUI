@@ -364,6 +364,9 @@ def test_focus_session_from_navigator_clears_filters_and_selects_row(
         def scrollTo(self, index):
             self.scrolled_to = index
 
+        def setFocus(self, reason):
+            self.focus_reason = reason
+
     table = Table()
     monkeypatch.setattr(window, table_name, table)
     monkeypatch.setattr(window, "set_page", lambda index: window.pages.setCurrentIndex(index))
@@ -385,8 +388,38 @@ def test_focus_session_from_navigator_clears_filters_and_selects_row(
     assert favorites.isChecked() is False
     assert table.selected_row == 3
     assert table.scrolled_to == (3, 0)
+    assert table.focus_reason == Qt.FocusReason.ShortcutFocusReason
     if kind == "sync":
         assert window.sync_server_filter.currentIndex() == 0
+
+
+@pytest.mark.parametrize("kind", ["sync", "forward"])
+def test_navigator_focuses_session_table_for_details_shortcut(window, qapp, kind):
+    window.apply_snapshot(window.snapshot)
+    window.show()
+    window.activateWindow()
+    window.findChild(QPushButton, "themeToggle").setFocus()
+    qapp.processEvents()
+    session = getattr(window.snapshot, kind)[0]
+
+    def choose_session():
+        dialog = window.findChild(QuickNavigator)
+        dialog.search.setText(session["name"])
+        QTest.keyClick(dialog.search, Qt.Key.Key_Return)
+
+    accept_result = _app_QTimer(window)
+    accept_result.setSingleShot(True)
+    accept_result.timeout.connect(choose_session)
+    accept_result.start(0)
+    window.open_navigator()
+    window.activateWindow()
+    qapp.processEvents()
+
+    table = getattr(window, f"{kind}_table")
+    assert window.selected_session(kind) == session
+    assert window.focusWidget() is table
+    QTest.keyClick(table, Qt.Key.Key_D, Qt.KeyboardModifier.AltModifier)
+    assert window.focusWidget() is getattr(window, f"{kind}_details")
 
 
 @pytest.mark.parametrize(("kind", "identifier"), [("unknown", "sync-1"), ("sync", "")])
