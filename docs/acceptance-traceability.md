@@ -29,8 +29,16 @@ Installer opt-in fix at
 Setup post-install launch checkbox to unchecked. The focused
 packaging module passed 12 tests. The full Windows run reported 3,982 passed,
 118 skipped, one D-Bus test failure (`dbus-run-session` unavailable), five SSH
-fixture setup errors (OpenSSH tools unavailable), and one warning. No updated
-installer artifact was built or installed; this evidence is local only.
+fixture setup errors (OpenSSH tools unavailable), and one warning. At that test
+checkpoint, no updated installer had been built; these results are local only.
+
+Updated local candidate built from source checkpoint `6b1f439` (code fix
+`14718ff`) with Python 3.12.10, PyInstaller 6.22.3, and CI-pinned Inno Setup
+6.3.3. Product version is 9.8.0; the installer is unsigned, 35,067,945 bytes,
+SHA-256 `841a2dae5cfff341cf56758e0bfc47745a9bdb926dcfa9096031c59a4aea87bc`.
+Packaged version verification, clean-shutdown self-test, and crash-recovery
+self-test passed. Interactive install/navigation/uninstall remains unverified
+pending exact-candidate approval.
 
 The published v9.8.0 AppImage passed its bundled Qt offscreen self-test under a clean unprivileged user in Debian 13.7 Docker with networking disabled. Before opting in, the user data directory contained no file-manager hooks. The packaged CLI registered Nautilus, Nemo, and Dolphin hooks, preserved their bytes on a second installation, refused to remove any managed file after a local edit to the Nemo script, and removed the hooks after the original bytes were restored. The [release SHA-256 manifest](https://github.com/Harfusha/MutaUI/releases/download/v9.8.0/SHA256SUMS.txt) matched the AppImage (`040300d03edf4187d7a1d98eeabce3f76676338ca50902fc4e580ea4864ba094`). The container used extraction mode. A separate clean-user test of the same AppImage in Nemo 6.4.5 on Debian 13 used Xvfb/X11. Nemo exposed the action through AT-SPI. Mouse activation and AT-SPI activation each launched the packaged Qt window with the exact selected folder, including its space, passed to `--open-folder`. Nautilus 48.3 on Debian 13 also showed the action under Scripts > MutaUI. Clicking it opened the packaged Qt window and preserved spaces and non-ASCII characters in the selected folder argument. Dolphin 25.04.3 on Debian 13 rejected the released service menu escapes for an AppImage path containing a dollar sign, quotes, and a percent sign. The corrected service menu generated from the source checkout launched the same v9.8.0 AppImage and passed the exact selected folder. With two folders selected the preceding source menu launched once per path. The current menu hides that action for multiple folders and still launches for one. FUSE launch and packaged screen-reader output remain open.
 

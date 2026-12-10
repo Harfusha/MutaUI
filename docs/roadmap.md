@@ -94,10 +94,14 @@ the exact compare API was last checked at parent `2dd88b4`. [Checks run
 48540005547](https://github.com/Harfusha/MutaUI/actions/runs/48540005547) passed
 all six jobs on parent SHA
 `2dd88b4004e24efbacba811802b0bfa0a18400e3`. Commit `14718ff` changes only the
-Windows postinstall launch default and has local targeted test evidence; it has
-no hosted CI or rebuilt installer evidence. Documentation-only commits after
-this source checkpoint do not alter that code evidence or the published
-v9.8.0 release.
+Windows postinstall launch default and has local targeted test evidence; it
+has no hosted CI. A local v9.8.0 candidate was built with CI-pinned Inno Setup
+6.3.3: SHA-256
+`841a2dae5cfff341cf56758e0bfc47745a9bdb926dcfa9096031c59a4aea87bc`.
+Packaged version, clean shutdown, and crash-recovery checks passed. Interactive
+installation/navigation/uninstall remain pending exact-candidate approval.
+Documentation-only commits after this source checkpoint do not alter its code
+evidence or the published v9.8.0 release.
 
 Current acceptance blockers and owners stay in Hub plan `plan_3633c4195d5e`. Manual conflict writes remain disabled pending a daemon-wide fence and crash recovery. Native installed-user platform acceptance, independent incident privacy review, reference-hardware performance, and soak remain open.
 
