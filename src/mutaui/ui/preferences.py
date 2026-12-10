@@ -1982,8 +1982,28 @@ def translate_route(route_id: str, field: str, language: str, fallback: str) -> 
 
 
 def set_active_language(language: str) -> str:
+    from PySide6.QtCore import QCoreApplication, QLibraryInfo, QTranslator
+
     global _ACTIVE_LANGUAGE
     _ACTIVE_LANGUAGE = language if language in LANGUAGES else "en"
+    application = QCoreApplication.instance()
+    if application is None:
+        return _ACTIVE_LANGUAGE
+
+    catalog_name = "qtbase_cs"
+    translator = application.findChild(QTranslator, catalog_name)
+    if _ACTIVE_LANGUAGE == "cs" and translator is None:
+        translator = QTranslator(application)
+        translations_path = QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)
+        if translator.load(catalog_name, translations_path):
+            translator.setObjectName(catalog_name)
+            application.installTranslator(translator)
+        else:
+            translator.deleteLater()
+    elif _ACTIVE_LANGUAGE == "en" and translator is not None:
+        application.removeTranslator(translator)
+        translator.setParent(None)
+        translator.deleteLater()
     return _ACTIVE_LANGUAGE
 
 

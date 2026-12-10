@@ -5,17 +5,39 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import pytest
-from PySide6.QtWidgets import QApplication, QMessageBox, QPushButton
+from PySide6.QtWidgets import QApplication, QDialogButtonBox, QMessageBox, QPushButton
 
 import mutaui.ui.session_dialog as session_dialog_module
 from mutaui.services.connection_profiles import ConnectionProfileStore
 from mutaui.services.ignore_presets import IgnorePresetError
+from mutaui.ui.preferences import active_language, set_active_language
 from mutaui.ui.session_dialog import SessionDialog
 
 
 @pytest.fixture(scope="module")
 def qapp():
     return QApplication.instance() or QApplication([])
+
+
+def test_standard_dialog_buttons_follow_the_application_language(qapp):
+    previous_language = active_language()
+    button = QDialogButtonBox.StandardButton
+    try:
+        for language, expected in (
+            ("en", ("Cancel", "Yes", "No")),
+            ("cs", ("Zrušit", "Ano", "Ne")),
+            ("cs", ("Zrušit", "Ano", "Ne")),
+            ("en", ("Cancel", "Yes", "No")),
+        ):
+            set_active_language(language)
+            box = QDialogButtonBox(button.Cancel | button.Yes | button.No)
+            actual = tuple(
+                box.button(role).text().replace("&", "")
+                for role in (button.Cancel, button.Yes, button.No)
+            )
+            assert actual == expected
+    finally:
+        set_active_language(previous_language)
 
 
 @pytest.mark.parametrize(
