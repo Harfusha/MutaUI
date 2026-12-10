@@ -14,7 +14,7 @@ The `refresh_cases` section measures unchanged snapshots, a single-row change an
 
 These are synthetic, offscreen measurements. They exclude the native compositor, live Mutagen, network I/O and remote endpoint performance. Compare equivalent workloads on the same OS/hardware; older files under `benchmarks/results/` are dated measurements, not current release guarantees. Reference-hardware acceptance requires a fresh run on that hardware.
 
-### Current local observation (not acceptance)
+### Historical local observation (not acceptance)
 
 On exact source `959b9a553cd47d531b6c0465cf523c8619d8a3e5`, a 30-repetition full benchmark on this Windows 11 host measured MainWindow startup p95 at 995.176 ms for 1,000 sessions and 2,469.529 ms for 10,000; filter/render p95 was 6.797 ms and 32.432 ms, respectively. Process RSS was 58,740,736 bytes before and 121,700,352 bytes after the run; USS was 87,171,072 bytes. A separate 30-repetition 10,000-session run measured startup p95 at 1,922.674 ms and filter/render p95 at 36.431 ms, showing material run-to-run variance. Both measurements used Windows 11, the same AMD64 CPU family, Python 3.12.10 and PySide6 6.8.3.
 

@@ -1,8 +1,8 @@
-# Live project plan
+# Acceptance criteria and evidence
 
-Implemented features are described in the [implementation map](implementation-inventory.md). This page records areas that still require environment-specific evidence or a separate product decision; it does not reopen historical work merely because an old checklist was unchecked.
+Implemented features are described in the [implementation map](implementation-inventory.md). This page records environment-specific acceptance criteria and dated evidence; it is not a task tracker. The active status and ownership live in Hub plan `plan_3633c4195d5e`. An unchecked criterion here is a gate, not a current task status.
 
-## Open implementation — manual conflict resolution (P0)
+## Manual conflict resolution acceptance (P0)
 
 Manual conflict writes remain **disabled on all platforms**. Existing resolver, journal and recovery components do not establish an exclusive live transaction.
 
@@ -29,7 +29,7 @@ Rechecked against upstream `master` on 2026-12-08: the [synchronization service]
 
 Technical detail: [manual-conflict audit](audits/2026-12-02-manual-conflict-zbyvajici-prace.md). This dated audit is evidence, not a second backlog.
 
-## Open candidate and environment validation
+## Candidate and environment acceptance criteria
 
 | Area | What to establish | Existing starting point |
 | --- | --- | --- |
@@ -42,7 +42,7 @@ Technical detail: [manual-conflict audit](audits/2026-12-02-manual-conflict-zbyv
 
 These are validation scopes, not evidence that the corresponding implementation is missing. Record the commit, environment, scenario, and outcome when adding a receipt. Do not replace a missing native/manual observation with an old synthetic benchmark or hosted build result.
 
-## Additional open validation
+## Additional acceptance criteria
 
 - [ ] For a requested release, run canonical source/static and Windows/POSIX/hosted gates on the exact candidate; preserve exact skip and current coverage policy. Earlier v9.8 release and subsequent Windows tests do not establish new release acceptance. Remote CI run `48335145400` on `fe1e4ac834049f884cdf3385478f02459d2e7fe7` failed canonical aggregation because its artifacts contained `windows-x64`, `linux-x64`, and `macos-x64`, with the required `macos-arm64` bundle absent; this predates the current local candidate.
 - [ ] Test native ignore ordering/negation, inherited TCP/Unix forwarding, current/previous Mutagen and mixed endpoint lifecycle; host-key rotation, reconnect/flapping, symlink containment and installed-user hook consent using disposable data.
@@ -86,7 +86,13 @@ On exact master candidate `1bc5d59c64dcab70c8ac7f6222dfbcbe87996e64` (2026-12-05
 
 MutaUI v9.8.0 was published on 2026-12-03 from commit `97257f0a006da6d51db4d468fb35ac791e6e1810`. [Release workflow run 47202634119](https://github.com/Harfusha/MutaUI/actions/runs/47202634119) passed source security, all four build/test targets, canonical coverage aggregation, and publication. This closes the hosted release gates for that SHA; the native/manual validation areas below remain separate.
 
-Latest product/source checkpoint before this roadmap-only refresh (2026-12-08): `master` and `origin/master` were `466423c69a78ba98864728e5c00fca14aadcf88c`. [Checks #344 / run 47982674826](https://github.com/Harfusha/MutaUI/actions/runs/47982674826) passed all six jobs on exact `466423c` in 20m22s: Windows, Ubuntu 24.04, macOS ARM, macOS Intel, dependency/workflow checks, and canonical four-target coverage. This docs-only candidate follows the test-harness fix `e2494ec`; Checks #343 passed there after #342 exposed a Windows PID-reuse race. The strict MkDocs build passed before the #344 docs commit, and #344 produced the documentation artifact.
+## Current master checkpoint — 2026-12-10
+
+At the 2026-12-10 checkpoint, GitHub still listed v9.8.0 as the latest release. `master` is now `14718ff`, 277 commits beyond the v9.8.0 tag by local `git rev-list`; the latest release and compare APIs were last checked at parent `2dd88b4`. [Checks run 48540005547](https://github.com/Harfusha/MutaUI/actions/runs/48540005547) passed all six jobs on parent SHA `2dd88b4004e24efbacba811802b0bfa0a18400e3`. Commit `14718ff` changes only the Windows postinstall launch default and has local targeted test evidence; it has no hosted CI or rebuilt installer evidence. Neither source checkpoint changes the published v9.8.0 release.
+
+Current acceptance blockers and owners stay in Hub plan `plan_3633c4195d5e`. Manual conflict writes remain disabled pending a daemon-wide fence and crash recovery. Native installed-user platform acceptance, independent incident privacy review, reference-hardware performance, and soak remain open.
+
+## Historical master and candidate evidence through 2026-12-08
 
 Checks #348 / run 48010790229 on exact master `22440c3f7a8bd1994c3be1ae49918c99cff0115f` failed at `Scan tracked files for new secrets` (exit 123). Its report has not received an authorized redacted review, so exact-head security acceptance remains unresolved. The code candidate remains `dfc52eeb30bd0e0c5a79aa81bc2aec404e85db99`; 22440c3 is documentation-only. Published v9.8.0 remains the release; no newer release was created. These hosted results do not close native desktop, privacy-approved incident, live SSH, assistive-technology, reference-hardware, or soak gates.
 
@@ -98,7 +104,7 @@ Before this documentation checkpoint, `master` and `origin/master` were `0fec5a9
 
 On the earlier `0fec5a9` checkpoint, focused Windows tests passed: `test_settings_import_sync.py` (2), `test_events_and_recovery_truthfulness.py` plus `test_project_recovery_async.py` (77), `test_insights.py` with synthetic privacy sentinels (18), `test_forward_configuration.py` plus `test_forward_configuration_replacement.py` (27), `test_endpoint_adoption_boundaries.py` plus `test_session_provenance.py` (66), and `test_reconfiguration.py` (23). These are 213 focused fixture tests, not a full-suite or native-platform acceptance. No real incident/log was read. The published unsigned v9.8.0 tag remains unchanged; source changes since it are a separate master candidate.
 
-## Current release and master evidence — 2026-12-08
+### Checkpoint and candidate history through 2026-12-08
 
 The published unsigned [v9.8.0 release](https://github.com/Harfusha/MutaUI/releases/tag/v9.8.0) remains tag `97257f0a006da6d51db4d468fb35ac791e6e1810` (2026-12-03); `pyproject.toml` still declares `9.8.0`. At the completed #351 CI checkpoint, `master`/`origin/master` was `4e56c9ca3dd528edb16f1fab9218510e96aaff1b`, 174 commits after that tag. This checkpoint validates a distinct master candidate; the published tag and assets were not changed.
 
@@ -120,4 +126,4 @@ Distribution is unsigned; signing and notarization are not current release prere
 
 ## Planning policy and history
 
-The [historical archive](history.md) retains prior reports/specifications. The earlier [PR-001–041 roadmap](https://github.com/Harfusha/MutaUI/blob/1dd72baff4d80a7a7205d5be80b6ed96cc7bbfc8/docs/roadmap.md) remains available in Git history. This is the only live project backlog. Machine-owned Hub plans retain their task history; their recorded runs, pending signing steps, and old acceptance claims must be reconciled with current source and the user's current scope before being used.
+The [historical archive](history.md) retains prior reports/specifications. The earlier [PR-001–041 roadmap](https://github.com/Harfusha/MutaUI/blob/1dd72baff4d80a7a7205d5be80b6ed96cc7bbfc8/docs/roadmap.md) remains available in Git history. Hub plan `plan_3633c4195d5e` is the only live task backlog; this page preserves acceptance criteria and dated evidence without duplicating task status. Reconcile historical results with the exact current candidate before treating them as acceptance.
