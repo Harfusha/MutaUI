@@ -90,6 +90,20 @@ On exact master candidate `1bc5d59c64dcab70c8ac7f6222dfbcbe87996e64` (2026-12-05
 
 - **Privacy and soak:** `tests/test_session_doctor.py`, `tests/test_insights.py`, and `tests/test_diagnostics_workflow.py` use synthetic evidence; the operator compares one real non-demo incident locally and supplies only candidate SHA, broad category, expected/observed code and severity, match result, and source class—no raw log, identity, path, host, or credential. `tests/test_monitoring.py::test_retention_and_query_bounding`, `tests/test_monitoring_reliability.py::test_retention_failure_does_not_count_committed_batch_as_failed`, and `tests/test_async_recorder.py::test_clear_event_batch_runs_prune_after_retention_interval` are lifecycle preflights; 8/24/72-hour leak/WAL/missing-sample acceptance still requires reference hardware and real elapsed time.
 
+## Local candidate verification — 2026-12-10
+
+Source commit `6618b0f08e5f4e88b4ce4878cd16b751e8014465` is on local `master`. The English and Czech UI changes cover sample sessions, action history, endpoint selection, unverified connections and the refresh footer after a daemon outage.
+
+- Windows 11 Pro build 26300, Python 3.12.10, pinned Mutagen 0.18.1. The complete local runner passed 4,025 tests, validated 86 skips and reported branch coverage of 7,485/7,872 (95.08%). Static checks and four focused regressions from the master checkout passed.
+- Windows portable folder and single-file builds passed packaged self-tests with the project-hook checks. The portable folder passed restart and SQLite recovery. Inno Setup 7.1.0 produced an unsigned local installer with SHA-256 `853c7c3526d11173f85c57923da0622e6846be0e2ed7b609774e8ed9baae21ce`. The interactive installer receipt above belongs to `8d136ec`.
+- Ubuntu 24.04 Docker passed the Linux portable self-test, the installed DEB self-test and purge, and AppImage extraction under Xvfb as a disposable non-root user. AppImage SHA-256 `fce667fed1b9396b60b9fa24bed2faeca8d395dd938d1be39ee96cc28fc24675`. DEB SHA-256 `aab51ab8217139ca5a9435c169c33ce100d4cd4e5ff23d3477e70494347cff86`.
+- The complete Ubuntu 24.04 Docker runner used Python 3.12.3 and pinned Mutagen 0.18.1. It passed 4,010 tests, validated 101 skips and reported branch coverage of 7,338/7,716 (95.10%). Six separate Linux and SSH integration tests passed under a disposable non-root account.
+- Ubuntu 24.04 and Fedora 45 under WSLg passed the AppImage self-test with FUSE and in extraction mode. The packaged integration command installed the Nautilus launcher and Dolphin service entry, then removed both while preserving an unrelated marker in an isolated data directory under Docker. The installed desktop context-menu walkthrough remains open. WSL returned `Wsl/Service/WSAETIMEDOUT` during that follow-up.
+- Windows synthetic offscreen table benchmark on a Ryzen 7 7800X3D, five repetitions. Median Qt view filter/render time was 33 ms for 1,000 sessions and 168 ms for 5,000. Incremental refresh produced zero model resets at both sizes. Reference desktop measurements remain open.
+- A 72-hour offscreen soak started on Windows with the exact source commit, an isolated Mutagen 0.18.1 daemon and a live local sync fixture. The short preflight exited cleanly and SQLite quick-check passed. The long run remains open until the elapsed checkpoints, process samples and final integrity check are available.
+
+Native Mac hardware and an operator-sanitized real incident were unavailable for this checkpoint. The macOS desktop walkthrough and incident-based privacy acceptance remain open.
+
 ## Current release baseline
 
 MutaUI v9.8.0 was published on 2026-12-03 from commit `97257f0a006da6d51db4d468fb35ac791e6e1810`. [Release workflow run 47202634119](https://github.com/Harfusha/MutaUI/actions/runs/47202634119) passed source security, all four build/test targets, canonical coverage aggregation, and publication. This closes the hosted release gates for that SHA; the native/manual validation areas below remain separate.
