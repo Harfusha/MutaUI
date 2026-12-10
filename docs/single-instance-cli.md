@@ -61,7 +61,7 @@ Folder matching uses the latest non-stale sync snapshot and local paths. Missing
 
 ## File-manager integration
 
-The Windows installer offers an unchecked, per-user Explorer **Send To** shortcut. It passes one selected path to `--open-folder`, needs no elevation and is removed on uninstall. To remove the installed shortcut through the installer, uninstall and reinstall without selecting the option.
+The Windows installer offers an unchecked, per-user **Send To → Mutagen Control** shortcut. It passes one selected path to `--open-folder`, needs no elevation and is removed on uninstall. An upgrade with this option selected replaces the old shortcut with a doubled extension when it points to the same installation. Existing shortcuts with other targets or arguments are preserved. To remove the installed shortcut through the installer, uninstall and reinstall without selecting the option.
 
 Linux packages support opt-in Nautilus, Dolphin and Nemo hooks. [Linux setup](getting-started/linux.md) shows the AppImage commands. Installation requires an absolute, persistent packaged executable; transient extraction paths and source-mode installation are rejected. The current ownership manifest is v4. Explicit migration accepts verified v2/v3 manifests at the originally recorded executable path; ordinary install and removal use v4 only.
 

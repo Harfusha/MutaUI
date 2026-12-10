@@ -263,6 +263,15 @@ def test_packaging_scripts_and_workflows_consistency() -> None:
     assert "Flags: postinstall nowait skipifsilent unchecked" in installer_script
 
 
+def test_windows_send_to_entry_lets_inno_add_the_shortcut_extension() -> None:
+    installer_script = Path("packaging/windows/MutagenControl.iss").read_text(encoding="utf-8")
+    entry = next(
+        line for line in installer_script.splitlines() if line.startswith('Name: "{usersendto}')
+    )
+    assert entry.startswith(r'Name: "{usersendto}\Mutagen Control";')
+    assert 'Parameters: "--open-folder"; Tasks: explorersendto' in entry
+
+
 def test_appimage_apprun_reexecs_in_extract_mode_by_default(tmp_path: Path) -> None:
     apprun_source = Path("packaging/linux/AppRun").read_text(encoding="utf-8")
     if os.name == "nt":

@@ -47,7 +47,51 @@ Source: "..\..\licenses\LGPL-2.1.txt"; DestDir: "{app}\licenses"; Flags: ignorev
 [Icons]
 Name: "{group}\Mutagen Control"; Filename: "{app}\{#MyAppExeName}"
 Name: "{autodesktop}\Mutagen Control"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
-Name: "{usersendto}\Mutagen Control.lnk"; Filename: "{app}\{#MyAppExeName}"; Parameters: "--open-folder"; Tasks: explorersendto
+Name: "{usersendto}\Mutagen Control"; Filename: "{app}\{#MyAppExeName}"; Parameters: "--open-folder"; Tasks: explorersendto; Check: CanInstallSendToShortcut
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#MyAppName}}"; Flags: postinstall nowait skipifsilent unchecked
+
+[Code]
+function IsManagedSendToShortcut(const ShortcutPath: String): Boolean;
+var
+  Shell, Shortcut: Variant;
+begin
+  Result := False;
+  if not FileExists(ShortcutPath) then
+    Exit;
+
+  try
+    Shell := CreateOleObject('WScript.Shell');
+    Shortcut := Shell.CreateShortcut(ShortcutPath);
+    Result :=
+      (CompareText(Shortcut.TargetPath, ExpandConstant('{app}\{#MyAppExeName}')) = 0) and
+      (Shortcut.Arguments = '--open-folder');
+  except
+    Log('Could not inspect the Explorer Send To shortcut.');
+  end;
+end;
+
+function CanInstallSendToShortcut: Boolean;
+var
+  ShortcutPath: String;
+begin
+  ShortcutPath := ExpandConstant('{usersendto}\Mutagen Control.lnk');
+  Result := not FileExists(ShortcutPath) or IsManagedSendToShortcut(ShortcutPath);
+  if not Result then
+    Log('Kept an existing Explorer Send To shortcut.');
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  ShortcutPath, LegacyPath: String;
+begin
+  if (CurStep <> ssPostInstall) or not WizardIsTaskSelected('explorersendto') then
+    Exit;
+
+  ShortcutPath := ExpandConstant('{usersendto}\Mutagen Control.lnk');
+  LegacyPath := ExpandConstant('{usersendto}\Mutagen Control.lnk.lnk');
+  if IsManagedSendToShortcut(ShortcutPath) and IsManagedSendToShortcut(LegacyPath) then
+    if not DeleteFile(LegacyPath) then
+      Log('Could not remove the previous Explorer Send To shortcut.');
+end;
