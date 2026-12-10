@@ -1032,18 +1032,7 @@ class NativeProjectActionDialog(QDialog):
                     "Action ran; verification or audit issue: {error}", active_language()
                 ).format(error=postcheck_error)
             elif postcheck_result is not None:
-                postcheck_stdout = getattr(postcheck_result, "stdout", "")
-                result += (
-                    "\n\n"
-                    + translate_text("Post-check:", active_language())
-                    + "\n"
-                    + (
-                        postcheck_stdout.strip()
-                        or translate_text(
-                            "Mutagen returned no project status output.", active_language()
-                        )
-                    )
-                )
+                result += "\n\n" + translate_text("Project state verified.", active_language())
             QMessageBox.information(
                 self, translate_text("Native Mutagen Project", active_language()), result
             )

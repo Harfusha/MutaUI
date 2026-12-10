@@ -924,7 +924,7 @@ def test_project_manager_import_open_and_remove_decisions(tmp_path, monkeypatch)
 @pytest.mark.parametrize(
     ("fail_postcheck", "expected"),
     [
-        (False, "Post-check:\n[]"),
+        (False, "Project state verified."),
         (True, "list verification failed"),
     ],
 )
@@ -979,6 +979,7 @@ def test_project_action_execute_reports_success_and_postcheck_failure(
 
     assert len(calls) == (3 if fail_postcheck else 4)
     assert expected in messages[0]
+    assert "[]" not in messages[0]
 
 
 def test_project_action_preview_renders_risk_session_and_named_command_paths(tmp_path):
@@ -1090,8 +1091,8 @@ def test_project_action_cancels_r3_plan_when_second_confirmation_is_declined(tmp
             False,
             None,
             None,
-            "validated project",
-            "Post-check:\nvalidated project",
+            "unrelated-forward-session",
+            "Project state verified.",
         ),
         (
             False,
@@ -1099,7 +1100,7 @@ def test_project_action_cancels_r3_plan_when_second_confirmation_is_declined(tmp
             None,
             None,
             "",
-            "Mutagen returned no project status output.",
+            "Project state verified.",
         ),
     ],
 )
@@ -1179,6 +1180,7 @@ def test_project_action_forwards_optional_exact_confirmation_to_planner(
     assert len(execute_calls) == 1
     assert len(messages) == 1
     assert messages[0].startswith("completed")
+    assert "unrelated-forward-session" not in messages[0]
     if expected_suffix:
         assert expected_suffix in messages[0]
 
