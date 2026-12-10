@@ -464,10 +464,15 @@ def test_quick_navigation_accepts_unaccented_czech_and_reports_no_matches(demo_w
 
 
 def test_conflict_inspector_keeps_actions_in_compact_dialog(demo_window):
+    from mutaui.adapters.mutagen_snapshot import from_session_dict
     from mutaui.ui.conflict_inspector_dialog import ConflictInspectorDialog
 
     app, window = demo_window
-    dialog = ConflictInspectorDialog([], window)
+    observed_at = window.snapshot.sync_observed_at
+    assert observed_at is not None
+    raw = {**window.snapshot.sync[0], "conflicts": [{"root": "fixture.txt"}]}
+    snapshot = from_session_dict("sync", raw, measured_at=observed_at)
+    dialog = ConflictInspectorDialog([snapshot], window)
     try:
         dialog.resize(820, 540)
         dialog.show()
@@ -512,6 +517,14 @@ def test_troubleshooter_heading_uses_the_light_theme_and_actions_wrap(demo_windo
         dialog.close()
 
 
+def _wait_for_wrapped_detail_layout(details: QLabel) -> None:
+    for _ in range(50):
+        if details.width() > 0 and details.height() >= details.heightForWidth(details.width()):
+            return
+        QTest.qWait(20)
+    assert details.height() >= details.heightForWidth(details.width())
+
+
 def test_session_actions_appear_only_after_selecting_a_session(demo_window):
     app, window = demo_window
     window.resize(1380, 900)
@@ -520,15 +533,22 @@ def test_session_actions_appear_only_after_selecting_a_session(demo_window):
     assert window.sync_selection_actions.isHidden()
 
     window.sync_table.selectRow(0)
-    QTest.qWait(30)
-    assert window.sync_selection_actions.isVisible()
     card = window.sync_detail_card
     details = window.sync_details
+    _wait_for_wrapped_detail_layout(details)
+    assert window.sync_selection_actions.isVisible()
     pause = window.sync_controls["pause"]
     terminate = window.sync_controls["terminate"]
     assert pause.mapTo(card, pause.rect().bottomLeft()).y() < details.geometry().top()
     assert details.height() >= details.heightForWidth(details.width())
     assert details.geometry().bottom() < terminate.mapTo(card, QPoint()).y()
+    table = window.sync_table
+    table.setFocus()
+    QTest.keyClick(table, Qt.Key.Key_D, Qt.KeyboardModifier.AltModifier)
+    app.processEvents()
+    assert details.hasFocus()
+    page = window.pages.widget(1)
+    assert page.viewport().rect().contains(details.mapTo(page.viewport(), QPoint()))
     window.apply_theme("light")
     assert "color:#17212B" in window.sync_details.text()
     window.apply_theme("dark")
@@ -537,6 +557,38 @@ def test_session_actions_appear_only_after_selecting_a_session(demo_window):
     window.sync_table.selectionModel().clear()
     app.processEvents()
     assert window.sync_selection_actions.isHidden()
+
+
+def test_long_session_details_expand_and_scroll_to_the_end(demo_window):
+    app, window = demo_window
+    window.resize(720, 675)
+    window.set_page(1)
+    session = window.snapshot.sync[0]
+    session["lastError"] = " ".join(
+        f"Diagnostic detail segment {index} remains available to the operator."
+        for index in range(120)
+    )
+    window.sync_table.selectRow(0)
+    window.refresh_detail("sync")
+    app.processEvents()
+
+    details = window.sync_details
+    page = window.pages.widget(1)
+    scroll_bar = page.verticalScrollBar()
+    _wait_for_wrapped_detail_layout(details)
+    assert details.height() >= details.heightForWidth(details.width())
+    assert details.height() > page.viewport().height()
+    assert scroll_bar.maximum() > 0
+
+    window.sync_table.setFocus()
+    QTest.keyClick(window.sync_table, Qt.Key.Key_D, Qt.KeyboardModifier.AltModifier)
+    app.processEvents()
+    assert details.hasFocus()
+    details_bottom_in_content = details.mapTo(page.widget(), QPoint(0, details.height())).y()
+    scroll_bar.setValue(max(0, details_bottom_in_content - page.viewport().height()))
+    app.processEvents()
+    bottom_in_view = details.mapTo(page.viewport(), QPoint(0, details.height())).y()
+    assert 0 < bottom_in_view <= page.viewport().height()
 
 
 def test_overview_exposes_both_creation_workflows(demo_window, monkeypatch):

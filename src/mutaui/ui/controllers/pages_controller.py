@@ -678,6 +678,9 @@ class PagesMixin:
         layout.addLayout(workspace)
 
         detail, dl = card()
+        # Keep the card's minimum height in sync with wrapped detail content so
+        # the outer page scroll area can expose the whole label on every platform.
+        dl.setSizeConstraint(QLayout.SizeConstraint.SetMinimumSize)
         hd = QHBoxLayout()
         detail_title = label("Select a session", size=17, bold=True)
         detail_title.setWordWrap(True)
