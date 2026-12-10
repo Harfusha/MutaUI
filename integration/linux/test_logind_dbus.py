@@ -9,8 +9,13 @@ import sys
 import time
 from pathlib import Path
 
+import pytest
+
 
 def test_logind_delivers_sleep_and_wake() -> None:
+    if sys.platform != "linux":
+        pytest.skip("Linux D-Bus regression requires Linux")
+
     script = Path(__file__).resolve()
     env = os.environ | {"PYTHONPATH": str(script.parents[2] / "src")}
     dbus_run_session = shutil.which("dbus-run-session")

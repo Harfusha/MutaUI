@@ -5,6 +5,7 @@ from __future__ import annotations
 import getpass
 import hashlib
 import json
+import os
 import shutil
 import socket
 import subprocess
@@ -115,8 +116,16 @@ def openssh_server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> OpenSSHFi
     sshd = shutil.which("sshd")
     ssh = shutil.which("ssh")
     ssh_keygen = shutil.which("ssh-keygen")
-    if not sshd or not ssh or not ssh_keygen:
-        pytest.fail("OpenSSH server, client, and ssh-keygen are required for this CI test")
+    missing = [
+        name
+        for name, executable in (("sshd", sshd), ("ssh", ssh), ("ssh-keygen", ssh_keygen))
+        if executable is None
+    ]
+    if missing:
+        message = f"OpenSSH acceptance test requires: {', '.join(missing)}"
+        if os.environ.get("CI", "").lower() == "true":
+            pytest.fail(message)
+        pytest.skip(message)
 
     ssh_dir = tmp_path / "home" / ".ssh"
     ssh_dir.mkdir(parents=True)
