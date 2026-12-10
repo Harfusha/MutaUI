@@ -844,15 +844,24 @@ def test_real_paused_session_survives_windows_journaled_install(
             if crash_after_move == "external_resume_during_install":
                 with pytest.raises(PausedConflictError):
                     install_paused_windows_plan(plan, client, tmp_path / "journal", **args)
-                assert target.read_bytes() == peer.read_bytes() == b"winner"
+                # The resumed daemon can change the live endpoints. The retained files
+                # prove that the guard stopped before installing the staged replacement.
+                records = list_recovery_records(tmp_path / "journal")
+                assert len(records) == 1
+                recovery = next(iter(records.values()))
+                assert recovery["session"] == identifier
+                assert recovery["proposal_inode"] != "0"
+                backup_dir = Path(recovery["backup"])
+                assert (backup_dir / "alpha.backup").read_bytes() == b"loser"
+                assert (backup_dir / "beta.backup").read_bytes() == b"winner"
+                assert Path(recovery["quarantine"]).read_bytes() == b"loser"
+                assert Path(recovery["proposal"]).read_bytes() == b"winner"
                 rows = [
                     row
                     for row in client.list_sessions_checked("sync").sessions
                     if row.get("identifier") == identifier
                 ]
                 assert len(rows) == 1 and rows[0].get("paused") is False
-                client.command(["sync", "flush", identifier], timeout=45)
-                assert target.read_bytes() == peer.read_bytes() == b"winner"
                 return
             if crash_after_move in (
                 "external_resume_after_quarantine",
