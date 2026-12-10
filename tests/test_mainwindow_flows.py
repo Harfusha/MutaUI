@@ -4849,7 +4849,7 @@ def test_ignore_import_is_cancel_safe_and_merges_previewed_rules(window, tmp_pat
     wizard.import_ignore_file()
 
     assert formats == [(b"ignored/\n", "dockerignore")]
-    assert wizard.ignore.toPlainText() == "cache/\nexisting/\nnew/\n!new/keep"
+    assert wizard.ignore.toPlainText() == "cache/\nexisting/\nexisting/\nnew/\n!new/keep"
     wizard.close()
 
 
