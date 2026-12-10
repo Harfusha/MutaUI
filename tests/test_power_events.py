@@ -275,10 +275,6 @@ def test_macos_workspace_monitor_forwards_only_device_sleep_and_wake(monkeypatch
         def init(self):
             return self
 
-        def initWithCallback_(self, callback):
-            self.callback = callback
-            return self
-
     appkit = ModuleType("AppKit")
     appkit.NSWorkspace = Workspace
     appkit.NSWorkspaceWillSleepNotification = "NSWorkspaceWillSleepNotification"
@@ -290,9 +286,9 @@ def test_macos_workspace_monitor_forwards_only_device_sleep_and_wake(monkeypatch
 
     monitor = install_macos_power_event_monitor(object(), received.append)
     assert monitor is not None
-    assert [entry[2] for entry in center.observers] == [
-        "NSWorkspaceWillSleepNotification",
-        "NSWorkspaceDidWakeNotification",
+    assert [(entry[1], entry[2]) for entry in center.observers] == [
+        (b"willSleep:", "NSWorkspaceWillSleepNotification"),
+        (b"didWake:", "NSWorkspaceDidWakeNotification"),
     ]
     observer = center.observers[0][0]
     observer.willSleep_(None)

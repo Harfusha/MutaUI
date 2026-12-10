@@ -227,6 +227,15 @@ def _run_gui(launch: _LaunchCommand) -> int:
                 if history_path is None
                 else MainWindow(demo=True, history_path=history_path)
             )
+            if _sys.platform == "darwin":
+                from mutaui.platform.macos.power_monitor import install_macos_power_event_monitor
+
+                monitor = install_macos_power_event_monitor(app, lambda _event: None)
+                if monitor is None:
+                    raise RuntimeError(
+                        "Packaged AppKit power notification observer is unavailable."
+                    )
+                monitor.stop()
             expected_theme = _os.environ.get("MUTAUI_SELF_TEST_EXPECT_RECOVERED_THEME")
             if expected_theme is not None and window.conf.get("theme") != expected_theme:
                 raise AssertionError(

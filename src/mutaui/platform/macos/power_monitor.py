@@ -30,12 +30,6 @@ def install_macos_power_event_monitor(
     class WorkspacePowerObserver(NSObject):  # type: ignore[misc]
         _event_callback: Callable[[PowerEvent], None]
 
-        def initWithCallback_(self, event_callback: Callable[[PowerEvent], None]) -> Any:
-            self = super().init()
-            if self is not None:
-                self._event_callback = event_callback
-            return self
-
         def willSleep_(self, _notification: Any) -> None:
             self._event_callback("sleep")
 
@@ -44,14 +38,15 @@ def install_macos_power_event_monitor(
 
     workspace = NSWorkspace.sharedWorkspace()
     center = workspace.notificationCenter()
-    observer = WorkspacePowerObserver.alloc().initWithCallback_(callback)
+    observer = WorkspacePowerObserver.alloc().init()
     if observer is None:
         return None
+    observer._event_callback = callback
     center.addObserver_selector_name_object_(
-        observer, "willSleep:", NSWorkspaceWillSleepNotification, None
+        observer, b"willSleep:", NSWorkspaceWillSleepNotification, None
     )
     center.addObserver_selector_name_object_(
-        observer, "didWake:", NSWorkspaceDidWakeNotification, None
+        observer, b"didWake:", NSWorkspaceDidWakeNotification, None
     )
 
     class WorkspacePowerMonitor:

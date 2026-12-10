@@ -34,6 +34,12 @@ The checksum-verified published v9.8.0 AppImage subscribed to the logind `Prepar
 
 The [CI AppImage](https://github.com/Harfusha/MutaUI/actions/runs/48512477205/artifacts/16387238134) from `3aed6e15194174198e9d1878ab63f05ecc051c82` also passed the packaged probe. Its SHA-256 was `3d0308d1c7ac3706e085838c7296543d84959500e492464b2855a99bfc46c94f`. In Debian 13 Docker with offscreen Qt, AppRun subscribed and stayed running through both boolean signals. Its separate packaged self-test exited with code 0. The private D-Bus fixture supplied both notifications without suspending the host.
 
+### macOS startup in the v9.8.0 source
+
+On source `7572b0d70022c00f68a839fdd7d28a980c16091b`, the native AppKit regression failed on [Intel](https://github.com/Harfusha/MutaUI/actions/runs/48517152804/job/149050097405) and [Apple Silicon](https://github.com/Harfusha/MutaUI/actions/runs/48517152804/job/149050096483). The observer raised an exception before registration because Python's superclass lookup could not call the Objective-C initializer. The v9.8.0 source tag contains the same observer and calls it during normal application startup.
+
+The fix uses the native default initializer and registers the observer after successful construction. The macOS packaged self-test now checks observer setup and teardown. Verification of the repaired package and physical sleep and wake remains open.
+
 ## Historical release baseline: v9.6.0
 
 Checked against GitHub on **2026-12-01**. The baseline is commit [`1dd72baff4d80a7a7205d5be80b6ed96cc7bbfc8`](https://github.com/Harfusha/MutaUI/commit/1dd72baff4d80a7a7205d5be80b6ed96cc7bbfc8), the source revision used by the following completed workflows. These results apply to that revision, not automatically to later documentation or code changes.
