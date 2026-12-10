@@ -567,7 +567,7 @@ class SessionActionsMixin:
                     # Quick Ignore edits only the local proposal, including when
                     # its starting rules came directly from that snapshot.
                     patterns = list(patterns)
-                    if pattern not in patterns:
+                    if not patterns or patterns[-1] != pattern:
                         patterns.append(pattern)
                     cast(QTableWidgetItem, config_table.item(ignore_row, 5)).setText(
                         json.dumps(patterns, ensure_ascii=False)

@@ -463,6 +463,8 @@ def test_session_note_save_failure_preserves_persisted_and_visible_metadata(
         ([], "", True),
         (["already-ignored/"], "", True),
         (["already-ignored/"], '["draft-only/"]', True),
+        (["private.txt", "!private.txt"], "", True),
+        (["native-only/"], '["private.txt", "!private.txt"]', True),
         (["already-ignored/"], '{"invalid":"shape"}', False),
         (["already-ignored/"], "[null]", False),
         (["already-ignored/"], "[", False),
