@@ -2,19 +2,20 @@
 
 import os
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QFontDatabase
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QPushButton, QScrollArea
+from PySide6.QtWidgets import QApplication, QMessageBox, QPushButton, QScrollArea
 
 from app import MainWindow
 from mutaui.adapters.yaml_config import load_yaml_file
 from mutaui.ui import global_config_editor
 from mutaui.ui.controllers import settings_bundle_controller
 from mutaui.ui.page_shell import PAGE_ROUTES
-from mutaui.ui.preferences import active_language, set_active_language
+from mutaui.ui.preferences import active_language, set_active_language, translate_text
 from mutaui.ui.settings_registry import setting_tooltip
 
 
@@ -87,6 +88,86 @@ def test_setting_tooltips_follow_live_language_switch(settings_window):
         window.apply_ui_language(language)
         for key, name in fields:
             assert getattr(window, name).toolTip() == setting_tooltip(key, language)
+
+
+@pytest.mark.parametrize("language", ["en", "cs"])
+def test_global_yaml_metadata_is_tab_accessible_and_clears_when_path_changes(
+    settings_window, tmp_path, language, monkeypatch
+):
+    window, qapp = settings_window
+    window.apply_ui_language(language)
+    settings_index = next(i for i, route in enumerate(PAGE_ROUTES) if route.route_id == "settings")
+    window.set_page(settings_index)
+    window.show()
+    qapp.processEvents()
+    global_config_editor._ensure_yaml_request_tracking(window)
+
+    status = window.global_config_status
+    source_path = str(tmp_path / "mutagen.yml")
+    digest = "a" * 64
+    global_config_editor._show_loaded_snapshot(
+        window, source_path, SimpleNamespace(valid=True, sha256=digest)
+    )
+    loaded_details = status.accessibleDescription()
+    assert source_path in loaded_details
+    assert digest in loaded_details
+    assert status.toolTip() == loaded_details
+    details_button = window.global_yaml_details_button
+    assert details_button.isVisible()
+    assert details_button.text() == (
+        "File details…" if language == "en" else "Podrobnosti o souboru…"
+    )
+    expected_action_hint = (
+        "Show the current YAML file or backup path and SHA-256."
+        if language == "en"
+        else "Zobrazí cestu k aktuálnímu souboru YAML nebo záloze a kontrolní součet SHA-256."
+    )
+    assert details_button.toolTip() == expected_action_hint
+    assert details_button.accessibleDescription() == expected_action_hint
+    dialogs = []
+    monkeypatch.setattr(
+        QMessageBox,
+        "exec",
+        lambda dialog: (
+            dialogs.append(
+                (
+                    dialog.windowTitle(),
+                    dialog.text(),
+                    dialog.textInteractionFlags(),
+                    dialog.buttons()[0].text(),
+                )
+            )
+            or 0
+        ),
+    )
+    window.global_config_path_input.setFocus()
+    QTest.keyClick(window.global_config_path_input, Qt.Key.Key_Tab)
+    qapp.processEvents()
+    assert qapp.focusWidget() is details_button
+    QTest.keyClick(details_button, Qt.Key.Key_Space)
+    assert dialogs[0][0] == (
+        "Global YAML file details" if language == "en" else "Podrobnosti globálního YAML"
+    )
+    assert dialogs[0][1] == loaded_details
+    assert dialogs[0][2] & Qt.TextInteractionFlag.TextSelectableByKeyboard
+    assert dialogs[0][3] == ("Close" if language == "en" else "Zavřít")
+    assert qapp.focusWidget() is details_button
+
+    backup_path = source_path + ".bak"
+    saved_details = translate_text(
+        "Saved reviewed changes to {path}. Backup: {backup} · new SHA-256 {sha256}", language
+    ).format(path=source_path, backup=backup_path, sha256=digest)
+    global_config_editor._set_yaml_status(window, "Saved safely.", saved_details)
+    assert backup_path in status.accessibleDescription()
+    assert digest in status.accessibleDescription()
+    assert status.toolTip() == status.accessibleDescription()
+    QTest.keyClick(details_button, Qt.Key.Key_Space)
+    assert dialogs[1][1] == saved_details
+
+    window.global_config_path_input.setText(str(tmp_path / "another-mutagen.yml"))
+    assert status.toolTip() == ""
+    assert status.accessibleDescription() == ""
+    assert details_button.isHidden()
 
 
 def test_demo_settings_hide_global_yaml_and_live_host_integrations(settings_window):

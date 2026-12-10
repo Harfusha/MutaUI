@@ -24,6 +24,7 @@ from mutaui.adapters.yaml_config_editor import (
     preview_yaml_text,
 )
 from mutaui.ui.localization import (
+    set_localized_accessible_description,
     set_localized_accessible_name,
     set_localized_text,
     set_localized_title,
@@ -184,7 +185,7 @@ def load_global_config(window: Any) -> None:
         return
     request = _start_yaml_request(window)
     assert request is not None
-    window.global_config_status.setToolTip("")
+    _set_yaml_status(window, "Loading Mutagen global YAML…")
 
     def loaded(snapshot: Any) -> None:
         if not _yaml_request_is_current(window, request, path):
@@ -229,23 +230,48 @@ def _show_loaded_snapshot(window: Any, path: str, snapshot: Any) -> None:
             ).format(path=path, sha256=snapshot.sha256),
         )
     elif snapshot.text is None:
-        window.global_config_status.setText(
-            translate_text(
-                "Source text unavailable; preserved editor draft is not loaded source.",
-                active_language(),
-            )
+        _set_yaml_status(
+            window,
+            "Source text unavailable; preserved editor draft is not loaded source.",
         )
     else:
-        window.global_config_status.setText(
+        _set_yaml_status(
+            window,
             translate_text("Invalid source retained unchanged: {error}", active_language()).format(
                 error=snapshot.error
-            )
+            ),
         )
 
 
 def _set_yaml_status(window: Any, text: str, details: str = "") -> None:
-    window.global_config_status.setText(translate_text(text, active_language()))
-    window.global_config_status.setToolTip(details)
+    status = window.global_config_status
+    status.setText(translate_text(text, active_language()))
+    status.setToolTip(details)
+    set_localized_accessible_description(status, details)
+    details_button = getattr(window, "global_yaml_details_button", None)
+    if details_button is not None:
+        details_button.setVisible(bool(details))
+
+
+def show_global_yaml_file_details(window: Any) -> None:
+    details = window.global_config_status.toolTip()
+    if not details:
+        return
+    details_button = window.global_yaml_details_button
+    dialog = QMessageBox(window)
+    set_localized_title(dialog, "Global YAML file details")
+    dialog.setTextFormat(Qt.TextFormat.PlainText)
+    dialog.setText(details)
+    dialog.setTextInteractionFlags(
+        Qt.TextInteractionFlag.TextSelectableByMouse
+        | Qt.TextInteractionFlag.TextSelectableByKeyboard
+    )
+    close_button = dialog.addButton(
+        translate_text("Close", active_language()), QMessageBox.ButtonRole.AcceptRole
+    )
+    dialog.setDefaultButton(close_button)
+    dialog.exec()
+    details_button.setFocus(Qt.FocusReason.OtherFocusReason)
 
 
 def show_global_yaml_recovery(window: Any) -> None:
@@ -400,7 +426,7 @@ def _review_yaml_preview(
         return
     window._global_yaml_busy = True
     window._global_yaml_writing = True
-    window.global_config_status.setToolTip("")
+    _set_yaml_status(window, "Saving Mutagen global YAML…")
     window.global_config_editor.setReadOnly(True)
     window.global_config_path_input.setEnabled(False)
 
@@ -425,22 +451,24 @@ def _review_yaml_preview(
             return
         if reload_error is not None:
             _finish_yaml_request(window, request)
-            window.global_config_status.setText(
+            _set_yaml_status(
+                window,
                 translate_text(
                     "Saved to {path}, but could not reload the file. The editor still contains your draft, which is not verified as the current source: {error}",
                     active_language(),
-                ).format(path=result.path, error=reload_error)
+                ).format(path=result.path, error=reload_error),
             )
             return
         if not reloaded.valid:
             window._global_config_snapshot = reloaded
             window.global_yaml_recovery_button.setEnabled(True)
             _finish_yaml_request(window, request)
-            window.global_config_status.setText(
+            _set_yaml_status(
+                window,
                 translate_text(
                     "Saved to {path}, but the reloaded source is invalid: {error}. The editor still contains your draft, not loaded source.",
                     active_language(),
-                ).format(path=result.path, error=reloaded.error)
+                ).format(path=result.path, error=reloaded.error),
             )
             return
         if reloaded.sha256 != result.new_sha256:
@@ -451,7 +479,7 @@ def _review_yaml_preview(
                 "The file changed after save and before reload. Your draft was kept; the current file was not overwritten.",
                 active_language(),
             )
-            window.global_config_status.setText(message)
+            _set_yaml_status(window, message)
             QMessageBox.warning(
                 window,
                 translate_text("Mutagen config changed", active_language()),
@@ -464,7 +492,7 @@ def _review_yaml_preview(
         _finish_yaml_request(window, request)
         _set_yaml_status(
             window,
-            "Saved safely. Hover for backup details.",
+            "Saved safely.",
             translate_text(
                 "Saved reviewed changes to {path}. Backup: {backup} · new SHA-256 {sha256}",
                 active_language(),
@@ -526,13 +554,13 @@ def _handle_yaml_conflict(window: Any, collision: ConcurrentConfigChange) -> Non
         )
         if collision.latest.valid:
             window._global_config_snapshot = collision.latest
-            set_localized_text(
-                window.global_config_status,
+            _set_yaml_status(
+                window,
                 "External version compared. Draft retained; merge manually, review the new diff, then save.",
             )
     elif merge_button is not None and choice.clickedButton() is merge_button:
         window._global_config_snapshot = collision.latest
-        set_localized_text(
-            window.global_config_status,
+        _set_yaml_status(
+            window,
             "External version loaded as the new baseline. Draft retained; merge manually, review the new diff, then save.",
         )

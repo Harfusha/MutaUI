@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (
 )
 
 from mutaui.services.sync_profiles import PROFILES
-from mutaui.ui.global_config_editor import configure_yaml_view
+from mutaui.ui.global_config_editor import configure_yaml_view, show_global_yaml_file_details
 from mutaui.ui.localization import (
     set_localized_accessible_description,
     set_localized_accessible_name,
@@ -330,7 +330,23 @@ def build_settings_page(window: Any) -> QScrollArea:
         muted=True,
     )
     window.global_config_status.setWordWrap(True)
-    global_layout.addWidget(window.global_config_status)
+    status_row = QHBoxLayout()
+    status_row.addWidget(window.global_config_status, 1)
+    window.global_yaml_details_button = button(
+        "File details…", lambda: show_global_yaml_file_details(window)
+    )
+    window.global_yaml_details_button.setObjectName("globalYaml.details")
+    window.global_yaml_details_button.setVisible(False)
+    set_localized_tooltip(
+        window.global_yaml_details_button,
+        "Show the current YAML file or backup path and SHA-256.",
+    )
+    set_localized_accessible_description(
+        window.global_yaml_details_button,
+        "Show the current YAML file or backup path and SHA-256.",
+    )
+    status_row.addWidget(window.global_yaml_details_button)
+    global_layout.addLayout(status_row)
     window.global_config_editor = QPlainTextEdit()
     set_localized_accessible_name(window.global_config_editor, "Global YAML draft")
     set_localized_placeholder(

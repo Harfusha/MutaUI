@@ -10,7 +10,7 @@
 - [Conflicts and recovery](conflicts.md)
 - [SSH](ssh.md)
 
-In **Settings**, the section buttons jump straight to the relevant form. **Save Settings** remains available while you scroll. Theme and language preview immediately. Global YAML has its own **Review diff and save…** action. Hover over the YAML status to see source or backup details after loading or saving.
+In **Settings**, the section buttons jump straight to the relevant form. **Save Settings** remains available while you scroll. Theme and language preview immediately. Global YAML has its own **Review diff and save…** action. Open **File details…** after loading or saving to view the source path, backup path if available, and SHA-256 checksum.
 
 For current implementation status and unsupported combinations, see the [capability matrix](../capability-matrix.md). Start with [installation for your platform](../installation.md) and [First sync](../getting-started/first-sync.md).
 
@@ -24,6 +24,6 @@ For current implementation status and unsupported combinations, see the [capabil
 - [Konflikty a obnova](conflicts.md)
 - [SSH](ssh.md)
 
-V **Nastavení** tlačítka sekcí posunou stránku přímo k příslušnému formuláři. **Uložit nastavení** zůstává viditelné i při posouvání. Změnu motivu a jazyka uvidíte hned. Globální YAML má vlastní tlačítko **Zkontrolovat rozdíly a uložit…**.
+V **Nastavení** tlačítka sekcí posunou stránku přímo k příslušnému formuláři. **Uložit nastavení** zůstává viditelné i při posouvání. Změnu motivu a jazyka uvidíte hned. Globální YAML má vlastní tlačítko **Zkontrolovat rozdíly a uložit…**. Po načtení nebo uložení otevřete **Podrobnosti o souboru…**. Zobrazí cestu ke zdroji, případnou cestu k záloze a kontrolní součet SHA-256.
 
 Aktuální stav implementace a nepodporované kombinace uvádí [matice schopností](../capability-matrix.md). Začněte [instalací pro svou platformu](../installation.md) a [první synchronizací](../getting-started/first-sync.md).
