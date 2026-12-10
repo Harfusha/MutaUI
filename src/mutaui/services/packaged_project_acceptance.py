@@ -11,7 +11,7 @@ from pathlib import Path
 from time import monotonic, sleep
 from unittest.mock import patch
 
-from PySide6.QtWidgets import QApplication, QWidget
+from PySide6.QtWidgets import QApplication, QDialog, QInputDialog
 
 from mutaui.adapters.cli_executor import CommandResult
 from mutaui.projects.native_project import load_native_project
@@ -127,18 +127,19 @@ def run_project_hook_acceptance() -> None:
 
         language = active_language()
         confirmation_template = translate_text(
-            "Type {confirmation} to approve this destructive project action:", language
+            "Type {confirmation} to approve this project action.", language
         )
         prefix, suffix = confirmation_template.split("{confirmation}", 1)
 
-        def typed_confirmation(
-            _parent: QWidget | None, _title: str, prompt: str
-        ) -> tuple[str, bool]:
-            assert prompt.startswith(prefix) and prompt.endswith(suffix)
-            return prompt.removeprefix(prefix).removesuffix(suffix), True
+        def typed_confirmation(dialog: QInputDialog) -> int:
+            label = dialog.labelText()
+            assert label.startswith(prefix) and label.endswith(suffix)
+            assert dialog.cancelButtonText() == translate_text("Cancel", language)
+            dialog.setTextValue(label.removeprefix(prefix).removesuffix(suffix))
+            return QDialog.DialogCode.Accepted
 
         with (
-            patch("mutaui.ui.project_viewer.QInputDialog.getText", typed_confirmation),
+            patch.object(QInputDialog, "exec", typed_confirmation),
             patch("mutaui.ui.project_viewer.QMessageBox.warning") as warning,
             patch("mutaui.ui.project_viewer.QMessageBox.information") as information,
         ):
