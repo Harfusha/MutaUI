@@ -93,14 +93,21 @@ def test_main_captures_each_page_and_closes_window(
     font_directory = tmp_path / "Fonts"
     font_directory.mkdir()
     if font_fallback:
-        (font_directory / "segoeui.ttf").write_bytes(b"font")
-        (font_directory / "seguiemj.ttf").write_bytes(b"font")
+        (font_directory / "segoeui.ttf").touch()
+        (font_directory / "seguiemj.ttf").touch()
+    registered_families = [] if font_fallback else ["test"]
+
+    def add_application_font(path):
+        events.append(("font", path))
+        registered_families.append("Segoe UI")
+        return 0
+
     font_database = type(
         "FakeFonts",
         (),
         {
-            "families": staticmethod(lambda: [] if font_fallback else ["test"]),
-            "addApplicationFont": staticmethod(lambda path: events.append(("font", path))),
+            "families": staticmethod(lambda: registered_families),
+            "addApplicationFont": staticmethod(add_application_font),
         },
     )()
     monkeypatch.setattr(gui_capture, "QFontDatabase", font_database)
@@ -150,6 +157,10 @@ def test_main_captures_each_page_and_closes_window(
     assert ("language", "cs") in events
     assert gui_capture.os.environ["QT_SCALE_FACTOR"] == scale
     assert ("resize", width, height) in events
+    expected_fonts = ["segoeui.ttf", "seguiemj.ttf"] if font_fallback else []
+    assert [event for event in events if isinstance(event, tuple) and event[0] == "font"] == [
+        ("font", str(font_directory / font_name)) for font_name in expected_fonts
+    ]
     assert "close" in events and "history-close" in events
 
     FakeImage.save_success = False
