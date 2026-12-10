@@ -34,7 +34,7 @@ czech.AdditionalShortcuts=Další zástupci:
 czech.ExplorerSendToTask=Přidat „Mutagen Control“ do nabídky Odeslat v Průzkumníku (volitelné)
 
 [Tasks]
-Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "{cm:AdditionalShortcuts}"; Flags: unchecked
+Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalShortcuts}"; Flags: unchecked
 Name: "explorersendto"; Description: "{cm:ExplorerSendToTask}"; GroupDescription: "{cm:AdditionalShortcuts}"; Flags: unchecked
 
 [Files]
@@ -50,4 +50,4 @@ Name: "{autodesktop}\Mutagen Control"; Filename: "{app}\{#MyAppExeName}"; Tasks:
 Name: "{usersendto}\Mutagen Control.lnk"; Filename: "{app}\{#MyAppExeName}"; Parameters: "--open-folder"; Tasks: explorersendto
 
 [Run]
-Filename: "{app}\{#MyAppExeName}"; Description: "Launch Mutagen Control"; Flags: postinstall nowait skipifsilent
+Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#MyAppName}}"; Flags: postinstall nowait skipifsilent

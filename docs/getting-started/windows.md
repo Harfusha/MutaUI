@@ -8,7 +8,7 @@
 4. Launch MutaUI. Onboarding checks the local CLI and sync/forward help, without automatically connecting to endpoints.
 5. Follow [First sync](first-sync.md) using disposable local folders.
 
-The installer optionally adds a per-user Explorer **Send To** shortcut; see [launch commands and file-manager integration](../single-instance-cli.md). Source users need Python 3.12 and the [development environment](../developer/build-and-release.md). `start.cmd` installs runtime dependencies; the test and build tools need the additional development groups.
+The installer is available in English and Czech. It optionally adds a per-user Explorer **Send To** shortcut. See [launch commands and file-manager integration](../single-instance-cli.md). Source users need Python 3.12 and the [development environment](../developer/build-and-release.md). `start.cmd` installs runtime dependencies; the test and build tools need the additional development groups.
 
 See [Troubleshooting](../troubleshooting.md), the [capability matrix](../capability-matrix.md), and [installation/upgrade](../installation.md). Automated installer checks and their evidence are distinct from a manual walkthrough of every Windows version.
 
@@ -20,6 +20,6 @@ See [Troubleshooting](../troubleshooting.md), the [capability matrix](../capabil
 4. Spusťte MutaUI. Průvodce ověří místní CLI a nápovědu sync/forward, ale automaticky se nepřipojí k endpointům.
 5. Proveďte [první synchronizaci](first-sync.md) nad dočasnými místními složkami.
 
-Instalátor může přidat zástupce do nabídky Exploreru **Odeslat**; viz [spouštěcí příkazy a integrace správce souborů](../single-instance-cli.md). Spuštění ze zdrojů potřebuje Python 3.12 a [vývojové prostředí](../developer/build-and-release.md). `start.cmd` instaluje běhové závislosti; testy a build potřebují i vývojové skupiny.
+Instalátor je dostupný česky a anglicky. Volitelně přidá zástupce do nabídky Průzkumníku **Odeslat**. Viz [spouštěcí příkazy a integrace správce souborů](../single-instance-cli.md). Spuštění ze zdrojů potřebuje Python 3.12 a [vývojové prostředí](../developer/build-and-release.md). `start.cmd` instaluje běhové závislosti; testy a build potřebují i vývojové skupiny.
 
 Viz [řešení potíží](../troubleshooting.md), [matici schopností](../capability-matrix.md) a [instalaci/aktualizaci](../installation.md). Automatické testy instalátoru nenahrazují ruční průchod každé verze Windows.

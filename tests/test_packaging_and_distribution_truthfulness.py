@@ -258,6 +258,8 @@ def test_packaging_scripts_and_workflows_consistency() -> None:
     installer_script = Path("packaging/windows/MutagenControl.iss").read_text(encoding="utf-8")
     # x64-compatible mode includes Arm64 Windows 11 emulation and avoids deprecated x64.
     assert "ArchitecturesInstallIn64BitMode=x64compatible" in installer_script
+    assert 'Description: "{cm:CreateDesktopIcon}"' in installer_script
+    assert 'Description: "{cm:LaunchProgram,{#MyAppName}}"' in installer_script
 
 
 def test_appimage_apprun_reexecs_in_extract_mode_by_default(tmp_path: Path) -> None:
