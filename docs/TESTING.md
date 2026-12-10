@@ -93,6 +93,10 @@ The suite covers local sync, daemon responsiveness and process count while refre
 
 Each fixture sets `MUTAGEN_DATA_DIRECTORY` to its own temporary location and cleans up its sessions and daemon. The full runner uses a short temporary test root on POSIX to stay within Unix socket path-length limits. If a focused integration test encounters a daemon socket-path error, use a fresh short `--basetemp` directory; pytest owns and clears that directory.
 
+## Linux D-Bus acceptance
+
+Run the logind regression with `uv run --locked python -m pytest -q integration/linux --tb=short`. Install the distribution package that provides `dbus-run-session` (`dbus-daemon` on Ubuntu and Debian). A private bus delivers synthetic sleep and wake notifications through the production Qt adapter. CI and the Linux release job run this check.
+
 ## Real OpenSSH acceptance
 
 Linux PR CI installs OpenSSH server/client tools and runs:
