@@ -38,6 +38,8 @@ The [CI AppImage](https://github.com/Harfusha/MutaUI/actions/runs/48512477205/ar
 
 The [AppImage from f8a8e83](https://github.com/Harfusha/MutaUI/actions/runs/48525464882/artifacts/16397325383) passed a live file-manager check in Nemo 6.4.5 on Debian 13 Docker with X11. Nemo passed the exact folder path with spaces and Czech diacritics. Qt's accessibility tree showed the matching live Mutagen 0.18.1 session selected. Choosing two folders left the app closed. The clean fixture initially lacked three Qt XCB libraries. Adding them let the unchanged AppImage run. A separate staged launch passed the X11 self-test with the three libraries beside the bundled Qt libraries and the corresponding system packages removed.
 
+The [rebuilt AppImage from aa649b3](https://github.com/Harfusha/MutaUI/actions/runs/48531571005/artifacts/16399053818) passed the packaged X11 self-test under Xvfb on Ubuntu 26.04 Docker with network disabled and the three system XCB helpers removed. The exact AppImage contained all three helper libraries and their copyright notices. The loader resolved all three inside the extracted bundle, and the self-test logged its success marker. FUSE launch remains open.
+
 The [Windows installer from f8a8e83](https://github.com/Harfusha/MutaUI/actions/runs/48525464882/artifacts/16398331151) passed checksum verification and completed interactive setup in a disposable install directory. Windows registered version 9.8.0 and the Start menu shortcut pointed to the tested executable. The installed demo opened a session through keyboard navigation. The demo profile sentinel was unchanged, and uninstall removed the executable, shortcut, and exact registration. Installed Narrator speech verification remains open.
 
 ### macOS startup in the v9.8.0 source
