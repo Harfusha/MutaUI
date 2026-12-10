@@ -4,7 +4,14 @@ This page separates implementation, automated execution, packaged checks, and na
 
 ## Current release baseline: v9.8.0
 
-Checked against GitHub on **2026-12-10**. The [latest-release API](https://api.github.com/repos/Harfusha/MutaUI/releases/latest) still returns `v9.8.0`; its tag points to commit [`97257f0a006da6d51db4d468fb35ac791e6e1810`](https://github.com/Harfusha/MutaUI/commit/97257f0a006da6d51db4d468fb35ac791e6e1810). Local `master` is [`14718ff`](https://github.com/Harfusha/MutaUI/commit/14718ff), 277 commits ahead of the release tag by local `git rev-list`. GitHub's latest-release API and the exact compare endpoint were last checked at the preceding checkpoint and still identified v9.8.0 / master `2dd88b4`; the new commit has not received hosted CI. Current `master` changes are not part of the published v9.8.0 release.
+GitHub was checked on **2026-12-10**, before source commit `14718ff`.
+The [latest release](https://github.com/Harfusha/MutaUI/releases/latest) was
+`v9.8.0`, tag SHA `97257f0a006da6d51db4d468fb35ac791e6e1810`. At source
+checkpoint [`14718ff`](https://github.com/Harfusha/MutaUI/commit/14718ff),
+local `git rev-list` counted 277 commits beyond the release tag. The exact
+compare endpoint was last checked at parent `2dd88b4`; no hosted CI is recorded
+for `14718ff`. Later documentation-only commits do not alter its code evidence.
+Current source remains separate from the published v9.8.0 release.
 
 | Evidence | Result | Scope |
 | --- | --- | --- |
@@ -13,10 +20,16 @@ Checked against GitHub on **2026-12-10**. The [latest-release API](https://api.g
 | [Post-release master checks, run 48401368123](https://github.com/Harfusha/MutaUI/actions/runs/48401368123) | Success, attempt 2, 2026-12-09 | Exact `master` SHA `7d49ca0`; Linux, macOS ARM/Intel, security checks, and Windows passed. The first Windows attempt hit exit `3221225477` in the rollback-baseline self-test after its success marker; the targeted Windows rerun passed the full test suite (3,952 passed, 84 skipped) and packaged install/upgrade/rollback checks. |
 | [Post-release health checks, run 48430872862](https://github.com/Harfusha/MutaUI/actions/runs/48430872862) | Success | Exact source SHA `1bb7d6136cd6c6d289708b8e642b5f2c752ea3d5`; Windows, Ubuntu 24.04, macOS ARM64, macOS Intel, dependency/workflow/YAML/secret checks, and canonical four-target coverage. |
 | [Post-release localization checks, run 48500428229](https://github.com/Harfusha/MutaUI/actions/runs/48500428229) | Success | Exact source SHA `c3b090c5757a729316ed2238ccfb8dcd42161cff`. Windows, Ubuntu 24.04, macOS ARM64, macOS Intel, dependency/workflow/YAML/secret checks, and canonical four-target coverage. The verified aggregate reports 97.53% combined and 95.87% branch coverage (7,522/7,846 branches). |
-| [Current master checks, run 48540005547](https://github.com/Harfusha/MutaUI/actions/runs/48540005547) | Success, 2026-12-10 | Exact source SHA `2dd88b4004e24efbacba811802b0bfa0a18400e3`; Windows, Ubuntu 24.04, macOS 15 Intel/ARM, dependency/workflow/YAML/secret checks, and canonical four-target coverage. |
-| [Windows installer opt-in fix](https://github.com/Harfusha/MutaUI/commit/14718ff) | Local validation only, 2026-12-10 | Inno Setup postinstall launch now defaults unchecked. Focused packaging module: 12 passed. Full Windows run on this source: 3,982 passed, 118 skipped, 1 failed because `dbus-run-session` is absent, 5 SSH setup errors because OpenSSH server/client tools are absent, and one warning. No updated installer artifact was built or installed. |
+| [Latest hosted checks before installer fix, run 48540005547](https://github.com/Harfusha/MutaUI/actions/runs/48540005547) | Success, 2026-12-10 | Exact source SHA `2dd88b4004e24efbacba811802b0bfa0a18400e3`; Windows, Ubuntu 24.04, macOS 15 Intel/ARM, dependency/workflow/YAML/secret checks, and canonical four-target coverage. |
 
 The first two rows verify the defined hosted release gates for the tagged SHA. The post-release rows apply to their individual source commits. The v9.8.0 tag and assets are unchanged. These checks do not establish native desktop accessibility, every Linux distribution/file-manager combination, long-run performance, independent privacy review, or safe manual conflict writes. Distribution is unsigned and the workflow does not perform Apple notarization.
+
+Installer opt-in fix: commit [`14718ff`](https://github.com/Harfusha/MutaUI/commit/14718ff)
+sets the Inno Setup post-install launch checkbox to unchecked. The focused
+packaging module passed 12 tests. The full Windows run reported 3,982 passed,
+118 skipped, one D-Bus test failure (`dbus-run-session` unavailable), five SSH
+fixture setup errors (OpenSSH tools unavailable), and one warning. No updated
+installer artifact was built or installed; this evidence is local only.
 
 The published v9.8.0 AppImage passed its bundled Qt offscreen self-test under a clean unprivileged user in Debian 13.7 Docker with networking disabled. Before opting in, the user data directory contained no file-manager hooks. The packaged CLI registered Nautilus, Nemo, and Dolphin hooks, preserved their bytes on a second installation, refused to remove any managed file after a local edit to the Nemo script, and removed the hooks after the original bytes were restored. The [release SHA-256 manifest](https://github.com/Harfusha/MutaUI/releases/download/v9.8.0/SHA256SUMS.txt) matched the AppImage (`040300d03edf4187d7a1d98eeabce3f76676338ca50902fc4e580ea4864ba094`). The container used extraction mode. A separate clean-user test of the same AppImage in Nemo 6.4.5 on Debian 13 used Xvfb/X11. Nemo exposed the action through AT-SPI. Mouse activation and AT-SPI activation each launched the packaged Qt window with the exact selected folder, including its space, passed to `--open-folder`. Nautilus 48.3 on Debian 13 also showed the action under Scripts > MutaUI. Clicking it opened the packaged Qt window and preserved spaces and non-ASCII characters in the selected folder argument. Dolphin 25.04.3 on Debian 13 rejected the released service menu escapes for an AppImage path containing a dollar sign, quotes, and a percent sign. The corrected service menu generated from the source checkout launched the same v9.8.0 AppImage and passed the exact selected folder. With two folders selected the preceding source menu launched once per path. The current menu hides that action for multiple folders and still launches for one. FUSE launch and packaged screen-reader output remain open.
 

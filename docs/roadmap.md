@@ -86,9 +86,18 @@ On exact master candidate `1bc5d59c64dcab70c8ac7f6222dfbcbe87996e64` (2026-12-05
 
 MutaUI v9.8.0 was published on 2026-12-03 from commit `97257f0a006da6d51db4d468fb35ac791e6e1810`. [Release workflow run 47202634119](https://github.com/Harfusha/MutaUI/actions/runs/47202634119) passed source security, all four build/test targets, canonical coverage aggregation, and publication. This closes the hosted release gates for that SHA; the native/manual validation areas below remain separate.
 
-## Current master checkpoint — 2026-12-10
+## Source checkpoint `14718ff` — 2026-12-10
 
-At the 2026-12-10 checkpoint, GitHub still listed v9.8.0 as the latest release. `master` is now `14718ff`, 277 commits beyond the v9.8.0 tag by local `git rev-list`; the latest release and compare APIs were last checked at parent `2dd88b4`. [Checks run 48540005547](https://github.com/Harfusha/MutaUI/actions/runs/48540005547) passed all six jobs on parent SHA `2dd88b4004e24efbacba811802b0bfa0a18400e3`. Commit `14718ff` changes only the Windows postinstall launch default and has local targeted test evidence; it has no hosted CI or rebuilt installer evidence. Neither source checkpoint changes the published v9.8.0 release.
+At the 2026-12-10 checkpoint, the latest-release API returned v9.8.0. Source
+checkpoint `14718ff` was 277 commits beyond its tag by local `git rev-list`;
+the exact compare API was last checked at parent `2dd88b4`. [Checks run
+48540005547](https://github.com/Harfusha/MutaUI/actions/runs/48540005547) passed
+all six jobs on parent SHA
+`2dd88b4004e24efbacba811802b0bfa0a18400e3`. Commit `14718ff` changes only the
+Windows postinstall launch default and has local targeted test evidence; it has
+no hosted CI or rebuilt installer evidence. Documentation-only commits after
+this source checkpoint do not alter that code evidence or the published
+v9.8.0 release.
 
 Current acceptance blockers and owners stay in Hub plan `plan_3633c4195d5e`. Manual conflict writes remain disabled pending a daemon-wide fence and crash recovery. Native installed-user platform acceptance, independent incident privacy review, reference-hardware performance, and soak remain open.
 
