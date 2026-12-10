@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from functools import partial
 from typing import Any
 
@@ -201,16 +202,33 @@ class ServersEndpointsMixin:
         current = combo.currentData()
         entries = []
         language = self.ui_language
+        names = [
+            str(session.get("name") or str(session.get("identifier") or "")[:22])
+            for _, session in options
+        ]
+        name_counts = Counter(names)
+        identifiers_by_name: dict[str, list[str]] = {}
+        for (_, session), name in zip(options, names, strict=True):
+            identifiers_by_name.setdefault(name, []).append(str(session.get("identifier") or ""))
         for kind, session in options:
             sid = str(session.get("identifier") or "")
             kind_name = translate_text("Sync" if kind == "sync" else "Forwarding", language)
-            name = session.get("name") or sid[:22]
+            name = str(session.get("name") or sid[:22])
             _, status = classify(session, kind)
             status = translate_text(status, language)
             source = endpoint_text(session.get("alpha" if kind == "sync" else "source"), kind)
             target = endpoint_text(session.get("beta" if kind == "sync" else "destination"), kind)
             short_id = sid[:8] if sid else "—"
-            text = f"{kind_name} · {name} ({short_id})"
+            if name_counts[name] > 1 and sid:
+                same_name_ids = identifiers_by_name[name]
+                while len(short_id) < len(sid) and any(
+                    other_id != sid and other_id.startswith(short_id) for other_id in same_name_ids
+                ):
+                    short_id = sid[: len(short_id) + 1]
+                name_suffix = f" ({short_id})"
+            else:
+                name_suffix = ""
+            text = f"{kind_name} · {name}{name_suffix}"
             source_label, target_label = (
                 ("ALPHA", "BETA")
                 if kind == "sync"

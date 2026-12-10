@@ -140,10 +140,35 @@ has no hosted CI. A local v9.8.0 candidate was built with CI-pinned Inno Setup
 `841a2dae5cfff341cf56758e0bfc47745a9bdb926dcfa9096031c59a4aea87bc`.
 Packaged version, clean shutdown, and crash-recovery checks passed. Interactive
 installation/navigation/uninstall remain pending exact-candidate approval.
-Documentation-only commits after this source checkpoint do not alter its code
-evidence or the published v9.8.0 release.
+Later source checkpoints are recorded separately; this evidence remains bound
+to its exact candidate and does not alter the published v9.8.0 release.
 
 Current acceptance blockers and owners stay in Hub plan `plan_3633c4195d5e`. Manual conflict writes remain disabled pending a daemon-wide fence and crash recovery. Native installed-user platform acceptance, independent incident privacy review, reference-hardware performance, and soak remain open.
+
+## Local UI polish — 2026-12-10
+
+On the local `master` checkout based on `6fe2890`, the endpoint chooser now
+omits the short session ID for unique names and extends it only as far as
+needed to distinguish duplicate names. Exact `(kind, session ID)` item data
+and the full ID in tooltip/search data remain unchanged. The English/Czech
+forwarding tooltip labels and status are covered by the new
+`tests/test_endpoint_chooser_ui.py` regression cases.
+
+The focused command passed 59 tests:
+
+```sh
+uv run --locked python -m pytest -q tests/test_endpoint_chooser_ui.py \
+  tests/test_server_monitoring_ui_localization.py tests/test_ui_preferences.py
+```
+
+Ruff lint and format checks passed for the changed source and test. The real
+offline-demo capture script rendered all 11 pages in both
+languages at 1280×800; the Czech run also rendered session states. The
+endpoint comparison page was visually reviewed in EN and CZ with no horizontal
+overflow. Generated captures are ignored under `ui-preview/` and are not
+release or native accessibility evidence. These checks do not close the
+assistive-technology, installed-user, live Mutagen/SSH, privacy-incident,
+reference-hardware, or soak gates.
 
 ## Historical master and candidate evidence through 2026-12-08
 
