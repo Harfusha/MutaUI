@@ -14,6 +14,8 @@ Theme, language, mode and scale are explicit CLI options. Supported scales are 1
 
 Add `--dialogs` to also capture New Sync, New Forward, and Quick Navigation. The dialogs open on synthetic data without submitting changes.
 
+Add `--session-states` for the Overview's Forwarding tab and a selected session on each session page. Use those captures to check the action order and the full detail card.
+
 ## Capture the matrix
 
 ```sh

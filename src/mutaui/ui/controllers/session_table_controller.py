@@ -181,10 +181,10 @@ class SessionTableMixin:
         if identifier and hasattr(self, "open_session_preferences"):
             self.open_session_preferences(kind)
 
-    def dashboard_select(self: Any, index: QModelIndex) -> None:
+    def dashboard_select(self: Any, index: QModelIndex, kind: str = "sync") -> None:
         if index.isValid():
             identifier = index.siblingAtColumn(0).data(Qt.ItemDataRole.UserRole)
-            self.focus_session_from_navigator("sync", identifier or "")
+            self.focus_session_from_navigator(kind, identifier or "")
 
     def on_select(self: Any, kind: str) -> None:
         table = self.sync_table if kind == "sync" else self.forward_table
@@ -192,6 +192,7 @@ class SessionTableMixin:
         details_button = getattr(self, f"{kind}_details_button", None)
         if details_button is not None:
             details_button.setEnabled(current.isValid())
+            details_button.setVisible(current.isValid())
         if not current.isValid():
             if self.current_kind == kind:
                 self.current_id = ""

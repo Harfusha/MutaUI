@@ -462,19 +462,23 @@ def test_filter_releases_only_the_selection_it_hides(window, kind):
 
 
 @pytest.mark.parametrize("key", [Qt.Key.Key_Return, Qt.Key.Key_Enter])
-def test_dashboard_keyboard_opens_exact_session_despite_filters(window, qapp, key):
+@pytest.mark.parametrize(("kind", "page"), [("sync", 1), ("forward", 2)])
+def test_dashboard_keyboard_opens_exact_session_despite_filters(window, qapp, key, kind, page):
     window.apply_snapshot(window.snapshot)
-    window.sync_search.setText("no matching session")
+    getattr(window, f"{kind}_search").setText("no matching session")
     window.show()
-    window.dashboard_table.selectRow(0)
-    window.dashboard_table.setFocus()
+    window.overview_session_tabs.setCurrentIndex(page - 1)
+    preview = window.dashboard_table if kind == "sync" else window.dashboard_forward_table
+    preview.selectRow(0)
+    preview.setFocus()
     qapp.processEvents()
 
-    QTest.keyClick(window.dashboard_table, key)
+    QTest.keyClick(preview, key)
 
-    assert window.pages.currentIndex() == 1
-    assert window.selected_session("sync") == window.snapshot.sync[0]
-    assert not window.sync_table.isRowHidden(window.sync_table.currentIndex().row())
+    assert window.pages.currentIndex() == page
+    assert window.selected_session(kind) == getattr(window.snapshot, kind)[0]
+    table = getattr(window, f"{kind}_table")
+    assert not table.isRowHidden(table.currentIndex().row())
 
 
 def test_localized_form_labels_name_their_controls(window):

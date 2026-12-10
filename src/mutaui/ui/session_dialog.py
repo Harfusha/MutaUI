@@ -422,9 +422,9 @@ class SessionDialog(QDialog):
         controls = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Cancel | QDialogButtonBox.StandardButton.Ok
         )
-        create = controls.button(QDialogButtonBox.StandardButton.Ok)
-        create.setObjectName("primary")
-        set_localized_text(create, "Create Session")
+        review_button = controls.button(QDialogButtonBox.StandardButton.Ok)
+        review_button.setObjectName("primary")
+        set_localized_text(review_button, "Review session…")
         set_localized_text(controls.button(QDialogButtonBox.StandardButton.Cancel), "Cancel")
         controls.accepted.connect(self.validate)
         controls.rejected.connect(self.reject)

@@ -6,6 +6,10 @@ master preview with Qt's offscreen backend, using locked Python 3.12 / PySide6
 `2885837112f066bf55535883eee247c0e4af8639`. The capture script used an isolated
 temporary profile and the offline demo, with no Mutagen CLI commands.
 
+The Overview, selected Sync and Forwarding sessions, and both creation dialogs
+were refreshed on **2026-12-10** after the session layout update. The new
+Forwarding tab uses the same offline demo and capture settings.
+
 The demo session data is synthetic and session-changing actions are disabled. The
 page images use **Advanced mode, 100% scale, and a 1380 × 900 viewport**. They
 cover all 11 navigation pages, with a second Overview capture to show the other
@@ -18,6 +22,7 @@ inspected; this does not establish native accessibility acceptance.
 | --- | --- |
 | ![Overview in English with the dark theme](assets/images/actual-ui/overview-en-dark.png) | Overview — English, dark |
 | ![Overview in Czech with the light theme](assets/images/actual-ui/overview-cs-light.png) | Overview — Czech, light |
+| ![Forwarding sessions inside the Overview](assets/images/actual-ui/overview-forwarding-en-dark.png) | Overview, Forwarding tab — English, dark |
 | ![Sync sessions in English with the light theme](assets/images/actual-ui/sync-en-light.png) | Sync — English, light |
 | ![Forwarding sessions in Czech with the dark theme](assets/images/actual-ui/forward-cs-dark.png) | Forwarding — Czech, dark |
 | ![Action history in English with the dark theme](assets/images/actual-ui/history-en-dark.png) | Action History — English, dark |
@@ -44,9 +49,9 @@ These dialog captures use 100% scale and their natural window sizes.
 After [setting up the development environment](developer/build-and-release.md), run:
 
 ```sh
-uv run --locked python scripts/gui_capture.py ui-preview/en-dark --theme dark --language en --mode advanced --scale 1 --dialogs
+uv run --locked python scripts/gui_capture.py ui-preview/en-dark --theme dark --language en --mode advanced --scale 1 --dialogs --session-states
 ```
 
-Change theme/language to capture the other combinations. Files `page-00.png` through `page-10.png` correspond to the route order in `src/mutaui/ui/page_shell.py`. The gallery uses English/dark pages 00, 03, 05, 09; Czech/light pages 00, 04, 06, 10; English/light pages 01, 07; and Czech/dark pages 02, 08.
+Change theme/language to capture the other combinations. Files `page-00.png` through `page-10.png` correspond to the route order in `src/mutaui/ui/page_shell.py`. `--session-states` adds `overview-forwarding.png` and selected-row views `page-01-selected.png` and `page-02-selected.png`. The gallery uses the English/light selected Sync view and Czech/dark selected Forwarding view.
 
 The adopted images were visually inspected for the expected page, theme, language, and basic layout. They are a documentation gallery, not the full 20-case [visual QA matrix](ui-visual-qa.md), and do not establish native desktop, keyboard, screen-reader, or release-package acceptance. Long pages intentionally show the initial viewport; more controls are available by scrolling.

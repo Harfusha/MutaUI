@@ -519,12 +519,17 @@ class SnapshotLifecycleMixin:
                     czech=f"Žádná přesměrování · {overview.forward_state_tag.cs}",
                 )
 
-        for kind, sessions, table in (
-            ("sync", snap.sync, self.sync_table),
-            ("forward", snap.forward, self.forward_table),
-            ("dashboard", snap.sync[:5], self.dashboard_table),
-        ):
-            actual_kind = "sync" if kind == "dashboard" else kind
+        tables = [
+            ("sync", "sync", snap.sync, self.sync_table),
+            ("forward", "forward", snap.forward, self.forward_table),
+            ("dashboard", "sync", snap.sync[:5], self.dashboard_table),
+        ]
+        if hasattr(self, "dashboard_forward_table"):
+            tables.append(
+                ("dashboard-forward", "forward", snap.forward[:5], self.dashboard_forward_table)
+            )
+        for key, kind, sessions, table in tables:
+            dashboard = key != kind
             signature = tuple(
                 (
                     s.get("identifier"),
@@ -532,24 +537,20 @@ class SnapshotLifecycleMixin:
                     s.get("paused"),
                     s.get("status"),
                     s.get("lastError"),
-                    conflict_count(s) if actual_kind == "sync" else s.get("openConnections"),
-                    problem_count(s) if actual_kind == "sync" else 0,
-                    endpoint_text(
-                        s.get("alpha" if actual_kind == "sync" else "source"), actual_kind
-                    ),
-                    endpoint_text(
-                        s.get("beta" if actual_kind == "sync" else "destination"), actual_kind
-                    ),
-                    s.get("identifier") in self.favorites[actual_kind],
+                    conflict_count(s) if kind == "sync" else s.get("openConnections"),
+                    problem_count(s) if kind == "sync" else 0,
+                    endpoint_text(s.get("alpha" if kind == "sync" else "source"), kind),
+                    endpoint_text(s.get("beta" if kind == "sync" else "destination"), kind),
+                    s.get("identifier") in self.favorites[kind],
                 )
                 for s in sessions
             )
-            if signature != self._table_signatures.get(kind):
-                self.fill_table(table, sessions, actual_kind, dashboard=kind == "dashboard")
-                self._table_signatures[kind] = signature
-                if kind != "dashboard":
+            if signature != self._table_signatures.get(key):
+                self.fill_table(table, sessions, kind, dashboard=dashboard)
+                self._table_signatures[key] = signature
+                if not dashboard:
                     self.filter_table(kind)
-            if kind != "dashboard":
+            if not dashboard:
                 self.refresh_session_empty_state(kind)
         page = self.pages.currentIndex()
         if page in (1, 2):

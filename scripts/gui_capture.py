@@ -19,6 +19,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from PySide6.QtGui import QFontDatabase
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from app import MainWindow
@@ -52,6 +53,11 @@ def main() -> None:
     parser.add_argument("--window-height", type=int, default=900)
     parser.add_argument(
         "--dialogs", action="store_true", help="Also capture creation and navigation dialogs"
+    )
+    parser.add_argument(
+        "--session-states",
+        action="store_true",
+        help="Also capture the Forwarding tab and selected sessions",
     )
     args = parser.parse_args(sys.argv[1:])
     if args.window_width < 1 or args.window_height < 1:
@@ -91,6 +97,24 @@ def capture_pages(app: QApplication, args: argparse.Namespace, root: Path) -> No
             if not window.grab().save(str(path)):
                 raise RuntimeError(f"Unable to capture screenshot {path}")
             print(path)
+        if args.session_states:
+            window.set_page(0)
+            window.overview_session_tabs.setCurrentIndex(1)
+            app.processEvents()
+            window.pages.widget(0).ensureWidgetVisible(window.overview_session_tabs)
+            path = root / "overview-forwarding.png"
+            if not window.grab().save(str(path)):
+                raise RuntimeError(f"Unable to capture screenshot {path}")
+            print(path)
+            for page, table in ((1, window.sync_table), (2, window.forward_table)):
+                window.set_page(page)
+                table.selectRow(0)
+                # Selection changes the detail card's height and queues another layout pass.
+                QTest.qWait(30)
+                path = root / f"page-{page:02d}-selected.png"
+                if not window.grab().save(str(path)):
+                    raise RuntimeError(f"Unable to capture screenshot {path}")
+                print(path)
         if args.dialogs:
             for name in ("sync", "forward", "navigator"):
                 dialog = (

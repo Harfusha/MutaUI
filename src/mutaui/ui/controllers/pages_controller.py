@@ -190,7 +190,7 @@ class PagesMixin:
         graphs.addWidget(mem_card, 1)
         recent, rr = card()
         titlebar = self.overview_titlebar = QBoxLayout(QBoxLayout.Direction.LeftToRight)
-        recent_title = label("Sync Sessions", size=16, bold=True)
+        recent_title = label("Sessions", size=16, bold=True)
         recent_title.setWordWrap(True)
         titlebar.addWidget(recent_title, 1)
         self.dashboard_sync_all_button = button(
@@ -210,21 +210,18 @@ class PagesMixin:
         set_localized_tooltip(
             self.dashboard_table, "Press Enter or double-click to view sync details"
         )
-        rr.addWidget(self.dashboard_table)
-        self.dashboard_table.doubleClicked.connect(self.dashboard_select)
-        for key in ("Return", "Enter"):
-            shortcut = QShortcut(
-                QKeySequence(key), self.dashboard_table, context=Qt.ShortcutContext.WidgetShortcut
-            )
-            shortcut.activated.connect(
-                lambda: self.dashboard_select(self.dashboard_table.currentIndex())
-            )
-        # Forward sessions summary row
-        fwd_row = FlowLayout()
-        fwd_row.addWidget(label("Forwarding:", muted=True, size=11))
+        self.dashboard_forward_table = self.make_session_table(
+            ["NAME", "STATUS", "SOURCE", "DESTINATION"],
+            height=178,
+            stretch_columns=(0, 2, 3),
+            kind="forward",
+            dashboard=True,
+        )
+        set_localized_tooltip(
+            self.dashboard_forward_table, "Press Enter or double-click to view forwarding details"
+        )
         self.dashboard_forward_summary = label("—", size=11)
         self.dashboard_forward_summary.setWordWrap(True)
-        fwd_row.addWidget(self.dashboard_forward_summary)
         self.dashboard_forward_all_button = button(
             "All Forwarding Sessions →", partial(self.set_page, 2), kind="quiet"
         )
@@ -233,8 +230,31 @@ class PagesMixin:
             self.dashboard_forward_all_button, "All Forwarding Sessions →"
         )
         set_localized_tooltip(self.dashboard_forward_all_button, "All Forwarding Sessions →")
-        fwd_row.addWidget(self.dashboard_forward_all_button)
-        rr.addLayout(fwd_row)
+        titlebar.addWidget(self.dashboard_forward_all_button)
+        self.dashboard_forward_all_button.hide()
+        self.overview_session_tabs = tabs = QTabWidget()
+        add_localized_tab(tabs, self.dashboard_table, "Sync")
+        forward_page = QWidget()
+        forward_layout = QVBoxLayout(forward_page)
+        forward_layout.setContentsMargins(0, 0, 0, 0)
+        forward_layout.addWidget(self.dashboard_forward_table)
+        forward_layout.addWidget(self.dashboard_forward_summary)
+        forward_layout.addStretch(1)
+        add_localized_tab(tabs, forward_page, "Forwarding")
+        tabs.currentChanged.connect(self._show_overview_session_action)
+        rr.addWidget(tabs)
+        for kind, table in (
+            ("sync", self.dashboard_table),
+            ("forward", self.dashboard_forward_table),
+        ):
+            table.doubleClicked.connect(lambda index, k=kind: self.dashboard_select(index, k))
+            for key in ("Return", "Enter"):
+                shortcut = QShortcut(
+                    QKeySequence(key), table, context=Qt.ShortcutContext.WidgetShortcut
+                )
+                shortcut.activated.connect(
+                    lambda t=table, k=kind: self.dashboard_select(t.currentIndex(), k)
+                )
         overview_body = self.overview_body = QBoxLayout(QBoxLayout.Direction.TopToBottom)
         overview_body.setSpacing(16)
         overview_body.addWidget(recent, 2, Qt.AlignmentFlag.AlignTop)
@@ -269,6 +289,10 @@ class PagesMixin:
         l.addStretch()
         page.setWidget(body)
         return page
+
+    def _show_overview_session_action(self: Any, index: int) -> None:
+        self.dashboard_sync_all_button.setVisible(index == 0)
+        self.dashboard_forward_all_button.setVisible(index == 1)
 
     def show_metric_menu(self: Any, metric_key: str) -> None:
         sessions_by_kind = {"sync": self.snapshot.sync, "forward": self.snapshot.forward}
@@ -464,7 +488,7 @@ class PagesMixin:
         bulk_row.addWidget(resume_btn)
         search = QLineEdit()
         search.setClearButtonEnabled(True)
-        set_localized_placeholder(search, "Search: name, status, endpoint")
+        set_localized_placeholder(search, "Search sessions…")
         set_localized_accessible_name(search, "Search sessions by name, endpoint, or status…")
         search.setMinimumWidth(210)
         search.setMaximumWidth(340)
@@ -548,15 +572,21 @@ class PagesMixin:
             "Show details · Alt+D", partial(self.go_to_session_details, kind), kind="quiet"
         )
         details_button.setEnabled(False)
-        filter_feedback_row.addWidget(details_button)
+        details_button.hide()
         table_l.addLayout(filter_feedback_row)
         selection_hint = label("Select a session to see its details and actions.", muted=True)
         selection_hint.setObjectName(f"{kind}SelectionHint")
         set_localized_accessible_name(
             selection_hint, "Select a session to see its details and actions."
         )
+        selection_hint.setMinimumHeight(details_button.sizeHint().height())
+        selection_hint.setWordWrap(True)
         selection_hint.hide()
-        table_l.addWidget(selection_hint)
+        selection_row = QHBoxLayout()
+        selection_row.addWidget(details_button)
+        selection_row.addWidget(selection_hint)
+        selection_row.addStretch(1)
+        table_l.addLayout(selection_row)
         table_l.addWidget(table)
         details_shortcut = QShortcut(QKeySequence("Alt+D"), page)
         details_shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
@@ -665,7 +695,10 @@ class PagesMixin:
             | Qt.TextInteractionFlag.TextSelectableByKeyboard
         )
         details.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        details.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        detail_policy = details.sizePolicy()
+        detail_policy.setHorizontalPolicy(QSizePolicy.Policy.Expanding)
+        detail_policy.setHeightForWidth(True)
+        details.setSizePolicy(detail_policy)
         progress = QProgressBar()
         progress.setRange(0, 100)
         progress.setTextVisible(True)
@@ -680,7 +713,6 @@ class PagesMixin:
         utility_controls = FlowLayout()
         favorite_button = button("☆ Add to Favorites", partial(self.toggle_favorite, kind))
         favorite_button.setEnabled(False)
-        actions_layout.addLayout(utility_controls)
         if kind == "sync":
             self.sync_autostart_button = button(
                 "Start at sign-in: checking…", self.toggle_sync_startup
@@ -692,7 +724,6 @@ class PagesMixin:
             startup_line = QHBoxLayout()
             startup_line.addWidget(self.sync_autostart_button)
             startup_line.addStretch()
-            actions_layout.addLayout(startup_line)
             note = label(
                 "Automatic session start means the daemon starts at sign-in and the session is not paused. "
                 "Turning off auto-start pauses it now; no additional service is needed.",
@@ -700,36 +731,35 @@ class PagesMixin:
                 size=10,
             )
             note.setWordWrap(True)
-            actions_layout.addWidget(note)
         controls = QGridLayout()
         controls.setHorizontalSpacing(10)
         controls.setVerticalSpacing(10)
+        destructive_controls = FlowLayout()
         control_buttons = {}
         actions = (
-            [
-                ("pause", "Pause"),
-                ("resume", "Resume"),
-                ("flush", "Sync now"),
-                ("reset", "Reset History"),
-                ("terminate", "Terminate Session"),
-            ]
+            [("pause", "Pause"), ("resume", "Resume"), ("flush", "Sync now")]
             if kind == "sync"
-            else [
-                ("pause", "Pause"),
-                ("resume", "Resume"),
-                ("terminate", "Terminate Session"),
-            ]
+            else [("pause", "Pause"), ("resume", "Resume")]
         )
         for pos, (action, text) in enumerate(actions):
             b = button(
                 text,
                 partial(self.session_action, kind, action),
-                kind="danger" if action in ("terminate", "reset") else "",
+                kind="accent" if action == "flush" else "",
             )
             b.setEnabled(False)
-            controls.addWidget(b, pos // 3, pos % 3)
+            controls.addWidget(b, 0, pos)
+            control_buttons[action] = b
+        for action, text in (("reset", "Reset History"), ("terminate", "Terminate Session")):
+            if action == "reset" and kind != "sync":
+                continue
+            b = button(text, partial(self.session_action, kind, action), kind="danger")
+            b.setEnabled(False)
+            destructive_controls.addWidget(b)
             control_buttons[action] = b
         actions_layout.addLayout(controls)
+        dl.addWidget(details)
+        dl.addLayout(utility_controls)
         session_prefs = button("Session settings", partial(self.open_session_preferences, kind))
         set_stroke_icon(session_prefs, "settings")
         utility_controls.addWidget(session_prefs)
@@ -742,7 +772,10 @@ class PagesMixin:
         utility_controls.addWidget(favorite_button)
         utility_controls.addWidget(button("Copy ID", partial(self.copy_session_id, kind)))
         utility_controls.addWidget(button("Export JSON", partial(self.export_session_json, kind)))
-        dl.addWidget(details)
+        if kind == "sync":
+            dl.addLayout(startup_line)
+            dl.addWidget(note)
+        dl.addLayout(destructive_controls)
         workspace.addWidget(detail, 2, Qt.AlignmentFlag.AlignTop)
         layout.addStretch(1)
         if kind == "sync":

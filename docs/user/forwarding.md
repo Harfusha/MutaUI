@@ -3,7 +3,8 @@
 ## English
 
 Use **Forwarding → New Forward** to review source and destination endpoints and
-the exact native CLI arguments before creating a forwarding session. TCP ports
+the exact native CLI arguments before creating a forwarding session. Choose
+**Review session…** to open the final confirmation. TCP ports
 are range-checked; public bind addresses require explicit confirmation. In
 Advanced mode, the wizard also exposes source/destination Unix socket overwrite,
 owner, group, and permission options. Requested flags must appear in the installed
@@ -23,7 +24,8 @@ See [controlled replacement](../controlled-replacement.md),
 ## Česky
 
 V **Přesměrování → Nové přesměrování** zkontrolujte zdrojový a cílový endpoint i
-přesné argumenty CLI před vytvořením relace. TCP porty se validují; veřejná adresa
+přesné argumenty CLI před vytvořením relace. **Zkontrolovat relaci…** otevře
+závěrečné potvrzení. TCP porty se validují; veřejná adresa
 bind vyžaduje výslovné potvrzení. Pokročilý režim zpřístupňuje přepisování Unix
 socketu, vlastníka, skupinu a oprávnění pro oba endpointy. Požadované volby musí
 uvádět nápověda nainstalovaného CLI; přepsání socketu vyžaduje textové potvrzení

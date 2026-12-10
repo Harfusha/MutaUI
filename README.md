@@ -6,11 +6,12 @@
 
 Requires a separately installed Mutagen CLI. MutaUI is an independent community project, not an official Mutagen application.
 
-![MutaUI overview showing session health and recent activity](docs/assets/images/actual-ui/overview-en-dark.png)
+![MutaUI overview with session health, Sync and Forwarding tabs, and resource graphs](docs/assets/images/actual-ui/overview-en-dark.png)
 
 ## Why use MutaUI?
 
 - **Review before acting.** Preview session creation and supported configuration changes before they reach Mutagen.
+- **Find the session you need.** Switch between sync and forwarding on the Overview and open a session directly. Its status, endpoints, and everyday controls are together in the detail view.
 - **See what is happening.** Follow session history, health diagnostics, resource graphs, and alerts in one interface.
 - **Keep your workflow.** Reuse connection and project settings, and use desktop integrations such as the system tray and quick navigator.
 - **Inspect conflicts carefully.** Compare local copies and, with explicit consent, inspect remote files over SSH/SFTP. Manual conflict writes remain disabled.

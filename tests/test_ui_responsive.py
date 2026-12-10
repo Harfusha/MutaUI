@@ -191,8 +191,8 @@ def test_sync_search_description_and_status_search_follow_language(demo_window):
     search = window.sync_search
 
     for language, placeholder in (
-        ("en", "Search: name, status, endpoint"),
-        ("cs", "Hledat: název, stav, adresa"),
+        ("en", "Search sessions…"),
+        ("cs", "Hledat relace…"),
     ):
         window.apply_ui_language(language)
         assert search.placeholderText() == placeholder
@@ -514,13 +514,21 @@ def test_troubleshooter_heading_uses_the_light_theme_and_actions_wrap(demo_windo
 
 def test_session_actions_appear_only_after_selecting_a_session(demo_window):
     app, window = demo_window
+    window.resize(1380, 900)
     window.set_page(1)
     app.processEvents()
     assert window.sync_selection_actions.isHidden()
 
     window.sync_table.selectRow(0)
-    app.processEvents()
+    QTest.qWait(30)
     assert window.sync_selection_actions.isVisible()
+    card = window.sync_detail_card
+    details = window.sync_details
+    pause = window.sync_controls["pause"]
+    terminate = window.sync_controls["terminate"]
+    assert pause.mapTo(card, pause.rect().bottomLeft()).y() < details.geometry().top()
+    assert details.height() >= details.heightForWidth(details.width())
+    assert details.geometry().bottom() < terminate.mapTo(card, QPoint()).y()
     window.apply_theme("light")
     assert "color:#17212B" in window.sync_details.text()
     window.apply_theme("dark")

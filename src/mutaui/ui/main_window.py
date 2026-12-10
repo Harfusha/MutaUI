@@ -653,6 +653,7 @@ class MainWindow(
             vertical = QBoxLayout.Direction.TopToBottom
             self.overview_body.setDirection(horizontal if wide_overview else vertical)
             self.overview_hero_layout.setDirection(vertical if narrow else horizontal)
+            self.health_ring.setVisible(w >= 800)
             self.overview_metrics.setDirection(vertical if narrow else horizontal)
             for divider in self.overview_metric_dividers:
                 divider.setVisible(not narrow)
