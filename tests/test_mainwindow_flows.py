@@ -8322,6 +8322,21 @@ def test_refresh_detail_renders_sync_transfer_issues_and_forwarding_totals(windo
     assert "Data out:" in forward_text
     assert "Data in:" in forward_text
 
+    monkeypatch.setattr(preferences_module, "_ACTIVE_LANGUAGE", "cs")
+    window.refresh_detail("sync")
+    sync_document.setHtml(window.sync_details.text())
+    sync_text = sync_document.toPlainText()
+    assert window.sync_progress.format() == "Přenos do ALPHA: %p %"
+    assert "Přenos do ALPHA: file.bin" in sync_text
+    assert "Konflikt 1" in sync_text
+    assert "Problém 2" in sync_text
+    assert "POSLEDNÍ CHYBA: native detail" in sync_text
+    assert "POZNÁMKA: Reviewed" in sync_text
+
+    window.refresh_detail("forward")
+    forward_document.setHtml(window.forward_details.text())
+    assert "Otevřená spojení: 2" in forward_document.toPlainText()
+
 
 def test_main_version_prints_without_initializing_qt(monkeypatch, capsys):
     monkeypatch.setattr(_app_sys, "argv", ["mutaui", "--version"])

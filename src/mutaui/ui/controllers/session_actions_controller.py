@@ -220,7 +220,8 @@ class SessionActionsMixin:
             )
             return
         state, description = classify(sess, kind)
-        title.setText(sess.get("name") or translate_text("Untitled Session", active_language()))
+        language = active_language()
+        title.setText(sess.get("name") or translate_text("Untitled Session", language))
         set_localized_text(tag, description)
         tag_color = {"error": RED, "active": TEAL, "paused": AMBER}.get(state, BLUE)
         set_themed_style(tag, f"color:{tag_color}")
@@ -228,8 +229,8 @@ class SessionActionsMixin:
         second = endpoint_text(sess.get("beta" if kind == "sync" else "destination"), kind)
         sep = "─" * 44
         lines = [
-            f"Session name\n{sess.get('name') or translate_text('Untitled Session', active_language())}",
-            f"Session status\n{translate_text(description, active_language())}",
+            f"Session name\n{sess.get('name') or translate_text('Untitled Session', language)}",
+            f"Session status\n{translate_text(description, language)}",
             sep,
             f"IDENTIFIER\n{sess.get('identifier', '—')}",
             sep,
@@ -255,24 +256,27 @@ class SessionActionsMixin:
             ]
             for target, prog in stages:
                 if prog:
+                    transfer_label = translate_text("Transfer to {target}", language).format(
+                        target=target
+                    )
                     expected_size = int(prog.get("expectedSize") or 0)
                     if expected_size:
                         percentage = min(
                             100, round(100 * float(prog.get("receivedSize") or 0) / expected_size)
                         )
                         progress_bar.setValue(percentage)
-                        progress_bar.setFormat(f"Transfer to {target}: %p %")
+                        progress_bar.setFormat(f"{transfer_label}: %p %")
                         progress_bar.show()
                     expected = max(1, prog.get("expectedSize", 0))
                     lines.append(
-                        f"Transfer to {target}: {prog.get('path', '')} · {100 * prog.get('receivedSize', 0) / expected:.0f} % "
+                        f"{transfer_label}: {prog.get('path', '')} · {100 * prog.get('receivedSize', 0) / expected:.0f} % "
                         f"({human_bytes(prog.get('receivedSize', 0))} / {human_bytes(prog.get('expectedSize', 0))})"
                     )
             confs = sess.get("conflicts") or []
             if confs:
                 lines += [sep, "RECENT CONFLICTS"]
                 for index, conflict in enumerate(confs, 1):
-                    lines.append(f"Conflict {index}")
+                    lines.append(f"{translate_text('Conflict', language)} {index}")
                     lines.extend(readable_record_lines(conflict, indent=2))
             probs = [
                 *alpha.get("scanProblems", []),
@@ -283,7 +287,7 @@ class SessionActionsMixin:
             if probs:
                 lines += [sep, "RECENT ISSUES"]
                 for index, problem in enumerate(probs, 1):
-                    lines.append(f"Issue {index}")
+                    lines.append(f"{translate_text('Issue', language)} {index}")
                     lines.extend(readable_record_lines(problem, indent=2))
         else:
             lines += [
@@ -295,14 +299,14 @@ class SessionActionsMixin:
                 f"Data in: {human_bytes(sess.get('totalInboundData', 0))}",
             ]
         if sess.get("lastError"):
-            lines += [sep, "⚠ LAST ERROR: " + str(sess["lastError"])]
+            lines += [sep, f"{translate_text('⚠ LAST ERROR', language)}: {sess['lastError']}"]
         custom_note = (
             self.conf.get("session_prefs", {})
             .get(str(sess.get("identifier") or ""), {})
             .get("note")
         )
         if custom_note:
-            lines += [sep, "📝 NOTE: " + custom_note]
+            lines += [sep, f"{translate_text('📝 NOTE', language)}: {custom_note}"]
         theme = details.window().property("mutauiResolvedTheme") or "dark"
         details.setText(session_detail_html(lines, sep, theme=theme))
         if "flush" in controls:
