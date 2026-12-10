@@ -659,7 +659,7 @@ class PagesMixin:
         details = localized_label("Session details and controls appear after you select a session.")
         details.setTextFormat(Qt.TextFormat.RichText)
         details.setWordWrap(True)
-        details.setObjectName("muted")
+        details.setObjectName("sessionDetails")
         details.setTextInteractionFlags(
             Qt.TextInteractionFlag.TextSelectableByMouse
             | Qt.TextInteractionFlag.TextSelectableByKeyboard

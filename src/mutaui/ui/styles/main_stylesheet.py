@@ -25,6 +25,8 @@ QFrame#overviewLead {{
 }}
 QFrame#metricDivider {{ background: {BORDER}; }}
 QLabel#muted {{ color: {MUTED}; }}
+QLabel#sessionDetails {{ color: {MUTED}; border: 2px solid transparent; border-radius: 6px; padding: 4px 6px; }}
+QLabel#sessionDetails:focus {{ border-color: {BLUE}; }}
 QLabel#eyebrow {{ color: {MUTED}; font-size: 12px; font-weight: 700; }}
 QLabel#hero {{ font-size: 27px; font-weight: 750; }}
 QLabel#logo {{ font-size: 22px; font-weight: 800; letter-spacing: .2px; }}

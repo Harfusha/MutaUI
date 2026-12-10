@@ -1,12 +1,13 @@
 """Regression checks for narrow windows and live theme changes."""
 
 import os
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 from PySide6.QtCore import QModelIndex, QPoint, QPointF, QRect, Qt
-from PySide6.QtGui import QFontDatabase, QWheelEvent
+from PySide6.QtGui import QAccessible, QColor, QFontDatabase, QWheelEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
     QApplication,
@@ -19,7 +20,9 @@ from PySide6.QtWidgets import (
 
 from app import MainWindow
 from mutaui.ui.page_shell import PAGE_ROUTES
-from mutaui.ui.preferences import active_language, set_active_language
+from mutaui.ui.preferences import active_language, set_active_language, theme_color
+from mutaui.ui.quick_navigator import QuickNavigator
+from mutaui.ui.theme_constants import BLUE
 
 
 @pytest.fixture
@@ -216,6 +219,29 @@ def test_sync_search_description_and_status_search_follow_language(demo_window):
             assert not window.sync_table.isRowHidden(row)
 
 
+def test_quick_navigator_has_czech_accessible_names(demo_window):
+    _, window = demo_window
+    navigator = QuickNavigator(window)
+    assert navigator.search.accessibleName() == "Hledat stránky, relace a příkazy"
+    assert navigator.list.accessibleName() == "Výsledky hledání"
+
+
+@pytest.mark.parametrize(
+    ("kind", "page", "status", "label"),
+    [("sync", 1, "watching", "sleduje změny"), ("forward", 2, "forwarding", "přesměrovává")],
+)
+def test_live_session_status_is_spoken_in_czech(demo_window, kind, page, status, label):
+    _, window = demo_window
+    session = {"identifier": "test-session", "name": "Test", "status": status}
+    window.apply_snapshot(replace(window.snapshot, **{kind: [session]}))
+    window.set_page(page)
+    table = getattr(window, f"{kind}_table")
+    table.setCurrentIndex(table.model().index(0, 0))
+    assert table.model().index(0, 1).data(Qt.ItemDataRole.AccessibleTextRole) == label
+    detail = QAccessible.queryAccessibleInterface(getattr(window, f"{kind}_details"))
+    assert label in detail.text(QAccessible.Text.Name)
+
+
 @pytest.mark.parametrize(("kind", "page_index"), [("sync", 1), ("forward", 2)])
 @pytest.mark.parametrize("focus_suffix", ["table", "search"])
 @pytest.mark.parametrize(
@@ -263,6 +289,30 @@ def test_short_session_page_has_localized_keyboard_jump_to_selected_details(
         else:
             assert "Celkem:" in target.text()
             assert "Total:" not in target.text()
+
+
+@pytest.mark.parametrize(("kind", "page_index"), [("sync", 1), ("forward", 2)])
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_session_detail_draws_focus_ring(demo_window, kind, page_index, theme):
+    app, window = demo_window
+    window.apply_theme(theme)
+    window.set_page(page_index)
+    table = getattr(window, f"{kind}_table")
+    table.setCurrentIndex(table.model().index(0, 0))
+    table.setFocus()
+    app.processEvents()
+    detail = getattr(window, f"{kind}_details")
+    focus_color = QColor(theme_color(BLUE, theme))
+
+    def border_color():
+        image = detail.grab().toImage()
+        return image.pixelColor(round(image.width() / 2), 0)
+
+    assert border_color() != focus_color
+    QTest.keyClick(table, Qt.Key.Key_D, Qt.KeyboardModifier.AltModifier)
+    app.processEvents()
+    assert detail.hasFocus()
+    assert border_color() == focus_color
 
 
 @pytest.mark.parametrize(("kind", "page_index"), [("sync", 1), ("forward", 2)])
