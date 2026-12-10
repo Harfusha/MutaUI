@@ -507,14 +507,11 @@ def parse_ignore_file(
 def apply_converted_rules(
     preview: IgnoreConversionPreview, selected_lines: set[int]
 ) -> tuple[str, ...]:
-    supported = {rule.line: rule.pattern for rule in preview.rules if rule.supported}
-    if selected_lines - set(supported):
+    supported = {rule.line for rule in preview.rules if rule.supported}
+    if selected_lines - supported:
         raise IgnorePresetError("Only supported preview rows can be applied.")
-    result: list[str] = []
-    for rule in preview.rules:
-        if rule.line in selected_lines and rule.pattern not in result:
-            result.append(rule.pattern or "")
-    return tuple(result)
+    # A repeated pattern can override a negation that appeared after its first occurrence.
+    return tuple(rule.pattern or "" for rule in preview.rules if rule.line in selected_lines)
 
 
 def explain_ignore_path(

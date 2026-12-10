@@ -449,7 +449,7 @@ class SessionDialog(QDialog):
         name = self.ignore_preset.itemData(index) or self.ignore_preset.itemText(index)
         preset = self.ignore_presets.get(name, ())
         existing = self.ignore.toPlainText().splitlines()
-        self.ignore.setPlainText("\n".join(dict.fromkeys([*existing, *preset])))
+        self.ignore.setPlainText("\n".join([*existing, *preset]))
 
     def import_ignore_file(self) -> None:
         source, _ = QFileDialog.getOpenFileName(
@@ -484,7 +484,7 @@ class SessionDialog(QDialog):
             return
         patterns = dialog.selected_patterns()
         existing = self.ignore.toPlainText().splitlines()
-        self.ignore.setPlainText("\n".join(dict.fromkeys([*existing, *patterns])))
+        self.ignore.setPlainText("\n".join([*existing, *patterns]))
 
     def explain_ignore(self) -> None:
         path, accepted = QInputDialog.getText(

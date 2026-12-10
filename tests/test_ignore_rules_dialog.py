@@ -21,6 +21,14 @@ def test_conversion_dialog_applies_only_reviewed_supported_rows():
     assert clean.warnings == ()
 
 
+def test_conversion_keeps_a_repeated_rule_after_its_negation():
+    _app()
+    preview = parse_ignore_file("*.txt\n!keep.txt\n*.txt", source_format="gitignore")
+    dialog = IgnoreConversionDialog(preview)
+
+    assert dialog.selected_patterns() == ("*.txt", "!keep.txt", "*.txt")
+
+
 def test_preset_manager_persists_custom_ordered_patterns(tmp_path):
     _app()
     path = tmp_path / "ignore-presets.json"
@@ -114,6 +122,50 @@ def test_sync_wizard_loads_saved_custom_presets_and_applies_in_order(tmp_path, m
     assert index >= 0
     dialog.apply_ignore_preset(index)
     assert dialog.ignore.toPlainText().splitlines() == ["cache/", "!cache/keep.txt"]
+
+
+def test_sync_wizard_preset_appends_rules_even_if_they_match_earlier_rules(tmp_path, monkeypatch):
+    _app()
+    monkeypatch.setenv("MUTAGEN_CONTROL_CONFIG_DIR", str(tmp_path))
+    from mutaui.ui.session_dialog import SessionDialog
+
+    IgnorePresetStore(tmp_path / "ignore-presets.json").create("Exclude again", ("*.txt",))
+    dialog = SessionDialog("sync")
+    dialog.ignore.setPlainText("*.txt\n!keep.txt")
+    index = dialog.ignore_preset.findText("Exclude again")
+    assert index >= 0
+
+    dialog.apply_ignore_preset(index)
+
+    assert [arg for arg in dialog.arguments() if arg.startswith("--ignore=")] == [
+        "--ignore=*.txt",
+        "--ignore=!keep.txt",
+        "--ignore=*.txt",
+    ]
+
+
+def test_sync_wizard_import_appends_reviewed_rules_including_repetitions(tmp_path, monkeypatch):
+    _app()
+    monkeypatch.setenv("MUTAGEN_CONTROL_CONFIG_DIR", str(tmp_path))
+    from PySide6.QtWidgets import QDialog, QFileDialog
+
+    from mutaui.ui.session_dialog import SessionDialog
+
+    ignore_file = tmp_path / ".gitignore"
+    ignore_file.write_text("!*.txt\n*.txt\n!*.txt\n", encoding="utf-8")
+    monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *_args: (str(ignore_file), ""))
+    monkeypatch.setattr(IgnoreConversionDialog, "exec", lambda _dialog: QDialog.DialogCode.Accepted)
+    dialog = SessionDialog("sync")
+    dialog.ignore.setPlainText("*.txt")
+
+    dialog.import_ignore_file()
+
+    assert [arg for arg in dialog.arguments() if arg.startswith("--ignore=")] == [
+        "--ignore=*.txt",
+        "--ignore=!*.txt",
+        "--ignore=*.txt",
+        "--ignore=!*.txt",
+    ]
 
 
 def test_portable_import_preview_offers_explicit_custom_preset_choice(tmp_path):
