@@ -74,7 +74,7 @@ from mutaui.services.remote_inspector import (
 )
 from mutaui.ui.conflict_recommendations_dialog import ConflictRecommendationsDialog
 from mutaui.ui.preferences import active_language, translate_text
-from mutaui.ui.widgets.basic import button, label, scroll_page
+from mutaui.ui.widgets.basic import button, label, scroll_page, titled_dialog_layout
 from mutaui.ui.widgets.flow_layout import FlowLayout
 
 
@@ -192,8 +192,7 @@ class ConflictInspectorDialog(QDialog):
         self._recovery_connection: QMetaObject.Connection | None = None
         self._recovery_records: dict[str, dict[str, str]] = {}
 
-        root_layout = QVBoxLayout(self)
-        root_layout.setContentsMargins(20, 16, 20, 16)
+        root_layout = titled_dialog_layout(self, "Conflict Inspector")
         root_layout.setSpacing(8)
         content = QWidget()
         content.setObjectName("scrollbody")
@@ -240,6 +239,11 @@ class ConflictInspectorDialog(QDialog):
             source_note.setWordWrap(True)
             layout.addWidget(source_note)
 
+        self.results_status = label("", bold=True)
+        self.results_status.setWordWrap(True)
+        if not self._records:
+            layout.addWidget(self.results_status)
+
         self.recommendation_status = QLabel()
         self.recommendation_status.setObjectName("muted")
         self.recommendation_status.setWordWrap(True)
@@ -277,9 +281,8 @@ class ConflictInspectorDialog(QDialog):
         filters.addWidget(self.clear_filters)
         layout.addLayout(filters)
 
-        self.results_status = label("", bold=True)
-        self.results_status.setWordWrap(True)
-        layout.addWidget(self.results_status)
+        if self._records:
+            layout.addWidget(self.results_status)
 
         self.table = QTableWidget(0, 4)
         self.table.setHorizontalHeaderLabels(
@@ -302,7 +305,8 @@ class ConflictInspectorDialog(QDialog):
         self.table.setMinimumHeight(92)
         layout.addWidget(self.table, 2)
 
-        layout.addWidget(label("Conflict details", bold=True))
+        details_heading = label("Conflict details", bold=True)
+        layout.addWidget(details_heading)
         self.details = QPlainTextEdit()
         self.details.setReadOnly(True)
         self.details.setAccessibleName(_text("Conflict details"))
@@ -336,6 +340,14 @@ class ConflictInspectorDialog(QDialog):
         self.compare_remote_local.clicked.connect(self._compare_remote_with_local)
         self.resolve_selected.clicked.connect(self._resolve_selected)
         close.clicked.connect(self.close)
+        empty_controls: list[QWidget] = [
+            self.search,
+            self.session_filter,
+            self.clear_filters,
+            self.table,
+            details_heading,
+            self.details,
+        ]
         for heading, buttons in (
             ("Local files", (self.open_alpha, self.open_beta)),
             (
@@ -349,9 +361,12 @@ class ConflictInspectorDialog(QDialog):
             ),
         ):
             actions = FlowLayout()
-            actions.addWidget(label(heading, bold=True))
+            action_heading = label(heading, bold=True)
+            actions.addWidget(action_heading)
+            empty_controls.append(action_heading)
             for action in buttons:
                 actions.addWidget(action)
+                empty_controls.append(action)
             layout.addLayout(actions)
         self.preview_status = label("", muted=True)
         self.preview_status.setWordWrap(True)
@@ -370,7 +385,13 @@ class ConflictInspectorDialog(QDialog):
         self.session_filter.currentIndexChanged.connect(self._refresh)
         self.table.itemSelectionChanged.connect(self._show_details)
         self._refresh()
-        self.search.setFocus()
+        if self._records:
+            self.search.setFocus()
+        else:
+            for control in empty_controls:
+                control.hide()
+            layout.addStretch(1)
+            close.setFocus()
         if self._recovery_path is not None:
             task = _RecoveryTask(self._recovery_path)
             self._recovery_task = task
@@ -439,7 +460,7 @@ class ConflictInspectorDialog(QDialog):
         dialog = QDialog(self)
         dialog.setWindowTitle(_text("Interrupted operations"))
         dialog.resize(700, 450)
-        layout = QVBoxLayout(dialog)
+        layout = titled_dialog_layout(dialog, "Interrupted operations")
         details = QPlainTextEdit(dialog)
         details.setReadOnly(True)
         details.setAccessibleName(_text("Interrupted operations"))
@@ -447,7 +468,7 @@ class ConflictInspectorDialog(QDialog):
         layout.addWidget(details)
         close = QPushButton(_text("Close"), dialog)
         close.clicked.connect(dialog.accept)
-        layout.addWidget(close)
+        layout.addWidget(close, alignment=Qt.AlignmentFlag.AlignRight)
         dialog.exec()
 
     def event(self, event: QEvent) -> bool:

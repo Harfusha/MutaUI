@@ -11,6 +11,7 @@ from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QFileDialog,
     QVBoxLayout,
+    QWidget,
     QWizard,
     QWizardPage,
 )
@@ -37,13 +38,26 @@ from mutaui.ui.onboarding import (
 from mutaui.ui.preferences import active_language, translate_text
 from mutaui.ui.settings_registry import setting_tooltip
 from mutaui.ui.widgets.basic import (
+    button,
     card,
     label,
     localized_button,
     localized_checkbox,
     localized_label,
+    scroll_page,
 )
 from mutaui.ui.widgets.flow_layout import FlowLayout
+
+
+def _onboarding_page_layout(page: QWizardPage) -> QVBoxLayout:
+    body = QWidget()
+    body.setObjectName("scrollbody")
+    content = QVBoxLayout(body)
+    content.setContentsMargins(0, 0, 4, 0)
+    content.setAlignment(Qt.AlignmentFlag.AlignTop)
+    frame = QVBoxLayout(page)
+    frame.addWidget(scroll_page(body))
+    return content
 
 
 class OnboardingMixin:
@@ -90,6 +104,11 @@ class OnboardingMixin:
         available = wizard.screen().availableGeometry()
         wizard.resize(min(670, available.width() - 42), min(465, available.height() - 64))
         for role, text in (
+            (QWizard.WizardButton.NextButton, "Next"),
+            (QWizard.WizardButton.FinishButton, "Finish"),
+        ):
+            wizard.setButton(role, button(text, kind="primary"))
+        for role, text in (
             (QWizard.WizardButton.BackButton, "Back"),
             (QWizard.WizardButton.NextButton, "Next"),
             (QWizard.WizardButton.FinishButton, "Finish"),
@@ -103,8 +122,7 @@ class OnboardingMixin:
 
         welcome = QWizardPage()
         set_localized_title(welcome, "Welcome", page_title=True)
-        welcome_layout = QVBoxLayout(welcome)
-        welcome_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
+        welcome_layout = _onboarding_page_layout(welcome)
         welcome_intro, welcome_content = card()
         welcome_content.addWidget(label("Set up Mutagen Control", size=21, bold=True))
         welcome_text = localized_label(
@@ -136,8 +154,7 @@ class OnboardingMixin:
 
         cli_page = QWizardPage()
         set_localized_title(cli_page, "Find and check Mutagen", page_title=True)
-        cli_page_layout = QVBoxLayout(cli_page)
-        cli_page_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
+        cli_page_layout = _onboarding_page_layout(cli_page)
         cli_card, cli_layout = card()
         cli_layout.addWidget(label("Mutagen executable", size=20, bold=True))
         cli_page_layout.addWidget(cli_card)
@@ -159,8 +176,7 @@ class OnboardingMixin:
 
         daemon_page = QWizardPage()
         set_localized_title(daemon_page, "Daemon verification", page_title=True)
-        daemon_page_layout = QVBoxLayout(daemon_page)
-        daemon_page_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
+        daemon_page_layout = _onboarding_page_layout(daemon_page)
         daemon_card, daemon_layout = card()
         daemon_layout.addWidget(label("Local daemon", size=20, bold=True))
         daemon_page_layout.addWidget(daemon_card)

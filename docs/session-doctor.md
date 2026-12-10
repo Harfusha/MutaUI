@@ -29,6 +29,8 @@ its refresh and session-settings links remain explicit user actions.
 
 ## Support Bundle
 
+Use **Copy Safe Summary** under **Diagnostics → Reports and Support** for a sanitized clipboard summary. **Support Bundle** opens the export preview and file options.
+
 The **Diagnostics → Support Bundle** dialog offers **Safe diagnostics report**,
 **Full session snapshot**, **Local session log snapshot**, and **Local application
 self-check**. Saving always uses a user-selected local file; MutaUI never

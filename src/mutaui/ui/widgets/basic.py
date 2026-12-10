@@ -74,6 +74,8 @@ def button(
     set_localized_text(result, text)
     if kind:
         result.setObjectName(kind)
+    if kind == "primary":
+        result.setProperty("mutauiPrimaryAction", True)
     if minwidth:
         result.setMinimumWidth(minwidth)
     result.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -86,6 +88,21 @@ def localized_label(text: str) -> QLabel:
     result = QLabel()
     set_localized_text(result, text)
     return result
+
+
+def dialog_heading(text: str) -> QLabel:
+    heading = localized_label(text)
+    heading.setObjectName("dialogHeading")
+    heading.setWordWrap(True)
+    return heading
+
+
+def titled_dialog_layout(dialog: QWidget, title: str) -> QVBoxLayout:
+    layout = QVBoxLayout(dialog)
+    layout.setContentsMargins(24, 18, 24, 18)
+    layout.setSpacing(12)
+    layout.addWidget(dialog_heading(title))
+    return layout
 
 
 def append_plain_text_preserving_view(

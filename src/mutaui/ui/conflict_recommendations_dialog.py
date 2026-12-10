@@ -20,7 +20,6 @@ from PySide6.QtWidgets import (
     QPushButton,
     QTableWidget,
     QTableWidgetItem,
-    QVBoxLayout,
     QWidget,
 )
 
@@ -30,7 +29,7 @@ from mutaui.services.conflict_recommendations import (
     RecommendationPolicyError,
 )
 from mutaui.ui.preferences import active_language, translate_text
-from mutaui.ui.widgets.basic import button, label
+from mutaui.ui.widgets.basic import button, label, titled_dialog_layout
 
 
 def _text(source: str) -> str:
@@ -48,8 +47,7 @@ class ConflictRecommendationsDialog(QDialog):
         self._rules = list(policy.rules)
         self._accepted_policy = policy
 
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(20, 16, 20, 16)
+        layout = titled_dialog_layout(self, "Conflict advice rules")
         layout.setSpacing(10)
         warning = QLabel(
             _text(

@@ -5,6 +5,7 @@ from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
     QDialog,
+    QDialogButtonBox,
     QFormLayout,
     QLabel,
     QLineEdit,
@@ -155,6 +156,39 @@ def test_profile_manager_creates_and_selects_valid_profile(tmp_path, monkeypatch
     assert created.kind == "sync"
     assert created.tags == ("work", "python")
     assert created.defaults == {"watch.mode": "force-poll"}
+
+
+def test_profile_editor_keeps_inputs_until_invalid_defaults_are_corrected(tmp_path, monkeypatch):
+    _app()
+    store = ConnectionProfileStore(tmp_path / "profiles.json")
+    manager = _app_ConnectionProfilesDialog(None, store)
+
+    def edit_and_save(editor):
+        name, alpha, beta, _tags = editor.findChildren(QLineEdit)
+        name.setText("Build")
+        alpha.setText("./source")
+        beta.setText("./target")
+        defaults = editor.findChild(QPlainTextEdit)
+        defaults.setPlainText("[]")
+        save = editor.findChild(QDialogButtonBox).button(QDialogButtonBox.StandardButton.Save)
+        editor.show()
+        save.click()
+        assert editor.isVisible()
+        assert not store.profiles
+        assert name.text() == "Build"
+        error = next(
+            label for label in editor.findChildren(QLabel) if "JSON object" in label.text()
+        )
+        assert error.isVisible()
+        defaults.setPlainText("{}")
+        assert error.isHidden()
+        save.click()
+        return editor.result()
+
+    monkeypatch.setattr(QDialog, "exec", edit_and_save)
+    manager.new_profile()
+
+    assert store.profiles[0].name == "Build"
 
 
 def test_profile_manager_duplicates_selected_profile_with_new_identity(tmp_path):

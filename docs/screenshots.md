@@ -10,6 +10,10 @@ The Overview, selected Sync and Forwarding sessions, and both creation dialogs
 were refreshed on **2026-12-10** after the session layout update. The new
 Forwarding tab uses the same offline demo and capture settings.
 
+Settings, Diagnostics, and the creation and navigation dialogs were refreshed
+again on **2026-12-10** after the dialog polish. The Support Bundle capture
+shows the default safe export preview.
+
 The demo session data is synthetic and session-changing actions are disabled. The
 page images use **Advanced mode, 100% scale, and a 1380 × 900 viewport**. They
 cover all 11 navigation pages, with a second Overview capture to show the other
@@ -43,6 +47,7 @@ These dialog captures use 100% scale and their natural window sizes.
 | ![New sync dialog with Czech labels](assets/images/actual-ui/new-sync-cs-light.png) | New Sync — Czech, light |
 | ![New forwarding dialog showing TCP endpoint fields](assets/images/actual-ui/new-forward-en-dark.png) | New Forward — English, dark |
 | ![Quick Navigator showing the first workspace pages](assets/images/actual-ui/navigator-en-dark.png) | Quick Navigation — English, dark |
+| ![Support Bundle with the safe report selected](assets/images/actual-ui/support-en-dark.png) | Support Bundle — English, dark |
 
 ## Reproduce a page set
 

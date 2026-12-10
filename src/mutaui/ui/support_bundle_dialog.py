@@ -9,12 +9,11 @@ from PySide6.QtWidgets import (
     QDialogButtonBox,
     QLabel,
     QPlainTextEdit,
-    QVBoxLayout,
     QWidget,
 )
 
 from mutaui.ui.formatters import get_active_language as active_language
-from mutaui.ui.widgets.basic import card, label
+from mutaui.ui.widgets.basic import card, label, titled_dialog_layout
 
 
 class SupportBundleDialog(QDialog):
@@ -47,10 +46,7 @@ class SupportBundleDialog(QDialog):
         self.setWindowTitle(copy["title"])
         self.setModal(True)
         self.resize(580, 440)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(18, 18, 18, 18)
-        layout.setSpacing(12)
-        layout.addWidget(label(copy["title"], size=17, bold=True))
+        layout = titled_dialog_layout(self, copy["title"])
 
         selection, selection_layout = card()
         mode_label = label(copy["type"], bold=True)
@@ -101,10 +97,12 @@ class SupportBundleDialog(QDialog):
         self._monitored_line_count = max(0, int(monitored_line_count))
         self._copy = copy
         self.button_box = QDialogButtonBox(
-            QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel,
-            self,
+            QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel
         )
-        self.button_box.button(QDialogButtonBox.StandardButton.Save).setText(copy["save"])
+        save = self.button_box.button(QDialogButtonBox.StandardButton.Save)
+        save.setText(copy["save"])
+        save.setObjectName("primary")
+        save.setAutoDefault(False)
         self.button_box.button(QDialogButtonBox.StandardButton.Cancel).setText(copy["cancel"])
         self.button_box.accepted.connect(self.accept)
         self.button_box.rejected.connect(self.reject)

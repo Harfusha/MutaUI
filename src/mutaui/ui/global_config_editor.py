@@ -29,7 +29,7 @@ from mutaui.ui.localization import (
     set_localized_title,
 )
 from mutaui.ui.preferences import active_language, translate_text
-from mutaui.ui.widgets.basic import button, card, label
+from mutaui.ui.widgets.basic import button, card, dialog_heading, label
 from mutaui.ui.worker import submit_background_task
 
 
@@ -55,7 +55,7 @@ def show_config_compare_dialog(parent: Any, external_text: str, draft_text: str)
     set_localized_title(dialog, "Compare External Config vs Draft")
     layout = QVBoxLayout(dialog)
     summary, summary_layout = card()
-    summary_layout.addWidget(label("Compare External Config vs Draft", size=18, bold=True))
+    summary_layout.addWidget(dialog_heading("Compare External Config vs Draft"))
     summary_layout.addWidget(
         label(
             "Comparing external file changes on disk against your local editor draft:", muted=True
@@ -108,8 +108,14 @@ def _ensure_yaml_request_tracking(window: Any) -> None:
                 snapshot = getattr(host, "_global_config_snapshot", None)
                 host.global_config_editor.setReadOnly(snapshot is not None and not snapshot.valid)
 
+    def selected_path_changed() -> None:
+        invalidate()
+        host = host_ref()
+        if host is not None:
+            _set_yaml_status(host, "Load the selected file to edit it.")
+
     window.global_config_editor.textChanged.connect(invalidate)
-    window.global_config_path_input.textChanged.connect(invalidate)
+    window.global_config_path_input.textChanged.connect(selected_path_changed)
 
 
 def _start_yaml_request(window: Any) -> int | None:
@@ -178,6 +184,7 @@ def load_global_config(window: Any) -> None:
         return
     request = _start_yaml_request(window)
     assert request is not None
+    window.global_config_status.setToolTip("")
 
     def loaded(snapshot: Any) -> None:
         if not _yaml_request_is_current(window, request, path):
@@ -213,11 +220,13 @@ def load_global_config(window: Any) -> None:
 
 def _show_loaded_snapshot(window: Any, path: str, snapshot: Any) -> None:
     if snapshot.valid:
-        window.global_config_status.setText(
+        _set_yaml_status(
+            window,
+            "YAML loaded. Review any changes before saving.",
             translate_text(
                 "Loaded {path} · SHA-256 {sha256} · source retained for collision checks.",
                 active_language(),
-            ).format(path=path, sha256=snapshot.sha256)
+            ).format(path=path, sha256=snapshot.sha256),
         )
     elif snapshot.text is None:
         window.global_config_status.setText(
@@ -234,6 +243,11 @@ def _show_loaded_snapshot(window: Any, path: str, snapshot: Any) -> None:
         )
 
 
+def _set_yaml_status(window: Any, text: str, details: str = "") -> None:
+    window.global_config_status.setText(translate_text(text, active_language()))
+    window.global_config_status.setToolTip(details)
+
+
 def show_global_yaml_recovery(window: Any) -> None:
     if getattr(window, "demo", False):
         return
@@ -244,7 +258,7 @@ def show_global_yaml_recovery(window: Any) -> None:
     set_localized_title(dialog, "Global YAML recovery")
     layout = QVBoxLayout(dialog)
     summary, summary_layout = card()
-    summary_layout.addWidget(label("Global YAML recovery", size=18, bold=True))
+    summary_layout.addWidget(dialog_heading("Global YAML recovery"))
     raw_text_available = snapshot.text is not None
     guidance = (
         "This source is read-only. Copy it, repair it in an external editor, then load it again."
@@ -386,6 +400,7 @@ def _review_yaml_preview(
         return
     window._global_yaml_busy = True
     window._global_yaml_writing = True
+    window.global_config_status.setToolTip("")
     window.global_config_editor.setReadOnly(True)
     window.global_config_path_input.setEnabled(False)
 
@@ -447,15 +462,13 @@ def _review_yaml_preview(
         _set_yaml_text(window, reloaded.text or "")
         window.global_yaml_recovery_button.setEnabled(not reloaded.valid)
         _finish_yaml_request(window, request)
-        window.global_config_status.setText(
+        _set_yaml_status(
+            window,
+            "Saved safely. Hover for backup details.",
             translate_text(
                 "Saved reviewed changes to {path}. Backup: {backup} · new SHA-256 {sha256}",
                 active_language(),
-            ).format(path=result.path, backup=result.backup_path, sha256=result.new_sha256)
-            if path != window.global_config_path_input.text().strip()
-            else translate_text(
-                "Saved safely. Backup: {backup} · new SHA-256 {sha256}", active_language()
-            ).format(backup=result.backup_path, sha256=result.new_sha256)
+            ).format(path=result.path, backup=result.backup_path, sha256=result.new_sha256),
         )
 
     def save_failed(error: str) -> None:

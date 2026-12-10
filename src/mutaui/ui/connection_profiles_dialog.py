@@ -35,12 +35,15 @@ from mutaui.ui.localization import (
     set_localized_title,
 )
 from mutaui.ui.preferences import active_language, translate_text
+from mutaui.ui.theme_constants import RED
 from mutaui.ui.widgets.basic import (
     add_localized_item,
     add_localized_row,
     button,
+    dialog_heading,
     label,
     localized_checkbox,
+    set_themed_style,
 )
 from mutaui.ui.widgets.flow_layout import FlowLayout
 
@@ -75,14 +78,55 @@ def _profile_error_message(error: Exception) -> str:
     return message
 
 
-def _editor_form(dialog: QDialog) -> QFormLayout:
+def _editor_form(dialog: QDialog, title: str) -> QFormLayout:
     dialog.resize(620, 420)
     form = QFormLayout(dialog)
     form.setContentsMargins(24, 20, 24, 20)
     form.setSpacing(10)
     form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
     form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
+    form.addRow(dialog_heading(title))
     return form
+
+
+def _profile_defaults(text: str) -> dict[str, object]:
+    defaults = json.loads(text)
+    if not isinstance(defaults, dict):
+        raise ValueError("Default settings must be a JSON object.")
+    return defaults
+
+
+def _add_editor_actions(dialog: QDialog, form: QFormLayout, defaults: QPlainTextEdit) -> None:
+    error = label("")
+    error.setWordWrap(True)
+    set_themed_style(error, f"color: {RED};")
+    form.addRow(error)
+    error.hide()
+
+    def validate() -> None:
+        try:
+            _profile_defaults(defaults.toPlainText())
+        except json.JSONDecodeError:
+            set_localized_text(error, "Enter valid JSON for default settings.")
+        except ValueError:
+            set_localized_text(error, "Default settings must be a JSON object.")
+        else:
+            dialog.accept()
+            return
+        error.show()
+        defaults.setFocus()
+
+    defaults.textChanged.connect(error.hide)
+    controls = QDialogButtonBox(
+        QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel
+    )
+    save = controls.button(QDialogButtonBox.StandardButton.Save)
+    save.setObjectName("primary")
+    set_localized_text(save, "Save")
+    set_localized_text(controls.button(QDialogButtonBox.StandardButton.Cancel), "Cancel")
+    controls.accepted.connect(validate)
+    controls.rejected.connect(dialog.reject)
+    form.addRow(controls)
 
 
 class ConnectionProfilesDialog(QDialog):
@@ -237,7 +281,7 @@ class ConnectionProfilesDialog(QDialog):
     def new_profile(self) -> None:
         dialog = QDialog(self)
         set_localized_title(dialog, "New Connection Profile")
-        form = _editor_form(dialog)
+        form = _editor_form(dialog, "New Connection Profile")
         name = QLineEdit()
         kind = QComboBox()
         add_localized_item(kind, "Sync", "sync")
@@ -256,20 +300,11 @@ class ConnectionProfilesDialog(QDialog):
         add_localized_row(form, "Tags (comma-separated)", tags)
         add_localized_row(form, "Default settings (JSON)", defaults)
         form.addRow("", favorite)
-        controls = QDialogButtonBox(
-            QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel
-        )
-        set_localized_text(controls.button(QDialogButtonBox.StandardButton.Save), "Save")
-        set_localized_text(controls.button(QDialogButtonBox.StandardButton.Cancel), "Cancel")
-        controls.accepted.connect(dialog.accept)
-        controls.rejected.connect(dialog.reject)
-        form.addRow(controls)
+        _add_editor_actions(dialog, form, defaults)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         try:
-            raw_defaults = json.loads(defaults.toPlainText())
-            if not isinstance(raw_defaults, dict):
-                raise ValueError("Default settings must be a JSON object.")
+            raw_defaults = _profile_defaults(defaults.toPlainText())
             profile = self.store.create(
                 name.text(),
                 endpoint_a.text(),
@@ -304,7 +339,7 @@ class ConnectionProfilesDialog(QDialog):
             return
         dialog = QDialog(self)
         set_localized_title(dialog, "Edit Connection Profile")
-        form = _editor_form(dialog)
+        form = _editor_form(dialog, "Edit Connection Profile")
         name = QLineEdit(profile.name)
         kind = QComboBox()
         add_localized_item(kind, "Sync", "sync")
@@ -331,20 +366,11 @@ class ConnectionProfilesDialog(QDialog):
             size=11,
         )
         form.addRow(note)
-        controls = QDialogButtonBox(
-            QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel
-        )
-        set_localized_text(controls.button(QDialogButtonBox.StandardButton.Save), "Save")
-        set_localized_text(controls.button(QDialogButtonBox.StandardButton.Cancel), "Cancel")
-        controls.accepted.connect(dialog.accept)
-        controls.rejected.connect(dialog.reject)
-        form.addRow(controls)
+        _add_editor_actions(dialog, form, defaults)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         try:
-            raw_defaults = json.loads(defaults.toPlainText())
-            if not isinstance(raw_defaults, dict):
-                raise ValueError("Default settings must be a JSON object.")
+            raw_defaults = _profile_defaults(defaults.toPlainText())
             updated_profile = replace(
                 profile,
                 name=name.text().strip(),

@@ -56,6 +56,7 @@ from mutaui.ui.widgets.basic import (
     label,
     localized_checkbox,
     scroll_page,
+    titled_dialog_layout,
 )
 from mutaui.ui.widgets.flow_layout import FlowLayout
 
@@ -88,10 +89,7 @@ class SessionDialog(QDialog):
         self.setMinimumSize(520, 360)
         available = self.screen().availableGeometry()
         self.resize(min(740, available.width() - 48), min(720, available.height() - 72))
-        outer = QVBoxLayout(self)
-        outer.setContentsMargins(24, 18, 24, 18)
-        outer.setSpacing(12)
-        outer.addWidget(label(title, size=23, bold=True))
+        outer = titled_dialog_layout(self, title)
         body = QWidget()
         body.setObjectName("scrollbody")
         box = QVBoxLayout(body)

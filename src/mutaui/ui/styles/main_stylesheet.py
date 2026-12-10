@@ -40,14 +40,17 @@ QPushButton:pressed {{ background: #3B5071; }}
 QPushButton#quiet {{ background: transparent; border-color: transparent; color: {TEXT}; }}
 QPushButton#quiet:hover {{ background: #303F56; border-color: {BORDER}; }}
 QPushButton#quiet:focus {{ border-color: {BLUE}; }}
+QPushButton#quiet:disabled {{ color: #9BAAC0; background: transparent; border-color: transparent; }}
 QPushButton:disabled {{ color: #9BAAC0; background: #171E2D; border-color: #33435B; }}
 QPushButton:focus {{ border-color: {BLUE}; }}
-QPushButton#primary:focus {{ border-color: #B6FFE9; }}
+QPushButton#primary:focus, QPushButton[mutauiPrimaryAction="true"]:focus {{ border-color: #B6FFE9; }}
 QPushButton#danger:focus {{ border-color: {RED}; }}
-QPushButton#primary {{ background: #91B2FF; color: #101933; border-color: #91B2FF; font-weight: 700; min-height: 22px; }}
-QPushButton#primary:hover {{ background: #ACC4FF; }}
-QPushButton#primary:pressed {{ background: #7299FB; }}
-QPushButton#primary:disabled, QPushButton#danger:disabled {{
+QPushButton#primary, QPushButton[mutauiPrimaryAction="true"] {{
+    background: #91B2FF; color: #101933; border-color: #91B2FF; font-weight: 700; min-height: 22px;
+}}
+QPushButton#primary:hover, QPushButton[mutauiPrimaryAction="true"]:hover {{ background: #ACC4FF; }}
+QPushButton#primary:pressed, QPushButton[mutauiPrimaryAction="true"]:pressed {{ background: #7299FB; }}
+QPushButton#primary:disabled, QPushButton[mutauiPrimaryAction="true"]:disabled, QPushButton#danger:disabled {{
     color: #9BAAC0; background: #171E2D; border-color: #33435B;
 }}
 QPushButton#danger {{ background: #3B2537; border-color: #734050; color: #FFACB8; }}
@@ -103,7 +106,8 @@ QCheckBox::indicator:checked {{ background: {TEAL}; border-color: {TEAL};
                                 image: url(:/mutaui/control/check.png); }}
 QCheckBox::indicator:hover {{ border-color: {TEAL}; }}
 QCheckBox:focus::indicator {{ border-color: {BLUE}; }}
-QDialog {{ background: #101729; }}
+QDialog {{ background: {BG}; }}
+QLabel#dialogHeading {{ font-size: 20px; font-weight: 700; }}
 QWizard, QWizardPage {{ background: {BG}; color: {TEXT}; }}
 QDialogButtonBox QPushButton {{ min-width: 90px; }}
 QMenu {{ background: #17243A; border: 1px solid {BORDER}; border-radius: 9px; padding: 6px; }}

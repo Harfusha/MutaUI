@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QApplication,
     QDialog,
     QFileDialog,
+    QHBoxLayout,
     QInputDialog,
     QMessageBox,
     QScrollArea,
@@ -217,6 +218,17 @@ class DiagnosticsMixin:
         self.diag_problem_count.setWordWrap(True)
         findings.addWidget(self.diag_problem_count)
 
+        self.diagnostics_summary_view = QTextBrowser()
+        self.diagnostics_summary_view.setOpenExternalLinks(True)
+        self.diagnostics_summary_view.setMaximumHeight(180)
+        self.diagnostics_summary_view.hide()
+        set_localized_accessible_name(self.diagnostics_summary_view, "Diagnostic summary")
+        set_themed_style(
+            self.diagnostics_summary_view,
+            f"background:{BG};color:{TEXT};border:1px solid {BORDER};border-radius:8px;",
+        )
+        findings.addWidget(self.diagnostics_summary_view)
+
         investigation = FlowLayout()
         troubleshoot_btn = button("Troubleshoot…", self.open_troubleshooter, kind="primary")
         set_localized_text(troubleshoot_btn, "Troubleshoot…", czech="Řešení potíží…")
@@ -228,28 +240,6 @@ class DiagnosticsMixin:
         set_localized_text(conflicts_btn, "Conflict Inspector", czech="Přehled konfliktů")
         set_localized_tooltip(conflicts_btn, "Inspect file conflicts between endpoints")
         investigation.addWidget(conflicts_btn)
-        self.replacement_recovery_button = button(
-            "Interrupted replacements",
-            self.review_interrupted_replacements,
-        )
-        investigation.addWidget(self.replacement_recovery_button)
-        findings.addLayout(investigation)
-        self.replacement_recovery_status = label(
-            "No interrupted replacements." if self.demo else "Checking interrupted replacements…",
-            muted=True,
-        )
-        self.replacement_recovery_status.setWordWrap(True)
-        findings.addWidget(self.replacement_recovery_status)
-
-        self.diagnostics_summary_view = QTextBrowser()
-        self.diagnostics_summary_view.setOpenExternalLinks(True)
-        self.diagnostics_summary_view.setMaximumHeight(180)
-        set_localized_accessible_name(self.diagnostics_summary_view, "Diagnostic summary")
-        set_themed_style(
-            self.diagnostics_summary_view,
-            f"background:{BG};color:{TEXT};border:1px solid {BORDER};border-radius:8px;",
-        )
-        findings.addWidget(self.diagnostics_summary_view)
 
         self.diagnostics_technical_button = button("Show technical details")
         self.diagnostics_technical_button.setCheckable(True)
@@ -260,7 +250,8 @@ class DiagnosticsMixin:
         self.diagnostics_technical_button.toggled.connect(
             self.set_diagnostics_technical_details_visible
         )
-        findings.addWidget(self.diagnostics_technical_button)
+        investigation.addWidget(self.diagnostics_technical_button)
+        findings.addLayout(investigation)
 
         self.diagnostics_view = QTextBrowser()
         self.diagnostics_view.setOpenExternalLinks(True)
@@ -271,17 +262,32 @@ class DiagnosticsMixin:
             f"background:{BG};color:{TEXT};border:1px solid {BORDER};border-radius:8px;min-height:320px;",
         )
         findings.addWidget(self.diagnostics_view, 1)
+
+        recovery = QHBoxLayout()
+        recovery.setSpacing(10)
+        self.replacement_recovery_button = button(
+            "Interrupted replacements",
+            self.review_interrupted_replacements,
+        )
+        recovery.addWidget(self.replacement_recovery_button)
+        self.replacement_recovery_status = label(
+            "No interrupted replacements." if self.demo else "Checking interrupted replacements…",
+            muted=True,
+        )
+        self.replacement_recovery_status.setWordWrap(True)
+        recovery.addWidget(self.replacement_recovery_status, 1)
+        findings.addLayout(recovery)
         layout.addWidget(problems, 1)
 
         support, support_layout = card()
         support_layout.addWidget(label("Reports and Support", size=16, bold=True))
         report_actions = FlowLayout()
-        support_btn = button("Support Bundle", self.open_support_bundle, kind="primary")
+        copy_btn = button("Copy Safe Summary", self.copy_diagnostics, kind="primary")
+        set_localized_tooltip(copy_btn, "Copies the sanitized diagnostic summary to the clipboard")
+        report_actions.addWidget(copy_btn)
+        support_btn = button("Support Bundle", self.open_support_bundle)
         set_localized_tooltip(support_btn, "Export diagnostic reports, session snapshots, or logs")
         report_actions.addWidget(support_btn)
-        copy_btn = button("Copy Summary", self.copy_diagnostics)
-        set_localized_tooltip(copy_btn, "Copies the diagnostic summary to the clipboard")
-        report_actions.addWidget(copy_btn)
         support_layout.addLayout(report_actions)
         layout.addWidget(support)
 
@@ -960,21 +966,16 @@ class DiagnosticsMixin:
             sections.extend(
                 (f"<h4>{health_heading}</h4>", "<br>".join(map(html_escape, health_notes)))
             )
-        if summary_findings:
-            summary_html = "".join(summary_findings)
-        elif not report.authoritative:
+        summary_html = "".join(summary_findings)
+        if not summary_html and not report.authoritative:
             summary_html = (
                 "<p><b>Snapshot unknown or stale.</b> Refresh for current findings.</p>"
                 if language != "cs"
                 else "<p><b>Stav snímku není známý nebo je zastaralý.</b> Obnovte aktuální stav.</p>"
             )
-        else:
-            summary_html = (
-                "<p>No findings in the latest snapshot.</p>"
-                if language != "cs"
-                else "<p>V posledním snímku nebyly nalezeny problémy.</p>"
-            )
+        self.diagnostics_summary_view.setMaximumHeight(180 if summary_findings else 70)
         self.diagnostics_summary_view.setHtml(summary_html)
+        self.diagnostics_summary_view.setVisible(bool(summary_html))
         scroll = self.diagnostics_view.verticalScrollBar()
         scroll_position = scroll.value()
         self.diagnostics_view.setHtml("".join(sections))

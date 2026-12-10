@@ -72,6 +72,7 @@ from mutaui.ui.widgets.basic import (
     label,
     localized_checkbox,
     scroll_page,
+    titled_dialog_layout,
 )
 from mutaui.ui.widgets.flow_layout import FlowLayout
 from mutaui.ui.worker import Worker
@@ -90,7 +91,7 @@ class NativeProjectCreationDialog(QDialog):
         self._preview_valid = False
         self._preview_input: tuple[str, str] | None = None
         self._worker: Worker | None = None
-        layout = QVBoxLayout(self)
+        layout = titled_dialog_layout(self, "Create Native Mutagen Project")
         body = QWidget()
         body.setObjectName("scrollbody")
         fields = QVBoxLayout(body)
@@ -122,7 +123,7 @@ class NativeProjectCreationDialog(QDialog):
         fields.addWidget(self.yaml, 1)
         self.status = QLabel()
         self.status.setWordWrap(True)
-        fields.addWidget(self.status)
+        layout.addWidget(self.status)
         self.consent = localized_checkbox("I authorize creating this new project file")
         set_localized_text(
             self.consent,
@@ -130,7 +131,7 @@ class NativeProjectCreationDialog(QDialog):
             czech="Souhlasím s vytvořením tohoto nového souboru projektu",
         )
         self.consent.setEnabled(False)
-        fields.addWidget(self.consent)
+        layout.addWidget(self.consent)
         controls = FlowLayout()
         self.preview_button = button("Preview and validate", self.preview)
         self.create_button = button("Create new file", self.create_file, kind="primary")
@@ -380,7 +381,7 @@ class NativeProjectActionDialog(QDialog):
         set_localized_title(self, "Preview Native Mutagen Project Action")
         available = self.screen().availableGeometry()
         self.resize(min(760, available.width() - 48), min(560, available.height() - 72))
-        layout = QVBoxLayout(self)
+        layout = titled_dialog_layout(self, "Preview Native Mutagen Project Action")
         body = QWidget()
         body.setObjectName("scrollbody")
         content = QVBoxLayout(body)
@@ -1122,7 +1123,7 @@ class NativeProjectViewerDialog(QDialog):
         set_localized_title(self, "Native Mutagen Project Inspector")
         available = self.screen().availableGeometry()
         self.resize(min(980, available.width() - 48), min(680, available.height() - 72))
-        layout = QVBoxLayout(self)
+        layout = titled_dialog_layout(self, "Native Mutagen Project Inspector")
         layout.addWidget(
             label(
                 "Inspection reads the local file only. Project actions require separate preview and consent.",
@@ -1689,7 +1690,7 @@ class NativeProjectManagerDialog(QDialog):
         set_localized_title(self, "Native Mutagen Projects")
         available = self.screen().availableGeometry()
         self.resize(min(850, available.width() - 48), min(480, available.height() - 72))
-        layout = QVBoxLayout(self)
+        layout = titled_dialog_layout(self, "Native Mutagen Projects")
         intro = label(
             "This list stores local references to native Mutagen project files.", muted=True
         )

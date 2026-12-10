@@ -66,6 +66,8 @@ def test_empty_recovery_dialog_cannot_request_an_action(qapp):
     dialog.recover_requested.connect(received.append)
     try:
         assert not dialog.recover.isEnabled()
+        assert dialog.selection.isHidden()
+        assert dialog.details.isHidden()
         assert not dialog.details.toPlainText()
         dialog._recover()
         assert not received

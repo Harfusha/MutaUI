@@ -12,7 +12,7 @@ uv run --locked python scripts/gui_capture.py ui-preview/light-cs-advanced-1_25x
 
 Theme, language, mode and scale are explicit CLI options. Supported scales are 1, 1.25, 1.5, 2 and 3.2; `--window-width` and `--window-height` set logical dimensions. The script sets `QT_SCALE_FACTOR` from `--scale`, so an environment-only scale override is not sufficient. On Windows, `gui_preview.cmd` passes explicit scales of 1, 1.5, and 2 with Advanced mode to capture all navigation pages.
 
-Add `--dialogs` to also capture New Sync, New Forward, and Quick Navigation. The dialogs open on synthetic data without submitting changes.
+Add `--dialogs` to also capture New Sync, New Forward, Quick Navigation, the Troubleshooter, and Support Bundle. The dialogs open on synthetic data without submitting changes.
 
 Add `--session-states` for the Overview's Forwarding tab and a selected session on each session page. Use those captures to check the action order and the full detail card.
 
@@ -44,5 +44,7 @@ Use actual application captures for the [screenshot gallery](screenshots.md); sy
 At compact size, check both themes and languages through selection, filtering, previews, validation errors, disabled actions, cancellation, and keyboard focus. Let Qt settle after showing a panel or changing the selection before judging its geometry. Check that the labels and action buttons remain visible after wrapping.
 
 Use the isolated demo and disposable project/YAML fixtures for capture. The dialog sweep includes creation and session settings, onboarding, navigation, profiles and OpenSSH, ignore rules, project creation and management, diagnostics and support, import, and conflict and replacement recovery. Use the focused GUI tests for action boundaries that require mocked CLI responses, permissions, or failures. Native file pickers, tray, and screen readers require the target desktop.
+
+For a Windows check with real sessions, start the normal `app.py` entry point with a disposable `MUTAGEN_CONTROL_CONFIG_DIR` and `MUTAGEN_DATA_DIRECTORY`. At the minimum workspace size, check that Save Settings stays visible, a loaded Global YAML file does not create horizontal scrolling, and healthy Diagnostics keeps its investigation buttons in view. Shrink the onboarding wizard and confirm its content can scroll while Next and Finish stay visible.
 
 On Windows, open a Sync or Forwarding session in the portable build and press `Alt+D` from the session table or search field. Check that the detail scrolls into view, gets a visible focus outline, and accepts keyboard text selection. With Narrator enabled, use [Speech Recap](https://support.microsoft.com/en-us/accessibility/windows/narrator/chapter-2-narrator-basics) to verify that the announcement includes the selected session name and status. Repeat with disposable sessions and a separate app profile.

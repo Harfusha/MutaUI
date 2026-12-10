@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QListWidget,
     QListWidgetItem,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
@@ -24,7 +25,7 @@ from mutaui.ui.localization import (
 )
 from mutaui.ui.page_shell import PAGE_ROUTES
 from mutaui.ui.preferences import active_language, translate_route, translate_text
-from mutaui.ui.widgets.basic import label
+from mutaui.ui.widgets.basic import dialog_heading, label
 from mutaui.ui.widgets.stroke_icons import stroke_icon
 
 
@@ -53,7 +54,7 @@ class QuickNavigator(QDialog):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(23, 21, 23, 21)
         layout.setSpacing(13)
-        layout.addWidget(label("Go to page or run a command", size=19, bold=True))
+        layout.addWidget(dialog_heading("Go to page or run a command"))
         hint = label(
             "Search pages, sessions, and commands · ↑/↓ to navigate · Enter to choose · Escape to close",
             muted=True,
@@ -77,7 +78,9 @@ class QuickNavigator(QDialog):
         self.list.currentItemChanged.connect(self._show_result_hint)
         self.no_results = label("No matching pages, sessions, or commands.", muted=True)
         self.no_results.setWordWrap(True)
-        layout.addWidget(self.no_results)
+        self.no_results.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
+        self.no_results.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Expanding)
+        layout.addWidget(self.no_results, 1)
         self.search.textChanged.connect(self.filter)
         self.search.returnPressed.connect(self.choose)
         self.list.itemActivated.connect(lambda _: self.choose())
@@ -136,8 +139,10 @@ class QuickNavigator(QDialog):
                 item.setData(Qt.ItemDataRole.UserRole, ("command", action, kind, identifier))
                 item.setToolTip(title_localized)
                 self.list.addItem(item)
-        self.no_results.setVisible(self.list.count() == 0)
-        if self.list.count():
+        has_results = self.list.count() > 0
+        self.list.setVisible(has_results)
+        self.no_results.setVisible(not has_results)
+        if has_results:
             self.list.setCurrentRow(0)
 
     def _show_result_hint(

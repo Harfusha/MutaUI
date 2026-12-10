@@ -36,7 +36,7 @@ from mutaui.ui.localization import (
     set_localized_title,
 )
 from mutaui.ui.preferences import active_language, translate_text
-from mutaui.ui.widgets.basic import add_localized_row, button, label
+from mutaui.ui.widgets.basic import add_localized_row, button, dialog_heading, label
 from mutaui.ui.widgets.flow_layout import FlowLayout
 
 
@@ -50,7 +50,7 @@ class IgnorePresetManagerDialog(QDialog):
         layout.setContentsMargins(24, 20, 24, 20)
         layout.setSpacing(12)
         header = QHBoxLayout()
-        header.addWidget(label("Ignore Presets", size=20, bold=True), 1)
+        header.addWidget(dialog_heading("Ignore Presets"), 1)
         self.new_button = button("New", self._new)
         header.addWidget(self.new_button)
         layout.addLayout(header)
@@ -203,7 +203,7 @@ class IgnoreConversionDialog(QDialog):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(24, 20, 24, 20)
         layout.setSpacing(12)
-        title = label("Review imported ignore rules", size=20, bold=True)
+        title = dialog_heading("Review imported ignore rules")
         title.setWordWrap(True)
         layout.addWidget(title)
         note = label(

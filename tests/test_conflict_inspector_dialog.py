@@ -219,6 +219,9 @@ def test_recovery_task_survives_until_gui_delivery_then_releases_signals(
 def test_empty_conflict_dialog_and_recommendation_status_paths(tmp_path):
     dialog = _dialog(tmp_path, conflicts=(), config={"excludedConflicts": 2})
     assert dialog.table.rowCount() == 0
+    assert dialog.table.isHidden()
+    assert dialog.search.isHidden()
+    assert dialog.details.isHidden()
     assert not dialog.manage_recommendations.isEnabled()
     assert dialog.manage_recommendations.text() == dialog_module._text("Advice rules…")
     assert dialog.manage_recommendations.accessibleName() == dialog_module._text(
@@ -270,7 +273,7 @@ def test_large_text_conflict_inspector_keeps_close_action_on_screen(tmp_path, mo
     available = QRect(0, 0, 800, 800)
     screen = SimpleNamespace(availableGeometry=lambda: available)
     monkeypatch.setattr(QDialog, "screen", lambda _dialog: screen)
-    dialog = _dialog(tmp_path, conflicts=())
+    dialog = _dialog(tmp_path)
     try:
         dialog.show()
         app.processEvents()

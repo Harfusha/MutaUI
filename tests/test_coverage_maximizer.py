@@ -67,6 +67,9 @@ def test_global_config_editor_branches(monkeypatch: pytest.MonkeyPatch, tmp_path
         def setText(self, val: str) -> None:
             self._text = val
 
+        def setToolTip(self, _details: str) -> None:
+            pass
+
         def setEnabled(self, _enabled: bool) -> None:
             pass
 

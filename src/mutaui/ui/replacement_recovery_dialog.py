@@ -11,13 +11,12 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QPlainTextEdit,
-    QPushButton,
-    QVBoxLayout,
     QWidget,
 )
 
 from mutaui.services.replacement_journal import ReplacementRecoveryRecord
 from mutaui.ui.preferences import active_language, translate_text
+from mutaui.ui.widgets.basic import button, titled_dialog_layout
 
 
 def _text(value: str) -> str:
@@ -36,7 +35,7 @@ class ReplacementRecoveryDialog(QDialog):
         self.records = records
         self.setWindowTitle(_text("Interrupted replacements"))
         self.resize(760, 520)
-        layout = QVBoxLayout(self)
+        layout = titled_dialog_layout(self, "Interrupted replacements")
         explanation = QLabel(
             _text(
                 "Review the recorded IDs and commands. Recovery checks current native state before "
@@ -46,24 +45,30 @@ class ReplacementRecoveryDialog(QDialog):
         )
         explanation.setWordWrap(True)
         layout.addWidget(explanation)
+        explanation.setVisible(bool(records))
         self.selection = QComboBox()
         self.selection.setAccessibleName(_text("Session"))
         for record in records:
             self.selection.addItem(f"{record.kind}: {record.session_identifier}")
         layout.addWidget(self.selection)
+        self.selection.setVisible(bool(records))
         self.details = QPlainTextEdit()
         self.details.setReadOnly(True)
         self.details.setAccessibleName(_text("Recovery record"))
         layout.addWidget(self.details, 1)
+        self.details.setVisible(bool(records))
+        if not records:
+            layout.addWidget(QLabel(_text("No interrupted replacements to recover.")))
+            layout.addStretch(1)
         buttons = QHBoxLayout()
-        close = QPushButton(_text("Close"))
-        close.clicked.connect(self.reject)
-        buttons.addWidget(close)
         buttons.addStretch()
-        self.recover = QPushButton(_text("Recover selected replacement…"))
+        self.recover = button("Recover selected replacement…", kind="primary")
+        self.recover.setAutoDefault(False)
         self.recover.setEnabled(bool(records))
         self.recover.clicked.connect(self._recover)
         buttons.addWidget(self.recover)
+        self.recover.setVisible(bool(records))
+        buttons.addWidget(button("Close", self.reject))
         layout.addLayout(buttons)
         self.selection.currentIndexChanged.connect(self._show_record)
         self._show_record()

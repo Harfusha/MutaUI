@@ -30,7 +30,7 @@ from mutaui.services.session_doctor import (
 from mutaui.ui.formatters import get_active_language as active_language
 from mutaui.ui.preferences import theme_color, translate_text
 from mutaui.ui.theme_constants import BLUE
-from mutaui.ui.widgets.basic import button, card, label, scroll_page
+from mutaui.ui.widgets.basic import button, card, dialog_heading, label, scroll_page
 from mutaui.ui.widgets.flow_layout import FlowLayout
 
 
@@ -63,7 +63,7 @@ class TroubleshooterDialog(QDialog):
         main_layout.setSpacing(14)
 
         title = "Diagnostický pomocník Mutagenu" if self._czech else "Mutagen Diagnostic Assistant"
-        main_layout.addWidget(label(title, size=17, bold=True))
+        main_layout.addWidget(dialog_heading(title))
 
         selector_layout = QHBoxLayout()
         selector_label = label("Relace" if self._czech else "Session", bold=True)
@@ -129,9 +129,10 @@ class TroubleshooterDialog(QDialog):
 
         close_btn = QPushButton("Zavřít" if self._czech else "Close", self)
         close_btn.clicked.connect(self.accept)
-        actions_layout.addWidget(close_btn)
-
-        main_layout.addLayout(actions_layout)
+        footer = QHBoxLayout()
+        footer.addLayout(actions_layout, 1)
+        footer.addWidget(close_btn, alignment=Qt.AlignmentFlag.AlignBottom)
+        main_layout.addLayout(footer)
 
         # Populate sessions into combo
         self._populate_sessions(selected_identifier)

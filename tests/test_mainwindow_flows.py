@@ -179,6 +179,8 @@ def test_quick_navigator_filters_words_and_selects_page(window):
     assert navigator.target == 9
     navigator.filter("no matching page")
     assert navigator.list.count() == 0
+    assert navigator.list.isHidden()
+    assert not navigator.no_results.isHidden()
     navigator.target = None
     navigator.choose()
     assert navigator.target is None
@@ -2126,6 +2128,8 @@ def test_settings_page_loads_global_mutagen_yaml_without_saving(tmp_path, window
 
     assert window.global_config_editor.toPlainText().startswith("# keep")
     assert window._global_config_snapshot.valid
+    assert "SHA-256" not in window.global_config_status.text()
+    assert window._global_config_snapshot.sha256 in window.global_config_status.toolTip()
     assert config.read_bytes() == original
 
 
@@ -3696,12 +3700,17 @@ def test_settings_page_does_not_require_horizontal_scrolling(window, qapp):
 
 
 def test_onboarding_wizard_is_explicit_and_finish_persists_only_local_completion(window):
+    from PySide6.QtWidgets import QScrollArea, QWizard
+
     settings_file = _app_settings_path()
     assert not settings_file.exists()
 
     window.open_onboarding()
     wizard = window.onboarding_wizard
     assert len(wizard.pageIds()) == 3
+    assert all(wizard.page(page_id).findChild(QScrollArea) for page_id in wizard.pageIds())
+    for role in (QWizard.WizardButton.NextButton, QWizard.WizardButton.FinishButton):
+        assert wizard.button(role).property("mutauiPrimaryAction") is True
     assert not settings_file.exists()
 
     wizard.accept()
@@ -7449,6 +7458,7 @@ def test_diagnostics_default_to_named_summary_and_expand_technical_details(
         window.update_diagnostics(snapshot)
 
         summary = window.diagnostics_summary_view.toPlainText()
+        assert not window.diagnostics_summary_view.isHidden()
         assert "Readable project name" in summary
         assert session_label in summary
         assert "private-session-id" not in summary
@@ -7515,6 +7525,7 @@ def test_update_diagnostics_marks_authoritative_empty_snapshot_as_healthy(window
     assert "Authoritative snapshot: yes" in window.diagnostics_view.toPlainText()
     assert "Trend: baseline" in window.diagnostics_view.toPlainText()
     assert "no findings in recent snapshot" in window.diag_problem_count.text()
+    assert window.diagnostics_summary_view.isHidden()
 
 
 def test_update_diagnostics_compares_successive_authoritative_issue_counts(window, monkeypatch):

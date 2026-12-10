@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import sys
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QWheelEvent
+from PySide6.QtCore import QEvent, QObject, Qt
+from PySide6.QtGui import QResizeEvent, QWheelEvent
 from PySide6.QtWidgets import (
     QComboBox,
     QFormLayout,
@@ -39,9 +41,13 @@ from mutaui.ui.widgets.basic import (
     card,
     label,
     localized_checkbox,
-    scroll_page,
 )
 from mutaui.ui.widgets.flow_layout import FlowLayout
+
+
+class _SettingsComboBox(QComboBox):
+    def wheelEvent(self, event: QWheelEvent) -> None:
+        event.ignore()
 
 
 class _SettingsSpinBox(QSpinBox):
@@ -49,14 +55,62 @@ class _SettingsSpinBox(QSpinBox):
         event.ignore()
 
 
+class _SettingsScrollArea(QScrollArea):
+    def __init__(self, body: QWidget, save: Callable[[], None]) -> None:
+        super().__init__()
+        self.setWidgetResizable(True)
+        self.setFrameShape(QFrame.Shape.NoFrame)
+        self._footer, footer_layout = card()
+        self._footer.setParent(self)
+        footer_layout.setContentsMargins(15, 8, 15, 8)
+        row = QHBoxLayout()
+        row.setSpacing(12)
+        summary = label("Saves display, CLI, and application behavior settings.", muted=True)
+        summary.setWordWrap(True)
+        row.addWidget(summary, 1)
+        row.addWidget(button("Save Settings", save, kind="primary"))
+        footer_layout.addLayout(row)
+        self._footer.installEventFilter(self)
+        self.setWidget(body)
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        if watched is self._footer and event.type() == QEvent.Type.LayoutRequest:
+            self._layout_footer()
+        return super().eventFilter(watched, event)
+
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        super().resizeEvent(event)
+        self._layout_footer()
+
+    def _layout_footer(self) -> None:
+        viewport = self.viewport().geometry()
+        width = max(0, viewport.width() - 8)
+        height = self._footer.heightForWidth(width)
+        if self.viewportMargins().bottom() != height + 8:
+            self.setViewportMargins(0, 0, 0, height + 8)
+        self._footer.setGeometry(
+            viewport.left(), self.contentsRect().bottom() - height + 1, width, height
+        )
+
+
+def _settings_form() -> QFormLayout:
+    form = QFormLayout()
+    form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
+    form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.FieldsStayAtSizeHint)
+    form.setFormAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+    form.setHorizontalSpacing(16)
+    form.setVerticalSpacing(9)
+    return form
+
+
 def build_settings_page(window: Any) -> QScrollArea:
     root = QWidget()
     root.setObjectName("scrollbody")
     layout = QVBoxLayout(root)
-    layout.setContentsMargins(0, 3, 8, 14)
+    layout.setContentsMargins(0, 3, 8, 8)
     layout.setSpacing(16)
     layout.setSizeConstraint(QLayout.SizeConstraint.SetMinimumSize)
-    page = scroll_page(root)
+    page = _SettingsScrollArea(root, window.save_settings)
     sections: dict[str, tuple[QFrame, QLabel]] = {}
 
     def demo_control(text: str, callback: Any, name: str, *, kind: str = "") -> QWidget:
@@ -86,8 +140,11 @@ def build_settings_page(window: Any) -> QScrollArea:
         return content
 
     navigation, nav_layout = card()
+    nav_layout.setContentsMargins(16, 11, 16, 11)
+    nav_layout.setSpacing(8)
     nav_layout.addWidget(label("Settings sections", bold=True))
     jumps = FlowLayout()
+    jumps.setSpacing(6)
     for key, title in (
         ("appearance", "Appearance"),
         ("cli", "Mutagen CLI"),
@@ -106,10 +163,9 @@ def build_settings_page(window: Any) -> QScrollArea:
     layout.addWidget(navigation)
 
     al = add_section("appearance", "Display and Language")
-    appearance_form = QFormLayout()
-    appearance_form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
-    appearance_form.setVerticalSpacing(14)
-    window.theme_input = QComboBox()
+    appearance_form = _settings_form()
+    window.theme_input = _SettingsComboBox()
+    window.theme_input.setMinimumWidth(156)
     window.theme_input.setToolTip(setting_tooltip("theme", window.ui_language))
     for theme in ("system", "light", "dark"):
         window.theme_input.addItem(translate(f"appearance.{theme}", window.ui_language), theme)
@@ -120,7 +176,8 @@ def build_settings_page(window: Any) -> QScrollArea:
         lambda _index: window.apply_theme(window.theme_input.currentData())
     )
     add_localized_row(appearance_form, "Theme", window.theme_input)
-    window.language_input = QComboBox()
+    window.language_input = _SettingsComboBox()
+    window.language_input.setMinimumWidth(156)
     window.language_input.setToolTip(setting_tooltip("language", window.ui_language))
     for language, key in (("en", "appearance.english"), ("cs", "appearance.czech")):
         window.language_input.addItem(translate(key, window.ui_language), language)
@@ -136,12 +193,9 @@ def build_settings_page(window: Any) -> QScrollArea:
         label(
             "Mode changes are temporary. Theme and language are saved with application settings.",
             muted=True,
-            size=11,
         )
     )
     pl = add_section("cli", "Mutagen CLI Location")
-    import sys
-
     placeholder_path = (
         "C:\\Program Files\\Mutagen\\mutagen.exe   (or blank = PATH)"
         if sys.platform == "win32"
@@ -164,24 +218,22 @@ def build_settings_page(window: Any) -> QScrollArea:
     window.version_label = label(window._version_label_text, muted=True)
     pl.addWidget(window.version_label)
     pr = add_section("behavior", "Application Behavior")
-    form = QFormLayout()
-    form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
-    form.setVerticalSpacing(18)
+    form = _settings_form()
     window.interval_input = _SettingsSpinBox()
     window.interval_input.setRange(2, 30)
     window.interval_input.setSuffix(" s")
-    window.interval_input.setMinimumWidth(160)
+    window.interval_input.setMinimumWidth(108)
     window.interval_input.setValue(max(2, min(30, int(window.conf.get("interval", 4)))))
     window.interval_input.setToolTip(setting_tooltip("interval", window.ui_language))
     add_localized_row(form, "Session Refresh", window.interval_input)
-    window.metric_interval_input = QComboBox()
+    window.metric_interval_input = _SettingsComboBox()
     for seconds in (1, 2, 3, 5, 10):
         window.metric_interval_input.addItem(f"{seconds} s", seconds)
     saved = int(window.conf.get("metric_interval", 2))
     window.metric_interval_input.setCurrentIndex(
         max(0, window.metric_interval_input.findData(saved))
     )
-    window.metric_interval_input.setMinimumWidth(160)
+    window.metric_interval_input.setMinimumWidth(108)
     window.metric_interval_input.setToolTip(setting_tooltip("metric_interval", window.ui_language))
     add_localized_row(form, "CPU/RAM Sampling", window.metric_interval_input)
     window.adaptive_input = localized_checkbox("Enable adaptive polling")
@@ -192,24 +244,27 @@ def build_settings_page(window: Any) -> QScrollArea:
     window.fast_interval_input.setRange(2, 15)
     window.fast_interval_input.setValue(int(window.conf.get("adaptive_fast", 2)))
     window.fast_interval_input.setSuffix(" s")
-    window.fast_interval_input.setMinimumWidth(160)
+    window.fast_interval_input.setMinimumWidth(108)
     window.fast_interval_input.setToolTip(setting_tooltip("adaptive_fast", window.ui_language))
     add_localized_row(form, "During Activity", window.fast_interval_input)
     window.idle_interval_input = _SettingsSpinBox()
     window.idle_interval_input.setRange(5, 180)
     window.idle_interval_input.setValue(int(window.conf.get("adaptive_idle", 30)))
     window.idle_interval_input.setSuffix(" s")
-    window.idle_interval_input.setMinimumWidth(160)
+    window.idle_interval_input.setMinimumWidth(108)
     window.idle_interval_input.setToolTip(setting_tooltip("adaptive_idle", window.ui_language))
     add_localized_row(form, "When Idle", window.idle_interval_input)
     window.quiet_after_input = _SettingsSpinBox()
     window.quiet_after_input.setRange(15, 900)
     window.quiet_after_input.setValue(int(window.conf.get("adaptive_quiet", 90)))
     window.quiet_after_input.setSuffix(" s")
-    window.quiet_after_input.setMinimumWidth(160)
+    window.quiet_after_input.setMinimumWidth(108)
     window.quiet_after_input.setToolTip(setting_tooltip("adaptive_quiet", window.ui_language))
     add_localized_row(form, "Idle After", window.quiet_after_input)
-    window.new_sync_profile_input = QComboBox()
+    for field in (window.fast_interval_input, window.idle_interval_input, window.quiet_after_input):
+        field.setEnabled(window.adaptive_input.isChecked())
+        window.adaptive_input.toggled.connect(field.setEnabled)
+    window.new_sync_profile_input = _SettingsComboBox()
     for code, (title, _) in PROFILES.items():
         add_localized_item(window.new_sync_profile_input, title, code)
     window.new_sync_profile_input.setCurrentIndex(
@@ -222,32 +277,28 @@ def build_settings_page(window: Any) -> QScrollArea:
         setting_tooltip("new_sync_profile", window.ui_language)
     )
     add_localized_row(form, "New Sync Sessions", window.new_sync_profile_input)
+    pr.addLayout(form)
+    pr.addWidget(
+        label(
+            "Adaptive mode changes only how often the UI polls status. Mutagen watches for file changes itself. "
+            "Profiles for new sessions configure native watch/polling settings at creation. "
+            "This does not change existing sessions' internal configuration or limit transfer speed.",
+            muted=True,
+        )
+    )
+    pr.addWidget(label("Window and Notifications", bold=True))
     window.eco_tray_input = localized_checkbox("Enable power-saving mode")
     window.eco_tray_input.setChecked(window.conf.get("eco_tray", True))
     window.eco_tray_input.setToolTip(setting_tooltip("eco_tray", window.ui_language))
-    add_localized_row(form, "Power Saving Mode", window.eco_tray_input)
+    pr.addWidget(window.eco_tray_input)
     window.tray_input = localized_checkbox("Minimize on close")
     window.tray_input.setChecked(window.conf.get("tray", True))
     window.tray_input.setToolTip(setting_tooltip("tray", window.ui_language))
-    add_localized_row(form, "Notification Area", window.tray_input)
+    pr.addWidget(window.tray_input)
     window.alert_input = localized_checkbox("Notify on new issues")
     window.alert_input.setChecked(window.conf.get("alerts", True))
     window.alert_input.setToolTip(setting_tooltip("alerts", window.ui_language))
-    add_localized_row(form, "Notifications", window.alert_input)
-    pr.addLayout(form)
-    explanation = label(
-        "Adaptive mode changes only how often the UI polls status. Mutagen watches for file changes itself. "
-        "Profiles for new sessions configure native watch/polling settings at creation. "
-        "This does not change existing sessions' internal configuration or limit transfer speed.",
-        muted=True,
-        size=11,
-    )
-    explanation.setWordWrap(True)
-    pr.addWidget(explanation)
-    pr.addWidget(
-        button("Save Settings", window.save_settings, kind="primary"),
-        alignment=Qt.AlignmentFlag.AlignLeft,
-    )
+    pr.addWidget(window.alert_input)
     global_layout = add_section("globalYaml", "Global Mutagen YAML")
     global_layout.addWidget(
         label(
@@ -264,8 +315,9 @@ def build_settings_page(window: Any) -> QScrollArea:
     set_localized_placeholder(
         window.global_config_path_input, "Select the Mutagen global YAML file"
     )
-    global_layout.addWidget(window.global_config_path_input)
-    config_file_actions = FlowLayout()
+    config_file_actions = QHBoxLayout()
+    config_file_actions.setSpacing(10)
+    config_file_actions.addWidget(window.global_config_path_input, 1)
     config_file_actions.addWidget(
         demo_control("Choose file…", window.browse_global_config, "globalYaml.browse")
     )
@@ -273,6 +325,12 @@ def build_settings_page(window: Any) -> QScrollArea:
         demo_control("Load", window.load_global_config, "globalYaml.load")
     )
     global_layout.addLayout(config_file_actions)
+    window.global_config_status = label(
+        "Unavailable in demo mode." if window.demo else "No global config loaded.",
+        muted=True,
+    )
+    window.global_config_status.setWordWrap(True)
+    global_layout.addWidget(window.global_config_status)
     window.global_config_editor = QPlainTextEdit()
     set_localized_accessible_name(window.global_config_editor, "Global YAML draft")
     set_localized_placeholder(
@@ -282,19 +340,11 @@ def build_settings_page(window: Any) -> QScrollArea:
     configure_yaml_view(window.global_config_editor)
     window.global_config_editor.setReadOnly(window.demo)
     global_layout.addWidget(window.global_config_editor)
-    window.global_config_status = label(
-        "Unavailable in demo mode." if window.demo else "No global config loaded.",
-        muted=True,
-        size=11,
-    )
-    window.global_config_status.setWordWrap(True)
-    global_layout.addWidget(window.global_config_status)
     window.global_yaml_recovery_button = demo_control(
         "Open read-only recovery…", window.show_global_yaml_recovery, "globalYaml.recovery"
     )
     window.global_yaml_recovery_button.setEnabled(False)
     config_actions = FlowLayout()
-    config_actions.addWidget(window.global_yaml_recovery_button)
     config_actions.addWidget(
         demo_control(
             "Review diff and save…",
@@ -303,6 +353,7 @@ def build_settings_page(window: Any) -> QScrollArea:
             kind="primary",
         )
     )
+    config_actions.addWidget(window.global_yaml_recovery_button)
     global_layout.addLayout(config_actions)
     profiles_layout = add_section("profiles", "Connection Profiles")
     profiles_layout.addWidget(

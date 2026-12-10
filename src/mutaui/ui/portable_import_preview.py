@@ -28,7 +28,14 @@ from mutaui.services.portable_projects import preview_project_import
 from mutaui.ui.localization import set_localized_accessible_name, set_localized_title
 from mutaui.ui.preferences import active_language, translate_text
 from mutaui.ui.settings_registry import HELP_BY_KEY
-from mutaui.ui.widgets.basic import add_localized_item, button, card, label, scroll_page
+from mutaui.ui.widgets.basic import (
+    add_localized_item,
+    button,
+    card,
+    dialog_heading,
+    label,
+    scroll_page,
+)
 
 
 class PortableImportPreviewDialog(QDialog):
@@ -59,7 +66,7 @@ class PortableImportPreviewDialog(QDialog):
         self.resize(860, 560)
         layout = QVBoxLayout(self)
         summary, summary_layout = card()
-        summary_layout.addWidget(label("Import preview · no files changed yet", size=18, bold=True))
+        summary_layout.addWidget(dialog_heading("Import preview · no files changed yet"))
         summary_layout.addWidget(
             label(
                 "Review each import action. Project references start skipped; choose a local file where needed. Import never runs project hooks or creates or edits Mutagen sessions.",

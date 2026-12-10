@@ -95,10 +95,12 @@ from mutaui.ui.theme_constants import AMBER, BLUE, RED, TEAL
 from mutaui.ui.widgets.basic import (
     add_localized_row,
     button,
+    dialog_heading,
     label,
     localized_checkbox,
     scroll_page,
     set_themed_style,
+    titled_dialog_layout,
 )
 from mutaui.ui.widgets.flow_layout import FlowLayout
 
@@ -395,7 +397,7 @@ class SessionActionsMixin:
         box = QVBoxLayout(dialog)
         box.setSpacing(12)
         box.setContentsMargins(24, 18, 24, 18)
-        title = label("", size=23, bold=True)
+        title = dialog_heading("")
         title.setTextFormat(Qt.TextFormat.PlainText)
         title.setWordWrap(True)
         title.setText(session_name)
@@ -690,9 +692,7 @@ class SessionActionsMixin:
         dialog.setMinimumSize(420, 290)
         available = dialog.screen().availableGeometry()
         dialog.resize(min(760, available.width() - 48), min(580, available.height() - 72))
-        layout = QVBoxLayout(dialog)
-        layout.setContentsMargins(24, 18, 24, 18)
-        layout.setSpacing(12)
+        layout = titled_dialog_layout(dialog, "Raw Mutagen session JSON")
         notice = label(
             "Read-only native snapshot. It may include local paths and remote endpoint details.",
             muted=True,

@@ -30,7 +30,7 @@ from mutaui.ui.localization import (
     set_localized_title,
 )
 from mutaui.ui.preferences import active_language, translate_text
-from mutaui.ui.widgets.basic import button, label
+from mutaui.ui.widgets.basic import button, dialog_heading, label
 from mutaui.ui.widgets.flow_layout import FlowLayout
 from mutaui.ui.worker import Worker
 
@@ -56,9 +56,7 @@ class SSHProfileManagerDialog(QDialog):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(24, 20, 24, 20)
         layout.setSpacing(12)
-        title = label("OpenSSH profile inspection", size=20, bold=True)
-        title.setWordWrap(True)
-        layout.addWidget(title)
+        layout.addWidget(dialog_heading("OpenSSH profile inspection"))
         layout.addWidget(
             label(
                 "Inspect aliases from your local OpenSSH config. The optional connection test requires a known host key.",

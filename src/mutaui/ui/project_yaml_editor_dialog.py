@@ -17,7 +17,6 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPlainTextEdit,
     QTabWidget,
-    QVBoxLayout,
     QWidget,
 )
 
@@ -41,6 +40,7 @@ from mutaui.ui.widgets.basic import (
     button,
     label,
     localized_checkbox,
+    titled_dialog_layout,
 )
 from mutaui.ui.widgets.flow_layout import FlowLayout
 from mutaui.ui.worker import Worker
@@ -67,7 +67,7 @@ class ProjectYamlEditorDialog(QDialog):
         set_localized_title(self, "Edit Native Mutagen Project")
         available = self.screen().availableGeometry()
         self.resize(min(920, available.width() - 48), min(700, available.height() - 72))
-        layout = QVBoxLayout(self)
+        layout = titled_dialog_layout(self, "Edit Native Mutagen Project")
         layout.addWidget(
             label(
                 "Saving updates this project file and keeps a backup. "
@@ -98,6 +98,10 @@ class ProjectYamlEditorDialog(QDialog):
         self.consent = localized_checkbox("Approve shown diff")
         set_localized_accessible_name(self.consent, "I approve this diff for the shown file")
         layout.addWidget(self.consent)
+        self.status = QLabel()
+        self.status.setWordWrap(True)
+        self.status.setVisible(False)
+        layout.addWidget(self.status)
         controls = FlowLayout()
         self.stage_button = button("Validate and preview diff", self.stage_edit)
         self.apply_button = button("Apply with backup", self.apply_edit, kind="primary")
@@ -106,9 +110,6 @@ class ProjectYamlEditorDialog(QDialog):
         controls.addWidget(self.apply_button)
         controls.addWidget(button("Close", self.reject))
         layout.addLayout(controls)
-        self.status = QLabel()
-        self.status.setVisible(False)
-        layout.addWidget(self.status)
         self.consent.toggled.connect(self._update_apply_enabled)
         self.editor.textChanged.connect(self.invalidate_preview)
         self.invalidate_preview()

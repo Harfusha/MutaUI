@@ -22,7 +22,7 @@ from mutaui.services.performance_advisor import analyze_sync_session
 from mutaui.services.sync_configuration import SyncConfigRow
 from mutaui.ui.preferences import active_language, theme_color
 from mutaui.ui.theme_constants import BLUE
-from mutaui.ui.widgets.basic import button, card, label
+from mutaui.ui.widgets.basic import button, card, dialog_heading, label
 
 _DOCS = (
     (
@@ -133,7 +133,7 @@ class PerformanceTuningDialog(QDialog):
 
         layout = QVBoxLayout(self)
         summary, summary_layout = card()
-        summary_layout.addWidget(label(self._copy["title"], size=18, bold=True))
+        summary_layout.addWidget(dialog_heading(self._copy["title"]))
         summary_layout.addWidget(label(self._copy["draft_only"], muted=True))
         layout.addWidget(summary)
 

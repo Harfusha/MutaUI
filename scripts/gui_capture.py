@@ -11,6 +11,7 @@ import os
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import argparse
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -20,11 +21,13 @@ if str(ROOT) not in sys.path:
 
 from PySide6.QtGui import QFontDatabase
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QDialog
 
 from app import MainWindow
 from mutaui.ui.quick_navigator import QuickNavigator
 from mutaui.ui.session_dialog import SessionDialog
+from mutaui.ui.support_bundle_dialog import SupportBundleDialog
+from mutaui.ui.troubleshooter_dialog import TroubleshooterDialog
 
 
 def capture_application() -> QApplication:
@@ -52,7 +55,9 @@ def main() -> None:
     parser.add_argument("--window-width", type=int, default=1380)
     parser.add_argument("--window-height", type=int, default=900)
     parser.add_argument(
-        "--dialogs", action="store_true", help="Also capture creation and navigation dialogs"
+        "--dialogs",
+        action="store_true",
+        help="Also capture creation, navigation and support dialogs",
     )
     parser.add_argument(
         "--session-states",
@@ -116,12 +121,20 @@ def capture_pages(app: QApplication, args: argparse.Namespace, root: Path) -> No
                     raise RuntimeError(f"Unable to capture screenshot {path}")
                 print(path)
         if args.dialogs:
-            for name in ("sync", "forward", "navigator"):
-                dialog = (
-                    QuickNavigator(window)
-                    if name == "navigator"
-                    else SessionDialog(name, window, ui_mode=args.mode)
-                )
+            dialogs: dict[str, Callable[[], QDialog]] = {
+                "sync": lambda: SessionDialog("sync", window, ui_mode=args.mode),
+                "forward": lambda: SessionDialog("forward", window, ui_mode=args.mode),
+                "navigator": lambda: QuickNavigator(window),
+                "troubleshooter": lambda: TroubleshooterDialog([], parent=window),
+                "support": lambda: SupportBundleDialog(
+                    snapshot_preview="Demo session inventory",
+                    event_count=4,
+                    monitored_line_count=0,
+                    parent=window,
+                ),
+            }
+            for name, make_dialog in dialogs.items():
+                dialog = make_dialog()
                 try:
                     dialog.show()
                     app.processEvents()
