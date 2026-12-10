@@ -152,7 +152,7 @@ def test_sync_wizard_import_appends_reviewed_rules_including_repetitions(tmp_pat
     from mutaui.ui.session_dialog import SessionDialog
 
     ignore_file = tmp_path / ".gitignore"
-    ignore_file.write_text("!*.txt\n*.txt\n!*.txt\n", encoding="utf-8")
+    ignore_file.write_text("!*.txt\n*.txt\n!*.txt\ncomma,name.txt\n", encoding="utf-8")
     monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *_args: (str(ignore_file), ""))
     monkeypatch.setattr(IgnoreConversionDialog, "exec", lambda _dialog: QDialog.DialogCode.Accepted)
     dialog = SessionDialog("sync")
@@ -165,6 +165,7 @@ def test_sync_wizard_import_appends_reviewed_rules_including_repetitions(tmp_pat
         "--ignore=!*.txt",
         "--ignore=*.txt",
         "--ignore=!*.txt",
+        '--ignore="comma,name.txt"',
     ]
 
 

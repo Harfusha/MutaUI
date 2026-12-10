@@ -411,7 +411,7 @@ def _supported_syntax(pattern: str) -> bool:
     body = pattern[1:] if pattern.startswith("!") else pattern
     if any(char.isspace() for char in body):
         return False
-    if re.search(r"[^A-Za-z0-9._/!*?\[\]-]", body):
+    if re.search(r"[^A-Za-z0-9._/!,*?\[\]-]", body):
         return False
     return body.count("[") == body.count("]")
 
