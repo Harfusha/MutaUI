@@ -498,6 +498,13 @@ backups untouched without digest or flush calls. This proves fail-closed
 behavior only; it does not prove a safe writer or justify enabling manual
 conflict writes.
 
+On exact master HEAD `835e968ff177fc302541b87501d50d5fb4e38c39`, six focused
+forward-configuration/replacement, event-history truthfulness, and session
+alert/recovery test modules passed 128 tests in 3.42s. These fixture-backed
+checks cover preserved shared socket options, clear-result truthfulness, and
+incident recovery state; they do not prove live SSH/SFTP or cross-platform
+network behavior.
+
 On the same product-source checkpoint, `tests/test_mutagen_integration.py::test_real_mutagen_safe_report_export_uses_isolated_cli_snapshot` passed 1/1 in 1.82s using the pinned Mutagen 0.18.1 Windows CLI. The official archive SHA-256 was `76f8223d5e6b607efdd9516473669ae5492e4f142887352d59bc6934d1f07a2d`; executable SHA-256 was `D9829413DFD47304DED128FB6696C92E9726C0DAFD95C46F1909443EE17299FF`. The test used its temporary Mutagen data directory and temporary Control config. This verifies a local isolated daemon snapshot/export path only; it does not prove SSH/SFTP, project-hook execution, installed-user GUI consent or normal-profile isolation.
 
 The same pinned CLI also passed `tests/test_mutagen_integration.py::test_frozen_real_mutagen_refresh_does_not_spawn_process_storm` (1/1 in 3.97s). Its test-owned daemon is identified by exact executable and temporary data directory; cleanup resumes it if suspended and requests daemon stop. This verifies bounded local refresh responsiveness and CLI concurrency only, not remote SSH/SFTP or installed-user behavior.
