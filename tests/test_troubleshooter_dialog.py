@@ -582,6 +582,56 @@ def test_troubleshooter_dialog_copy_summary_with_issue_details(monkeypatch: Any)
     dialog.close()
 
 
+@pytest.mark.parametrize(
+    ("language", "warning_text"),
+    [
+        ("en", "raw technical details"),
+        ("cs", "surové technické podrobnosti"),
+    ],
+)
+def test_troubleshooter_declined_sensitive_report_stays_local(
+    monkeypatch: Any, language: str, warning_text: str
+) -> None:
+    _app()
+    monkeypatch.setattr("mutaui.ui.troubleshooter_dialog.active_language", lambda: language)
+    prompts: list[tuple[str, str]] = []
+
+    def decline(_parent: Any, title: str, message: str, *_args: Any) -> QMessageBox.StandardButton:
+        prompts.append((title, message))
+        return QMessageBox.StandardButton.No
+
+    save_dialog_calls: list[bool] = []
+    monkeypatch.setattr("mutaui.ui.troubleshooter_dialog.QMessageBox.question", decline)
+    monkeypatch.setattr(
+        "mutaui.ui.troubleshooter_dialog.QFileDialog.getSaveFileName",
+        lambda *_args: save_dialog_calls.append(True),
+    )
+
+    dialog = TroubleshooterDialog(sessions=[_dummy_session()], report=None)
+    clipboard_writes: list[str] = []
+
+    class Clipboard:
+        def setText(self, text: str) -> None:
+            clipboard_writes.append(text)
+
+    class ClipboardApp:
+        @staticmethod
+        def clipboard() -> Clipboard:
+            return Clipboard()
+
+    monkeypatch.setattr("mutaui.ui.troubleshooter_dialog.QApplication", ClipboardApp)
+
+    dialog._copy_diagnostic_summary()
+    assert clipboard_writes == []
+
+    dialog._export_diagnostic_report()
+    assert save_dialog_calls == []
+    assert len(prompts) == 2
+    assert warning_text in prompts[0][1].casefold()
+    assert warning_text in prompts[1][1].casefold()
+    dialog.close()
+
+
 def test_troubleshooter_dialog_switching_and_empty_detail_and_no_url() -> None:
     _app()
     healthy = _dummy_session(identifier="h-1", name="Healthy", state="Watching")
