@@ -739,3 +739,22 @@ container cap. The complete `tests/test_ui_preferences.py` module then passed
 for the historical `F`; the old run remains incomplete and the current full
 Linux runner still needs a fresh candidate-bound pass with `--init` when RAM
 is safely above its existing gate.
+
+## Installed project-hook GUI follow-up (2026-12-12)
+
+The installed 9.8.0 executable (`BE96BB6FACEF3B1BB9F9A1FD2CBD930DD81C1066EAD6398F2E0F80318AC56344`)
+opened a disposable project in a distinct test config and Mutagen data
+directory under ignored `test-results/installed-hook-live-53bc002f5923495496d02e2a9b3f2df2/`.
+The Native Mutagen Project Inspector showed one sync declaration, both hook
+commands, and that hooks are displayed but never executed during inspection.
+The project SHA-256 was
+`d0af8b4c5027bb3944e3d8a692eb81c82855529e0a9df2ece106ab36b027cb00`.
+
+The isolated app reported the Mutagen daemon unavailable. Computer Use could
+read the exact window's accessibility tree, but clicking the project-action
+preview failed with `coordinate input geometry is unavailable`. No preview,
+consent, start or terminate action ran; both hook marker files remained absent
+and the isolated app process was stopped. This confirms read-only project
+inspection in a separated profile only. Installed GUI hook execution and
+consent remain unverified; resume when the isolated daemon is available and
+native UI input can target the app window.
