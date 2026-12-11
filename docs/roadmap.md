@@ -472,6 +472,13 @@ offscreen focused suite passed 142 tests on the working tree based on master
 establish live SSH behavior or physical screen-reader acceptance; the
 announcement regression checks the emitted Qt accessibility event only.
 
+On local `master` source checkpoint `ee66ddcbfa44eb925f540069af2d3f36a797e6ca`, before this documentation-only update, tests ran:
+`tests/test_mainwindow_flows.py::test_apply_ui_language_updates_dynamic_widget_text_and_accessibility`
+(1 passed in 1.32s) and `tests/test_empty_state_truthfulness.py`
+(8 passed in 4.44s) on 2026-12-11. These offscreen checks cover current-candidate
+language updates and empty-state accessibility event behavior; they do not
+prove native screen-reader delivery or keyboard-focus behavior.
+
 Manual conflict writes remain disabled on all platforms until concurrent replacement is proven safe. Remote inspection stays read-only and conflict recommendations are advisory. Linux daemon registration is managed outside MutaUI, and no Finder/Services integration is shipped. See [capabilities](capability-matrix.md) before planning new support.
 
 Distribution is unsigned; signing and notarization are not current release prerequisites. Release checks and package formats are defined by the current workflow and [release guide](developer/build-and-release.md). Creating documentation or a PR does not request a new release.
