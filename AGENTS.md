@@ -10,6 +10,10 @@ MutaUI (Mutagen Control) is a Python 3.12 / PySide6 desktop client for the nativ
 - Keep work proportional to the task. A source checkpoint may contain unfinished work; state that clearly. Do not require a new plan, audit document, or release receipt for an ordinary change. Store regenerable test reports and coverage dumps in CI artifacts/ignored output, not duplicate tracked files.
 - Update the canonical guide when behavior changes. Keep EN/CZ UI and help aligned. Regenerate settings reference from its registry rather than editing generated rows.
 
+## Main-branch-only workflow
+
+Work only on the existing default branch (`master`). Do not create branches, worktrees, stashes or pull requests. Inspect ownership, ancestry, diff, working-tree changes and relevant tests before integrating existing unique work into `master`. Remove only proven redundant, clean items after preservation. Never force-push, reset or discard active WIP. Report blockers, preserve native session and data safety, and do not waive release acceptance.
+
 ## Repository hygiene
 
 - Track source, necessary configuration and lockfiles, documentation, and intentionally maintained small fixtures. Do not commit build/install/release outputs, compiled binaries, downloaded dependencies, model weights, caches, logs, coverage, generated reports, backups, or dataset dumps.
