@@ -705,8 +705,8 @@ installed-user, privacy-incident, or cross-platform acceptance.
 
 Linux full-run readiness remains below its existing resource gate. The host
 reported 3.85 GiB free before read-only Docker preflight; subsequent checks
-ranged from 1.31 to 2.99 GiB, with the latest at 2.82 GiB and 19 unrelated
-Docker containers active. The pinned image contains Python 3.12.3,
+ranged from 1.31 to 2.99 GiB, with the latest at 1.56 GiB and unrelated Docker
+workloads active. The pinned image contains Python 3.12.3,
 `uv`, and Mutagen under `/tmp/mutaui-ci/mutagen-test-cli/mutagen`; no full
 runner was started while memory was below 3.2 GiB.
 
