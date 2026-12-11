@@ -42,12 +42,12 @@
         "File-manager integration passes in Nautilus, Dolphin, and Nemo across the supported distro matrix.",
         "Every additional declared Linux distribution outside Ubuntu has a clean-user smoke; unsupported distributions are explicitly excluded."
       ],
-      "blocker": "Host has Docker only; native Ubuntu/Fedora desktop or permitted full desktop VM remains unavailable. Current inventory on 2026-12-11 shows 18 unrelated active containers: Klinika parity/E2E services and Immich ML. Host has 2.41 GiB free RAM. No MutaUI container started. Do not start package/offscreen Linux validation while these workloads remain active and without operator confirmation of a safe memory window. Native installed-user, Nautilus/Dolphin/Nemo, upgrade/data-retention and accessibility acceptance remain unverified.",
+      "blocker": "Host has Docker only; native Ubuntu/Fedora desktop or permitted full desktop VM remains unavailable. Current inventory on 2026-12-11 shows two unrelated active containers: klinika-e2e-ci-9cefba4bbe3f-key-broker-1 and immich_ml. Host has 1.97 GiB free RAM. No MutaUI container started. Do not start package/offscreen Linux validation while unrelated workloads remain active and without operator confirmation of a safe memory window. Native installed-user, Nautilus/Dolphin/Nemo, upgrade/data-retention and accessibility acceptance remain unverified.",
       "clarifications": [],
       "depends_on": [],
       "description": "Clean-user release acceptance AppImage/DEB v Ubuntu a cílové Fedoře; doplnit podporované distribuce mimo Ubuntu podle PR-034/E14, bez obecného tvrzení 'Linux'.",
       "kind": "code",
-      "next_action": "Product-source checkpoint ee66ddcbfa44eb925f540069af2d3f36a797e6ca is tested; later master commits update roadmap and plan only. Current-candidate offscreen tests passed: dynamic language/accessibility 1/1 and tests/test_empty_state_truthfulness.py 8/8. Docker has 18 unrelated active containers and 2.41 GiB free RAM; do not start MutaUI tests until workloads clear and operator confirms a safe window. Then run resource-capped candidate-bound Linux offscreen/package checks. Native Ubuntu/Fedora install, file-manager and accessibility checks remain unverified.",
+      "next_action": "Wait for unrelated Docker workloads to clear and operator confirmation of a safe memory window. Then run resource-capped candidate-bound Linux offscreen/package checks. Product-source checkpoint ee66ddcbfa44eb925f540069af2d3f36a797e6ca is tested; later master commits update roadmap and plan only. Current-candidate offscreen tests passed: dynamic language/accessibility 1/1 and tests/test_empty_state_truthfulness.py 8/8. Native Ubuntu/Fedora install, file-manager and accessibility checks remain unverified.",
       "title": "Linux installed-user and distro acceptance",
       "work_status": "blocked"
     },
