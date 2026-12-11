@@ -290,6 +290,13 @@ release or native accessibility evidence. These checks do not close the
 assistive-technology, installed-user, live Mutagen/SSH, privacy-incident,
 reference-hardware, or soak gates.
 
+On exact current `master` HEAD `73f396b554cc6414c44a2d34a7d9add346a77536`,
+`src/` and `tests/` are unchanged from product-source candidate
+`6ad49ecc700828317d3611b95ed7b180c2b05e75`. Python 3.12.10 reran
+`tests/test_endpoint_chooser_ui.py` and `tests/test_empty_state_truthfulness.py`:
+11 passed in 4.32s. This rechecks endpoint identity/tooltips and empty-state
+announcement coverage with Qt offscreen; it is not native screen-reader evidence.
+
 A full Windows runner attempt on `79b183f` stopped at an unbounded nested Qt
 event loop in the session-table benchmark tests. Those tests now post an
 unrelated deferred-delete directly, then verify the benchmark leaves it
