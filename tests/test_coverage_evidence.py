@@ -6,6 +6,7 @@ The tiny functions are protocol fixtures, not simulated native OS acceptance.
 from __future__ import annotations
 
 import ast
+import importlib.util
 import json
 from collections.abc import Callable
 from pathlib import Path
@@ -129,13 +130,13 @@ def make_bundle(
     collector = Coverage(config_file=str(config), source=[str(policy.root)])
     collector.start()
     try:
-        namespace: dict[str, Any] = {"__name__": "sample"}
-        exec(
-            compile(
-                (policy.root / "sample.py").read_text(), str(policy.root / "sample.py"), "exec"
-            ),
-            namespace,
-        )
+        fixture_path = policy.root / "sample.py"
+        spec = importlib.util.spec_from_file_location("sample", fixture_path)
+        if spec is None or spec.loader is None:
+            raise RuntimeError(f"Unable to load coverage fixture: {fixture_path}")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        namespace = module.__dict__
         native = {"win32": "windows", "linux": "linux", "darwin": "macos"}[TARGETS[target][0]]
         if exercise is not None:
             exercise(namespace, native)
@@ -192,7 +193,25 @@ def mutate_manifest(directory: Path, change: Any) -> None:
 
 
 def test_foreign_view_never_removes_raw_native_arcs(coverage_project, tmp_path, monkeypatch):
-    manifest = make_bundle(coverage_project, tmp_path / "linux", "linux-x64", monkeypatch)
+    fixture_namespace: dict[str, Any] = {}
+
+    def exercise(namespace: dict[str, Any], native: str) -> None:
+        fixture_namespace.update(namespace)
+        for flag in (False, True):
+            namespace["common"](flag)
+            namespace[native](flag)
+
+    manifest = make_bundle(
+        coverage_project,
+        tmp_path / "linux",
+        "linux-x64",
+        monkeypatch,
+        exercise=exercise,
+    )
+    assert (
+        Path(fixture_namespace["__file__"]).resolve()
+        == (coverage_project.root / "sample.py").resolve()
+    )
     platform_metrics = manifest["platform_metrics"]
     raw_metrics = manifest["raw_metrics"]
     assert platform_metrics["branches_covered"] == platform_metrics["branches_valid"] == 4
