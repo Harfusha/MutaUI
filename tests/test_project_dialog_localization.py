@@ -12,8 +12,10 @@ from PySide6.QtWidgets import (
 
 import mutaui.ui.project_viewer as project_viewer_module
 from mutaui.projects.native_project import load_native_project
+from mutaui.projects.project_actions import PROJECT_ACTIONS
+from mutaui.services.action_planner import ACTION_SPECS
 from mutaui.ui.page_shell import PAGE_ROUTES
-from mutaui.ui.preferences import active_language, set_active_language
+from mutaui.ui.preferences import active_language, set_active_language, translate_text
 from mutaui.ui.preferences_controller import PreferencesController
 from mutaui.ui.project_viewer import NativeProjectActionDialog, NativeProjectCreationDialog
 
@@ -289,9 +291,32 @@ def test_project_action_labels_preserve_exact_cli_selection(
             if action_id != "list":
                 assert plan.shell_consent_required
                 assert not dialog.execute_button.isEnabled()
+                # Show what will run before the command details that may fill the viewport.
+                preview = dialog.preview.toPlainText()
+                shell_text = "echo prepare" if action_id == "start" else "echo logs"
+                argv_heading = (
+                    "Přesné argumenty příkazu (JSON):" if language == "cs" else "Exact argv (JSON):"
+                )
+                assert preview.index(shell_text) < preview.index(argv_heading)
+                if language == "cs":
+                    risk = (
+                        "Spustí relace a hooky tohoto projektu"
+                        if action_id == "start"
+                        else "Spustí jeden příkaz shellu z tohoto projektu"
+                    )
+                    assert f"Riziko: R3 · {risk}" in preview
+                    assert "ID nativního projektu: Není spuštěn" in preview
     finally:
         _delete_action_dialog(dialog)
         set_active_language(previous_language)
+
+
+def test_mutating_project_action_risk_descriptions_have_czech_copy():
+    for action_id in PROJECT_ACTIONS:
+        if action_id == "list":
+            continue
+        description = ACTION_SPECS[f"project_{action_id}"].description
+        assert translate_text(description, "cs") != description
 
 
 def test_project_action_preflight_failure_localizes_title_and_message(tmp_path, monkeypatch):

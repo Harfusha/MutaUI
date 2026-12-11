@@ -802,6 +802,16 @@ Actual Qt screenshots at 700×515 in both languages are under ignored
 `test-results/project-action-copy-20261212/`. These captures use the source
 dialog with disposable data and do not establish installed acceptance.
 
+A follow-up moved the action risk, exact target and shell commands above the
+declared sessions and CLI details. The Czech preview now translates the risk
+description for each project action and the inactive project state. The
+project-dialog and authority suite passed 78 tests, followed by 39 tests in the
+final localization and catalog check. In four 700×515 Qt captures (EN/CZ ×
+Start/named command), the command was in the initial viewport, and Execute
+remained disabled without consent. Captures are under ignored
+`test-results/project-action-review-20261212/`. Installed hook execution
+remains open.
+
 ## Linux full-run readiness recheck (2026-12-12)
 
 On exact local `master` HEAD

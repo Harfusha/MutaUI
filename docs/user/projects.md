@@ -8,6 +8,8 @@ See [Native Mutagen Projects](../project-yaml-editing.md) for file behavior and 
 
 Open **Project actions…** and choose an action such as **List project sessions** or **Start project sessions**. The labels follow the app language. Review the exact Mutagen arguments and project file in the preview before executing an action.
 
+For actions that change a project, the preview starts with the risk and exact target, followed by any hooks or named command that will run. The file checksum and exact Mutagen arguments are at the end of the preview.
+
 ## Česky
 
 MutaUI umí prohlížet a upravovat nativní projekty `mutagen.yml` a pomocí round-trip YAML adaptéru zachovává komentáře i neznámá pole. Vytvoření nepřepíše existující soubor. Externí změny se zobrazí ke kontrole. Hooky a vlastní příkazy se nejprve ukážou v náhledu; protože mohou spustit libovolný shell kód, vyžadují výslovné potvrzení uživatele.
@@ -15,3 +17,5 @@ MutaUI umí prohlížet a upravovat nativní projekty `mutagen.yml` a pomocí ro
 Chování souborů popisují [Nativní Mutagen Projects](../project-yaml-editing.md). Před povolením hooků si přečtěte [bezpečnostní poznámky](../security/static-analysis.md).
 
 Otevřete **Akce projektu…** a vyberte například **Zobrazit relace projektu** nebo **Spustit relace projektu**. Názvy odpovídají jazyku aplikace. Před spuštěním zkontrolujte v náhledu přesné argumenty příkazu Mutagenu a soubor projektu.
+
+U akcí, které mění projekt, náhled začíná rizikem a přesným cílem. Následují hooky nebo pojmenovaný příkaz, které se mají spustit. Kontrolní součet souboru a přesné argumenty Mutagenu jsou na konci náhledu.

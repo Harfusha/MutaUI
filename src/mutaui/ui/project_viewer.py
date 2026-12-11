@@ -738,15 +738,7 @@ class NativeProjectActionDialog(QDialog):
 
     def _render_preview(self, plan: ProjectActionPlan) -> None:
         tr = partial(translate_text, language=active_language())
-        lines = [
-            tr("Exact argv (JSON):"),
-            json.dumps(plan.argv, ensure_ascii=False, indent=2),
-            "",
-            tr("Native file SHA-256:"),
-            plan.project_sha256,
-            "",
-            tr("Project sessions affected:"),
-        ]
+        lines: list[str] = []
         if not plan.read_only:
             target_id = self._preview_target_id
             if target_id is None:
@@ -756,7 +748,6 @@ class NativeProjectActionDialog(QDialog):
             spec = ACTION_SPECS[f"project_{plan.action}"]
             lines.extend(
                 (
-                    "",
                     tr("Risk: {risk} · {description}").format(
                         risk=spec.risk, description=tr(spec.description)
                     ),
@@ -770,6 +761,16 @@ class NativeProjectActionDialog(QDialog):
                 lines.append(
                     tr("Typed confirmation required: {phrase}").format(phrase=f"APPLY {target_id}")
                 )
+        if plan.hooks:
+            lines.extend(("", tr("Hooks that Mutagen will execute:")))
+            for name, commands in plan.hooks:
+                lines.append(name + ":")
+                lines.extend("  " + value for value in commands)
+        if plan.command_text is not None:
+            lines.extend(("", tr("Custom shell command:"), plan.command_text))
+        if lines:
+            lines.append("")
+        lines.append(tr("Declared sessions:"))
         missing_endpoint = tr("endpoint missing")
         if self.snapshot.sessions:
             lines.extend(
@@ -788,13 +789,16 @@ class NativeProjectActionDialog(QDialog):
             lines.extend(("", tr("Reset clears synchronization history for project sessions.")))
         elif plan.action == "terminate":
             lines.extend(("", tr("Terminate ends project sessions and runs declared hooks.")))
-        if plan.hooks:
-            lines.extend(("", tr("Hooks that Mutagen will execute:")))
-            for name, commands in plan.hooks:
-                lines.append(name + ":")
-                lines.extend("  " + value for value in commands)
-        if plan.command_text is not None:
-            lines.extend(("", tr("Custom shell command:"), plan.command_text))
+        lines.extend(
+            (
+                "",
+                tr("Native file SHA-256:"),
+                plan.project_sha256,
+                "",
+                tr("Exact argv (JSON):"),
+                json.dumps(plan.argv, ensure_ascii=False, indent=2),
+            )
+        )
         self._preview_plan = plan
         self.preview.setPlainText("\n".join(lines))
         self.consent.setVisible(not plan.read_only)
