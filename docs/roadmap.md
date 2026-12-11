@@ -263,6 +263,8 @@ Reproduction script and complete console log are ignored local artifacts at `tes
 
 On exact local `master` HEAD `c0d7f0a`, Windows CPython 3.12.10 passed 102/102 focused project-hook and safety tests in 13.75s: `tests/test_native_project_dialog.py`, `tests/test_packaged_project_hook_acceptance.py`, and `tests/test_project_failure_boundaries.py`. These cover preview/consent reset, refusal, forged plans, replacement races, and the packaged non-executing hook self-test. They are source tests; installed GUI consent and a real installed hook lifecycle remain unverified.
 
+On exact local `master` HEAD `87911ac`, `tests/test_mutagen_integration.py::test_native_project_start_and_terminate_against_isolated_mutagen` passed 1/1 in 1.05s on Windows CPython 3.12.10, using pinned Mutagen 0.18.1 (executable SHA-256 `D9829413DFD47304DED128FB6696C92E9726C0DAFD95C46F1909443EE17299FF`). A disposable local project refused to run its hook without shell consent; explicit consent created the marker, the local sync converged, and terminate completed. The fixture uses a unique temporary daemon profile and endpoints. This proves current-source CLI integration only; installed GUI consent remains unverified.
+
 ## Current release baseline
 
 MutaUI v9.8.0 was published on 2026-12-03 from commit `97257f0a006da6d51db4d468fb35ac791e6e1810`. [Release workflow run 47202634119](https://github.com/Harfusha/MutaUI/actions/runs/47202634119) passed source security, all four build/test targets, canonical coverage aggregation, and publication. This closes the hosted release gates for that SHA; the native/manual validation areas below remain separate.
