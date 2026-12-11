@@ -258,6 +258,10 @@ At 2026-12-11 05:50:05 UTC it reached 181.3 minutes. Marker
 `soak-marker-009.txt` converged; Mutagen remained `Watching for changes`, stderr
 stayed at 305 bytes, and app PID 38532 was alive.
 
+At 2026-12-11 06:10:16 UTC it reached 201.5 minutes. Marker
+`soak-marker-010.txt` converged; Mutagen remained `Watching for changes`, stderr
+stayed at 305 bytes, and app PID 38532 was alive. The soak remains in progress.
+
 Windows Computer Use inventory at 05:00 UTC found no MutaUI window; the only
 matching window was `consent.exe`, titled `Inno Setup is requesting your
 permission`. No UI action was taken at that point. The operator subsequently
