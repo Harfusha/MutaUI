@@ -483,6 +483,8 @@ On the same product-source checkpoint, `tests/test_mutagen_integration.py::test_
 
 The same pinned CLI also passed `tests/test_mutagen_integration.py::test_frozen_real_mutagen_refresh_does_not_spawn_process_storm` (1/1 in 3.97s). Its test-owned daemon is identified by exact executable and temporary data directory; cleanup resumes it if suspended and requests daemon stop. This verifies bounded local refresh responsiveness and CLI concurrency only, not remote SSH/SFTP or installed-user behavior.
 
+`tests/test_mutagen_integration.py::test_native_project_start_and_terminate_against_isolated_mutagen` passed 1/1 in 0.95s on the same source checkpoint and pinned CLI. The isolated test rejects project start without shell consent, then runs a temporary hook after consent, verifies the sync post-check and terminates the project. This is source-level local-daemon evidence; installed GUI consent, the user's normal profile and remote SSH/SFTP remain unverified.
+
 Manual conflict writes remain disabled on all platforms until concurrent replacement is proven safe. Remote inspection stays read-only and conflict recommendations are advisory. Linux daemon registration is managed outside MutaUI, and no Finder/Services integration is shipped. See [capabilities](capability-matrix.md) before planning new support.
 
 Distribution is unsigned; signing and notarization are not current release prerequisites. Release checks and package formats are defined by the current workflow and [release guide](developer/build-and-release.md). Creating documentation or a PR does not request a new release.
