@@ -241,6 +241,22 @@ Background snapshot refresh failures now keep their full diagnostic in the log a
 
 The canonical local Windows runner passed on the working tree at `master` HEAD `15c13f8`: 4042 passed, 86 platform skips, zero failures, and branch coverage 7505/7892 (95.10%). The ignored `test-results/evidence.json` records this local observation. It is not native CI certification. Pytest reported one existing `RuntimeWarning` from `scripts.gui_capture` being imported before its `runpy` execution.
 
+## Windows soak and native UI review (2026-12-11)
+
+The offscreen soak remains in progress on exact product candidate
+`3c747ca7c4a3131413fa51de2085608607f3e145`. At 2026-12-11 05:09:44 UTC it
+reached 141.0 minutes: marker `soak-marker-007.txt` converged, Mutagen remained
+`Watching for changes`, stderr stayed at 305 bytes, and app PID 38532 was alive.
+The target remains 2026-12-11 10:48:34 UTC; final receipt and SQLite integrity
+are still required.
+
+Windows Computer Use inventory at 05:00 UTC found no MutaUI window; the only
+matching window was `consent.exe`, titled `Inno Setup is requesting your
+permission`. No UI action was taken. The current setup SHA-256
+`ba1c0fcd63b84db968bd67df6b24173498d75deeb134c64bda8fe699b1a273bc` does not
+match the previously approved `D67F9D5E…A90E1E9` candidate. Native visible UI,
+keyboard, and assistive-technology acceptance therefore remain open.
+
 ## Current product boundaries
 
 Manual conflict writes remain disabled on all platforms until concurrent replacement is proven safe. Remote inspection stays read-only and conflict recommendations are advisory. Linux daemon registration is managed outside MutaUI, and no Finder/Services integration is shipped. See [capabilities](capability-matrix.md) before planning new support.
