@@ -548,7 +548,9 @@ stashes remain. These copies are historical evidence, not current acceptance.
 
 ## Current Session Doctor privacy checkpoint (2026-12-11)
 
-On exact local `master` HEAD `524c13e93e8f9a13422a29949677e33c6c2410bc`,
+On exact local `master` HEAD `04cfb2b350f2e1bbc3d8ee0e00db45bc9f613830`,
+endpoint chooser, empty-state/accessibility, and UI-formatting tests passed 18
+tests in 3.43s. On its source parent `524c13e93e8f9a13422a29949677e33c6c2410bc`,
 `tests/test_troubleshooter_dialog.py` passed 30 tests in 0.67s and Ruff check
 passed; `tests/test_session_doctor.py` passed 22 tests in 0.25s. EN/CZ refusal
 coverage verifies that declining diagnostic sharing leaves the clipboard
