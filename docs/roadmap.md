@@ -772,6 +772,18 @@ forwarding and both `daemon stop` and the daemon process exited with status 0.
 Evidence is under ignored `test-results/mutagen-foreground-21df74b3847a/`.
 The installed app and its hook actions were not run during this preflight.
 
+A later native attempt used the same installed EXE and pinned CLI with new
+disposable directories under `test-results/installed-hook-foreground-b4c49ab49bbd/`.
+The inspector showed its exact fixture, one sync declaration, two hooks and
+`Daemon online`. The accessibility click intended for Project actions opened
+the adjacent YAML editor instead. Escape closed the editor. The project
+file's SHA-256 remained `9ba8043b8aae6703da86e7933a616a4cf6ad22c364514211df7d647274d85b2d`.
+No project preview or hook execution was observed. At the end of the run the
+isolated sync and forwarding stores contained no session files, the test app
+process was gone and the daemon exited with status 0. The installed GUI
+connection to the isolated daemon is verified; project-action acceptance
+remains open.
+
 ## Linux full-run readiness recheck (2026-12-12)
 
 On exact local `master` HEAD
