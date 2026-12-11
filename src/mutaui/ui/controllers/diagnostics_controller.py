@@ -561,18 +561,26 @@ class DiagnosticsMixin:
                 flush_and_verify=flush_and_verify,
             )
             if receipt.verified:
-                QMessageBox.information(self, "Conflict resolved", receipt.message)
+                QMessageBox.information(
+                    self,
+                    translate_text("Conflict resolved", active_language()),
+                    receipt.message,
+                )
                 if hasattr(self, "refresh"):
                     self.refresh()
                 return True
             QMessageBox.warning(
                 self,
-                "Conflict resolution incomplete",
+                translate_text("Conflict resolution incomplete", active_language()),
                 f"{receipt.message}\n\n{receipt.recovery_instructions}",
             )
             return False
         except Exception as exc:
-            QMessageBox.warning(self, "Conflict resolution refused", str(exc))
+            QMessageBox.warning(
+                self,
+                translate_text("Conflict resolution refused", active_language()),
+                str(exc),
+            )
             return False
 
     def open_troubleshooter(self: Any, session_id: str | None = None) -> None:

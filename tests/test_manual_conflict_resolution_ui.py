@@ -177,6 +177,7 @@ def test_manual_resolution_rechecks_observers_before_backup(tmp_path, monkeypatc
 
 def test_manual_resolution_ui_uses_fresh_exact_session_and_flushes_only_it(tmp_path, monkeypatch):
     monkeypatch.setattr(controller, "MANUAL_RESOLUTION_ENABLED", True)
+    monkeypatch.setattr(controller, "active_language", lambda: "cs")
     row = _row(tmp_path)
 
     class FakeClient:
@@ -316,7 +317,8 @@ def test_manual_resolution_ui_uses_fresh_exact_session_and_flushes_only_it(tmp_p
     monkeypatch.setattr(
         QMessageBox, "question", lambda *_args, **_kwargs: QMessageBox.StandardButton.Yes
     )
-    monkeypatch.setattr(QMessageBox, "information", lambda *_args: None)
+    information = []
+    monkeypatch.setattr(QMessageBox, "information", lambda *args: information.append(args))
     warnings = []
     monkeypatch.setattr(QMessageBox, "warning", lambda *args: warnings.append(args))
 
@@ -328,11 +330,19 @@ def test_manual_resolution_ui_uses_fresh_exact_session_and_flushes_only_it(tmp_p
     assert calls[0][2]["winner"] == "beta"
     assert calls[0][2]["typed_confirmation"] == "APPLY sync-exact-123"
     assert refreshes == [True]
+    assert information[-1][1] == "Konflikt vyřešen"
     del host.refresh
     FakeClient.flushed = False
     FakeClient.listing_mode = "normal"
     assert not controller.DiagnosticsMixin.resolve_manual_conflict(host, record)
-    assert warnings[-1][1] == "Conflict resolution incomplete"
+    assert warnings[-1][1] == "Řešení konfliktu nedokončeno"
+
+    def refuse(*_args, **_kwargs):
+        raise RuntimeError("Injected refusal")
+
+    monkeypatch.setattr(controller, "apply_manual_resolution", refuse)
+    assert not controller.DiagnosticsMixin.resolve_manual_conflict(host, record)
+    assert warnings[-1][1] == "Řešení konfliktu odmítnuto"
 
 
 @pytest.mark.parametrize(
