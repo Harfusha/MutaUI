@@ -374,10 +374,14 @@ def test_local_conflict_open_requires_contained_existing_path(tmp_path, monkeypa
     dialog._open_selected("alpha")
     assert len(opened) == 1
 
+    monkeypatch.setattr(dialog_module, "active_language", lambda: "cs")
     messages = []
-    monkeypatch.setattr(QMessageBox, "information", lambda *_args: messages.append("info"))
+    monkeypatch.setattr(QMessageBox, "information", lambda *args: messages.append(args))
     dialog._open_selected("beta")
-    assert messages == ["info"]
+    assert messages[-1][1:] == (
+        "Nedostupné",
+        "Místní cesta konfliktu není dostupná.",
+    )
 
 
 def test_remote_endpoint_and_inspection_cancel_guards(tmp_path, monkeypatch):
@@ -438,12 +442,19 @@ def test_remote_endpoint_rejects_stale_snapshot_for_existing_conflict_record(tmp
     assert dialog._remote_endpoint(record, "beta") is None
 
 
-def test_inspection_completion_handles_error_unexpected_and_changed_target(tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    ("language", "expected_title"),
+    [("en", "Remote inspection"), ("cs", "Vzdálená kontrola")],
+)
+def test_inspection_completion_handles_error_unexpected_and_changed_target(
+    tmp_path, monkeypatch, language, expected_title
+):
     dialog = _dialog(tmp_path)
+    monkeypatch.setattr(dialog_module, "active_language", lambda: language)
     messages = []
-    monkeypatch.setattr(QMessageBox, "warning", lambda *_args: messages.append("warning"))
+    monkeypatch.setattr(QMessageBox, "warning", lambda *args: messages.append(args))
     dialog._inspection_completed(None, RuntimeError("network failed"))
-    assert messages == ["warning"]
+    assert messages[0][1] == expected_title
     dialog._inspection_completed(object(), None)
     assert dialog._remote_artifact is None
 
@@ -473,6 +484,61 @@ def test_remote_copy_compare_guards_and_diff_lifecycle(tmp_path, monkeypatch):
     dialog._diff_finished()
     dialog._diff_error(QProcess.ProcessError.FailedToStart)
     assert messages == []
+
+
+def test_external_diff_unavailable_copy_message_is_localized(tmp_path, monkeypatch):
+    ssh = Endpoint("ssh", "alice@example:/srv", host="example", user="alice", path="/srv")
+    dialog = _dialog(tmp_path, alpha=ssh, beta=ssh)
+    temporary = TemporaryDirectory()
+    remote_path = Path(temporary.name) / "remote"
+    remote_path.write_text("remote", encoding="utf-8")
+    dialog._remote_artifact = RemoteInspectionArtifact(
+        remote_path, "/remote", 6, "hash", True, None, "key", temporary
+    )
+    dialog._remote_artifact_side = "alpha"
+    monkeypatch.setattr(dialog_module, "active_language", lambda: "cs")
+    messages = []
+    monkeypatch.setattr(QMessageBox, "information", lambda *args: messages.append(args))
+
+    dialog._compare_remote_with_local()
+
+    assert messages[-1][1:] == (
+        "Externí porovnání není dostupné",
+        "Porovnání vyžaduje jeden vzdálený SSH a jeden místní koncový bod.",
+    )
+    dialog._remote_artifact.close()
+
+
+def test_external_diff_file_picker_title_is_localized(tmp_path, monkeypatch):
+    ssh = Endpoint("ssh", "alice@example:/srv", host="example", user="alice", path="/srv")
+    root = tmp_path / "local"
+    target = root / "src" / "main.py"
+    target.parent.mkdir(parents=True)
+    target.write_text("local", encoding="utf-8")
+    dialog = _dialog(
+        tmp_path,
+        alpha=ssh,
+        beta=Endpoint("local", str(root), path=str(root)),
+    )
+    temporary = TemporaryDirectory()
+    remote_path = Path(temporary.name) / "remote"
+    remote_path.write_text("remote", encoding="utf-8")
+    dialog._remote_artifact = RemoteInspectionArtifact(
+        remote_path, "/remote", 6, "hash", True, None, "key", temporary
+    )
+    dialog._remote_artifact_side = "alpha"
+    monkeypatch.setattr(dialog_module, "active_language", lambda: "cs")
+    titles = []
+    monkeypatch.setattr(
+        QFileDialog,
+        "getOpenFileName",
+        lambda _parent, title, *_args: (titles.append(title) or "", ""),
+    )
+
+    dialog._compare_remote_with_local()
+
+    assert titles == ["Vybrat externí nástroj pro porovnání"]
+    dialog._remote_artifact.close()
 
 
 def test_recommendation_policy_load_and_advice_are_exact_and_manual(tmp_path):
@@ -831,8 +897,22 @@ def test_completion_without_selected_conflict_and_remote_copy_open(tmp_path, mon
     artifact.close()
 
 
-def test_diff_close_and_error_paths_defer_dialog_close(tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    ("language", "expected_title", "expected_message"),
+    [
+        ("en", "External diff", "The selected diff tool failed to start."),
+        (
+            "cs",
+            "Externí porovnání",
+            "Vybraný nástroj pro porovnání se nepodařilo spustit.",
+        ),
+    ],
+)
+def test_diff_close_and_error_paths_defer_dialog_close(
+    tmp_path, monkeypatch, language, expected_title, expected_message
+):
     dialog = _dialog(tmp_path)
+    monkeypatch.setattr(dialog_module, "active_language", lambda: language)
     closed = []
     warnings = []
     dialog.close = lambda: closed.append(True)
@@ -846,16 +926,16 @@ def test_diff_close_and_error_paths_defer_dialog_close(tmp_path, monkeypatch):
             return QProcess.ProcessState.NotRunning
 
     dialog._diff_process = Process()
-    monkeypatch.setattr(QMessageBox, "warning", lambda *_args: warnings.append(_args[-1]))
+    monkeypatch.setattr(QMessageBox, "warning", lambda *args: warnings.append((args[1], args[2])))
     dialog._close_pending = False
     dialog._diff_error(QProcess.ProcessError.FailedToStart)
-    assert warnings == ["The selected diff tool failed to start."]
+    assert warnings == [(expected_title, expected_message)]
     assert closed == [True]
 
     dialog._diff_process = Process()
     dialog._close_pending = True
     dialog._diff_error(QProcess.ProcessError.FailedToStart)
-    assert warnings == ["The selected diff tool failed to start."] * 2
+    assert warnings == [(expected_title, expected_message)] * 2
     assert closed == [True, True]
 
 

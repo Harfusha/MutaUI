@@ -778,7 +778,7 @@ class ConflictInspectorDialog(QDialog):
             return
         if isinstance(error, Exception):
             self._show_details()
-            QMessageBox.warning(self, "Remote inspection", str(error))
+            QMessageBox.warning(self, _text("Remote inspection"), str(error))
             return
         if not isinstance(artifact, RemoteInspectionArtifact):
             self._show_details()
@@ -814,13 +814,15 @@ class ConflictInspectorDialog(QDialog):
         if local_path is None:
             QMessageBox.information(
                 self,
-                "External diff unavailable",
-                "Comparison currently requires one remote SSH endpoint and one local endpoint.",
+                _text("External diff unavailable"),
+                _text(
+                    "Comparison currently requires one remote SSH endpoint and one local endpoint."
+                ),
             )
             return
         executable, _ = QFileDialog.getOpenFileName(
             self,
-            "Choose an external diff tool",
+            _text("Choose an external diff tool"),
             str(Path.home()),
             "Applications (*);;All files (*)",
         )
@@ -840,7 +842,7 @@ class ConflictInspectorDialog(QDialog):
             )
             arguments = external_diff_arguments(executable, left, right)
         except (DiffIntegrationError, OSError) as exc:
-            QMessageBox.warning(self, "External diff", str(exc))
+            QMessageBox.warning(self, _text("External diff"), str(exc))
             return
         process = QProcess(self)
         process.setProgram(arguments[0])
@@ -861,7 +863,11 @@ class ConflictInspectorDialog(QDialog):
             and self._diff_process.state() == QProcess.ProcessState.NotRunning
         ):
             self._diff_process = None
-            QMessageBox.warning(self, "External diff", "The selected diff tool failed to start.")
+            QMessageBox.warning(
+                self,
+                _text("External diff"),
+                _text("The selected diff tool failed to start."),
+            )
             if self._close_pending:
                 self.close()
 
@@ -907,6 +913,10 @@ class ConflictInspectorDialog(QDialog):
         record = self._selected()
         path = self._local_path(record, side) if record is not None else None
         if path is None:
-            QMessageBox.information(self, "Unavailable", "This local conflict path is unavailable.")
+            QMessageBox.information(
+                self,
+                _text("Unavailable"),
+                _text("This local conflict path is unavailable."),
+            )
             return
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))

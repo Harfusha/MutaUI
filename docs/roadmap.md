@@ -18,6 +18,12 @@ Mutagen and consent; no live conflict write ran. The offscreen checks do not
 prove native screen-reader behavior. Manual writes remain disabled pending the
 fence and recovery proof above.
 
+In the next focused copy check, Windows Python 3.12.10 ran
+`tests/test_conflict_inspector_dialog.py`: 38 passed in 1.07s. Coverage includes
+English/Czech remote-inspection and external-diff error titles, the unavailable
+local-path message, and the external-diff picker title. All paths use local
+fixtures or mocks; no SSH inspection or external diff process was started.
+
 - [ ] Obtain or implement a non-revocable fence that the Mutagen daemon and all clients honor during reconciliation; test competing CLI clients, overlapping sessions and recovery attempts. Keep writes disabled where that cannot be guaranteed.
 - [ ] Windows: prove no-overwrite replacement, exact session/target identity, recoverable journal/backups, and recovery UI end-to-end with native race/fault tests. On exact candidate `dfc52eeb30bd0e0c5a79aa81bc2aec404e85db99`, Windows Python 3.12.10 passed 221 tests with 28 skips across `test_conflict_resolver.py`, `test_conflict_recovery_portable.py`, and `test_conflict_recovery_windows.py` (2026-12-08). These include fail-closed identity guards and disposable fixtures; they do not prove cross-client daemon fencing or complete live-session recovery. See the [GUI acceptance ledger](audits/2026-12-04-gui-acceptance-ledger.md).
 - [ ] Linux: connect no-follow/no-replace primitives to complete transaction and recovery UI; test actual supported filesystems and daemon. On exact candidate `dfc52eeb30bd0e0c5a79aa81bc2aec404e85db99`, Ubuntu 24.04.5 WSL2 with supported Python 3.12.3 ran `test_conflict_recovery_posix_portable.py`, `test_conflict_resolver.py`, and `test_conflict_recovery_journal.py`: 220 passed, 25 Windows-only skips (2026-12-08). Follow-up on `bf608445bedf3d6c3b6e0350862aa993e3fb07fe`, Ubuntu 24.04 WSL2 / Python 3.12.3 / `/tmp` ext4, ran `test_conflict_recovery_posix_portable.py` and `test_conflict_resolver.py`: 174 passed, 25 skipped. These are fixture results, not native desktop, every supported filesystem, or live-daemon acceptance.
