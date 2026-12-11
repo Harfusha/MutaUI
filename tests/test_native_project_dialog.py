@@ -277,7 +277,7 @@ def test_project_details_and_action_preview_use_czech_labels(tmp_path, monkeypat
     preview = NativeProjectActionDialog(
         viewer.current, object(), tmp_path / "audit.jsonl", ActionPlanner(now=lambda: 0.0)
     )
-    preview.action.setCurrentText("start")
+    preview.action.setCurrentIndex(preview.action.findData("start"))
     _wait_action_preview(preview)
 
     assert "Adresář projektu:" in viewer.summary.toPlainText()
@@ -329,7 +329,7 @@ def test_project_action_preview_lists_hooks_and_resets_consent_on_change(tmp_pat
     dialog = NativeProjectActionDialog(
         load_native_project(project), Executor(), tmp_path / "project-actions.jsonl"
     )
-    dialog.action.setCurrentText("start")
+    dialog.action.setCurrentIndex(dialog.action.findData("start"))
     _wait_action_preview(dialog)
 
     assert "docker compose up -d" in dialog.preview.toPlainText()
@@ -338,7 +338,7 @@ def test_project_action_preview_lists_hooks_and_resets_consent_on_change(tmp_pat
     assert "Typed confirmation required: APPLY project:" in dialog.preview.toPlainText()
     dialog.consent.setChecked(True)
     dialog.shell_consent.setChecked(True)
-    dialog.action.setCurrentText("list")
+    dialog.action.setCurrentIndex(dialog.action.findData("list"))
     _wait_action_preview(dialog)
     assert not dialog.consent.isChecked()
     assert not dialog.shell_consent.isChecked()
@@ -370,7 +370,7 @@ def test_project_action_missing_shell_consent_cancels_planner_lock(tmp_path, mon
     dialog = NativeProjectActionDialog(
         load_native_project(project), executor, tmp_path / "project-actions.jsonl", planner
     )
-    dialog.action.setCurrentText("start")
+    dialog.action.setCurrentIndex(dialog.action.findData("start"))
     _wait_action_preview(dialog)
     preview_plan = prepare_action_plan(dialog.current_plan(), planner)
     typed_confirmation = preview_plan.typed_confirmation
@@ -412,7 +412,7 @@ def test_replica_project_start_typed_confirmation_cancel_never_runs(tmp_path, mo
     dialog = NativeProjectActionDialog(
         load_native_project(project), executor, tmp_path / "project-actions.jsonl", planner
     )
-    dialog.action.setCurrentText("start")
+    dialog.action.setCurrentIndex(dialog.action.findData("start"))
     _wait_action_preview(dialog)
     dialog.consent.setChecked(True)
     typed_prompts = []
@@ -1017,7 +1017,7 @@ def test_project_action_execute_reports_success_and_postcheck_failure(
     dialog = NativeProjectActionDialog(
         load_native_project(project), Executor(), tmp_path / "audit.jsonl", planner
     )
-    dialog.action.setCurrentText("start")
+    dialog.action.setCurrentIndex(dialog.action.findData("start"))
     _wait_action_preview(dialog)
     dialog.consent.setChecked(True)
 
@@ -1047,7 +1047,7 @@ def test_project_action_preview_renders_risk_session_and_named_command_paths(tmp
     assert "Sync app" in dialog.preview.toPlainText()
     assert "None declared" not in dialog.preview.toPlainText()
 
-    dialog.action.setCurrentText("start")
+    dialog.action.setCurrentIndex(dialog.action.findData("start"))
 
     _wait_action_preview(dialog)
     assert "Risk: R3" in dialog.preview.toPlainText()
@@ -1058,11 +1058,11 @@ def test_project_action_preview_renders_risk_session_and_named_command_paths(tmp
         ("reset", "Reset clears synchronization history"),
         ("terminate", "Terminate ends project sessions"),
     ):
-        dialog.action.setCurrentText(action)
+        dialog.action.setCurrentIndex(dialog.action.findData(action))
         _wait_action_preview(dialog)
         assert description in dialog.preview.toPlainText()
 
-    dialog.action.setCurrentText("run")
+    dialog.action.setCurrentIndex(dialog.action.findData("run"))
 
     _wait_action_preview(dialog)
     dialog.command.setCurrentText("logs")
@@ -1122,7 +1122,7 @@ def test_project_action_cancels_r3_plan_when_second_confirmation_is_declined(
         tmp_path / "audit.jsonl",
         action_planner=planner,
     )
-    dialog.action.setCurrentText("reset")
+    dialog.action.setCurrentIndex(dialog.action.findData("reset"))
     _wait_action_preview(dialog)
 
     QTimer.singleShot(0, decline_prompt)
@@ -1233,7 +1233,7 @@ def test_project_action_forwards_optional_exact_confirmation_to_planner(
     dialog = NativeProjectActionDialog(
         load_native_project(project), object(), tmp_path / "audit.jsonl", Planner()
     )
-    dialog.action.setCurrentText("start")
+    dialog.action.setCurrentIndex(dialog.action.findData("start"))
     _wait_action_preview(dialog)
     dialog._preview_plan = plan
     dialog._preview_target_id = project_target_id(project)
@@ -1291,7 +1291,7 @@ def test_project_action_execution_failure_warns_and_cancels_created_plan(tmp_pat
     dialog = NativeProjectActionDialog(
         load_native_project(project), object(), tmp_path / "audit.jsonl", planner
     )
-    dialog.action.setCurrentText("start")
+    dialog.action.setCurrentIndex(dialog.action.findData("start"))
     _wait_action_preview(dialog)
     dialog._preview_plan = plan
     dialog._preview_target_id = project_target_id(project)
@@ -1622,7 +1622,7 @@ def test_project_recovery_is_visible_and_requires_separate_consent(tmp_path, mon
     dialog = NativeProjectActionDialog(
         load_native_project(project), object(), tmp_path / "audit.jsonl"
     )
-    dialog.action.setCurrentText("start")
+    dialog.action.setCurrentIndex(dialog.action.findData("start"))
     _wait_action_preview(dialog)
     assert not dialog.recovery_button.isHidden()
     assert not dialog.execute_button.isEnabled()

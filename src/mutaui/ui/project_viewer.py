@@ -349,6 +349,18 @@ class NativeProjectCreationDialog(QDialog):
         )
 
 
+_PROJECT_ACTION_LABELS = {
+    "list": "List project sessions",
+    "start": "Start project sessions",
+    "pause": "Pause project sessions",
+    "resume": "Resume project sessions",
+    "flush": "Sync pending project changes",
+    "reset": "Reset project synchronization",
+    "terminate": "Terminate project sessions",
+    "run": "Run named command",
+}
+
+
 class NativeProjectActionDialog(QDialog):
     def __init__(
         self,
@@ -399,7 +411,10 @@ class NativeProjectActionDialog(QDialog):
         project_file.setCursorPosition(0)
         project_file.setToolTip(str(snapshot.path))
         self.action = QComboBox()
-        self.action.addItems(PROJECT_ACTIONS)
+        for action in PROJECT_ACTIONS:
+            self.action.addItem(
+                translate_text(_PROJECT_ACTION_LABELS[action], active_language()), action
+            )
         self.command = QComboBox()
         self.command.addItems([name for name, _ in snapshot.commands])
         for caption, field in (
@@ -438,7 +453,7 @@ class NativeProjectActionDialog(QDialog):
         controls.addWidget(self.recovery_button)
         controls.addWidget(button("Cancel", self.reject))
         layout.addLayout(controls)
-        self.action.currentTextChanged.connect(self.selection_changed)
+        self.action.currentIndexChanged.connect(self.selection_changed)
         self.command.currentTextChanged.connect(self.selection_changed)
         self.consent.toggled.connect(self._update_execute_enabled)
         self.shell_consent.toggled.connect(self._update_execute_enabled)
@@ -542,13 +557,16 @@ class NativeProjectActionDialog(QDialog):
         self.shell_consent.setChecked(False)
         self.refresh_preview()
 
-    def current_plan(self) -> ProjectActionPlan:
-        action = self.action.currentText()
-        selection = (
+    def _selection(self) -> tuple[str, str, str]:
+        action = str(self.action.currentData() or "")
+        return (
             str(self.snapshot.path),
             action,
             self.command.currentText() if action == "run" else "",
         )
+
+    def current_plan(self) -> ProjectActionPlan:
+        selection = self._selection()
         if self._preview_pending or self._preview_key != selection or self._preview_plan is None:
             raise ProjectActionError(
                 "The current action preview is not ready; refresh and review it."
@@ -563,16 +581,15 @@ class NativeProjectActionDialog(QDialog):
         self._preview_generation += 1
         generation = self._preview_generation
         snapshot = self.snapshot
-        action = self.action.currentText()
-        command = self.command.currentText() if action == "run" else ""
-        key = (str(snapshot.path), action, command)
+        key = self._selection()
+        _, action, command = key
         self._preview_key = None
         self._preview_pending = True
         self._preview_plan = None
         self._preview_target_id = None
         self.consent.setEnabled(False)
         self.shell_consent.setEnabled(False)
-        self.command.setEnabled(self.action.currentText() == "run" and self.command.count() > 0)
+        self.command.setEnabled(action == "run" and self.command.count() > 0)
         self.preview.setPlainText(translate_text("Loading action preview…", active_language()))
         self.recovery_button.setEnabled(False)
         self._update_execute_enabled()
@@ -659,12 +676,7 @@ class NativeProjectActionDialog(QDialog):
         # A generation is current only while its captured selection still matches.
         if generation != self._preview_generation:
             return None
-        action = self.action.currentText()
-        return (
-            str(self.snapshot.path),
-            action,
-            self.command.currentText() if action == "run" else "",
-        )
+        return self._selection()
 
     def _finish_preview(
         self,
@@ -695,11 +707,7 @@ class NativeProjectActionDialog(QDialog):
                     command if command in names else (names[0] if names else "")
                 )
                 self.command.blockSignals(False)
-                new_key = (
-                    str(self.snapshot.path),
-                    self.action.currentText(),
-                    self.command.currentText() if self.action.currentText() == "run" else "",
-                )
+                new_key = self._selection()
                 if key != new_key:
                     self.refresh_preview()
                     return True
@@ -798,12 +806,7 @@ class NativeProjectActionDialog(QDialog):
         self.execute_button.setEnabled(
             not self._running
             and not self._preview_pending
-            and self._preview_key
-            == (
-                str(self.snapshot.path),
-                self.action.currentText(),
-                self.command.currentText() if self.action.currentText() == "run" else "",
-            )
+            and self._preview_key == self._selection()
             and plan is not None
             and (plan.read_only or self.consent.isChecked())
             and (not plan.shell_consent_required or self.shell_consent.isChecked())
@@ -906,11 +909,7 @@ class NativeProjectActionDialog(QDialog):
         plan = None
         try:
             plan = self._preview_plan
-            selection = (
-                str(self.snapshot.path),
-                self.action.currentText(),
-                self.command.currentText() if self.action.currentText() == "run" else "",
-            )
+            selection = self._selection()
             if (
                 self._preview_pending
                 or self._preview_key != selection

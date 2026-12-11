@@ -91,7 +91,7 @@ def test_project_mutation_without_action_planner_does_not_dispatch(
     dialog = NativeProjectActionDialog(
         load_native_project(project), executor, tmp_path / "audit.jsonl"
     )
-    dialog.action.setCurrentText("start")
+    dialog.action.setCurrentIndex(dialog.action.findData("start"))
     _wait_for_preview_workers(dialog)
     assert dialog._preview_plan is not None and dialog._preview_plan.action == "start", (
         dialog.preview.toPlainText(),

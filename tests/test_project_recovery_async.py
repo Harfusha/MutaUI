@@ -104,10 +104,10 @@ def test_preview_selection_changes_coalesce_behind_single_worker(tmp_path, monke
                 active -= 1
 
     monkeypatch.setattr(viewer_module, "plan_project_action", delayed)
-    dialog.action.setCurrentText("start")
+    dialog.action.setCurrentIndex(dialog.action.findData("start"))
     assert entered.wait(3)
-    dialog.action.setCurrentText("pause")
-    dialog.action.setCurrentText("reset")
+    dialog.action.setCurrentIndex(dialog.action.findData("pause"))
+    dialog.action.setCurrentIndex(dialog.action.findData("reset"))
     latest_generation = dialog._preview_generation
     assert len(dialog._preview_workers) == 1
     assert next(iter(dialog._preview_workers)) != latest_generation
@@ -139,7 +139,7 @@ def test_consent_checkboxes_stay_disabled_until_exact_preview_renders(tmp_path, 
         return original(snapshot, action, command_name)
 
     monkeypatch.setattr(viewer_module, "plan_project_action", delayed)
-    dialog.action.setCurrentText("start")
+    dialog.action.setCurrentIndex(dialog.action.findData("start"))
     assert entered.wait(3)
     assert not dialog.consent.isEnabled()
     assert not dialog.shell_consent.isEnabled()
@@ -216,10 +216,10 @@ def test_stale_preview_worker_error_starts_latest_queued_selection(
                 super().__init__(work)
 
     monkeypatch.setattr(viewer_module, "Worker", FailFirstWorker)
-    dialog.action.setCurrentText("start")
+    dialog.action.setCurrentIndex(dialog.action.findData("start"))
     assert entered.wait(3)
-    dialog.action.setCurrentText("pause")
-    dialog.action.setCurrentText("reset")
+    dialog.action.setCurrentIndex(dialog.action.findData("pause"))
+    dialog.action.setCurrentIndex(dialog.action.findData("reset"))
     assert dialog._preview_request[2] == "reset"
     release.set()
     _wait_preview(qapp, dialog)
@@ -235,7 +235,7 @@ def test_refreshing_after_project_change_clears_previous_action_and_shell_consen
     dialog = NativeProjectActionDialog(
         load_native_project(path), FakeExecutor(), tmp_path / "audit.jsonl"
     )
-    dialog.action.setCurrentText("start")
+    dialog.action.setCurrentIndex(dialog.action.findData("start"))
     _wait_preview(qapp, dialog)
     dialog.consent.setChecked(True)
     dialog.shell_consent.setChecked(True)
@@ -266,7 +266,7 @@ def test_preview_reload_reconciles_changed_command_selection_before_render(qapp,
     dialog = NativeProjectActionDialog(
         load_native_project(path), FakeExecutor(), tmp_path / "audit.jsonl"
     )
-    dialog.action.setCurrentText("run")
+    dialog.action.setCurrentIndex(dialog.action.findData("run"))
     dialog.command.setCurrentText("logs")
     _wait_preview(qapp, dialog)
     dialog.consent.setChecked(True)
@@ -318,7 +318,7 @@ def test_async_recovery_runs_off_ui_thread_and_handles_each_commit_outcome(
     dialog = NativeProjectActionDialog(
         load_native_project(path), object(), tmp_path / "audit.jsonl"
     )
-    dialog.action.setCurrentText("pause")
+    dialog.action.setCurrentIndex(dialog.action.findData("pause"))
     _wait_preview(qapp, dialog)
     dialog.show()
     entered, release = threading.Event(), threading.Event()
@@ -480,7 +480,7 @@ def test_async_project_action_delivers_success_or_recovery_to_gui_thread(
     dialog = NativeProjectActionDialog(
         load_native_project(path), executor, tmp_path / "audit.jsonl", planner
     )
-    dialog.action.setCurrentText("start")
+    dialog.action.setCurrentIndex(dialog.action.findData("start"))
     _wait_preview(qapp, dialog)
     dialog.consent.setChecked(True)
     dialog.show()
@@ -552,7 +552,7 @@ def test_escape_during_action_requires_confirmation_before_hiding_dialog(
     dialog = NativeProjectActionDialog(
         load_native_project(path), BlockingExecutor(), tmp_path / "audit.jsonl", planner
     )
-    dialog.action.setCurrentText("start")
+    dialog.action.setCurrentIndex(dialog.action.findData("start"))
     _wait_preview(qapp, dialog)
     dialog.consent.setChecked(True)
     dialog.show()
@@ -644,7 +644,7 @@ def test_closed_project_dialog_discards_late_ui_without_cancelling_approved_work
     )
     dialog.show()
     if operation == "action":
-        dialog.action.setCurrentText("start")
+        dialog.action.setCurrentIndex(dialog.action.findData("start"))
         _wait_preview(qapp, dialog)
     try:
         if timing == "before_start":
@@ -664,7 +664,7 @@ def test_closed_project_dialog_discards_late_ui_without_cancelling_approved_work
             dialog.consent.setChecked(True)
             dialog.execute(async_execution=True)
         else:
-            dialog.action.setCurrentText("pause")
+            dialog.action.setCurrentIndex(dialog.action.findData("pause"))
             dialog.recover_interrupted_action(async_execution=True)
 
         assert dialog._active_worker is not None
@@ -739,7 +739,7 @@ def test_corrupt_project_recovery_receipt_disables_preview_without_false_recover
     dialog = NativeProjectActionDialog(
         load_native_project(path), object(), tmp_path / "audit.jsonl"
     )
-    dialog.action.setCurrentText(action)
+    dialog.action.setCurrentIndex(dialog.action.findData(action))
     _wait_preview(qapp, dialog)
     assert dialog._preview_plan is None
     assert not dialog.execute_button.isEnabled()
@@ -761,7 +761,7 @@ def test_native_identity_changed_after_ui_review_is_rejected_by_service_before_m
         tmp_path / "audit.jsonl",
         ActionPlanner(now=lambda: 1.0),
     )
-    dialog.action.setCurrentText("start")
+    dialog.action.setCurrentIndex(dialog.action.findData("start"))
     _wait_preview(qapp, dialog)
     dialog.consent.setChecked(True)
     project_lock_path(path).write_text(PROJECT_ID, encoding="ascii")
@@ -784,7 +784,7 @@ def test_wrong_typed_confirmation_releases_project_planner_lease(qapp, tmp_path,
     dialog = NativeProjectActionDialog(
         load_native_project(path), executor, tmp_path / "audit.jsonl", planner
     )
-    dialog.action.setCurrentText("start")
+    dialog.action.setCurrentIndex(dialog.action.findData("start"))
     _wait_preview(qapp, dialog)
     dialog.consent.setChecked(True)
     dialog.shell_consent.setChecked(True)

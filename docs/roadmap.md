@@ -784,6 +784,24 @@ process was gone and the daemon exited with status 0. The installed GUI
 connection to the isolated daemon is verified; project-action acceptance
 remains open.
 
+A separate installed 9.8.0 run opened **Project actions…** from the inspector
+with the foreground daemon online. The native preview showed `project list`,
+the fixture's exact file and SHA-256, and the declared `acceptance` sync. The
+disposable daemon exited with status 0, both session lists remained empty and
+the YAML hash stayed unchanged. The run did not exercise Start, Terminate or
+shell consent. Local cleanup evidence is under ignored
+`test-results/installed-hook-keyboard-dfb99f81eb26/`.
+
+The source change following that run gives all eight project actions readable
+English and Czech labels. Preview, consent and execution use the action ID
+stored in the combo box item. The EN/CZ regression checks the exact `list`,
+`start` and named `run` arguments and verifies that shell consent still gates
+execution. The six project and localization test modules passed 180 tests. The
+final localization rerun passed 9 tests. Ruff and strict MkDocs passed.
+Actual Qt screenshots at 700×515 in both languages are under ignored
+`test-results/project-action-copy-20261212/`. These captures use the source
+dialog with disposable data and do not establish installed acceptance.
+
 ## Linux full-run readiness recheck (2026-12-12)
 
 On exact local `master` HEAD

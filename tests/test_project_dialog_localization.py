@@ -1,3 +1,4 @@
+import pytest
 from PySide6.QtCore import QCoreApplication, QEvent, QEventLoop, QThreadPool, QTimer
 from PySide6.QtWidgets import (
     QApplication,
@@ -12,7 +13,7 @@ from PySide6.QtWidgets import (
 import mutaui.ui.project_viewer as project_viewer_module
 from mutaui.projects.native_project import load_native_project
 from mutaui.ui.page_shell import PAGE_ROUTES
-from mutaui.ui.preferences import set_active_language
+from mutaui.ui.preferences import active_language, set_active_language
 from mutaui.ui.preferences_controller import PreferencesController
 from mutaui.ui.project_viewer import NativeProjectActionDialog, NativeProjectCreationDialog
 
@@ -248,6 +249,51 @@ def test_project_creation_chooser_and_worker_failure_localize(tmp_path, monkeypa
     set_active_language("en")
 
 
+@pytest.mark.parametrize(
+    ("language", "list_label", "start_label", "run_label"),
+    [
+        ("en", "List project sessions", "Start project sessions", "Run named command"),
+        ("cs", "Zobrazit relace projektu", "Spustit relace projektu", "Spustit pojmenovaný příkaz"),
+    ],
+)
+def test_project_action_labels_preserve_exact_cli_selection(
+    tmp_path, language, list_label, start_label, run_label
+):
+    _app()
+    previous_language = active_language()
+    set_active_language(language)
+    project = tmp_path / "mutagen.yml"
+    project.write_text(
+        "sync: {}\nbeforeCreate:\n  - echo prepare\ncommands:\n  logs: echo logs\n",
+        encoding="utf-8",
+    )
+    dialog = NativeProjectActionDialog(
+        load_native_project(project), object(), tmp_path / "audit.jsonl"
+    )
+    try:
+        assert dialog.action.currentText() == list_label
+        for action_id, label, arguments in (
+            ("list", list_label, ("list",)),
+            ("start", start_label, ("start",)),
+            ("run", run_label, ("run", "logs")),
+        ):
+            index = dialog.action.findData(action_id)
+            assert index >= 0
+            dialog.action.setCurrentIndex(index)
+            _wait_action_preview(dialog)
+            assert dialog.action.currentText() == label
+            plan = dialog.current_plan()
+            assert plan.action == action_id
+            assert plan.argv == ("project", *arguments, "--project-file", str(project))
+            assert plan.read_only == (action_id == "list")
+            if action_id != "list":
+                assert plan.shell_consent_required
+                assert not dialog.execute_button.isEnabled()
+    finally:
+        _delete_action_dialog(dialog)
+        set_active_language(previous_language)
+
+
 def test_project_action_preflight_failure_localizes_title_and_message(tmp_path, monkeypatch):
     _app()
     set_active_language("cs")
@@ -286,7 +332,7 @@ def test_project_action_execution_failure_localizes_title_and_message(tmp_path, 
         load_native_project(project), object(), tmp_path / "audit.jsonl"
     )
     try:
-        dialog.action.setCurrentText("list")
+        dialog.action.setCurrentIndex(dialog.action.findData("list"))
         _wait_action_preview(dialog)
         error = "Project target changed after preview; refresh and review again."
 
