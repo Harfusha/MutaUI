@@ -28,7 +28,14 @@ if [[ ! "$EXPECTED_HASH" =~ ^[[:xdigit:]]{64}$ ]]; then
   echo "Missing or invalid SHA-256 for $ARCHIVE_NAME in the official release manifest." >&2
   exit 1
 fi
-ACTUAL_HASH="$(shasum -a 256 "$ARCHIVE" | awk '{print $1}')"
+if command -v sha256sum >/dev/null 2>&1; then
+  ACTUAL_HASH="$(sha256sum "$ARCHIVE" | awk '{print $1}')"
+elif command -v shasum >/dev/null 2>&1; then
+  ACTUAL_HASH="$(shasum -a 256 "$ARCHIVE" | awk '{print $1}')"
+else
+  echo 'No SHA-256 utility is available (need sha256sum or shasum).' >&2
+  exit 1
+fi
 if [[ "$ACTUAL_HASH" != "$EXPECTED_HASH" ]]; then
   echo "SHA-256 verification failed for $ARCHIVE_NAME." >&2
   exit 1

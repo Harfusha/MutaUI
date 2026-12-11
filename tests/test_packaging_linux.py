@@ -139,3 +139,11 @@ def test_appimage_manifest_fails_closed(tmp_path: Path, field: str, value: str) 
     path.write_text(json.dumps(manifest), encoding="utf-8")
     with pytest.raises(ValueError):
         load_pinned_tool(path)
+
+
+def test_mutagen_test_cli_installer_supports_available_sha256_utilities() -> None:
+    script = Path("scripts/install-mutagen-test-cli.sh").read_text(encoding="utf-8")
+
+    assert "if command -v sha256sum" in script
+    assert "elif command -v shasum" in script
+    assert "No SHA-256 utility is available" in script
