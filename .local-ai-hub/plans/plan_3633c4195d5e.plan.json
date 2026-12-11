@@ -175,7 +175,7 @@
       "depends_on": [],
       "description": "Dokončit repo audit z původního master 799ff1d a všechna repo-level doplnění. Daemon-wide conflict fence/safe recovery a reálné Session Doctor privacy srovnání zůstávají otevřené; platformní a soak brány mají vlastní úlohy.",
       "kind": "code",
-      "next_action": "Product source and supporting UI evidence are recorded in docs/roadmap.md. The Session Doctor copy-warning regression passes 30/30 and the canonical static-check runner passes on the current master working tree. Continue the blocked acceptance crosswalk only when fresh candidate-bound native, real-incident, external SSH/hooks, and conflict-fence evidence becomes available; keep manual conflict writes disabled.",
+      "next_action": "On exact local master HEAD 6af10fa, tests/test_session_doctor.py and tests/test_troubleshooter_dialog.py passed 52/52 in 0.75s; the current roadmap records the EN/CZ path/host copy disclosure and prior static/UI evidence. Fixture tests still cannot replace comparison against a real sanitized incident. Keep this task blocked until incident-based privacy evidence and the remaining repo-level safeguards are available; manual conflict writes stay disabled without daemon-wide fencing and complete recovery proof.",
       "title": "Repo audit and complete acceptance crosswalk",
       "work_status": "blocked"
     },

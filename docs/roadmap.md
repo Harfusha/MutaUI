@@ -582,3 +582,8 @@ once with polite priority, the heading's accessible name matches its visible
 text, and a hidden page emits no announcement. This intercepts Qt accessibility
 events offscreen; physical screen-reader and native desktop acceptance remain
 open.
+
+On exact local `master` HEAD `6af10fa`, `tests/test_session_doctor.py` and
+`tests/test_troubleshooter_dialog.py` passed together: 52/52 in 0.75s. This
+confirms the consent and copy-warning regressions with the current source; it
+does not replace comparison against a real sanitized incident.
