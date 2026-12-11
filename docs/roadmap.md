@@ -317,6 +317,11 @@ element needs verification with an actual screen reader. Alt+F4 exited the
 preview process. This partial check does not close keyboard or screen-reader
 acceptance.
 
+Source-level accessibility check: on Qt 6.8, `QLabel::setText()` emits
+`QAccessible::NameChanged` when no explicit accessible name overrides the text.
+The session empty-state labels use that default; native screen-reader
+announcement and focus behavior remain unverified.
+
 ## Current product boundaries
 
 Manual conflict writes remain disabled on all platforms until concurrent replacement is proven safe. Remote inspection stays read-only and conflict recommendations are advisory. Linux daemon registration is managed outside MutaUI, and no Finder/Services integration is shipped. See [capabilities](capability-matrix.md) before planning new support.
