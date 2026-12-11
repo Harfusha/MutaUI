@@ -203,6 +203,12 @@ Exact-head Checks run [#361](https://github.com/Harfusha/MutaUI/actions/runs/481
 
 Exact-head Checks run [#362](https://github.com/Harfusha/MutaUI/actions/runs/48168789647) on `a8099229e05eb5f0d855713596efef629b20be3e` passed Ubuntu, Windows, macOS Apple Silicon, and dependency/workflow/YAML/secret checks. The macOS Intel job was cancelled at its 30-minute workflow timeout after 3,868 tests passed and 154 skipped (96.75% reported platform coverage); it did not upload its native evidence bundle. Canonical four-target coverage therefore failed because the Intel bundle was missing; this run is not a full exact-head CI pass. The matrix job timeout was raised to 45 minutes in `6438aa3d4a15bdf4fd96d40c1cef0bd1942f25cf`. Exact-head Checks [#363](https://github.com/Harfusha/MutaUI/actions/runs/48175615257) on that commit completed successfully across Windows, Ubuntu, macOS ARM, macOS Intel, dependency/workflow/YAML/secret checks, and canonical four-target coverage. Canonical artifact `mutaui-canonical-coverage-attempt-1` is bound to this run (SHA-256 `4d1e33f305af5e13afa20cd871e5840a73f715283b884ffce37cf5c561fc5a5d`). This establishes hosted CI for the source candidate, not native desktop, privacy incident, live daemon/SSH, accessibility, manual conflict-write, reference-hardware, or soak acceptance.
 
+## Local master UX follow-up (2026-12-10)
+
+Background snapshot refresh failures now keep their full diagnostic in the log and show a short, localized, non-modal status message. They no longer open a critical dialog from a polling callback, where its nested Qt event loop could dispatch another failing poll recursively. User-triggered command errors remain modal.
+
+The canonical local Windows runner passed on the working tree at `master` HEAD `1312e3a`: 4043 passed, 86 platform skips, zero failures, and branch coverage 7506/7894 (95.08%). The ignored `test-results/evidence.json` records this local observation. It is not native CI certification. Pytest reported one existing `RuntimeWarning` from `scripts.gui_capture` being imported before its `runpy` execution.
+
 ## Current product boundaries
 
 Manual conflict writes remain disabled on all platforms until concurrent replacement is proven safe. Remote inspection stays read-only and conflict recommendations are advisory. Linux daemon registration is managed outside MutaUI, and no Finder/Services integration is shipped. See [capabilities](capability-matrix.md) before planning new support.

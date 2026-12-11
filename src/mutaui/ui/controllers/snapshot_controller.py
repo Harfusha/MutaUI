@@ -62,6 +62,16 @@ class SnapshotLifecycleMixin:
     ) -> None:
         submit_background_task(self, work, on_result=on_result, on_error=on_error, on_done=on_done)
 
+    def report_refresh_error(self: Any, message: str) -> None:
+        """Keep background polling failures visible without opening a nested modal loop."""
+        self.add_log("ERROR: " + message)
+        status_bar = self.statusBar() if hasattr(self, "statusBar") else None
+        if status_bar is not None:
+            status_message = (
+                "Obnovení relací selhalo" if active_language() == "cs" else "Session refresh failed"
+            )
+            status_bar.showMessage(status_message, 8000)
+
     def refresh(self: Any, *, force: bool = False) -> None:
         if not self.demo and not self.poll_backoff.can_retry(force):
             return
@@ -234,7 +244,9 @@ class SnapshotLifecycleMixin:
             work,
             apply_if_current,
             on_error=lambda message: (
-                self.report_error(message) if generation == self._refresh_generation else None
+                self.report_refresh_error(message)
+                if generation == self._refresh_generation
+                else None
             ),
             on_done=finish_poll,
         )
