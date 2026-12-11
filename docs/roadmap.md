@@ -672,3 +672,40 @@ with `uv run --locked --no-sync pytest -q -p no:cacheprovider` and the four
 corresponding test modules. This verifies the current Qt event/name and
 diagnostic-consent regressions at source level; physical screen-reader delivery
 and real-incident sanitization remain unverified.
+
+## Manual conflict-write gate checkpoint (2026-12-11)
+
+On exact local `master` HEAD `2b5c8cba7bab27414f67c2ebec1fbe1d8e01aed7`,
+`uv run --locked --no-sync pytest -q -p no:cacheprovider
+tests/test_manual_conflict_orchestration.py tests/test_conflict_inspector_dialog.py`
+passed **71/71 in 2.25s**. This confirms the current source still refuses the
+manual-write path while the production gate is disabled. It does not prove
+daemon-wide non-revocable fencing or safe recovery; manual conflict writes
+remain disabled pending those demonstrations.
+
+On the same exact current `master` HEAD, `uv run --locked --no-sync pytest -q
+-p no:cacheprovider tests/test_logging_controller.py
+tests/test_history_schema_boundaries.py` passed **12/12 in 1.72s**. These tests
+verify Czech display translation for a recognized app-owned event while the
+stored event and exported file retain their original text, and verify
+unsupported/malformed history schemas fail without rewriting existing data.
+This does not substitute for the missing real sanitized Session Doctor incident
+comparison.
+
+## Repository acceptance crosswalk follow-up (2026-12-11)
+
+On exact local `master` HEAD `2b5c8cba7bab27414f67c2ebec1fbe1d8e01aed7`,
+`uv run --locked --no-sync pytest -q -p no:cacheprovider
+tests/test_events_and_recovery_truthfulness.py
+tests/test_forward_configuration_replacement.py tests/test_settings_import_sync.py
+tests/test_project_recovery_async.py tests/test_project_receipt_boundaries.py`
+passed **107/107 in 27.01s**. This adds current-source regression evidence for
+the corresponding crosswalk items; it does not close live external-process,
+installed-user, privacy-incident, or cross-platform acceptance.
+
+Linux full-run readiness remains below its existing resource gate. The host
+reported 3.85 GiB free before read-only Docker preflight, then 2.59 and 2.89
+GiB on subsequent checks; last observation is 2.89 GiB. One unrelated
+`immich_ml` container remains active. The pinned image contains Python 3.12.3,
+`uv`, and Mutagen under `/tmp/mutaui-ci/mutagen-test-cli/mutagen`; no full
+runner was started while memory was below 3.2 GiB.

@@ -42,12 +42,12 @@
         "File-manager integration passes in Nautilus, Dolphin, and Nemo across the supported distro matrix.",
         "Every additional declared Linux distribution outside Ubuntu has a clean-user smoke; unsupported distributions are explicitly excluded."
       ],
-      "blocker": "Exact-current-master Ubuntu 24.04 isolated Docker integration step `integration/linux integration/ssh` passed 6/6 in 2.63s under Python 3.12.3, PySide6 6.8.3, OpenSSH and D-Bus, `--init`, no network, non-root `mutaui-check`; JUnit/log preserved in ignored test-results/linux-integration-c220d83-20261211. The full test runner remains unverified: 1 GiB attempt stalled at 86%; 2 GiB attempt reached 95%, emitted one failure marker without identity, then stalled near cap. Both full-run containers were stopped. Host is now 2.49 GiB free, below planned 3.2 GiB threshold for a 2.5 GiB full run. Native distro/package/file-manager/accessibility acceptance remains open.",
+      "blocker": "Exact-current-master Ubuntu 24.04 isolated Docker integration step `integration/linux integration/ssh` passed 6/6 in 2.63s under Python 3.12.3, PySide6 6.8.3, OpenSSH and D-Bus, `--init`, no network, non-root `mutaui-check`; JUnit/log preserved in ignored test-results/linux-integration-c220d83-20261211. The full runner remains unverified: 1 GiB attempt stalled at 86%; 2 GiB attempt reached 95%, emitted one failure marker without identity, then stalled near cap; both stopped. Last host memory check: 2.89 GiB free, below the 3.2 GiB threshold; one unrelated `immich_ml` container active. Native distro/package/file-manager/accessibility acceptance remains open.",
       "clarifications": [],
       "depends_on": [],
       "description": "Clean-user release acceptance AppImage/DEB v Ubuntu a cílové Fedoře; doplnit podporované distribuce mimo Ubuntu podle PR-034/E14, bez obecného tvrzení 'Linux'.",
       "kind": "code",
-      "next_action": "When a fresh host check shows at least 3.2 GiB free RAM, rerun exact-current-master full runner with `--init`, 2.5 GiB hard cap, no network, read-only source, isolated Mutagen paths. Preserve existing receipts; obtain complete JUnit/coverage. Do not change unrelated Docker services. Native package install/uninstall and file-manager acceptance remain required.",
+      "next_action": "When a fresh host check shows at least 3.2 GiB free RAM, rerun the exact current product-source full runner with `--init`, 2.5 GiB hard cap, no network, read-only source, isolated Mutagen paths, and bounded timeout diagnostics. Preserve existing receipts; obtain complete JUnit/coverage. Do not change unrelated Docker services. Native package install/uninstall and file-manager acceptance remain required.",
       "title": "Linux installed-user and distro acceptance",
       "work_status": "blocked"
     },
@@ -170,12 +170,12 @@
         "Superseded historical reports are removed from docs/reports with their Git history preserved; unique UI/UX detail, current screenshots, roadmap, acceptance traceability, and active gates remain reachable.",
         "Each finding has fresh focused regression evidence; full required suite and static CI checks reported with limitations."
       ],
-      "blocker": "Manual conflict writes remain disabled because no non-revocable daemon-wide fence is honored by the Mutagen daemon and every client, and no complete concurrent race/interruption/recovery proof exists. Current production API tests prove only the default gate rejects before digest/flush callbacks and leaves files, audit and backups untouched; they do not prove a safe writer. No real sanitized Session Doctor incident is available. Native acceptance remains unavailable. Unrelated Docker workloads remain active; installed MutaUI PIDs 32684, 13504, 27368 were absent in the latest process check.",
+      "blocker": "Manual conflict writes remain disabled because no non-revocable daemon-wide fence is honored by Mutagen and every client, and no complete concurrent race/interruption/recovery proof exists. Exact local master HEAD 2b5c8cba7bab27414f67c2ebec1fbe1d8e01aed7: manual-conflict orchestration/inspector 71/71 in 2.25s; Action History display/export and history-schema 12/12 in 1.72s; event/recovery-truthfulness, forward replacement, settings import, and project recovery/receipt boundaries 107/107 in 27.01s. Source-level gates pass; real sanitized Session Doctor incident comparison remains unavailable.",
       "clarifications": [],
       "depends_on": [],
       "description": "Dokončit repo audit z původního master 799ff1d a všechna repo-level doplnění. Daemon-wide conflict fence/safe recovery a reálné Session Doctor privacy srovnání zůstávají otevřené; platformní a soak brány mají vlastní úlohy.",
       "kind": "code",
-      "next_action": "On exact local master HEAD 3f844a4, tests/test_manual_conflict_orchestration.py passed 30/30 in 2.05s. Also test_conflict_inspector_dialog.py passed 41/41 with the manual action hidden/disabled and a direct writer plus Windows CI skip contract passed 2/2; see docs/roadmap.md. These are source-level checks, not daemon-wide exclusion or recovery proof. Keep all conflict writes disabled until daemon-wide fencing and complete recovery evidence; sanitized-incident comparison remains open.",
+      "next_action": "Keep the production gate disabled. Obtain one real sanitized Session Doctor incident and, separately, implement and demonstrate daemon-wide non-revocable fencing plus recoverable atomic replacement against competing native clients, interruption, rollback, and audit evidence.",
       "title": "Repo audit and complete acceptance crosswalk",
       "work_status": "blocked"
     },
