@@ -75,6 +75,8 @@ Ubuntu 24.04 Docker, exact local `master` candidate `1761d68e71dd75fb5b87a238240
 
 Full Linux runner follow-up on the same exact candidate (Ubuntu 24.04 Docker, Python 3.12.3, PySide6 6.8.3, pinned Mutagen 0.18.1) completed with exit 1: 4,035 passed, 101 skipped, 2 failed in 382.46s. Failures: `test_isolated_daemon_recovers_after_process_crash` timed out waiting for the killed daemon process; `test_parent_death_kills_leaf_while_add_path_holds_gil` reported an orphan watcher. This disposable container used a 1.8 GiB memory cap and no `--init`; `docker inspect` reported `OOMKilled=false`. During the run, `ps` showed defunct Mutagen/Python children adopted by the runner as PID 1. The watcher test uses `os.kill(pid, 0)`, which treats a zombie as present; this supports a Docker init/reaper mismatch hypothesis, but does not prove both failures environmental. Keep the full Linux runner unverified. JUnit and coverage outputs are preserved under ignored `test-results/linux-1761d68-full/`; rerun the two failures with `--init` when the Docker/RAM window is safe or on hosted Ubuntu before claiming a pass.
 
+Focused diagnostic rerun: the same two failing tests passed (2/2, 3.22s) under Ubuntu 24.04 Docker with `--init`, PySide6 6.8.3 and Mutagen 0.18.1 on the same source candidate. This supports the PID 1 reaper explanation. The full Linux suite was not rerun with `--init`; its earlier exit 1 remains the recorded full-run result. JUnit: ignored `test-results/linux-1761d68-init-check/pytest.xml`.
+
 Session-detail copy check on the working tree based on `master` HEAD
 `c44c04a96035890c84eb1068356308be2d2c7cc9` found missing Czech translations
 in nested records and empty metrics. The shared catalog now covers `Details
