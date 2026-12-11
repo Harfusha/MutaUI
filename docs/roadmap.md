@@ -275,6 +275,11 @@ and the log contained no later event or completion receipt. Windows System
 events Kernel-Power 41 at 06:55:37 UTC and EventLog 6008 report an unexpected
 restart after the last checkpoint. The reason for the restart is unknown. The
 eight-hour gate is unverified; preserve the isolated artifacts for inspection.
+On 2026-12-11 after the restart, a temporary copy of `metrics.sqlite3` with
+its WAL and shared-memory files returned `ok` from SQLite `integrity_check`.
+Both endpoints retained 12 marker files; the SHA-256 values of marker 012
+matched. These checks do not establish eight-hour completion or all data
+consistency.
 
 Windows Computer Use inventory at 05:00 UTC found no MutaUI window; the only
 matching window was `consent.exe`, titled `Inno Setup is requesting your
