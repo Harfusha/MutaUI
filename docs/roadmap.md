@@ -587,3 +587,9 @@ On exact local `master` HEAD `6af10fa`, `tests/test_session_doctor.py` and
 `tests/test_troubleshooter_dialog.py` passed together: 52/52 in 0.75s. This
 confirms the consent and copy-warning regressions with the current source; it
 does not replace comparison against a real sanitized incident.
+
+On exact local `master` HEAD `2983a8f`, the production manual-write gate and its
+Windows CI skip contract passed 2/2 focused tests. The direct write API refuses
+while the gate is false, before digest/flush callbacks, file replacement, or
+audit creation. This preserves the fail-closed boundary; it is not evidence to
+enable writes or a substitute for daemon-wide fencing and recovery proof.
