@@ -57,12 +57,12 @@
         "Visible native UI, sleep/wake, keyboard, VoiceOver/accessibility and platform behavior are recorded on both architectures; hosted/offscreen CI cannot substitute for physical UX acceptance.",
         "Static checks pass and any unsupported packaging/signing/notarization claim remains explicitly out of scope unless separately evidenced."
       ],
-      "blocker": "Current exact master 2dd88b4004e24efbacba811802b0bfa0a18400e3 CI run 48540005547 passed macOS 15 Intel and ARM jobs. This proves CI build/test coverage only. No operator-owned Mac run of the exact candidate package; installed-user persistence, keyboard, VoiceOver, sleep/wake, close and uninstall remain unverified. v9.8.0 remains release anchor; no new release requested.",
+      "blocker": "Hosted macOS 15 Intel and ARM jobs passed on older candidate 2dd88b4004e24efbacba811802b0bfa0a18400e3 (run 48540005547); later source changes are not covered by that run. Current tested product-source checkpoint is ee66ddcbfa44eb925f540069af2d3f36a797e6ca. No operator-owned Intel or Apple Silicon Mac is available, so exact-candidate package launch, persistence, sleep/wake, keyboard, VoiceOver, close and uninstall remain unverified. No push or PR is authorized.",
       "clarifications": [],
       "depends_on": [],
       "description": "Native macOS runtime and unsigned DMG acceptance on Intel and Apple Silicon; signing and notarization remain outside current v9.8.0 audit scope.",
       "kind": "code",
-      "next_action": "On operator-owned Intel and Apple Silicon Macs, verify the exact current candidate package for launch, persistence, sleep/wake, keyboard, VoiceOver, close and uninstall. Keep blocked until candidate-bound native evidence exists.",
+      "next_action": "When an operator-owned Intel and Apple Silicon Mac is available, build/install and verify the exact current product-source candidate (ee66ddcbfa44eb925f540069af2d3f36a797e6ca or successor) for launch, persistence, sleep/wake, keyboard, VoiceOver, close and uninstall. Do not reuse run 48540005547 as current-source acceptance; retain this task blocked until candidate-bound native evidence exists.",
       "title": "macOS native acceptance without signing",
       "work_status": "blocked"
     },
@@ -77,12 +77,12 @@
         "Mutagen compatibility matrix covers the latest and immediately preceding stable releases with SHA-verified CLIs and isolated integration evidence.",
         "Destructive live conflict tests remain disabled; no real user session/files mutated."
       ],
-      "blocker": "No operator-owned Mac or native Ubuntu/Fedora desktop is available. Remote SSH/SFTP and installed GUI consent acceptance remain unverified. Keep destructive conflict writes disabled because Mutagen provides no daemon-wide non-revocable fence.",
+      "blocker": "Current master source checkpoint ee66ddcbfa44eb925f540069af2d3f36a797e6ca has no candidate-bound live SSH/SFTP, installed GUI consent or project-hook receipt. Existing source tests use isolated local daemon fixtures and do not prove operator-profile isolation, remote host-key behavior, network faults or hook execution. No operator-owned Mac or native Ubuntu/Fedora desktop is available. Keep destructive conflict writes disabled because Mutagen provides no daemon-wide non-revocable fence.",
       "clarifications": [],
       "depends_on": [],
       "description": "Uzavřít G2/G3/AC live matrix s kandidátním SHA: reálný Mutagen, forwarding/socket, network fault/reconnect, SSH host-key, remote inspection containment, SFTP latency. Pouze izolované test sessions; nikdy netestovat destruktivní zásahy na uživatelských datech.",
       "kind": "code",
-      "next_action": "Use a separate disposable Windows profile, pinned CLI and daemon for installed GUI consent acceptance when resources permit. Complete remote SSH/SFTP, host-key, network-fault and native platform matrix only with operator-owned fixtures. Do not disturb unrelated Docker workloads or user sessions.",
+      "next_action": "When a separate disposable Windows profile, pinned CLI/daemon and operator-owned SSH/SFTP fixture are available, verify installed GUI consent, exact host-key behavior, network faults and project-hook receipts against product-source checkpoint ee66ddcbfa44eb925f540069af2d3f36a797e6ca or successor. Preserve user's normal Mutagen profile. Do not treat isolated fixture daemon or mocked endpoint tests as remote acceptance.",
       "title": "Live Mutagen, SSH/SFTP and project-hook acceptance",
       "work_status": "blocked"
     },
