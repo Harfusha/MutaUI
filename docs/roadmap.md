@@ -273,7 +273,8 @@ stayed at 305 bytes, and app PID 38532 was alive at that checkpoint.
 At 07:37 UTC the original command session was unavailable, PID 38532 was absent,
 and the log contained no later event or completion receipt. Windows System
 events Kernel-Power 41 at 06:55:37 UTC and EventLog 6008 report an unexpected
-restart after the last checkpoint. The reason for the restart is unknown. The
+restart after the last checkpoint. System event 1001 reports bugcheck
+`0x000000d1` and a minidump; the responsible component has not been identified. The
 eight-hour gate is unverified; preserve the isolated artifacts for inspection.
 On 2026-12-11 after the restart, a temporary copy of `metrics.sqlite3` with
 its WAL and shared-memory files returned `ok` from SQLite `integrity_check`.
