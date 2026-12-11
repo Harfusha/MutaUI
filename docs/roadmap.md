@@ -644,3 +644,31 @@ On the local `master` source based on HEAD `97c1c7a`, the focused catalog test f
 
 After the tooltip fix was committed as `2947cd4`, the same focused tests were
 rerun on exact local `master` HEAD `327194d`: 35 passed in 3.27s.
+
+## Current Linux integration checkpoint (2026-12-11)
+
+On exact local `master` HEAD `c220d83766070b7c8ca92f607bea3c5ea0b5deb9`,
+the Ubuntu 24.04 integration step `python -m pytest -q -p no:cacheprovider
+integration/linux integration/ssh --tb=short` passed **6/6 in 2.63s** with
+Python 3.12.3, PySide6 6.8.3, and pinned Mutagen 0.18.1. The source archive
+was mounted read-only; the test ran as non-root `mutaui-check` with Docker
+`--init`, a 1 GiB memory/swap cap, two CPUs, no network, and isolated HOME,
+Mutagen data, and control-config paths. Tests used generated disposable SSH
+keys, loopback OpenSSH, and a private D-Bus session. JUnit and command output
+are preserved in ignored
+`test-results/linux-integration-c220d83-20261211/`.
+
+This closes only the current-source Linux SSH fixture and D-Bus integration
+step. It does not close the full test runner, native Linux desktop or package
+install/uninstall, file-manager integration, physical accessibility, or
+release acceptance. The full runner remains deferred until at least 3.2 GiB
+free host RAM; native distro/package and file-manager checks still need their
+target environments.
+
+On the same exact `c220d83766070b7c8ca92f607bea3c5ea0b5deb9` Windows source,
+the focused endpoint chooser, empty-state accessibility announcement,
+Session Doctor, and troubleshooter regression set passed **63/63 in 3.61s**
+with `uv run --locked --no-sync pytest -q -p no:cacheprovider` and the four
+corresponding test modules. This verifies the current Qt event/name and
+diagnostic-consent regressions at source level; physical screen-reader delivery
+and real-incident sanitization remain unverified.
