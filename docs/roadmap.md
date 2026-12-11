@@ -8,12 +8,15 @@ Manual conflict writes remain **disabled on all platforms**. Existing resolver, 
 
 Exact-current-candidate Windows fail-closed check on product-source HEAD `6ad49ecc700828317d3611b95ed7b180c2b05e75`, Python 3.12.10: four focused resolver/UI tests passed (1.27s). They verify the production gate rejects before native digest/flush callbacks, leaves both fixture copies, audit and backups untouched, cannot be enabled by a caller, and the UI gate returns before constructing a Mutagen client. This proves the disabled default only; it does not prove a safe writer or daemon-wide exclusion.
 
-Windows Python 3.12.10: `tests/test_manual_conflict_resolution_ui.py` passed
-21/21 (0.59s) after localizing the resolved, incomplete, and refused dialog
-titles. The regression first failed on the English title in Czech mode, then
-passed after the translation change. It uses mocked Mutagen and consent; no live
-conflict write ran. Manual writes remain disabled pending the fence and recovery
-proof above.
+On exact local `master` HEAD
+`eb5e97811aa0ba7bf221dd99c8a62233e93ceab3`, Windows Python 3.12.10 ran
+`tests/test_endpoint_chooser_ui.py`, `tests/test_empty_state_truthfulness.py`,
+and `tests/test_manual_conflict_resolution_ui.py`: 32 passed in 3.41s. This
+includes the Czech dialog-title regression. It first failed on the English
+title, then passed after the translation change. Manual-conflict tests mock
+Mutagen and consent; no live conflict write ran. The offscreen checks do not
+prove native screen-reader behavior. Manual writes remain disabled pending the
+fence and recovery proof above.
 
 - [ ] Obtain or implement a non-revocable fence that the Mutagen daemon and all clients honor during reconciliation; test competing CLI clients, overlapping sessions and recovery attempts. Keep writes disabled where that cannot be guaranteed.
 - [ ] Windows: prove no-overwrite replacement, exact session/target identity, recoverable journal/backups, and recovery UI end-to-end with native race/fault tests. On exact candidate `dfc52eeb30bd0e0c5a79aa81bc2aec404e85db99`, Windows Python 3.12.10 passed 221 tests with 28 skips across `test_conflict_resolver.py`, `test_conflict_recovery_portable.py`, and `test_conflict_recovery_windows.py` (2026-12-08). These include fail-closed identity guards and disposable fixtures; they do not prove cross-client daemon fencing or complete live-session recovery. See the [GUI acceptance ledger](audits/2026-12-04-gui-acceptance-ledger.md).
