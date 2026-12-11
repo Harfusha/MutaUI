@@ -77,14 +77,14 @@
         "Mutagen compatibility matrix covers the latest and immediately preceding stable releases with SHA-verified CLIs and isolated integration evidence.",
         "Destructive live conflict tests remain disabled; no real user session/files mutated."
       ],
-      "blocker": "The exact-current-master isolated Linux CI integration step passed 6/6 (D-Bus sleep/wake plus loopback OpenSSH wrong/changed/pinned host keys, server interruption, SFTP inspection/audit) in 2.63s, with generated disposable keys, non-root user and no external network. This adds candidate-bound local fixture evidence. It does not prove Mutagen sync/forwarding recovery against an SSH peer, installed GUI consent, external SSH/SFTP, host-key behavior through the app, or installed project-hook lifecycle. No external incident/credential or native Mac/desktop is available.",
+      "blocker": "Exact-current-master disposable Linux Docker acceptance now passes for Mutagen 0.18.1 two-way-safe sync, bidirectional SHA-256 convergence, loopback forwarding, SSH server interruption/recovery, and stable native session IDs. Receipt is recorded in docs/roadmap.md; ignored runner/log are test-results/mutagen-live-ssh-e2e-20261211/run-attempt12.{sh,log}. This is local fixture evidence only. Installed project-hook GUI consent/start/terminate, external SSH/SFTP, cross-platform fault/latency, app package and native desktop acceptance remain unverified. macOS hardware and a sanitized real incident are unavailable.",
       "clarifications": [],
       "depends_on": [],
       "description": "Uzavřít G2/G3/AC live matrix s kandidátním SHA: reálný Mutagen, forwarding/socket, network fault/reconnect, SSH host-key, remote inspection containment, SFTP latency. Pouze izolované test sessions; nikdy netestovat destruktivní zásahy na uživatelských datech.",
       "kind": "code",
-      "next_action": "Use a disposable SSH peer and isolated Mutagen profile when a safe host resource window is available; create one `two-way-safe` sync and loopback forwarding, verify data convergence and both exact native IDs survive interruption/restart, then exercise the installed project-hook consent/start/terminate flow. Keep external host/key identity acceptance separate. Existing local daemon and hook tests are earlier source evidence only.",
+      "next_action": "Verify the installed project-hook consent/start/terminate flow in an isolated profile using exact current-source evidence. Then close only supported local matrix rows; retain external SSH, platform, privacy-incident, and native desktop gates as blocked until their required fixtures or hardware exist.",
       "title": "Live Mutagen, SSH/SFTP and project-hook acceptance",
-      "work_status": "blocked"
+      "work_status": "in_progress"
     },
     "task_f3_node24_actions": {
       "acceptance_criteria": [

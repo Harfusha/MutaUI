@@ -250,6 +250,17 @@ Current-source follow-up on local `master` HEAD `ee2e6eb29059e0889ad2bed9d2624b2
 
 Static review of remote inspection for source candidate `3c747ca` confirms the adapter loads the explicit `known_hosts`, rejects unknown keys, uses only the selected private key, and disables agent and implicit-key discovery. The audit stores host/target hashes plus size and content hashes, not raw credentials. This is code-level evidence only; incident-based privacy and external SSH topology acceptance remain open.
 
+## Accessible session empty-state updates — 2026-12-11
+
+On local `master` HEAD `d1310da6df73b65f6a9c9336c60d8bec5a8ec96f`, `tests/test_empty_state_truthfulness.py` passed 8/8 in 4.80s. Its Qt accessibility-event regression verifies that the English and Czech unavailable-state heading is announced once when the session page is visible, is not announced while another page is open, and has an accessible Name matching the visible heading. A repeated refresh does not duplicate the event. This is offscreen Qt API evidence; native screen-reader announcement behavior and visual desktop acceptance remain open.
+## Disposable Mutagen and SSH recovery — 2026-12-11
+
+On exact local `master` HEAD `d1310da6df73b65f6a9c9336c60d8bec5a8ec96f`, the disposable Linux acceptance container passed against Mutagen 0.18.1. Image: `mutaui-local-acceptance:verified-1f90341` (`sha256:6f44dff13272500447eefbc540f3793f12b4f39302f2fcbbc7118eef07760e87`). The run used `--network none`, 512 MiB memory, one CPU, no published ports, a generated SSH host/client key pair, strict pinned `known_hosts`, and a non-root disposable SSH peer. No host Mutagen profile or user data was used.
+
+The `two-way-safe` session `sync_ieTcscU1URp9aIhhtxt1PICfwV8YsqaQwm9XdjR7QTx` converged in both directions: initial SHA-256 `89f01525fdc4adaecf9b5ff42d1be8d2d98b8021e13f4d7f2bc9371f1392a514` and peer-created SHA-256 `378ef5e0e71356664eb955c345755bb76568470024278ed0ac72b1d34f92db14`. Loopback forwarding `fwrd_NU7FJpSd3AbJ51cIWQmtfUA1Tvtg30gYkWyAvnWg8HU` returned the expected request/response. After stopping and restarting the SSH server, the queued file converged with SHA-256 `db0d91ac1bbee7f95271a3d93cde78afe910488346f16c27eb50309ef74182f4`; sync and forwarding recovered with the same IDs. The runner terminated both sessions and the daemon; container exit was 0.
+
+Reproduction script and complete console log are ignored local artifacts at `test-results/mutagen-live-ssh-e2e-20261211/run-attempt12.sh` and `run-attempt12.log`. This closes only the disposable local CLI sync/forward/recovery slice. It does not prove the installed GUI consent or project-hook lifecycle, external SSH/SFTP behavior, cross-platform networking, package acceptance, or native desktop UX. Those remain open.
+
 ## Current release baseline
 
 MutaUI v9.8.0 was published on 2026-12-03 from commit `97257f0a006da6d51db4d468fb35ac791e6e1810`. [Release workflow run 47202634119](https://github.com/Harfusha/MutaUI/actions/runs/47202634119) passed source security, all four build/test targets, canonical coverage aggregation, and publication. This closes the hosted release gates for that SHA; the native/manual validation areas below remain separate.
