@@ -556,8 +556,10 @@ passed; `tests/test_session_doctor.py` passed 22 tests in 0.25s. EN/CZ refusal
 coverage verifies that declining diagnostic sharing leaves the clipboard
 untouched and does not open the save dialog. Session Doctor reports still carry
 raw technical details; copy and export retain them only after explicit user
-consent. This fixture-backed check does not verify sanitization against a real
-incident. A real sanitized incident remains required.
+consent. The [privacy guide](privacy.md) now names Session Doctor reports under
+raw diagnostics requiring confirmation. This fixture-backed check does not
+verify sanitization against a real incident. A real sanitized incident remains
+required.
 
 Read-only host check at 2026-12-11 19:27 UTC found `immich_ml` healthy and
 2.57 GiB free RAM; no MutaUI container was running. No Docker acceptance run or
