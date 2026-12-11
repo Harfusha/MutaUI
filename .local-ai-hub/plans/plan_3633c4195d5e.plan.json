@@ -47,7 +47,7 @@
       "depends_on": [],
       "description": "Clean-user release acceptance AppImage/DEB v Ubuntu a cílové Fedoře; doplnit podporované distribuce mimo Ubuntu podle PR-034/E14, bez obecného tvrzení 'Linux'.",
       "kind": "code",
-      "next_action": "Current local Windows master HEAD 6ad49ecc700828317d3611b95ed7b180c2b05e75 passed focused UI/endpoint tests (11 passed, 3.48s), live Mutagen/project-hook compatibility (31 passed, 1 intentional skip on both Mutagen 0.18.1 and 0.18.0), and all static checks. Linux Docker evidence remains bound to older source candidate 1761d68: 25 focused passes; full runner failed 4,035/101/2 without --init, and the same two tests passed with --init. Do not claim current-source or full Linux acceptance. No native Ubuntu/Fedora desktop or permitted full desktop VM is available. Docker is currently occupied by unrelated Klinika and Immich containers; avoid MutaUI Docker runs until that workload clears. Next: run current-candidate package/offscreen checks in an authorized quiet Docker window, then native install, upgrade, file-manager and accessibility checks on Ubuntu 24.04/Fedora 45.",
+      "next_action": "Current local master HEAD c517f9b5f1387fa71979c66317bb9d4d2f3ba920 contains the current source candidate; previous Linux evidence remains bound to older 1761d68 and must not be reused as current acceptance. Docker inventory on 2026-12-11: active Klinika parity/E2E services and immich_ml; no MutaUI containers. Host showed 3.22 GiB free RAM, but shared workloads are active; do not start MutaUI container runs until the operator confirms safe capacity. After that, verify current-candidate package/offscreen behavior. Native Ubuntu 24.04/Fedora 45 clean-user install, file-manager and accessibility checks remain unavailable.",
       "title": "Linux installed-user and distro acceptance",
       "work_status": "blocked"
     },
@@ -130,7 +130,7 @@
       "depends_on": [],
       "description": "Externí acceptance z G0/G1/G4 a AC/E/PR matic: assistive technology, usability, reference hardware, power/lifecycle, Linux desktop coverage and soak.",
       "kind": "code",
-      "next_action": "After unrelated Docker workloads clear and an authorized safe memory window exists, select exact current product candidate 6ad49ecc700828317d3611b95ed7b180c2b05e75 and run an isolated eight-hour Windows soak with separate app/daemon profiles and pinned Mutagen 0.18.1. Capture final completion receipt, orphan-process check and SQLite integrity. Then complete native accessibility/usability, keyboard, install lifecycle and reference-hardware acceptance. Do not disturb current user workloads.",
+      "next_action": "Current local source candidate is master HEAD c517f9b5f1387fa71979c66317bb9d4d2f3ba920. Docker inventory on 2026-12-11 shows active Klinika parity/E2E services and immich_ml; host had 3.22 GiB free RAM, but workloads are shared. No MutaUI soak is live. Do not start a new isolated eight-hour soak until unrelated workloads clear and the operator confirms a safe memory window. Then bind every marker, final integrity check, and shutdown receipt to the exact candidate. Keep physical screen-reader, usability and reference-hardware checks open.",
       "title": "Physical UX, accessibility and reference-hardware acceptance",
       "work_status": "blocked"
     },
