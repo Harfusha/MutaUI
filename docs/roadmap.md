@@ -758,3 +758,23 @@ and the isolated app process was stopped. This confirms read-only project
 inspection in a separated profile only. Installed GUI hook execution and
 consent remain unverified; resume when the isolated daemon is available and
 native UI input can target the app window.
+
+## Linux full-run readiness recheck (2026-12-12)
+
+On exact local `master` HEAD
+`de48397939474b7ff7c14e57711e40946682c587`, strict MkDocs completed with
+`uv run --locked --no-sync mkdocs build --strict`; output was directed to the
+ignored `test-results/docs-site-de48397-20261212/`. The upstream MkDocs
+end-of-life notice appeared; the strict documentation build passed.
+
+The host initially reported 4.56 GiB available, then a fresh pre-run check
+reported 1.14 GiB while unrelated `klinika-e2e-ci-*` and `immich_ml` containers
+were active. The 3.2 GiB acceptance gate was therefore closed; no full test
+runner started and no unrelated container was changed. A bounded offline
+512 MiB preflight of `mutaui-local-acceptance:verified-1f90341` confirmed its
+`uv.lock` SHA-256 matches current master
+(`EB3C75FEC1CA0B01A6C9336A30AC9A25A919EB000DEB7FE892197E4E3A3DFB6E`), with
+Python 3.12.3, PySide6 Essentials 6.8.3 and Mutagen 0.18.1 (CLI SHA-256
+`0A8115A5B0D6462340EB33CC2FE2E18A5FF0EDF28142FF25E10985BD866F39A10`). This
+confirms a prepared offline test environment only; full Linux JUnit/coverage,
+package installation and native desktop acceptance remain open.
