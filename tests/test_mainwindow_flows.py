@@ -1849,6 +1849,48 @@ def test_endpoint_selector_keeps_exact_ids_and_preserves_filter_draft(window):
     assert combo.lineEdit().cursorPosition() == 8
 
 
+def test_endpoint_selector_localizes_forwarding_tooltip_labels(window):
+    seed = dict(window.snapshot.sync[0])
+    forward = {
+        **seed,
+        "identifier": "forward-tooltip-id",
+        "name": "Forwarding tooltip",
+        "source": {"protocol": 0, "path": "localhost:8080"},
+        "destination": {"protocol": 1, "host": "remote.example", "path": "/srv/data"},
+    }
+    window.apply_snapshot(replace(window.snapshot, sync=[], forward=[forward]))
+    window.set_page(9)
+    window.apply_ui_language("cs")
+
+    combo = window.endpoint_combo
+    identity_role = _app_Qt.ItemDataRole.UserRole
+    tooltip_role = _app_Qt.ItemDataRole.ToolTipRole
+    index = next(
+        i
+        for i in range(combo.count())
+        if combo.itemData(i, identity_role) == ("forward", "forward-tooltip-id")
+    )
+    tooltip = combo.itemData(index, tooltip_role)
+    assert "Stav: " in tooltip
+    assert "Zdroj: " in tooltip
+    assert "Cíl: " in tooltip
+    assert "Source:" not in tooltip
+    assert "Destination:" not in tooltip
+
+    window.apply_ui_language("en")
+    index = next(
+        i
+        for i in range(combo.count())
+        if combo.itemData(i, identity_role) == ("forward", "forward-tooltip-id")
+    )
+    tooltip = combo.itemData(index, tooltip_role)
+    assert "Status: " in tooltip
+    assert "Source: " in tooltip
+    assert "Destination: " in tooltip
+    assert "Zdroj:" not in tooltip
+    assert "Cíl:" not in tooltip
+
+
 def test_selected_session_uses_native_id_when_display_name_collides(window):
     first = {"identifier": "sync-first", "name": "sync-target"}
     second = {"identifier": "sync-target", "name": "Duplicate"}
