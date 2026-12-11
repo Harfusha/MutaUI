@@ -704,8 +704,8 @@ the corresponding crosswalk items; it does not close live external-process,
 installed-user, privacy-incident, or cross-platform acceptance.
 
 Linux full-run readiness remains below its existing resource gate. The host
-reported 3.85 GiB free before read-only Docker preflight, then 2.59 and 2.89
-GiB on subsequent checks; last observation is 2.89 GiB. One unrelated
-`immich_ml` container remains active. The pinned image contains Python 3.12.3,
+reported 3.85 GiB free before read-only Docker preflight, then 2.59, 2.89, and
+1.52 GiB on subsequent checks; latest observation is 1.52 GiB with 19
+unrelated Docker containers active. The pinned image contains Python 3.12.3,
 `uv`, and Mutagen under `/tmp/mutaui-ci/mutagen-test-cli/mutagen`; no full
 runner was started while memory was below 3.2 GiB.
