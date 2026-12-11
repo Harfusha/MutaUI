@@ -704,8 +704,23 @@ the corresponding crosswalk items; it does not close live external-process,
 installed-user, privacy-incident, or cross-platform acceptance.
 
 Linux full-run readiness remains below its existing resource gate. The host
-reported 3.85 GiB free before read-only Docker preflight, then 2.59, 2.89, and
-1.52 GiB on subsequent checks; latest observation is 1.52 GiB with 19
-unrelated Docker containers active. The pinned image contains Python 3.12.3,
+reported 3.85 GiB free before read-only Docker preflight; subsequent checks
+ranged from 1.31 to 2.99 GiB, with the latest at 2.82 GiB and 19 unrelated
+Docker containers active. The pinned image contains Python 3.12.3,
 `uv`, and Mutagen under `/tmp/mutaui-ci/mutagen-test-cli/mutagen`; no full
 runner was started while memory was below 3.2 GiB.
+
+## Historical Linux full-run failure triage (2026-12-11)
+
+The preserved 2 GiB run log contains one `F` at progress marker 3928 of 4105.
+The matching exact-candidate collection list maps that ordinal to
+`tests/test_ui_preferences.py::test_literal_ui_text_calls_have_czech_catalog_entries`.
+That run used source before `2947cd4`; that later commit added the missing
+`Cached CLI version` tooltip translation. On current local `master` HEAD
+`15b2280`, the mapped test passed **1/1 in 2.32s** in Ubuntu 24.04 with Python
+3.12.3 and PySide6 6.8.3, a read-only source mount, no network, and a 512 MiB
+container cap. The complete `tests/test_ui_preferences.py` module then passed
+**29/29 in 2.16s** under the same constraints. This identifies a likely cause
+for the historical `F`; the old run remains incomplete and the current full
+Linux runner still needs a fresh candidate-bound pass with `--init` when RAM
+is safely above its existing gate.
