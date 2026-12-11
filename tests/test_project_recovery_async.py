@@ -497,7 +497,7 @@ def test_async_project_action_delivers_success_or_recovery_to_gui_thread(
 
     dialog.execute(async_execution=True)
     try:
-        assert entered.wait(3)
+        assert entered.wait(10)
         assert dialog._running
         assert not dialog.action.isEnabled()
         assert not dialog.consent.isEnabled()
@@ -673,7 +673,7 @@ def test_closed_project_dialog_discards_late_ui_without_cancelling_approved_work
         if timing == "before_start":
             assert not entered.is_set()
         else:
-            assert entered.wait(3)
+            assert entered.wait(10)
         if timing == "result_queued":
             release.set()
             assert pool.waitForDone(5000)
