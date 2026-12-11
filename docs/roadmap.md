@@ -271,6 +271,13 @@ verified project-hook consent. Logs are retained under ignored
 `test-results/package-24e5935/`. Native visible UI, keyboard, uninstall,
 upgrade, and assistive-technology acceptance remain open.
 
+An installed Windows demo launch used an isolated configuration and Mutagen
+data directory. The native overview rendered and its Windows accessibility tree
+exposed the demo label, simulated-data explanation, navigation and session
+table. One Tab observation reported the main window as focused; this is not a
+complete keyboard or screen-reader assessment. The preview process exited
+after Alt+F4. No live sessions were used for this observation.
+
 ## Current product boundaries
 
 Manual conflict writes remain disabled on all platforms until concurrent replacement is proven safe. Remote inspection stays read-only and conflict recommendations are advisory. Linux daemon registration is managed outside MutaUI, and no Finder/Services integration is shipped. See [capabilities](capability-matrix.md) before planning new support.
