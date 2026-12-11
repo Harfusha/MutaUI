@@ -512,6 +512,14 @@ checks cover imported alert/favorite state, replacement guards, and exclusion
 of volatile telemetry from configuration identity; they do not establish live
 native-session behavior.
 
+On exact master HEAD `1b6a55e1e4df212b259b1e19f644440d646f228d`,
+`tests/test_packaging_linux.py` passed 14 tests, the native-library/GLIBC and
+distribution truthfulness module passed 13, and the PowerShell crash-recovery
+fail-fast test passed 1. `scripts/ci/run_static_checks.py` also passed on this
+Windows host, including Ruff, mypy, generated-reference, Markdown, strict
+MkDocs and source verification. These results do not prove native Linux
+installation or hosted exact-head CI.
+
 On the same product-source checkpoint, `tests/test_mutagen_integration.py::test_real_mutagen_safe_report_export_uses_isolated_cli_snapshot` passed 1/1 in 1.82s using the pinned Mutagen 0.18.1 Windows CLI. The official archive SHA-256 was `76f8223d5e6b607efdd9516473669ae5492e4f142887352d59bc6934d1f07a2d`; executable SHA-256 was `D9829413DFD47304DED128FB6696C92E9726C0DAFD95C46F1909443EE17299FF`. The test used its temporary Mutagen data directory and temporary Control config. This verifies a local isolated daemon snapshot/export path only; it does not prove SSH/SFTP, project-hook execution, installed-user GUI consent or normal-profile isolation.
 
 The same pinned CLI also passed `tests/test_mutagen_integration.py::test_frozen_real_mutagen_refresh_does_not_spawn_process_storm` (1/1 in 3.97s). Its test-owned daemon is identified by exact executable and temporary data directory; cleanup resumes it if suspended and requests daemon stop. This verifies bounded local refresh responsiveness and CLI concurrency only, not remote SSH/SFTP or installed-user behavior.
