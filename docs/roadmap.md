@@ -278,6 +278,13 @@ table. One Tab observation reported the main window as focused; this is not a
 complete keyboard or screen-reader assessment. The preview process exited
 after Alt+F4. No live sessions were used for this observation.
 
+A second isolated installed demo preview showed a visible Tab transition from
+`New sync` to `New forward`. The Computer Use accessibility observation still
+reported the main window as focused for both observations, so the focused
+element needs verification with an actual screen reader. Alt+F4 exited the
+preview process. This partial check does not close keyboard or screen-reader
+acceptance.
+
 ## Current product boundaries
 
 Manual conflict writes remain disabled on all platforms until concurrent replacement is proven safe. Remote inspection stays read-only and conflict recommendations are advisory. Linux daemon registration is managed outside MutaUI, and no Finder/Services integration is shipped. See [capabilities](capability-matrix.md) before planning new support.
