@@ -1,3 +1,7 @@
+import subprocess
+import sys
+from pathlib import Path
+
 import pytest
 
 from scripts import gui_capture
@@ -182,10 +186,16 @@ def test_main_rejects_nonpositive_window_dimensions(monkeypatch, tmp_path, dimen
     assert exc_info.value.code == 2
 
 
-def test_gui_capture_entry_point_executes_main(monkeypatch):
-    import runpy
+def test_gui_capture_entry_point_executes_main():
+    result = subprocess.run(
+        [sys.executable, "-m", "scripts.gui_capture", "--help"],
+        cwd=Path(__file__).resolve().parents[1],
+        capture_output=True,
+        check=False,
+        text=True,
+        timeout=15,
+    )
 
-    monkeypatch.setattr(gui_capture.sys, "argv", ["scripts/gui_capture.py", "--help"])
-    with pytest.raises(SystemExit) as exc:
-        runpy.run_module("scripts.gui_capture", run_name="__main__", alter_sys=True)
-    assert exc.value.code == 0
+    assert result.returncode == 0, result.stderr
+    assert "--window-width" in result.stdout
+    assert not result.stderr
