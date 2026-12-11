@@ -778,3 +778,19 @@ Python 3.12.3, PySide6 Essentials 6.8.3 and Mutagen 0.18.1 (CLI SHA-256
 `0A8115A5B0D6462340EB33CC2FE2E18A5FF0EDF28142FF25E10985BD866F39A10`). This
 confirms a prepared offline test environment only; full Linux JUnit/coverage,
 package installation and native desktop acceptance remain open.
+
+## Empty-state accessibility and watcher regression (2026-12-12)
+
+On exact local `master` HEAD `a381e9e692dacae08ee02b02f7417e1d383cc596`,
+Windows Python 3.12.10 ran
+`uv run --locked --no-sync pytest -q -p no:cacheprovider tests/test_empty_state_truthfulness.py tests/test_project_watch_process.py`:
+**20 passed in 19.08s**. The four announcement cases confirm one polite
+`QAccessibleAnnouncementEvent` when a visible English or Czech session-list
+heading changes, no announcement while that heading is hidden, and no duplicate
+on refresh. The accessible Name matches the displayed heading. Watcher process
+regressions passed in the same run.
+
+This verifies the Qt accessibility API event and watcher behavior in automated
+tests only. It does not verify delivery by a native screen reader, complete
+keyboard traversal, independent usability, reference hardware or the interrupted
+eight-hour soak. Those physical acceptance items remain open.
