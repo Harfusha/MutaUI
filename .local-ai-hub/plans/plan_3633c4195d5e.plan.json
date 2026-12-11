@@ -77,12 +77,12 @@
         "Mutagen compatibility matrix covers the latest and immediately preceding stable releases with SHA-verified CLIs and isolated integration evidence.",
         "Destructive live conflict tests remain disabled; no real user session/files mutated."
       ],
-      "blocker": "Exact-current-master disposable Linux Docker acceptance now passes for Mutagen 0.18.1 two-way-safe sync, bidirectional SHA-256 convergence, loopback forwarding, SSH server interruption/recovery, and stable native session IDs. Receipt is recorded in docs/roadmap.md; ignored runner/log are test-results/mutagen-live-ssh-e2e-20261211/run-attempt12.{sh,log}. This is local fixture evidence only. Installed project-hook GUI consent/start/terminate, external SSH/SFTP, cross-platform fault/latency, app package and native desktop acceptance remain unverified. macOS hardware and a sanitized real incident are unavailable.",
+      "blocker": "Exact-current-master disposable Linux Docker acceptance passed with Mutagen 0.18.1 for two-way-safe sync, bidirectional SHA-256 convergence, loopback forwarding, SSH server interruption/recovery, and stable native session IDs. Roadmap records the exact SHA/IDs and ignored runner/log. Windows CPython 3.12.10 also passed 102/102 focused project-hook, consent-boundary, packaged non-executing self-test, and recovery-safety tests on exact master HEAD c0d7f0a. These are local fixture/source receipts only. Installed project-hook GUI consent/start/terminate, external SSH/SFTP, cross-platform fault/latency, app package and native desktop acceptance remain unverified. Mac hardware and sanitized incident are unavailable.",
       "clarifications": [],
       "depends_on": [],
       "description": "Uzavřít G2/G3/AC live matrix s kandidátním SHA: reálný Mutagen, forwarding/socket, network fault/reconnect, SSH host-key, remote inspection containment, SFTP latency. Pouze izolované test sessions; nikdy netestovat destruktivní zásahy na uživatelských datech.",
       "kind": "code",
-      "next_action": "Verify the installed project-hook consent/start/terminate flow in an isolated profile using exact current-source evidence. Then close only supported local matrix rows; retain external SSH, platform, privacy-incident, and native desktop gates as blocked until their required fixtures or hardware exist.",
+      "next_action": "Verify the real installed project-hook consent/start/terminate flow in an isolated profile using the exact current candidate. Then close only supported local matrix rows; retain external SSH, platform, privacy-incident, and native desktop gates until their required fixtures or hardware exist.",
       "title": "Live Mutagen, SSH/SFTP and project-hook acceptance",
       "work_status": "in_progress"
     },

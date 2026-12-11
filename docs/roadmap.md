@@ -261,6 +261,8 @@ The `two-way-safe` session `sync_ieTcscU1URp9aIhhtxt1PICfwV8YsqaQwm9XdjR7QTx` co
 
 Reproduction script and complete console log are ignored local artifacts at `test-results/mutagen-live-ssh-e2e-20261211/run-attempt12.sh` and `run-attempt12.log`. This closes only the disposable local CLI sync/forward/recovery slice. It does not prove the installed GUI consent or project-hook lifecycle, external SSH/SFTP behavior, cross-platform networking, package acceptance, or native desktop UX. Those remain open.
 
+On exact local `master` HEAD `c0d7f0a`, Windows CPython 3.12.10 passed 102/102 focused project-hook and safety tests in 13.75s: `tests/test_native_project_dialog.py`, `tests/test_packaged_project_hook_acceptance.py`, and `tests/test_project_failure_boundaries.py`. These cover preview/consent reset, refusal, forged plans, replacement races, and the packaged non-executing hook self-test. They are source tests; installed GUI consent and a real installed hook lifecycle remain unverified.
+
 ## Current release baseline
 
 MutaUI v9.8.0 was published on 2026-12-03 from commit `97257f0a006da6d51db4d468fb35ac791e6e1810`. [Release workflow run 47202634119](https://github.com/Harfusha/MutaUI/actions/runs/47202634119) passed source security, all four build/test targets, canonical coverage aggregation, and publication. This closes the hosted release gates for that SHA; the native/manual validation areas below remain separate.
