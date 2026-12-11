@@ -599,3 +599,8 @@ passed 41/41. With the production gate off, the manual-resolution control is
 hidden and disabled, its details explain the inspected-file and recovery risks,
 and invoking the handler does not call the supplied resolver. This verifies
 the UI gate, not cross-client exclusion or safe recovery.
+
+On exact local `master` HEAD `3f844a4`,
+`tests/test_manual_conflict_orchestration.py` passed 30/30 in 2.05s. These are
+source-level orchestration checks; daemon-wide exclusion and recovery remain
+unproven.
