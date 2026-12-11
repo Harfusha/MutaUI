@@ -275,12 +275,17 @@ to its exact candidate and does not alter the published v9.8.0 release.
 
 Current acceptance blockers and owners stay in Hub plan `plan_3633c4195d5e`. Manual conflict writes remain disabled pending a daemon-wide fence and crash recovery. Native installed-user platform acceptance, independent incident privacy review, reference-hardware performance, and soak remain open.
 
-On 2026-12-11, a fresh process check found none of the previously observed
-installed-app PIDs (32684, 13504, 27368) running. Docker still carries unrelated
-Klinika services and `immich_ml`; free physical memory was 1.37 GiB. No MutaUI
-test, build, container, or soak was started. Keep resource-heavy acceptance
-paused until those workloads clear and a safe memory window is available. This
-does not close the native UI, live-hook, or soak gates.
+An earlier read-only check on 2026-12-11 found none of the previously observed
+installed-app PIDs (32684, 13504, 27368) running. At that check, unrelated
+Klinika services and `immich_ml` were active and free physical memory was
+1.37 GiB. No MutaUI test, build, container, or soak was started at that time.
+This did not close the native UI, live-hook, or soak gates.
+
+At 2026-12-11 18:54 UTC, a new read-only check found 2.93 GiB free and multiple
+unrelated Docker workloads including `immich_ml`; no MutaUI containers were
+present. Focused offscreen host tests passed, but no Docker package validation
+or soak was started. Keep resource-heavy acceptance paused until unrelated
+workloads clear and the operator confirms a safe memory window.
 
 ## Local UI polish — 2026-12-10
 
@@ -472,12 +477,13 @@ offscreen focused suite passed 142 tests on the working tree based on master
 establish live SSH behavior or physical screen-reader acceptance; the
 announcement regression checks the emitted Qt accessibility event only.
 
-On local `master` source checkpoint `ee66ddcbfa44eb925f540069af2d3f36a797e6ca`, before this documentation-only update, tests ran:
+On local `master` source checkpoint `ee66ddcbfa44eb925f540069af2d3f36a797e6ca`,
+the combined offscreen command for `tests/test_empty_state_truthfulness.py` and
 `tests/test_mainwindow_flows.py::test_apply_ui_language_updates_dynamic_widget_text_and_accessibility`
-(1 passed in 1.32s) and `tests/test_empty_state_truthfulness.py`
-(8 passed in 4.44s) on 2026-12-11. These offscreen checks cover current-candidate
-language updates and empty-state accessibility event behavior; they do not
-prove native screen-reader delivery or keyboard-focus behavior.
+passed 9 tests in 3.49s. `tests/test_endpoint_chooser_ui.py` passed 3 tests in
+0.78s. These checks cover current-candidate language updates, empty-state
+accessibility events, and endpoint chooser behavior; they do not prove native
+screen-reader delivery or keyboard-focus behavior.
 
 On the same product-source checkpoint, `tests/test_mutagen_integration.py::test_real_mutagen_safe_report_export_uses_isolated_cli_snapshot` passed 1/1 in 1.82s using the pinned Mutagen 0.18.1 Windows CLI. The official archive SHA-256 was `76f8223d5e6b607efdd9516473669ae5492e4f142887352d59bc6934d1f07a2d`; executable SHA-256 was `D9829413DFD47304DED128FB6696C92E9726C0DAFD95C46F1909443EE17299FF`. The test used its temporary Mutagen data directory and temporary Control config. This verifies a local isolated daemon snapshot/export path only; it does not prove SSH/SFTP, project-hook execution, installed-user GUI consent or normal-profile isolation.
 
