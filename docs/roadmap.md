@@ -258,6 +258,13 @@ to its exact candidate and does not alter the published v9.8.0 release.
 
 Current acceptance blockers and owners stay in Hub plan `plan_3633c4195d5e`. Manual conflict writes remain disabled pending a daemon-wide fence and crash recovery. Native installed-user platform acceptance, independent incident privacy review, reference-hardware performance, and soak remain open.
 
+On 2026-12-11, a fresh process check found none of the previously observed
+installed-app PIDs (32684, 13504, 27368) running. Docker still carries unrelated
+Klinika services and `immich_ml`; free physical memory was 1.37 GiB. No MutaUI
+test, build, container, or soak was started. Keep resource-heavy acceptance
+paused until those workloads clear and a safe memory window is available. This
+does not close the native UI, live-hook, or soak gates.
+
 ## Local UI polish — 2026-12-10
 
 On the local `master` checkout based on `6fe2890`, the endpoint chooser now
