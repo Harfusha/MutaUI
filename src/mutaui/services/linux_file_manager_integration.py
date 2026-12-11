@@ -104,6 +104,7 @@ def _hook_contents(executable: Path) -> dict[Path, bytes]:
         "\n"
         "[Desktop Action mutauiOpenFolder]\n"
         "Name=Open folder in MutaUI\n"
+        "Name[cs]=Otevřít složku v MutaUI\n"
         f"Exec=/usr/bin/env APPIMAGE_EXTRACT_AND_RUN=1 {_desktop_exec_arg(executable_text)} --open-folder %f\n"
         "Icon=folder-open\n"
     ).encode()

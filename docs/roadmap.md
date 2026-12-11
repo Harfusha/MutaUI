@@ -324,6 +324,8 @@ announcement and focus behavior remain unverified.
 
 ## Current product boundaries
 
+Linux Dolphin folder actions now include the Czech label `Otevřít složku v MutaUI`; the default English label remains `Open folder in MutaUI`. A focused regression checks the generated service entry. Native menu discovery remains part of Linux desktop acceptance.
+
 Manual conflict writes remain disabled on all platforms until concurrent replacement is proven safe. Remote inspection stays read-only and conflict recommendations are advisory. Linux daemon registration is managed outside MutaUI, and no Finder/Services integration is shipped. See [capabilities](capability-matrix.md) before planning new support.
 
 Distribution is unsigned; signing and notarization are not current release prerequisites. Release checks and package formats are defined by the current workflow and [release guide](developer/build-and-release.md). Creating documentation or a PR does not request a new release.

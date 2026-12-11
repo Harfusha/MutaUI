@@ -19,7 +19,7 @@ The last command removes only the temporary extraction directory after the app e
 
 ### Optional folder actions
 
-AppImage builds can install per-user actions for Nautilus, Dolphin and Nemo without administrator access. Keep the AppImage in a permanent location and use its absolute path:
+AppImage builds can install per-user actions for Nautilus, Dolphin and Nemo without administrator access. Keep the AppImage in a permanent location and use its absolute path. The generated Dolphin folder action uses **Open folder in MutaUI** in English and **Otevřít složku v MutaUI** in Czech.
 
 ```sh
 mutaui_appimage="$HOME/Applications/MutagenControl.AppImage"
@@ -39,6 +39,6 @@ See [installation](../installation.md), the [capability matrix](../capability-ma
 
 Příkazy výše ukazují extrakci AppImage do soukromé dočasné složky vytvořené pomocí `mktemp -d`; nahraďte cestu skutečným souborem. Po ukončení aplikace se odstraní pouze tato dočasná složka. Spuštění ze zdrojů na starších systémech stále vyžaduje Python 3.12, připnuté Python balíčky a knihovny Qt; viz [build a vydání](../developer/build-and-release.md).
 
-Volitelné akce pro Nautilus, Dolphin a Nemo se instalují pouze aktuálnímu uživateli. V ukázce nastavte `mutaui_appimage` na trvalou absolutní cestu a použijte `--install-linux-file-manager-integration`, případně `--remove-linux-file-manager-integration`. Instalace/migrace ze zdrojového režimu je odmítnuta. Starší manifest v2/v3 nejprve explicitně převeďte příkazem `--migrate-linux-file-manager-integration` na původně zaznamenané cestě k aplikaci. Podrobnosti uvádí [integrace správce souborů](../single-instance-cli.md).
+Volitelné akce pro Nautilus, Dolphin a Nemo se instalují pouze aktuálnímu uživateli. V ukázce nastavte `mutaui_appimage` na trvalou absolutní cestu a použijte `--install-linux-file-manager-integration`, případně `--remove-linux-file-manager-integration`. Instalace/migrace ze zdrojového režimu je odmítnuta. Starší manifest v2/v3 nejprve explicitně převeďte příkazem `--migrate-linux-file-manager-integration` na původně zaznamenané cestě k aplikaci. Podrobnosti uvádí [integrace správce souborů](../single-instance-cli.md). Vygenerovaná akce v Dolphinu má název **Otevřít složku v MutaUI**; při jiném jazyce systému se použije anglický název **Open folder in MutaUI**.
 
 Viz [instalace](../installation.md), [matice schopností](../capability-matrix.md) a [řešení potíží](../troubleshooting.md).
