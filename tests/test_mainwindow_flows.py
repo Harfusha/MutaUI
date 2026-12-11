@@ -1815,6 +1815,44 @@ def test_endpoint_session_selector_and_details_follow_language(window):
     assert window.endpoint_cards["left"]["conn"].text() == "● Connected"
 
 
+def test_endpoint_selector_keeps_exact_ids_and_preserves_filter_draft(window):
+    base = dict(window.snapshot.sync[0])
+    first = {**base, "identifier": "sync-a-long-id", "name": "Duplicate"}
+    second = {**base, "identifier": "sync-b-long-id", "name": "Duplicate"}
+    unique = {**base, "identifier": "sync-unique-id", "name": "Unique"}
+    window.apply_snapshot(
+        _app_Snapshot(binary=window.client.binary, sync=[first, second, unique])
+    )
+    window.set_page(9)
+    window.apply_ui_language("cs")
+
+    combo = window.endpoint_combo
+    identity_role = _app_Qt.ItemDataRole.UserRole
+    search_role = int(identity_role) + 1
+    indexes = {
+        combo.itemData(index, identity_role)[1]: index for index in range(combo.count())
+    }
+    first_index = indexes["sync-a-long-id"]
+    unique_index = indexes["sync-unique-id"]
+    first_text = combo.itemText(first_index)
+    first_tooltip = combo.itemData(first_index, _app_Qt.ItemDataRole.ToolTipRole)
+
+    assert first_text.startswith("Synchronizace · Duplicate (sync-a-l)")
+    assert "sync-a-long-id" in first_tooltip
+    assert "Stav: " in first_tooltip
+    assert "sync-a-long-id" in combo.itemData(first_index, search_role)
+    assert combo.itemData(first_index, identity_role) == ("sync", "sync-a-long-id")
+    assert "sync-unique-id" not in combo.itemText(unique_index)
+
+    combo.setEditText("pending endpoint filter")
+    combo.lineEdit().setCursorPosition(8)
+    changed = [{**first, "name": "Duplicate updated"}, second, unique]
+    window.apply_snapshot(_app_Snapshot(binary=window.client.binary, sync=changed))
+
+    assert combo.currentText() == "pending endpoint filter"
+    assert combo.lineEdit().cursorPosition() == 8
+
+
 def test_selected_session_uses_native_id_when_display_name_collides(window):
     first = {"identifier": "sync-first", "name": "sync-target"}
     second = {"identifier": "sync-target", "name": "Duplicate"}
