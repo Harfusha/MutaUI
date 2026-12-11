@@ -318,3 +318,9 @@ Distribution is unsigned; signing and notarization are not current release prere
 ## Planning policy and history
 
 The [historical archive](history.md) retains prior reports and specifications. The earlier [PR-001–041 roadmap](https://github.com/Harfusha/MutaUI/blob/1dd72baff4d80a7a7205d5be80b6ed96cc7bbfc8/docs/roadmap.md) remains available in Git history. Record current criteria here and keep execution status in Hub plan `plan_3633c4195d5e`. Reconcile historical results with the exact current candidate before treating them as acceptance.
+
+On 2026-12-11, both clean UI worktrees at `6618b0f` were removed after
+confirming that commit is an ancestor of `master`. Their test, UI and package
+evidence was copied into ignored `test-results/preserved-*` directories and
+the copied files' SHA-256 values matched. Both branches and the two historical
+stashes remain. These copies are historical evidence, not current acceptance.
