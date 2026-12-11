@@ -42,12 +42,12 @@
         "File-manager integration passes in Nautilus, Dolphin, and Nemo across the supported distro matrix.",
         "Every additional declared Linux distribution outside Ubuntu has a clean-user smoke; unsupported distributions are explicitly excluded."
       ],
-      "blocker": "Host has Docker only; native Ubuntu/Fedora desktop or permitted full desktop VM remains unavailable. Current Docker inventory on 2026-12-11: unrelated awesome_rhodes (python:3.11-slim, read-only bind to C:\\Ostatní\\Home, 111.4 MiB RAM, 32.61% CPU) and immich_ml (1.83 GiB RAM, writable Immich cache bind); 3.98 GiB free RAM. No MutaUI container started. Do not start package/offscreen Linux validation until unrelated workloads clear and operator confirms safe capacity. Native installed-user, Nautilus/Dolphin/Nemo, upgrade/data-retention and accessibility acceptance remain unverified.",
+      "blocker": "Host has Docker only; native Ubuntu/Fedora desktop or permitted full desktop VM remains unavailable. Current inventory on 2026-12-11 shows 18 unrelated active containers: Klinika parity/E2E services and Immich ML. Host has 2.41 GiB free RAM. No MutaUI container started. Do not start package/offscreen Linux validation while these workloads remain active and without operator confirmation of a safe memory window. Native installed-user, Nautilus/Dolphin/Nemo, upgrade/data-retention and accessibility acceptance remain unverified.",
       "clarifications": [],
       "depends_on": [],
       "description": "Clean-user release acceptance AppImage/DEB v Ubuntu a cílové Fedoře; doplnit podporované distribuce mimo Ubuntu podle PR-034/E14, bez obecného tvrzení 'Linux'.",
       "kind": "code",
-      "next_action": "After unrelated Docker workloads stop and operator confirms a safe memory window, run candidate-bound Linux offscreen/package checks with explicit container resource caps. Current master HEAD ee66ddcbfa44eb925f540069af2d3f36a797e6ca. Fresh current-candidate desktop localization check: tests/test_mainwindow_flows.py::test_apply_ui_language_updates_dynamic_widget_text_and_accessibility passed 1/1. This does not substitute for native Ubuntu 24.04/Fedora desktop install/file-manager/accessibility checks.",
+      "next_action": "After unrelated Docker workloads stop and operator confirms a safe memory window, run candidate-bound Linux offscreen/package checks with explicit container resource caps. Current source candidate is master 66785961575dfd2b60149f8a9b3a58c916429e7d; product code tested immediately before this docs/plan-only commit at source checkpoint ee66ddcbfa44eb925f540069af2d3f36a797e6ca. Fresh focused offscreen tests passed: dynamic language/accessibility 1/1 and tests/test_empty_state_truthfulness.py 8/8. These do not substitute for native Ubuntu 24.04/Fedora desktop install/file-manager/accessibility checks.",
       "title": "Linux installed-user and distro acceptance",
       "work_status": "blocked"
     },
