@@ -152,6 +152,8 @@ Inno Setup 6.3.3 was installed in portable mode under ignored `dist/`; it create
 
 Static security scan on the local tree completed across 353 files and skipped 113. It reported zero release-blocking findings and one untriaged medium `exec` pattern marked test-only at `tests/test_coverage_evidence.py:133`; source inspection shows the call is inside the coverage evidence test harness. This scan does not replace incident-based privacy review, which remains open without a sanitized incident.
 
+Static review of remote inspection for source candidate `3c747ca` confirms the adapter loads the explicit `known_hosts`, rejects unknown keys, uses only the selected private key, and disables agent and implicit-key discovery. The audit stores host/target hashes plus size and content hashes, not raw credentials. This is code-level evidence only; incident-based privacy and external SSH topology acceptance remain open.
+
 ## Current release baseline
 
 MutaUI v9.8.0 was published on 2026-12-03 from commit `97257f0a006da6d51db4d468fb35ac791e6e1810`. [Release workflow run 47202634119](https://github.com/Harfusha/MutaUI/actions/runs/47202634119) passed source security, all four build/test targets, canonical coverage aggregation, and publication. This closes the hosted release gates for that SHA; the native/manual validation areas below remain separate.
