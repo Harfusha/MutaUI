@@ -42,12 +42,12 @@
         "File-manager integration passes in Nautilus, Dolphin, and Nemo across the supported distro matrix.",
         "Every additional declared Linux distribution outside Ubuntu has a clean-user smoke; unsupported distributions are explicitly excluded."
       ],
-      "blocker": "Host capability check on 2026-12-11 found Ubuntu-24.04 and FedoraLinux-45 WSL2 distributions with WSLg and DISPLAY/WAYLAND_DISPLAY; Ubuntu has Nautilus, but both distributions lack PySide6 and Mutagen, so no current package can be exercised there. Hyper-V cmdlets are present, but Get-VM/Get-VMHost are denied for this account. These WSL/Docker paths do not satisfy native Ubuntu/Fedora desktop acceptance.",
+      "blocker": "Operator confirmed Docker is available, but no native Ubuntu 24.04 or Fedora 45 desktop and no permitted full desktop VM is available. Docker can run focused offscreen tests and package checks but cannot establish real file-manager registration/discovery, native accessibility, clean-user desktop behavior or distro integration. Keep installed-user and distro acceptance open until an exact candidate is exercised on those native environments.",
       "clarifications": [],
       "depends_on": [],
       "description": "Clean-user release acceptance AppImage/DEB v Ubuntu a cílové Fedoře; doplnit podporované distribuce mimo Ubuntu podle PR-034/E14, bez obecného tvrzení 'Linux'.",
       "kind": "code",
-      "next_action": "Use an operator-provided or permissioned native Ubuntu 24.04 and Fedora 45 desktop (or a permitted full desktop VM) with the exact current product candidate. Verify clean-user install, file-manager integration, upgrade/data retention and uninstall on both targets; retain Docker/WSLg results only as supplemental evidence.",
+      "next_action": "When a native Ubuntu 24.04 and Fedora 45 desktop or a permitted full desktop VM becomes available, test exact current master candidate 1761d68e71dd75fb5b87a238240ca4d1e3134d92 for clean-user installation, update/data retention and Nautilus/Dolphin/Nemo integration. Current Ubuntu 24.04 Docker focused checks passed 25 tests (empty state, endpoint chooser and Linux packaging), but they do not close this desktop acceptance gate.",
       "title": "Linux installed-user and distro acceptance",
       "work_status": "blocked"
     },
