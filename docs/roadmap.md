@@ -605,6 +605,39 @@ On exact local `master` HEAD `3f844a4`,
 source-level orchestration checks; daemon-wide exclusion and recovery remain
 unproven.
 
+On exact local `master` HEAD `97c1c7a93711ad7604d784c73c895322159f9558`,
+Windows Python 3.12.10 ran the endpoint chooser language regression,
+`tests/test_session_doctor.py`, `tests/test_troubleshooter_dialog.py`, and
+`tests/test_empty_state_truthfulness.py`: 61 passed in 4.49s. This confirms the
+localized chooser/tooltip, diagnostic consent copy and Qt announcement
+regressions on Windows; it does not prove native screen-reader delivery or
+replace physical UX acceptance.
+
+On the same source, `scripts/ci/run_static_checks.py` passed: Ruff, formatting
+(440 files), mypy (141 source files), settings-reference consistency, Markdown,
+strict MkDocs, source verification, and static Qt layout checks. MkDocs emitted
+its upstream end-of-life notice; the strict documentation build succeeded.
+
+## Linux Docker follow-up (2026-12-11)
+
+On exact local `master` HEAD `97c1c7a93711ad7604d784c73c895322159f9558`, an
+offline Ubuntu 24.04 container used a clean `git archive` source tree, pinned
+Mutagen 0.18.1, and a read-only repository mount. The full runner did not produce
+a complete JUnit or coverage receipt: with a 1 GiB cap it stalled at 86% after
+more than 10 minutes and was stopped; with a 2 GiB cap it passed 86%, reached
+95%, emitted one failure marker without a final test identity or traceback,
+then stalled while using nearly 2 GiB. Host memory fell below the safe budget
+for another increase, so that disposable container was stopped too.
+The 2 GiB run had no `--init`; earlier Linux evidence on an older candidate
+showed two child-process tests passing when rerun with `--init`. This is a
+plausible unverified cause, not an explanation for the current failure marker.
+Partial logs and collection diagnostics remain under ignored
+`test-results/linux-docker-97c1c7a-clean-20261211/` and
+`test-results/linux-docker-97c1c7a-2g-20261211/`. These are incomplete attempts,
+not Linux passes. Resume only with a safe host memory window and verbose/timeout
+diagnostics. Native Linux desktop, package install/uninstall, file-manager,
+upgrade/data-retention and accessibility acceptance remain open.
+
 ## Czech tooltip catalog follow-up (2026-12-11)
 
 On the local `master` source based on HEAD `97c1c7a`, the focused catalog test found `Cached CLI version` translated in the generic text catalog but absent from the tooltip catalog. Added the matching tooltip entry, `Verze CLI z mezipaměti`. The locked Windows run `uv run --locked --no-sync pytest -q -p no:cacheprovider tests/test_ui_preferences.py tests/test_gui_capture.py` passed **35/35**. This is focused local UI/catalog evidence; the exact candidate has no hosted CI run.
