@@ -6,6 +6,7 @@ from mutaui.ui.formatters import (
     readable_record_lines,
     session_detail_html,
 )
+from mutaui.ui.preferences import active_language, set_active_language
 from mutaui.ui.styles import BORDER
 from mutaui.ui.widgets.basic import button
 
@@ -39,7 +40,42 @@ def test_session_detail_html_escapes_values_and_keeps_group_separators():
 
 def test_empty_records_show_clear_fallbacks():
     assert readable_record_lines({}) == ["Details unavailable"]
-    assert readable_record_lines([]) == ["None"]
+    assert readable_record_lines([]) == ["No entries"]
+    assert readable_record_lines(None) == ["No value"]
+
+
+def test_czech_session_details_translate_empty_record_fallbacks_and_missing_metric():
+    old_language = active_language()
+    set_active_language("cs")
+    try:
+        rendered = session_detail_html(
+            ["Details unavailable", "No value", "No entries", "Item 2", "Not measured"], "---"
+        )
+        nested = session_detail_html(
+            readable_record_lines(
+                {
+                    "sessionName": "alpha",
+                    "conflicts": [{"localPath": "src/a.py", "status": "modified"}],
+                    "issues": [{"path": "root"}],
+                }
+            ),
+            "---",
+        )
+
+        assert "Podrobnosti nejsou dostupné" in rendered
+        assert "Neuvedeno" in rendered
+        assert "Žádné položky" in rendered
+        assert "Položka 2" in rendered
+        assert "Neměřeno" in rendered
+        assert field_format("forward_out_rate", None) == "Neměřeno"
+        assert "Název relace" in nested
+        assert "Konflikty" in nested
+        assert "Místní cesta" in nested
+        assert "Stav" in nested
+        assert "Problémy" in nested
+        assert "Cesta" in nested
+    finally:
+        set_active_language(old_language)
 
 
 def test_missing_metric_is_labeled_not_measured():

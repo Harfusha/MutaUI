@@ -85,7 +85,7 @@ def separator() -> QFrame:
 
 def field_format(field: str, value: float | None) -> str:
     if value is None:
-        return "Not measured"
+        return translate_text("Not measured", active_language())
     if field == "cpu":
         return f"{value:.1f} %"
     if field == "memory":
@@ -117,7 +117,9 @@ def readable_record_lines(value: object, *, indent: int = 0) -> list[str]:
                 lines.extend(readable_record_lines(item, indent=indent + 2))
             else:
                 lines.append(f"{pad}• {item}")
-        return lines or [f"{pad}None"]
+        return lines or [f"{pad}No entries"]
+    if value is None:
+        return [f"{pad}No value"]
     return [f"{pad}{value}"]
 
 
@@ -145,6 +147,14 @@ def session_detail_html(lines: Iterable[str], separator_text: str, *, theme: str
                 f'<div style="color:{heading};font-size:11px;font-weight:700;margin:5px 0;">'
                 f"{html_escape(translate_text(line, language))}</div>"
             )
+        elif line.rstrip().endswith(":") and ": " not in line:
+            field = line.strip()[:-1]
+            indent = len(line) - len(line.lstrip())
+            rendered.append(
+                f'<div style="margin:2px 0 2px {indent * 10}px;">'
+                f'<span style="color:{muted};">{html_escape(translate_text(field, language))}:</span>'
+                "</div>"
+            )
         elif ": " in line:
             field, value = line.split(": ", 1)
             indent = len(field) - len(field.lstrip())
@@ -155,8 +165,13 @@ def session_detail_html(lines: Iterable[str], separator_text: str, *, theme: str
             )
         else:
             indent = len(line) - len(line.lstrip())
+            value = line.strip()
+            if value in {"Details unavailable", "None", "No entries", "No value", "Not measured"}:
+                value = translate_text(value, language)
+            elif value.startswith("Item ") and value[5:].isdecimal():
+                value = f"{translate_text('Item', language)} {value[5:]}"
             rendered.append(
                 f'<div style="margin:2px 0 2px {indent * 10}px;color:{foreground};">'
-                f"{html_escape(line.strip())}</div>"
+                f"{html_escape(value)}</div>"
             )
     return '<div style="line-height:1.35;">' + "".join(rendered) + "</div>"

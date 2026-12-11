@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (
 from mutaui.adapters.cli_executor import MutagenCliExecutor
 from mutaui.adapters.mutagen_snapshot import from_session_dict
 from mutaui.adapters.settings import settings_path
-from mutaui.ui.localization import set_localized_text
+from mutaui.ui.localization import announce_accessible_message, set_localized_text
 from mutaui.ui.preferences import active_language, translate_text
 
 
@@ -78,6 +78,7 @@ class SessionTableMixin:
         description = getattr(self, f"{kind}_empty_description")
         create_button = getattr(self, f"{kind}_empty_create_button")
         status = getattr(self.snapshot, f"{kind}_status")
+        previous_heading = heading.text()
         authoritative = self.snapshot.daemon and status == "fresh"
         if authoritative:
             heading_en, heading_cs, desc_en, desc_cs = getattr(self, f"{kind}_empty_default_text")
@@ -93,6 +94,8 @@ class SessionTableMixin:
             desc_cs = "Aktuální relace nelze ověřit. Obnovte stav nebo použijte Řešení potíží."
         set_localized_text(heading, heading_en, czech=heading_cs)
         set_localized_text(description, desc_en, czech=desc_cs)
+        if heading.text() != previous_heading:
+            announce_accessible_message(heading, heading.text())
         create_button.setVisible(authoritative)
 
     @staticmethod

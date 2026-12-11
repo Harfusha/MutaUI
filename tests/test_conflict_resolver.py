@@ -25,7 +25,11 @@ from mutaui.services.conflict_resolver import (
 
 @pytest.fixture(autouse=True)
 def enable_platform_independent_resolver_unit_tests(monkeypatch, request):
-    if request.node.name != "test_manual_resolution_gate_matches_safe_platform_support":
+    production_gate_tests = {
+        "test_manual_resolution_gate_matches_safe_platform_support",
+        "test_manual_resolution_production_gate_keeps_writes_disabled",
+    }
+    if request.node.name not in production_gate_tests:
         monkeypatch.setattr(conflict_resolver, "MANUAL_RESOLUTION_ENABLED", True)
 
 
@@ -1662,22 +1666,27 @@ def _prepare_again(plan, *, planner=None, **overrides):
     )
 
 
-def test_manual_resolver_can_be_explicitly_disabled(tmp_path, monkeypatch):
-    alpha, beta, _backups, plan = _case(tmp_path)
-    monkeypatch.setattr(conflict_resolver, "MANUAL_RESOLUTION_ENABLED", False)
+def test_manual_resolution_production_gate_keeps_writes_disabled(tmp_path):
+    alpha, beta, backups, plan = _case(tmp_path)
+    assert conflict_resolver.MANUAL_RESOLUTION_ENABLED is False
+    audit_path = tmp_path / "audit.jsonl"
+    calls = []
 
     with pytest.raises(ConflictResolutionError, match="disabled"):
         apply_manual_resolution(
             plan,
             consent=True,
             typed_confirmation=plan.typed_confirmation,
-            audit_path=tmp_path / "audit.jsonl",
-            current_native_digest=lambda *_: "native-conflict-1",
-            flush_and_verify=lambda *_: ManualFlushOutcome(True, True),
+            audit_path=audit_path,
+            current_native_digest=lambda *_: calls.append("digest") or "native-conflict-1",
+            flush_and_verify=lambda *_: calls.append("flush") or ManualFlushOutcome(True, True),
         )
 
     assert (alpha / "same.txt").read_bytes() == b"ALPHA"
     assert (beta / "same.txt").read_bytes() == b"BETA!"
+    assert calls == []
+    assert not audit_path.exists()
+    assert list(backups.iterdir()) == []
 
 
 def test_manual_resolution_gate_cannot_be_overridden_by_a_caller():

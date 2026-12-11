@@ -836,7 +836,10 @@ class PagesMixin:
         self.log_count_label = label("0 entries", muted=True, size=11)
         row.addWidget(self.log_count_label)
         export_logs_btn = button("Save .txt", self.export_logs)
-        set_localized_tooltip(export_logs_btn, "Save displayed entries to a text file")
+        set_localized_tooltip(
+            export_logs_btn,
+            "Exports the original event text. It may include paths or error details; review before sharing.",
+        )
         row.addWidget(export_logs_btn)
         clear_logs_btn = button("Clear View", self.clear_logs)
         set_localized_tooltip(

@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QAction
+from PySide6.QtGui import QAccessible, QAccessibleAnnouncementEvent, QAction
 from PySide6.QtWidgets import (
     QCheckBox,
     QLabel,
@@ -29,6 +29,12 @@ def set_localized_text(
     widget.setProperty("mutauiCzechText", czech or translate_text(text, "cs"))
     localized = widget.property("mutauiCzechText") if active_language() == "cs" else text
     widget.setText(localized)
+
+
+def announce_accessible_message(widget: QWidget, message: str) -> None:
+    if not message or not widget.isVisible() or not QAccessible.isActive():
+        return
+    QAccessible.updateAccessibility(QAccessibleAnnouncementEvent(widget, message))
 
 
 def set_localized_tooltip(widget: QWidget | QTableWidgetItem | Any, text: str) -> None:

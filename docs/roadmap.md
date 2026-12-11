@@ -12,6 +12,38 @@ Manual conflict writes remain **disabled on all platforms**. Existing resolver, 
 - [ ] macOS: verify a safe transaction including metadata and interruption handling, or explicitly leave writes disabled.
 - [ ] After a daemon-wide fence exists, prove the complete user flow: preview and exact consent, pause, journal, retained valid copy, truthful recovery state, and accessible EN/CZ recovery UI. Current fixture tests exercise gated components with simulated snapshots and temporary files; production writes remain disabled, so they do not prove complete live-session recovery. Exercise changed destinations, corrupted journals, and interruption at each boundary; preserve at least one valid copy.
 
+On local `master` HEAD `c44c04a96035890c84eb1068356308be2d2c7cc9`,
+`test_paused_local_session_stays_paused_after_daemon_restart` passed 1/1 in
+0.98s with the SHA-256-pinned Mutagen 0.18.1 Windows CLI
+`D9829413DFD47304DED128FB6696C92E9726C0DAFD95C46F1909443EE17299FF`. The test
+used a temporary daemon data directory and disposable endpoints, paused one
+exact session, restarted its daemon, then verified the session stayed paused
+and both the destination and quarantined original retained marker bytes. This
+supports isolated session persistence and data retention only; it does not
+prove a daemon-wide fence, concurrent conflict replacement, or recovery UI.
+
+On the current working tree based on `master` HEAD
+`c44c04a96035890c84eb1068356308be2d2c7cc9`, the focused Qt offscreen command
+`python -m pytest -q tests/test_empty_state_truthfulness.py tests/test_endpoint_chooser_ui.py tests/test_conflict_resolver.py`
+passed 127 tests with 28 platform skips in 5.99s. This includes the empty-state
+accessible-name and single-announcement checks, EN/CZ endpoint chooser
+identity/draft behavior, and fail-closed production conflict-write guard. The
+working tree also contains uncommitted changes to
+`session_table_controller.py`, `localization.py`, and the two corresponding
+test modules; this result applies to that working tree, not the clean commit or
+a release candidate. Ruff check passed and Ruff format reported all four
+changed Python files already formatted. Qt offscreen skips do not establish
+native accessibility, cross-client conflict fencing, or release-platform
+acceptance.
+
+Follow-up on the same local `master` HEAD and working tree: the expanded Qt
+offscreen command also included `tests/test_ui_formatting.py`,
+`tests/test_ui_preferences.py`, and `tests/test_logging_controller.py`; it
+passed 163 tests with 28 platform skips in 5.38s. This adds the EN/CZ session
+detail/catalog checks and SQLite-backed Action History display/export/privacy
+copy regression. It remains working-tree evidence, not a clean candidate or
+native accessibility acceptance.
+
 On source candidate `8c64a90c3d34bf341843919dc96b3000f55c533d`, Debian 13 / Python
 3.12.16 in Docker image `python:3.12-slim`
 (`sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b`),
@@ -35,6 +67,27 @@ Technical detail: [manual-conflict audit](audits/2026-12-02-manual-conflict-zbyv
 
 Visual evidence note: an earlier 1280×800 handoff summarized the chooser and current status as `SYNC · … · Sledování změn`. Preserved `test-results/preserved-6618b0f-ui/candidate-endpoints-cs/page-09.png` shows the combo row and adjacent status label separately; `test_endpoint_session_selector_and_details_follow_language` on candidate `3c747ca` asserts status is absent from `endpoint_combo.currentText()` and present in the tooltip and adjacent `endpoint_status` label. This was a combined visual summary, not a row-format defect. The older screenshot predates the duplicate-name ID rule, so exact-candidate visual, keyboard and accessibility acceptance remains open.
 
+Source-level accessibility check (2026-12-11): visible session-empty headings request one polite Qt announcement per localized text change; [EN/CZ offscreen checks](TESTING.md#accessibility-announcement-checks) cover hidden and unchanged states. This does not verify NVDA, JAWS, VoiceOver or native OS behavior; physical acceptance remains open.
+
+Session-detail copy check on the working tree based on `master` HEAD
+`c44c04a96035890c84eb1068356308be2d2c7cc9` found missing Czech translations
+in nested records and empty metrics. The shared catalog now covers `Details
+unavailable`, numbered `Item N` rows, `Not measured`, `Local path`, `Path`,
+`Status`, and colon-only nested headings such as `Conflicts:`. An empty list
+now renders as `No entries` / `Žádné položky`; an absent value remains distinct
+as `No value` / `Neuvedeno`. `Not measured` is localized in both direct detail
+rows and metric formatting. English output and raw values remain intact.
+`tests/test_ui_formatting.py` and
+`tests/test_ui_preferences.py` pass 34/34 on the working tree. A new catalog
+regression also checks that all named format fields and their counts survive
+English-to-Czech translation. Ruff check and format pass on the four checked
+Python files. This is source-level copy QA, not a full visible EN/CZ review or
+native screen-reader acceptance.
+
+Action History copy check on the same working tree: `tests/test_logging_controller.py::test_action_history_localizes_display_but_keeps_stored_and_exported_text` passed 1/1. Recognized app-owned event text translates in the displayed row; SQLite input and `.txt` export retain the original text. This is a focused source regression, not visible screen-reader or full-page acceptance.
+
+The `.txt` export tooltip now warns in English and Czech that original events may include paths or error details. `docs/privacy.md` distinguishes this unsanitized Action History export from Safe diagnostics and asks users to review it before sharing. The localization and SQLite/export checks pass with the focused 36-test suite; native tooltip visibility remains part of desktop acceptance.
+
 The [Connections guide](user/connections.md) describes the demo and unverified states shown by Endpoints and Servers. Desktop acceptance includes switching between English and Czech, comparing both endpoint kinds by keyboard, and checking that unavailable actions have a visible explanation. After losing the daemon, verify that retained endpoint details show neutral connection badges and that the refresh status stays compact. Demo session lists and history are covered in the [Overview guide](user/dashboard.md).
 
 | Area | What to establish | Existing starting point |
@@ -54,6 +107,8 @@ These are validation scopes, not evidence that the corresponding implementation 
 - [ ] Test native ignore ordering/negation, inherited TCP/Unix forwarding, current/previous Mutagen and mixed endpoint lifecycle; host-key rotation, reconnect/flapping, symlink containment and installed-user hook consent using disposable data.
   Exact candidate `6e4fefae5ebb115a18768a30e0a284872ca76045` passed five real synchronization scenarios on each of Mutagen 0.18.0 and 0.18.1 in network-isolated Debian 13 Docker. Dialog-generated rules kept their order and negation. A root-only Quick Ignore rule left the same name in a subdirectory eligible. Import and replacement arguments passed comma-bearing names literally. The destination files and the daemon's effective ignore list matched the preview. Disposable local sync leaves the remaining remote and desktop checks open.
   Windows local integration preflight on exact checkout `c8a60a68a66d83a112cec827024489b612931a52` / code candidate `dfc52eeb30bd0e0c5a79aa81bc2aec404e85db99` passed 28 tests with 1 intentional skip using isolated Mutagen v0.18.1 daemon fixtures. Release archive SHA-256: `76f8223d5e6b607efdd9516473669ae5492e4f142887352d59bc6934d1f07a2d`. This does not cover remote SSH or the other supported operating systems.
+  On the current local `master` working tree based on HEAD `c44c04a`, `tests/test_mutagen_integration.py::test_real_mutagen_safe_report_export_uses_isolated_cli_snapshot` passed 1/1 in 1.28s with the verified pinned Mutagen 0.18.1 executable. The test set `MUTAGEN_DATA_DIRECTORY` and `MUTAGEN_CONTROL_CONFIG_DIR` to pytest-owned temporary paths, verified a live daemon snapshot and path-free safe report, and requested daemon shutdown in teardown. This is an offscreen source integration check; it does not verify installed-GUI project actions, hook execution, or external SSH.
+  The same pinned CLI passed `tests/test_mutagen_integration.py::test_frozen_real_mutagen_refresh_does_not_spawn_process_storm` 1/1 in 3.35s. Its unique data directory isolated the real daemon; the test suspended only that daemon, confirmed refresh responsiveness and no more than two concurrent CLI processes, then resumed and requested shutdown in teardown. This is offscreen source evidence, not installed-GUI or hook acceptance.
   On exact source candidate `b888cf232abcc99b42181caeca8396c72c3b4822`, Debian 13 / Python 3.12.16 Docker with network disconnected during tests, `test_mutagen_integration.py` passed 18 tests and skipped 11 (10 Windows NTFS cases; 1 manual-conflict gate); `integration/ssh/test_host_key_acceptance.py` passed 5 using disposable loopback OpenSSH keys.
   Linux Mutagen v0.18.1 archive SHA-256 `7735286c778cc438418209f24d03a64f3a0151c8065ef0fe079cfaf093af6f8f` matched the [WakeMeOps package lock](https://docs.wakemeops.com/packages/mutagen/). These fixture-local checks do not cover remote SSH topology, all supported operating systems/filesystems, installed-user hook consent, or daemon-wide conflict fencing.
   Exact candidate `b38286fdbdacaf88f6cf34fee7b5fb3274fbff1c` exercised MutaUI's real Mutagen 0.18.1 create and list paths in an isolated Linux Docker namespace with loopback OpenSSH and disposable pinned keys. Mutagen refused a wrong key, synchronized a marker, and forwarded a TCP echo. After the test SSH service and its connection processes stopped, the existing sessions transferred a new marker and forwarded again when the service returned. A cross-host topology, production trust rotation, and other operating systems remain open.
@@ -156,7 +211,7 @@ On exact local `master` HEAD `18be1a9`, `integration/ssh` passed 5/5 in 2.04s on
 
 Inno Setup 6.3.3 was installed in portable mode under ignored `dist/`; it created no uninstaller or Add/Remove Programs entry. Its immutable release asset matched SHA-256 `0bcb2a409dea17e305a27a6b09555cabe600e984f88570ab72575cd7e93c95e6`, and Authenticode status was `Valid` for `Open Source Developer, Martijn Laan`. The existing `dist-fast/MutagenControl` held an older build, so it was preserved. A local copy of the checked-in installer script changed only input/output paths to use the verified one-directory package above. Inno Setup 6.3.3 compiled it successfully as ignored `dist/MutagenControl-9.8.0-windows-x64-setup.exe`: 35,093,148 bytes, SHA-256 `ba1c0fcd63b84db968bd67df6b24173498d75deeb134c64bda8fe699b1a273bc`, unsigned. The embedded executable has the separately verified SHA-256 `be96bb6facef3b1bb9f9a1fd2cbd930dd81c1066ead6398f2e0f80318ac56344`. The package source was built at `90d27c5`; current `342dfaa` adds roadmap evidence only, with no changes to product, tests, package script, CI, version, or lockfile. At this checkpoint no setup had been launched; the operator later approved this exact hash and the install result is recorded in the later Windows section.
 
-Static security scan on the local tree completed across 353 files and skipped 113. It reported zero release-blocking findings and one untriaged medium `exec` pattern marked test-only at `tests/test_coverage_evidence.py:133`; source inspection shows the call is inside the coverage evidence test harness. This scan does not replace incident-based privacy review, which remains open without a sanitized incident.
+Static security scan on the local tree completed across 353 files and skipped 113. It reported zero release-blocking findings and one medium `exec` pattern marked test-only at `tests/test_coverage_evidence.py:133`. Review: the test builds `sample.py` from a fixed literal inside its pytest-owned `tmp_path`, then executes it only under Coverage to collect fixture branch arcs; no user input or external source reaches this call. Classified as intentional test-harness behavior, not a product vulnerability; the heuristic still reports it. This scan does not replace incident-based privacy review, which remains open without a sanitized incident.
 
 Static review of remote inspection for source candidate `3c747ca` confirms the adapter loads the explicit `known_hosts`, rejects unknown keys, uses only the selected private key, and disables agent and implicit-key discovery. The audit stores host/target hashes plus size and content hashes, not raw credentials. This is code-level evidence only; incident-based privacy and external SSH topology acceptance remain open.
 
@@ -303,6 +358,26 @@ non-executing CLI. A live installed-user hook remains unverified. Logs are retai
 `test-results/package-24e5935/`. Native visible UI, keyboard, uninstall,
 upgrade, and assistive-technology acceptance remain open.
 
+Read-only inspection of the installed 9.8.0 app on 2026-12-11 found its
+first-run Welcome wizard and Native Mutagen Project Inspector open for the
+disposable project (SHA-256
+`94ece3ebade34e897b8de89dc41a4b6998ae5e07aea79f5eb374d6a662b51fc3`). The
+window belonged to PID 32684, whose executable version and SHA-256 matched the
+installed 9.8.0 binary (`BE96BB6FACEF3B1BB9F9A1FD2CBD930DD81C1066EAD6398F2E0F80318AC56344`).
+The selected CLI reports Mutagen 0.18.1, SHA-256
+`D9829413DFD47304DED128FB6696C92E9726C0DAFD95C46F1909443EE17299FF`. This
+matches the `mutagen.exe` entry in the preserved Windows archive with SHA-256
+`76f8223d5e6b607efdd9516473669ae5492e4f142887352d59bc6934d1f07a2d`, recorded
+as the previously pinned 0.18.1 archive above. The CLI pin is verified; profile
+isolation and daemon availability are not. The sidebar reported the Mutagen
+daemon unavailable after a CLI connection timeout.
+The acceptance directory's top level contained only `mutagen.yml` (118 bytes).
+The expected `hook-marker.txt` was absent from the project root and both
+`alpha`/`beta` fixture directories; no action receipt existed. No project action
+or hook ran, and isolation of this app's configuration profile was not
+established. Live installed-user hook acceptance remains blocked pending a
+separate disposable profile and available pinned CLI/daemon.
+
 An installed Windows demo launch used an isolated configuration and Mutagen
 data directory. The native overview rendered and its Windows accessibility tree
 exposed the demo label, simulated-data explanation, navigation and session
@@ -317,10 +392,24 @@ element needs verification with an actual screen reader. Alt+F4 exited the
 preview process. This partial check does not close keyboard or screen-reader
 acceptance.
 
-Source-level accessibility check: on Qt 6.8, `QLabel::setText()` emits
-`QAccessible::NameChanged` when no explicit accessible name overrides the text.
-The session empty-state labels use that default; native screen-reader
-announcement and focus behavior remain unverified.
+Offscreen accessibility check: the session empty-state heading's accessible
+name matches its visible text. When a visible heading changes, the controller
+sends one polite `QAccessibleAnnouncementEvent`; hidden views and unchanged
+text send none. `tests/test_empty_state_truthfulness.py` passes 8/8 on the pinned
+PySide6 6.8.3 runtime. This proves Qt event and interface behavior only;
+native screen-reader delivery and keyboard focus remain unverified.
+
+On local `master` HEAD `c44c04a`, the pinned Mutagen 0.18.1 CLI passed two
+isolated real-daemon integration checks: `test_real_mutagen_safe_report_export_uses_isolated_cli_snapshot`
+(1/1 in 1.28s) and `test_frozen_real_mutagen_refresh_does_not_spawn_process_storm`
+(1/1 in 3.35s). Both used a temporary Mutagen data directory; the safe-report
+case also isolated the Control config, verified a live daemon snapshot and
+checked that the CLI path and data-directory path were absent from the export.
+The refresh case checked responsiveness while its fixture daemon was suspended,
+bounded matching CLI concurrency to two, then resumed and requested daemon stop
+during cleanup. These offscreen source-integration results do not prove the
+installed GUI's profile isolation, live project-hook consent flow, SSH/network
+acceptance, or native desktop behavior.
 
 ## Current product boundaries
 

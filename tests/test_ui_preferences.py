@@ -1,4 +1,6 @@
 import ast
+import re
+from collections import Counter
 from pathlib import Path
 
 from PySide6.QtGui import QKeySequence
@@ -182,6 +184,28 @@ def test_dynamic_mutagen_status_and_endpoint_messages_are_localized():
     )
     assert translate_text("Unknown native status 99", "cs") == "Unknown native status 99"
     assert translate_text("Connecting ALPHA", "en") == "Connecting ALPHA"
+
+
+def test_action_history_export_privacy_tooltip_is_localized():
+    source = (
+        "Exports the original event text. It may include paths or error details; "
+        "review before sharing."
+    )
+
+    assert translate_text(source, "en") == source
+    assert translate_text(source, "cs") == (
+        "Exportuje původní text událostí. Může obsahovat cesty nebo podrobnosti "
+        "chyb; před sdílením jej zkontrolujte."
+    )
+
+
+def test_czech_text_catalog_preserves_named_format_fields():
+    field_pattern = re.compile(r"(?<!\{)\{([A-Za-z_][A-Za-z0-9_]*)\}(?!\})")
+
+    for source, translated in _TEXT_CATALOG.items():
+        assert Counter(field_pattern.findall(translated)) == Counter(
+            field_pattern.findall(source)
+        ), source
 
 
 def test_global_yaml_post_save_change_warning_is_localized():

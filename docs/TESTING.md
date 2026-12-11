@@ -99,6 +99,10 @@ Run the logind regression with `uv run --locked python -m pytest -q integration/
 
 On macOS, run `uv run --locked python -m pytest -q integration/macos --tb=short`. AppKit's workspace notification center delivers synthetic device sleep and wake to the production observer. The test also checks that screen sleep is ignored and that stopping the monitor removes its observer. Both macOS CI architectures and release tests run it. Physical power, display and accessibility behavior require hardware acceptance.
 
+## Accessibility announcement checks
+
+`uv run --locked python -m pytest -q tests/test_empty_state_truthfulness.py` checks that a visible session-empty heading requests one polite Qt announcement when its localized text changes. EN/CZ cases also check that hidden views and unchanged text do not announce, and that the heading's accessible name still comes from its visible text. This verifies Qt event dispatch only; NVDA, JAWS, VoiceOver and native OS behavior remain hardware acceptance.
+
 ## Real OpenSSH acceptance
 
 Linux PR CI installs OpenSSH server/client tools and runs:
@@ -138,3 +142,9 @@ Regular PR CI checks packages on Windows, Linux, and both macOS architectures; t
 Runtime dependencies pin `PySide6-Essentials==6.8.3` in `pyproject.toml`; this includes the QtCore, QtGui, QtWidgets and QtNetwork modules used by the application. Changing Qt requires rechecking frozen application startup on the target platforms.
 
 Use the [visual QA workflow](ui-visual-qa.md) for screenshots. Rendering images and passing offscreen smoke tests establish that the UI can be built; inspect actual images and native interactions before claiming visual or accessibility acceptance.
+
+Run `uv run --locked python -m pytest -q tests/test_ui_preferences.py::test_czech_text_catalog_preserves_named_format_fields` to verify every Czech text-catalog template retains the English template's named format fields and their occurrence counts.
+
+Run `uv run --locked python -m pytest -q tests/test_ui_formatting.py` to check EN/CZ session-detail rows, including distinct empty-list and missing-value fallbacks, and preservation of escaped values.
+
+Run `uv run --locked python -m pytest -q tests/test_logging_controller.py tests/test_ui_preferences.py::test_action_history_export_privacy_tooltip_is_localized` to check that Action History translates recognized application events only for display, preserves original text in SQLite and `.txt` export, and localizes the raw-export privacy warning in English and Czech.
