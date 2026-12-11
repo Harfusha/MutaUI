@@ -175,7 +175,7 @@
       "depends_on": [],
       "description": "Dokončit repo audit z původního master 799ff1d a všechna repo-level doplnění. Daemon-wide conflict fence/safe recovery a reálné Session Doctor privacy srovnání zůstávají otevřené; platformní a soak brány mají vlastní úlohy.",
       "kind": "code",
-      "next_action": "Product source remains at 524c13e93e8f9a13422a29949677e33c6c2410bc; current master descendant 5feb9d9 is docs-only. Current-source tests: endpoint chooser, empty-state/accessibility, and UI formatting 18 passed in 3.43s at 04cfb2b; troubleshooter privacy refusal 30 passed in 0.67s with Ruff, Session Doctor 22 passed in 0.25s at 524c13e. Static checks passed on the matching product/doc tree: Ruff, format, mypy, settings reference, Markdown, strict MkDocs, source verifier. docs/privacy.md now names Session Doctor reports among raw diagnostics requiring export/copy confirmation. This remains fixture evidence, not a real incident comparison. Next: compare one real sanitized incident; keep conflict writes disabled until daemon-wide fencing and complete recovery proof.",
+      "next_action": "Product source and supporting UI evidence are recorded in docs/roadmap.md. The Session Doctor copy-warning regression passes 30/30 and the canonical static-check runner passes on the current master working tree. Continue the blocked acceptance crosswalk only when fresh candidate-bound native, real-incident, external SSH/hooks, and conflict-fence evidence becomes available; keep manual conflict writes disabled.",
       "title": "Repo audit and complete acceptance crosswalk",
       "work_status": "blocked"
     },

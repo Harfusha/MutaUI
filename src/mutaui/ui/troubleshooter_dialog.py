@@ -454,7 +454,7 @@ class TroubleshooterDialog(QDialog):
         title = "Citlivá diagnostika relace" if self._czech else "Sensitive Session Diagnostics"
         if self._czech:
             details = (
-                "Tento souhrn Session Doctor může obsahovat názvy nebo ID relací, surové technické podrobnosti a příkazy. "
+                "Tento souhrn Session Doctor může obsahovat názvy nebo ID relací, cesty nebo hostitele koncových bodů, surové technické podrobnosti a příkazy. "
                 if copying
                 else "Tato zpráva Session Doctor může obsahovat názvy a ID relací, cesty nebo hostitele koncových bodů, surové technické podrobnosti a příkazy. "
             )
@@ -466,7 +466,7 @@ class TroubleshooterDialog(QDialog):
             message = details + action + " Pokračovat?"
         else:
             details = (
-                "This Session Doctor summary can contain session names or IDs, raw technical details, and commands. "
+                "This Session Doctor summary can contain session names or IDs, endpoint paths or hosts, raw technical details, and commands. "
                 if copying
                 else "This Session Doctor report can contain session names and IDs, endpoint paths or hosts, raw technical details, and commands. "
             )

@@ -565,3 +565,12 @@ Read-only host check at 2026-12-11 19:27 UTC found `immich_ml` healthy and
 2.57 GiB free RAM; no MutaUI container was running. No Docker acceptance run or
 soak was started because unrelated workloads remain active and no safe-window
 confirmation was received.
+
+On local `master` HEAD `7fbc93d115b60585ce22f057e0e3f7a97515de08`, the
+Session Doctor copy confirmation now names endpoint paths and hosts in both EN
+and CZ, matching the export warning. The regression test failed before this
+change and now passes with `tests/test_troubleshooter_dialog.py` (30 passed in
+1.14s). The complete static-check runner passed, including Ruff, format, mypy,
+settings reference, Markdown, strict MkDocs and source verification. Native
+demo accessibility was inspected, but monitor capture failed; no visual
+screenshot acceptance is claimed. The isolated demo process has exited.

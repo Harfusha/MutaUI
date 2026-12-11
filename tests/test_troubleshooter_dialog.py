@@ -583,14 +583,14 @@ def test_troubleshooter_dialog_copy_summary_with_issue_details(monkeypatch: Any)
 
 
 @pytest.mark.parametrize(
-    ("language", "warning_text"),
+    ("language", "warning_text", "endpoint_text"),
     [
-        ("en", "raw technical details"),
-        ("cs", "surové technické podrobnosti"),
+        ("en", "raw technical details", "endpoint paths or hosts"),
+        ("cs", "surové technické podrobnosti", "cesty nebo hostitele koncových bodů"),
     ],
 )
 def test_troubleshooter_declined_sensitive_report_stays_local(
-    monkeypatch: Any, language: str, warning_text: str
+    monkeypatch: Any, language: str, warning_text: str, endpoint_text: str
 ) -> None:
     _app()
     monkeypatch.setattr("mutaui.ui.troubleshooter_dialog.active_language", lambda: language)
@@ -629,6 +629,8 @@ def test_troubleshooter_declined_sensitive_report_stays_local(
     assert len(prompts) == 2
     assert warning_text in prompts[0][1].casefold()
     assert warning_text in prompts[1][1].casefold()
+    assert endpoint_text in prompts[0][1].casefold()
+    assert endpoint_text in prompts[1][1].casefold()
     dialog.close()
 
 
