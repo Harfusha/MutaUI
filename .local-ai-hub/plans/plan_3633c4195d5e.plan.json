@@ -47,7 +47,7 @@
       "depends_on": [],
       "description": "Clean-user release acceptance AppImage/DEB v Ubuntu a cílové Fedoře; doplnit podporované distribuce mimo Ubuntu podle PR-034/E14, bez obecného tvrzení 'Linux'.",
       "kind": "code",
-      "next_action": "After unrelated Docker workloads stop and operator confirms a safe memory window, run candidate-bound Linux offscreen/package checks with explicit container resource caps. Current source candidate is master 66785961575dfd2b60149f8a9b3a58c916429e7d; product code tested immediately before this docs/plan-only commit at source checkpoint ee66ddcbfa44eb925f540069af2d3f36a797e6ca. Fresh focused offscreen tests passed: dynamic language/accessibility 1/1 and tests/test_empty_state_truthfulness.py 8/8. These do not substitute for native Ubuntu 24.04/Fedora desktop install/file-manager/accessibility checks.",
+      "next_action": "Product-source checkpoint ee66ddcbfa44eb925f540069af2d3f36a797e6ca is tested; later master commits update roadmap and plan only. Current-candidate offscreen tests passed: dynamic language/accessibility 1/1 and tests/test_empty_state_truthfulness.py 8/8. Docker has 18 unrelated active containers and 2.41 GiB free RAM; do not start MutaUI tests until workloads clear and operator confirms a safe window. Then run resource-capped candidate-bound Linux offscreen/package checks. Native Ubuntu/Fedora install, file-manager and accessibility checks remain unverified.",
       "title": "Linux installed-user and distro acceptance",
       "work_status": "blocked"
     },
@@ -175,7 +175,7 @@
       "depends_on": [],
       "description": "Dokončit repo audit z původního master 799ff1d a všechna repo-level doplnění. Daemon-wide conflict fence/safe recovery a reálné Session Doctor privacy srovnání zůstávají otevřené; platformní a soak brány mají vlastní úlohy.",
       "kind": "code",
-      "next_action": "Current local master HEAD ee66ddcbfa44eb925f540069af2d3f36a797e6ca. Roadmap now records current-candidate offscreen evidence: dynamic EN/CZ language update test 1/1 and tests/test_empty_state_truthfulness.py 8/8 on 2026-12-11. Manual conflict writes remain disabled: no daemon-wide non-revocable fence or full competing-client/interruption/recovery proof. Remaining external acceptance: live Mutagen/SSH/hooks and real sanitized privacy incident; native Mac and Linux install/file-manager/accessibility; actual assistive-tech/usability/reference-hardware check; uninterrupted eight-hour soak after unrelated workloads clear. Do not reuse older candidate receipts as current proof.",
+      "next_action": "Product-source checkpoint ee66ddcbfa44eb925f540069af2d3f36a797e6ca is the tested code baseline; later master commits update roadmap and Hub evidence only. Current-candidate offscreen evidence: dynamic EN/CZ language and accessibility test 1/1; tests/test_empty_state_truthfulness.py 8/8. Manual conflict writes remain disabled until daemon-wide non-revocable fencing and full competing-client/interruption/recovery proof. Remaining external acceptance: live Mutagen/SSH/hooks and a real sanitized privacy incident; native Mac/Linux install and desktop integration; native assistive-tech/usability/reference hardware; uninterrupted eight-hour soak after unrelated workloads clear.",
       "title": "Repo audit and complete acceptance crosswalk",
       "work_status": "blocked"
     },
