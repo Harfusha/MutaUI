@@ -1454,6 +1454,7 @@ _TEXT_CATALOG = {
 }
 
 _TOOLTIP_CATALOG = {
+    "Cached CLI version": "Verze CLI z mezipaměti",
     "Show the current YAML file or backup path and SHA-256.": "Zobrazí cestu k aktuálnímu souboru YAML nebo záloze a kontrolní součet SHA-256.",
     "Show diagnostic codes, identifiers, snapshot details, and session health history": "Zobrazí diagnostické kódy, identifikátory, podrobnosti snímku a historii stavu relací",
     "Browse ALPHA folder": "Vybrat složku ALPHA",

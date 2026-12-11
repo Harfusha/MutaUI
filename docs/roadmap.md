@@ -604,3 +604,7 @@ On exact local `master` HEAD `3f844a4`,
 `tests/test_manual_conflict_orchestration.py` passed 30/30 in 2.05s. These are
 source-level orchestration checks; daemon-wide exclusion and recovery remain
 unproven.
+
+## Czech tooltip catalog follow-up (2026-12-11)
+
+On the local `master` source based on HEAD `97c1c7a`, the focused catalog test found `Cached CLI version` translated in the generic text catalog but absent from the tooltip catalog. Added the matching tooltip entry, `Verze CLI z mezipaměti`. The locked Windows run `uv run --locked --no-sync pytest -q -p no:cacheprovider tests/test_ui_preferences.py tests/test_gui_capture.py` passed **35/35**. This is focused local UI/catalog evidence; the exact candidate has no hosted CI run.
