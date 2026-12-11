@@ -162,6 +162,8 @@ Static review of remote inspection for source candidate `3c747ca` confirms the a
 
 MutaUI v9.8.0 was published on 2026-12-03 from commit `97257f0a006da6d51db4d468fb35ac791e6e1810`. [Release workflow run 47202634119](https://github.com/Harfusha/MutaUI/actions/runs/47202634119) passed source security, all four build/test targets, canonical coverage aggregation, and publication. This closes the hosted release gates for that SHA; the native/manual validation areas below remain separate.
 
+At local `master` HEAD `1f60fa27e480ee818e490613dfb0b2ff15c085cf`, source candidate `3c747ca7c4a3131413fa51de2085608607f3e145` is an ancestor and the tree diff contains only `AGENTS.md` and this roadmap. Product source, tests, CI workflows, packaging inputs, and dependencies are unchanged, so the recorded candidate-bound local test receipts apply to the current product/test tree. This does not provide hosted exact-head CI or native platform acceptance; `origin/master` remains `697e22829be3f7786c98224e1a85087613987a1d` under the local-only workflow.
+
 ## Source checkpoint `14718ff` — 2026-12-10
 
 At the 2026-12-10 checkpoint, the latest-release API returned v9.8.0. Source
