@@ -137,6 +137,7 @@ _TEXT_CATALOG = {
     "File details…": "Podrobnosti o souboru…",
     "Application started": "Aplikace spuštěna",
     "Application started (DEMO mode)": "Aplikace spuštěna (demo režim)",
+    "Session refresh failed": "Obnovení relací selhalo",
     "Real-time watching is unavailable. Periodic checks may detect changes with delay.": "Sledování v reálném čase není dostupné. Změny mohou být zjištěny se zpožděním.",
     "Project Action in Progress": "Probíhá akce projektu",
     "A native project action is currently executing. Closing now leaves the execution and verification status unverified. Close anyway?": "Právě probíhá nativní akce projektu. Při zavření zůstane stav spuštění a ověření nepotvrzený. Přesto zavřít?",

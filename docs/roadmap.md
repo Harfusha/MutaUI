@@ -205,9 +205,9 @@ Exact-head Checks run [#362](https://github.com/Harfusha/MutaUI/actions/runs/481
 
 ## Local master UX follow-up (2026-12-10)
 
-Background snapshot refresh failures now keep their full diagnostic in the log and show a short, localized, non-modal status message. They no longer open a critical dialog from a polling callback, where its nested Qt event loop could dispatch another failing poll recursively. User-triggered command errors remain modal.
+Background snapshot refresh failures now keep their full diagnostic in the log and show a short, localized, non-modal footer message. They no longer open a critical dialog from a polling callback, where its nested Qt event loop could dispatch another failing poll recursively. User-triggered command errors remain modal.
 
-The canonical local Windows runner passed on the working tree at `master` HEAD `1312e3a`: 4043 passed, 86 platform skips, zero failures, and branch coverage 7506/7894 (95.08%). The ignored `test-results/evidence.json` records this local observation. It is not native CI certification. Pytest reported one existing `RuntimeWarning` from `scripts.gui_capture` being imported before its `runpy` execution.
+The canonical local Windows runner passed on the working tree at `master` HEAD `15c13f8`: 4042 passed, 86 platform skips, zero failures, and branch coverage 7505/7892 (95.10%). The ignored `test-results/evidence.json` records this local observation. It is not native CI certification. Pytest reported one existing `RuntimeWarning` from `scripts.gui_capture` being imported before its `runpy` execution.
 
 ## Current product boundaries
 

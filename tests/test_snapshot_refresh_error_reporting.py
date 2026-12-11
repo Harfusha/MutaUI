@@ -1,24 +1,19 @@
 from types import SimpleNamespace
 from unittest.mock import Mock
 
-import pytest
-
 from mutaui.ui.controllers import snapshot_controller
 
 
-@pytest.mark.parametrize(
-    ("language", "expected_status"),
-    [("en", "Session refresh failed"), ("cs", "Obnovení relací selhalo")],
-)
-def test_snapshot_refresh_error_is_reported_without_a_modal_dialog(
-    monkeypatch, language, expected_status
+def test_snapshot_refresh_error_is_visible_in_bilingual_footer_without_a_modal_dialog(
+    monkeypatch,
 ):
-    monkeypatch.setattr(snapshot_controller, "active_language", lambda: language)
-    status_bar = Mock()
+    set_localized_text = Mock()
+    monkeypatch.setattr(snapshot_controller, "set_localized_text", set_localized_text)
+    footer = Mock()
     host = SimpleNamespace(
         add_log=Mock(),
         report_error=Mock(),
-        statusBar=Mock(return_value=status_bar),
+        footer=footer,
     )
 
     snapshot_controller.SnapshotLifecycleMixin.report_refresh_error(
@@ -26,5 +21,9 @@ def test_snapshot_refresh_error_is_reported_without_a_modal_dialog(
     )
 
     host.add_log.assert_called_once_with("ERROR: Mutagen daemon is unavailable")
-    status_bar.showMessage.assert_called_once_with(expected_status, 8000)
+    set_localized_text.assert_called_once_with(
+        footer,
+        "Session refresh failed",
+        czech="Obnovení relací selhalo",
+    )
     host.report_error.assert_not_called()
