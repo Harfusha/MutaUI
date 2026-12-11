@@ -18,7 +18,8 @@ Mutagen and consent; no live conflict write ran. The offscreen checks do not
 prove native screen-reader behavior. Manual writes remain disabled pending the
 fence and recovery proof above.
 
-In the next focused copy check, Windows Python 3.12.10 ran
+On exact local `master` commit
+`efecc18d83ae28ebcde5f9ec215073fc3107fffa`, Windows Python 3.12.10 ran
 `tests/test_conflict_inspector_dialog.py`: 38 passed in 1.07s. Coverage includes
 English/Czech remote-inspection and external-diff error titles, the unavailable
 local-path message, and the external-diff picker title. All paths use local
