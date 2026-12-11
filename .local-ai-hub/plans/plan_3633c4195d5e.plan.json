@@ -125,12 +125,12 @@
         "PR-034/E14: file-manager integration ověřena na podporovaných Linux distribucích mimo Ubuntu; podporované distro matrix aktualizována.",
         "8-hour soak na reálném kandidátu bez nevysvětleného pádu, orphan procesu nebo ztráty dat."
       ],
-      "blocker": "Two 8-hour acceptance attempts remain incomplete: candidate 0c16912 stopped after about 1,380 seconds on 2026-12-10 without a completion/final-integrity receipt; candidate 3c747ca reached 241.9 minutes then Windows bugcheck 0xD1/reboot, also without a final receipt. Native screen readers and physical UX remain unverified. No operator Mac or native Ubuntu/Fedora desktop is available. Unrelated Klinika and Immich Docker workloads remain active; free physical memory was 1.37 GiB at the latest check.",
+      "blocker": "Two eight-hour attempts remain incomplete: candidate 0c16912 stopped after about 1,380 seconds without final-integrity receipt; candidate 3c747ca reached 241.9 minutes then the host rebooted after bugcheck 0xD1. Do not mark soak passed. Current physical evidence remains partial: offscreen Qt accessible-name/event checks pass, but native screen-reader delivery, keyboard focus, usability and reference-hardware acceptance are unverified. Host has no Mac; Docker currently runs unrelated immich_ml with 2.95 GiB free RAM. No MutaUI soak is active.",
       "clarifications": [],
       "depends_on": [],
       "description": "Externí acceptance z G0/G1/G4 a AC/E/PR matic: assistive technology, usability, reference hardware, power/lifecycle, Linux desktop coverage and soak.",
       "kind": "code",
-      "next_action": "Current local source candidate is master HEAD c517f9b5f1387fa71979c66317bb9d4d2f3ba920. Docker inventory on 2026-12-11 shows active Klinika parity/E2E services and immich_ml; host had 3.22 GiB free RAM, but workloads are shared. No MutaUI soak is live. Do not start a new isolated eight-hour soak until unrelated workloads clear and the operator confirms a safe memory window. Then bind every marker, final integrity check, and shutdown receipt to the exact candidate. Keep physical screen-reader, usability and reference-hardware checks open.",
+      "next_action": "Current product-source checkpoint ee66ddcbfa44eb925f540069af2d3f36a797e6ca has offscreen localization/accessibility tests passing 1/1 and 8/8; follow-on master commits only update docs and plan. After unrelated Docker workloads stop and operator confirms safe capacity, run a fresh uninterrupted eight-hour soak bound to this exact source candidate with markers, final-integrity and clean-shutdown receipt. Keep native assistive-tech, keyboard, usability and reference-hardware checks open until operator-owned physical hardware is available.",
       "title": "Physical UX, accessibility and reference-hardware acceptance",
       "work_status": "blocked"
     },
