@@ -69,6 +69,8 @@ Visual evidence note: an earlier 1280×800 handoff summarized the chooser and cu
 
 Source-level accessibility check (2026-12-11): visible session-empty headings request one polite Qt announcement per localized text change; [EN/CZ offscreen checks](TESTING.md#accessibility-announcement-checks) cover hidden and unchanged states. This does not verify NVDA, JAWS, VoiceOver or native OS behavior; physical acceptance remains open.
 
+Ubuntu 24.04 Docker, exact local `master` candidate `1761d68e71dd75fb5b87a238240ca4d1e3134d92`, Python 3.12.3, PySide6 6.8.3 and pinned Mutagen 0.18.1: `tests/test_empty_state_truthfulness.py`, `tests/test_endpoint_chooser_ui.py`, and `tests/test_packaging_linux.py` passed (25 tests, 5.95s; 2026-12-11). This focused offscreen result verifies the Linux SHA-256 installer fallback and the visible empty-state announcement check; it is not the full Linux runner or native screen-reader acceptance. The read-only source mount emitted a pytest-cache write warning without test failures.
+
 Session-detail copy check on the working tree based on `master` HEAD
 `c44c04a96035890c84eb1068356308be2d2c7cc9` found missing Czech translations
 in nested records and empty metrics. The shared catalog now covers `Details
