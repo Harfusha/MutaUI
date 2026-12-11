@@ -128,6 +128,14 @@ Source commit `6618b0f08e5f4e88b4ce4878cd16b751e8014465` is on local `master`. T
 
 Native Mac hardware and an operator-sanitized real incident were unavailable for this checkpoint. The macOS desktop walkthrough and incident-based privacy acceptance remain open.
 
+## Local candidate verification — 2026-12-11
+
+On local `master` HEAD `24e5935f2c323fd551042c51a3bca6dde109bf2d`, Python 3.12.10 and PyInstaller 6.22.3 built the Windows one-directory package from the same product and packaging files as tested candidate `3c747ca7c4a3131413fa51de2085608607f3e145`. The packaged executable passed `scripts/run_self_test.py --require-project-hooks` with clean shutdown and the Windows PE/version verifier reported `9.8.0`. Executable SHA-256: `be96bb6facef3b1bb9f9a1fd2cbd930dd81c1066ead6398f2e0f80318ac56344`. The hook check is the packaged non-executing self-test; live Mutagen hook behavior is separately covered by the unchanged source and the 31-pass/1-skip live-daemon tests recorded above.
+
+This is a portable package result, not an installer or installed-user receipt. Inno Setup is unavailable on this host, so no setup executable was built. The only installer approval still names SHA prefix/suffix `D67F9D5E` / `A90E1E9`; the prior receipt hash does not match, and no installer was installed.
+
+The offscreen eight-hour soak for product-source candidate `3c747ca7c4a3131413fa51de2085608607f3e145` started at `2026-12-11T02:48:34Z` with an isolated Windows profile and Mutagen 0.18.1. The 20-minute checkpoint passed, including convergence of a new marker from alpha to beta and a live `Watching for changes` session. The run is still active; this is not a passing soak. Its local log is `test-results/soak-3c747ca/soak.jsonl`.
+
 ## Current release baseline
 
 MutaUI v9.8.0 was published on 2026-12-03 from commit `97257f0a006da6d51db4d468fb35ac791e6e1810`. [Release workflow run 47202634119](https://github.com/Harfusha/MutaUI/actions/runs/47202634119) passed source security, all four build/test targets, canonical coverage aggregation, and publication. This closes the hosted release gates for that SHA; the native/manual validation areas below remain separate.
