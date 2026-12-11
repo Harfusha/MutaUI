@@ -593,3 +593,9 @@ Windows CI skip contract passed 2/2 focused tests. The direct write API refuses
 while the gate is false, before digest/flush callbacks, file replacement, or
 audit creation. This preserves the fail-closed boundary; it is not evidence to
 enable writes or a substitute for daemon-wide fencing and recovery proof.
+
+On exact local `master` HEAD `ea7f96c`, `tests/test_conflict_inspector_dialog.py`
+passed 41/41. With the production gate off, the manual-resolution control is
+hidden and disabled, its details explain the inspected-file and recovery risks,
+and invoking the handler does not call the supplied resolver. This verifies
+the UI gate, not cross-client exclusion or safe recovery.

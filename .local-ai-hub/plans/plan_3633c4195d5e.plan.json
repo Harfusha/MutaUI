@@ -175,7 +175,7 @@
       "depends_on": [],
       "description": "Dokončit repo audit z původního master 799ff1d a všechna repo-level doplnění. Daemon-wide conflict fence/safe recovery a reálné Session Doctor privacy srovnání zůstávají otevřené; platformní a soak brány mají vlastní úlohy.",
       "kind": "code",
-      "next_action": "On exact local master HEAD 2983a8f, the production manual-write gate and its Windows CI skip contract passed 2/2 focused tests. The direct write API refuses while disabled before digest/flush callbacks, file replacement, or audit creation. Session Doctor and troubleshooter consent/copy tests also pass 52/52 at 6af10fa; roadmap records evidence. Keep writes disabled until daemon-wide fencing and complete recovery proof; sanitized-incident comparison remains open.",
+      "next_action": "On exact local master HEAD ea7f96c, tests/test_conflict_inspector_dialog.py passed 41/41: with the production gate off, the manual-resolution control is hidden/disabled, details explain the inspected-file and recovery risks, and invoking its handler does not call the resolver. Direct writer gate plus Windows CI skip contract passed 2/2; the API refuses before digest/flush, file replacement, or audit creation. Keep all conflict writes disabled until daemon-wide fencing and complete recovery proof. Sanitized-incident comparison remains open.",
       "title": "Repo audit and complete acceptance crosswalk",
       "work_status": "blocked"
     },
