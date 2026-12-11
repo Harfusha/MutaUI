@@ -130,7 +130,7 @@
       "depends_on": [],
       "description": "Externí acceptance z G0/G1/G4 a AC/E/PR matic: assistive technology, usability, reference hardware, power/lifecycle, Linux desktop coverage and soak.",
       "kind": "code",
-      "next_action": "Current product-source checkpoint ee66ddcbfa44eb925f540069af2d3f36a797e6ca passed fresh on-host offscreen checks: tests/test_empty_state_truthfulness.py plus test_apply_ui_language_updates_dynamic_widget_text_and_accessibility, 9 passed in 3.49s; tests/test_endpoint_chooser_ui.py, 3 passed in 0.78s. These do not replace Docker package validation or native distro UI/file-manager acceptance. For the real 8-hour soak, wait until unrelated Docker workloads clear and the operator confirms a safe resource window. Keep native screen-reader, keyboard focus, usability and reference-hardware checks open until operator-owned hardware is available.",
+      "next_action": "On exact local master HEAD 35092df035d11f4dd9efdbc3c770bfaff7256a22, tests/test_empty_state_truthfulness.py passed 8/8 in 3.62s. Its offscreen Qt event test verifies one polite announcement for the changed visible heading, matching accessible Name and no event when hidden. This is source-level evidence only; native screen-reader, keyboard, contrast/device and visible desktop acceptance remain open. The 8-hour soak also remains unverified after the recorded interrupted attempts. Resume native UX acceptance when operator-owned hardware is available; restart the soak only with a safe resource window. Do not treat offscreen checks or prior soak checkpoints as physical/final acceptance.",
       "title": "Physical UX, accessibility and reference-hardware acceptance",
       "work_status": "blocked"
     },

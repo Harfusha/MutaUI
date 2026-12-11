@@ -574,3 +574,11 @@ change and now passes with `tests/test_troubleshooter_dialog.py` (30 passed in
 settings reference, Markdown, strict MkDocs and source verification. Native
 demo accessibility was inspected, but monitor capture failed; no visual
 screenshot acceptance is claimed. The isolated demo process has exited.
+
+On exact local `master` HEAD `35092df035d11f4dd9efdbc3c770bfaff7256a22`,
+`tests/test_empty_state_truthfulness.py` passed 8/8 in 3.62s. Its accessibility
+event check confirms that a visible session page announces the changed heading
+once with polite priority, the heading's accessible name matches its visible
+text, and a hidden page emits no announcement. This intercepts Qt accessibility
+events offscreen; physical screen-reader and native desktop acceptance remain
+open.
