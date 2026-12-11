@@ -1045,7 +1045,7 @@ def test_servers_endpoints_controller_branches() -> None:
         assert mock_info.called
 
 
-def test_snapshot_controller_branches() -> None:
+def test_snapshot_controller_branches(monkeypatch) -> None:
     _get_app()
     from mutaui.adapters.mutagen_client import (
         MutagenClient,
@@ -1201,8 +1201,11 @@ def test_snapshot_controller_branches() -> None:
         version="0.18.1",
         version_status="cached",
     )
+    from mutaui.ui import localization as localization_module
+
+    monkeypatch.setattr(localization_module, "active_language", lambda: "cs")
     ctrl.apply_snapshot(cached_version)
-    assert ctrl.version_label.toolTip() == "Cached CLI version"
+    assert ctrl.version_label.toolTip() == "Verze CLI z mezipaměti"
 
     failed_version = Snapshot(
         sync=[],

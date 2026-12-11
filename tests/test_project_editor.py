@@ -11,6 +11,7 @@ from PySide6.QtCore import QEvent, QEventLoop, Qt, QThreadPool, QTimer
 from PySide6.QtWidgets import QApplication, QDialog, QMessageBox, QWidget
 
 import mutaui.projects.project_editor as project_editor
+import mutaui.ui.project_yaml_editor_dialog as project_yaml_editor_dialog
 from mutaui.adapters.yaml_config import load_yaml_file
 from mutaui.adapters.yaml_config_editor import preview_yaml_text
 from mutaui.projects.native_project import load_native_project
@@ -278,6 +279,7 @@ def test_project_edit_records_failed_write_and_reports_incomplete_final_audit(
 
 def test_project_yaml_dialog_requires_staged_consent_and_confirmed_apply(tmp_path, monkeypatch):
     QApplication.instance() or QApplication([])
+    monkeypatch.setattr(project_yaml_editor_dialog, "active_language", lambda: "cs")
     path = tmp_path / "mutagen.yml"
     path.write_text(PROJECT, encoding="utf-8")
     dialog = ProjectYamlEditorDialog(load_native_project(path), tmp_path / "audit.jsonl")
@@ -287,8 +289,11 @@ def test_project_yaml_dialog_requires_staged_consent_and_confirmed_apply(tmp_pat
     assert not dialog.apply_button.isEnabled()
 
     warnings = []
+    warning_titles = []
     monkeypatch.setattr(
-        QMessageBox, "warning", lambda _parent, _title, message: warnings.append(message)
+        QMessageBox,
+        "warning",
+        lambda _parent, title, message: (warning_titles.append(title), warnings.append(message)),
     )
     dialog.editor.setPlainText("sync: [broken\n")
     dialog.stage_edit()
@@ -296,28 +301,41 @@ def test_project_yaml_dialog_requires_staged_consent_and_confirmed_apply(tmp_pat
     assert dialog.preview is None
     assert not dialog.apply_button.isEnabled()
     assert warnings
+    assert warning_titles[-1] == "Nativní projekt Mutagenu"
 
     dialog.editor.setPlainText(PROPOSAL)
     dialog.stage_edit()
     _wait_for_editor_worker()
     dialog.consent.setChecked(True)
     assert dialog.apply_button.isEnabled()
-    monkeypatch.setattr(QMessageBox, "question", lambda *_args: QMessageBox.StandardButton.No)
+    questions = []
+    decisions = iter((QMessageBox.StandardButton.No, QMessageBox.StandardButton.Yes))
+    monkeypatch.setattr(
+        QMessageBox,
+        "question",
+        lambda *args: questions.append(args) or next(decisions),
+    )
     dialog.apply_edit()
     _wait_for_editor_worker()
     assert dialog.receipt is None
     assert path.read_text(encoding="utf-8") == PROJECT
 
-    monkeypatch.setattr(QMessageBox, "question", lambda *_args: QMessageBox.StandardButton.Yes)
     infos = []
-    monkeypatch.setattr(
-        QMessageBox, "information", lambda _parent, _title, message: infos.append(message)
-    )
+    monkeypatch.setattr(QMessageBox, "information", lambda *args: infos.append(args))
     dialog.apply_edit()
     _wait_for_editor_worker()
     assert dialog.receipt is not None
     assert path.read_text(encoding="utf-8") == PROPOSAL
-    assert "Backup:" in infos[0]
+    assert questions[-1][1:3] == (
+        "Použít konfiguraci projektu",
+        "Zapsat tento zkontrolovaný rozdíl do přesného souboru projektu a ponechat zálohu?",
+    )
+    assert infos[0][1] == "Nativní projekt Mutagenu"
+    assert infos[0][2].startswith("YAML projektu byl uložen. Záloha:")
+    assert f"Záloha: {dialog.receipt.write.backup_path}." in infos[0][2]
+    assert infos[0][2].endswith(
+        "Samostatný náhled akcí projektu použijte k provedení změn spravovaných projektem."
+    )
 
 
 def test_project_yaml_editor_dialog_shows_warning_when_apply_fails(tmp_path, monkeypatch):

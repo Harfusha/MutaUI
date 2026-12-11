@@ -1152,7 +1152,7 @@ class NativeProjectViewerDialog(QDialog):
         self.status.setWordWrap(True)
         self.status.setAccessibleName(self.status.text())
         layout.addWidget(self.status)
-        self.diff.setPlainText("No external changes detected.")
+        self.diff.setPlainText(translate_text("No external changes detected.", active_language()))
         for page, title in (
             (self.summary, "Project summary"),
             (self.yaml, "Native YAML"),
@@ -1261,9 +1261,12 @@ class NativeProjectViewerDialog(QDialog):
                 self.current = snapshot
                 self._last_seen_hash = snapshot.sha256
                 self.diff.setPlainText(
-                    "Project YAML saved with a backup. Review and run project actions separately."
+                    translate_text(
+                        "Project YAML saved with a backup. Review and run project actions separately.",
+                        active_language(),
+                    )
                     if purpose == "editor"
-                    else "No external changes detected."
+                    else translate_text("No external changes detected.", active_language())
                 )
                 self.tabs.setCurrentWidget(
                     self.summary
@@ -1576,7 +1579,7 @@ class NativeProjectViewerDialog(QDialog):
     def open_another(self) -> None:
         path, _ = QFileDialog.getOpenFileName(
             self,
-            "Import Native Mutagen Project",
+            translate_text("Import Native Mutagen Project", active_language()),
             str(self.current.path.parent) if self.current is not None else str(Path.home()),
             "Mutagen project (*.yml *.yaml);;All files (*)",
         )
@@ -1593,7 +1596,12 @@ class NativeProjectViewerDialog(QDialog):
         if self.current is None or self._loading:
             return
         self.baseline = self.current
-        self.diff.setPlainText("Current source accepted as the new in-memory comparison baseline.")
+        self.diff.setPlainText(
+            translate_text(
+                "Current source accepted as the new in-memory comparison baseline.",
+                active_language(),
+            )
+        )
         self.tabs.setCurrentWidget(self.diff)
 
     def add_reference(self) -> None:
@@ -1607,12 +1615,19 @@ class NativeProjectViewerDialog(QDialog):
         try:
             reference = self.reference_store.add(self.current.path)
         except (ProjectStoreError, OSError) as exc:
-            QMessageBox.warning(self, "Native Mutagen Project", str(exc))
+            QMessageBox.warning(
+                self,
+                translate_text("Native Mutagen Project", active_language()),
+                str(exc),
+            )
             return
         QMessageBox.information(
             self,
-            "Native Mutagen Project",
-            f"Added local reference: {reference.name}\n\nThe native project file remains unchanged.",
+            translate_text("Native Mutagen Project", active_language()),
+            translate_text(
+                "Added local reference: {name}\n\nThe native project file remains unchanged.",
+                active_language(),
+            ).format(name=reference.name),
         )
 
     def edit_yaml(self) -> None:
@@ -1778,7 +1793,7 @@ class NativeProjectManagerDialog(QDialog):
     def import_project(self) -> None:
         path, _ = QFileDialog.getOpenFileName(
             self,
-            "Import Native Mutagen Project",
+            translate_text("Import Native Mutagen Project", active_language()),
             str(Path.home()),
             "Mutagen project (*.yml *.yaml);;All files (*)",
         )
@@ -1831,8 +1846,11 @@ class NativeProjectManagerDialog(QDialog):
             return
         answer = QMessageBox.question(
             self,
-            "Remove Project Reference",
-            f"Remove the local reference to {reference.name}? The native project file will remain untouched.",
+            translate_text("Remove Project Reference", active_language()),
+            translate_text(
+                "Remove the local reference to {name}? The native project file will remain untouched.",
+                active_language(),
+            ).format(name=reference.name),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
             QMessageBox.StandardButton.Cancel,
         )
@@ -1842,7 +1860,11 @@ class NativeProjectManagerDialog(QDialog):
             self.reference_store.remove(reference.id)
             self.refresh()
         except (ProjectStoreError, OSError) as exc:
-            QMessageBox.warning(self, "Native Mutagen Projects", str(exc))
+            QMessageBox.warning(
+                self,
+                translate_text("Native Mutagen Projects", active_language()),
+                str(exc),
+            )
 
 
 __all__ = ["NativeProjectManagerDialog", "NativeProjectViewerDialog"]

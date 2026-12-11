@@ -62,6 +62,37 @@ def _dialog(tmp_path: Path, **kwargs):
     return ConflictInspectorDialog((_snapshot(tmp_path, **kwargs),))
 
 
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Choose an SSH private key", "Vybrat soukromý klíč SSH"),
+        ("Inspect remote conflict copy", "Zkontrolovat vzdálenou kopii konfliktu"),
+    ],
+)
+def test_remote_inspection_copy_has_czech_translations(monkeypatch, text, expected):
+    monkeypatch.setattr(dialog_module, "active_language", lambda: "cs")
+
+    assert dialog_module._text(text) == expected
+
+
+def test_remote_inspection_consent_copy_keeps_target_and_scope_in_czech(monkeypatch):
+    monkeypatch.setattr(dialog_module, "active_language", lambda: "cs")
+    template = dialog_module._text(
+        "Read this single conflict file over SSH/SFTP?\n\n{target}\n\n"
+        "The host key must already be trusted in ~/.ssh/known_hosts. "
+        "The copy is limited to 2 MiB and kept in a temporary folder until this window closes. "
+        "No remote file is changed."
+    )
+
+    assert template.format(target="example:/srv/src/main.py") == (
+        "Číst tento jediný soubor konfliktu přes SSH/SFTP?\n\n"
+        "example:/srv/src/main.py\n\n"
+        "Klíč hostitele už musí být důvěryhodný v ~/.ssh/known_hosts. "
+        "Kopie má omezení 2 MiB a zůstane v dočasné složce, dokud toto okno nezavřete. "
+        "Vzdálený soubor se nezmění."
+    )
+
+
 def _finish_recovery_scan(dialog):
     assert dialog._inspection_pool.waitForDone(5000), "Recovery scan did not finish"
     _app().processEvents()

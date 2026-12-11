@@ -464,6 +464,14 @@ acceptance, or native desktop behavior.
 
 Linux Dolphin folder actions now include the Czech label `Otevřít složku v MutaUI`; the default English label remains `Open folder in MutaUI`. A focused regression checks the generated service entry. Native menu discovery remains part of Linux desktop acceptance.
 
+On 2026-12-11, local EN/CZ copy polish covered project import and references,
+baseline and YAML save states, project apply confirmation, SSH key selection
+and read-only remote-inspection consent, and the cached CLI tooltip. The
+offscreen focused suite passed 142 tests on the working tree based on master
+`6e6ad9e98db2255ddb21ac40adaff97b417f9966`. This fixture evidence does not
+establish live SSH behavior or physical screen-reader acceptance; the
+announcement regression checks the emitted Qt accessibility event only.
+
 Manual conflict writes remain disabled on all platforms until concurrent replacement is proven safe. Remote inspection stays read-only and conflict recommendations are advisory. Linux daemon registration is managed outside MutaUI, and no Finder/Services integration is shipped. See [capabilities](capability-matrix.md) before planning new support.
 
 Distribution is unsigned; signing and notarization are not current release prerequisites. Release checks and package formats are defined by the current workflow and [release guide](developer/build-and-release.md). Creating documentation or a PR does not request a new release.

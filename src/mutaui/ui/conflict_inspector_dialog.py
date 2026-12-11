@@ -717,7 +717,7 @@ class ConflictInspectorDialog(QDialog):
             return
         key_path, _ = QFileDialog.getOpenFileName(
             self,
-            "Choose an SSH private key",
+            _text("Choose an SSH private key"),
             str(Path.home() / ".ssh"),
             "Private keys (*);;All files (*)",
         )
@@ -726,11 +726,13 @@ class ConflictInspectorDialog(QDialog):
         target = f"{hostname}:{endpoint_root}/{record.relative_path}"
         answer = QMessageBox.question(
             self,
-            "Inspect remote conflict copy",
-            f"Read this single conflict file over SSH/SFTP?\n\n{target}\n\n"
-            "The host key must already be trusted in ~/.ssh/known_hosts. "
-            "The copy is limited to 2 MiB and kept in a temporary folder until this window closes. "
-            "No remote file is changed.",
+            _text("Inspect remote conflict copy"),
+            _text(
+                "Read this single conflict file over SSH/SFTP?\n\n{target}\n\n"
+                "The host key must already be trusted in ~/.ssh/known_hosts. "
+                "The copy is limited to 2 MiB and kept in a temporary folder until this window closes. "
+                "No remote file is changed."
+            ).format(target=target),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )

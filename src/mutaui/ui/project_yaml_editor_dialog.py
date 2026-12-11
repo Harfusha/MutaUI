@@ -205,7 +205,11 @@ class ProjectYamlEditorDialog(QDialog):
     def _operation_failed(self, error: str) -> None:
         self._applying = False
         self._set_busy(False)
-        QMessageBox.warning(self, "Native Mutagen Project", error)
+        QMessageBox.warning(
+            self,
+            translate_text("Native Mutagen Project", active_language()),
+            error,
+        )
 
     def closeEvent(self, event: QCloseEvent) -> None:
         if self._applying:
@@ -250,12 +254,20 @@ class ProjectYamlEditorDialog(QDialog):
     def _show_success(self) -> None:
         receipt = self.receipt
         assert receipt is not None
-        suffix = " Audit completion could not be recorded." if not receipt.audit_complete else ""
+        language = active_language()
+        suffix = (
+            f" {translate_text('Audit completion could not be recorded.', language)}"
+            if not receipt.audit_complete
+            else ""
+        )
         QMessageBox.information(
             self,
-            "Native Mutagen Project",
-            f"Project YAML saved. Backup: {receipt.write.backup_path}.{suffix}\n"
-            "Use the separate project action preview to apply project-owned changes.",
+            translate_text("Native Mutagen Project", language),
+            translate_text(
+                "Project YAML saved. Backup: {backup_path}.{audit_suffix}\n"
+                "Use the separate project action preview to apply project-owned changes.",
+                language,
+            ).format(backup_path=receipt.write.backup_path, audit_suffix=suffix),
         )
         self.accept()
 
@@ -264,8 +276,11 @@ class ProjectYamlEditorDialog(QDialog):
             return
         answer = QMessageBox.question(
             self,
-            "Apply project configuration",
-            "Write this reviewed diff to the exact project file and keep a backup?",
+            translate_text("Apply project configuration", active_language()),
+            translate_text(
+                "Write this reviewed diff to the exact project file and keep a backup?",
+                active_language(),
+            ),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )

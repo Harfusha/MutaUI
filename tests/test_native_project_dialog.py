@@ -751,17 +751,29 @@ def test_project_viewer_open_another_cancel_and_refresh_updates_snapshot(tmp_pat
     other.write_text("forward: {}\n", encoding="utf-8")
     viewer = _viewer(original)
 
-    monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *_args: ("", ""))
+    monkeypatch.setattr(project_viewer_module, "active_language", lambda: "cs")
+    picker_titles = []
+    monkeypatch.setattr(
+        QFileDialog,
+        "getOpenFileName",
+        lambda _parent, title, *_args: (picker_titles.append(title) or "", ""),
+    )
     viewer.open_another()
+    assert picker_titles == ["Načíst nativní projekt Mutagenu"]
     _wait_viewer(viewer)
     assert viewer.current.path == original
 
-    monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *_args: (str(other), ""))
+    monkeypatch.setattr(
+        QFileDialog,
+        "getOpenFileName",
+        lambda _parent, title, *_args: (picker_titles.append(title) or str(other), ""),
+    )
     viewer.open_another()
+    assert picker_titles == ["Načíst nativní projekt Mutagenu"] * 2
     _wait_viewer(viewer)
     assert viewer.current.path == other
     assert viewer.tabs.currentWidget() is viewer.summary
-    assert viewer.diff.toPlainText() == "No external changes detected."
+    assert viewer.diff.toPlainText() == "Nejsou zjištěny žádné externí změny."
 
     other.write_text("forward:\n  defaults:\n    watch: true\n", encoding="utf-8")
     viewer.refresh_project()
@@ -787,9 +799,10 @@ def test_project_viewer_add_reference_handles_error_and_success(tmp_path, monkey
             self.added.append(path)
             return type("Reference", (), {"name": "mutagen.yml"})()
 
+    monkeypatch.setattr(project_viewer_module, "active_language", lambda: "cs")
     messages = []
-    monkeypatch.setattr(QMessageBox, "warning", lambda *_args: messages.append("warning"))
-    monkeypatch.setattr(QMessageBox, "information", lambda *_args: messages.append("info"))
+    monkeypatch.setattr(QMessageBox, "warning", lambda *args: messages.append(args))
+    monkeypatch.setattr(QMessageBox, "information", lambda *args: messages.append(args))
 
     viewer_without_store = _viewer(project)
     viewer_without_store.add_reference()
@@ -797,16 +810,20 @@ def test_project_viewer_add_reference_handles_error_and_success(tmp_path, monkey
 
     failing_store = Store(fail=True)
     _viewer(project, failing_store).add_reference()
-    assert messages == ["warning"]
+    assert messages[-1][1] == "Nativní projekt Mutagenu"
 
     store = Store()
     _viewer(project, store).add_reference()
     assert store.added == [project]
-    assert messages == ["warning", "info"]
+    assert messages[-1][1:] == (
+        "Nativní projekt Mutagenu",
+        "Lokální reference přidána: mutagen.yml\n\nSoubor nativního projektu zůstal beze změny.",
+    )
 
 
 def test_project_viewer_baseline_edit_and_action_dialog_gates(tmp_path, monkeypatch):
     _app()
+    monkeypatch.setattr(project_viewer_module, "active_language", lambda: "cs")
     project = tmp_path / "mutagen.yml"
     project.write_text("sync: {}\n", encoding="utf-8")
     audit = tmp_path / "audit.jsonl"
@@ -814,7 +831,10 @@ def test_project_viewer_baseline_edit_and_action_dialog_gates(tmp_path, monkeypa
 
     viewer.accept_current_baseline()
     assert viewer.baseline == viewer.current
-    assert "new in-memory comparison baseline" in viewer.diff.toPlainText()
+    assert (
+        viewer.diff.toPlainText()
+        == "Aktuální zdroj nastaven jako nová základna porovnání v paměti."
+    )
 
     viewer.edit_yaml()
     assert viewer.current.path == project
@@ -836,6 +856,9 @@ def test_project_viewer_baseline_edit_and_action_dialog_gates(tmp_path, monkeypa
     editor_viewer.edit_yaml()
     _wait_viewer(editor_viewer)
     assert editor_viewer.current.path == project
+    assert editor_viewer.diff.toPlainText() == (
+        "YAML projektu byl uložen se zálohou. Náhled a spuštění akcí projektu proveďte samostatně."
+    )
 
     class Executor:
         pass
@@ -866,8 +889,15 @@ def test_project_manager_import_open_and_remove_decisions(tmp_path, monkeypatch)
     reference = store.add(project)
     manager = NativeProjectManagerDialog(store_path)
 
-    monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *_args: ("", ""))
+    monkeypatch.setattr(project_viewer_module, "active_language", lambda: "cs")
+    picker_titles = []
+    monkeypatch.setattr(
+        QFileDialog,
+        "getOpenFileName",
+        lambda _parent, title, *_args: (picker_titles.append(title) or "", ""),
+    )
     manager.import_project()
+    assert picker_titles == ["Načíst nativní projekt Mutagenu"]
     assert manager.table.rowCount() == 1
 
     invalid = tmp_path / "invalid.yml"
@@ -882,7 +912,11 @@ def test_project_manager_import_open_and_remove_decisions(tmp_path, monkeypatch)
         def exec(self):
             return QDialog.DialogCode.Rejected
 
-    monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *_args: (str(invalid), ""))
+    monkeypatch.setattr(
+        QFileDialog,
+        "getOpenFileName",
+        lambda _parent, title, *_args: (picker_titles.append(title) or str(invalid), ""),
+    )
     monkeypatch.setattr(QMessageBox, "warning", lambda *_args: messages.append("warning"))
     monkeypatch.setattr(project_viewer_module, "NativeProjectViewerDialog", InvalidViewer)
     manager.import_project()
@@ -899,8 +933,13 @@ def test_project_manager_import_open_and_remove_decisions(tmp_path, monkeypatch)
             return QDialog.DialogCode.Rejected
 
     monkeypatch.setattr(project_viewer_module, "NativeProjectViewerDialog", Viewer)
-    monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *_args: (str(project), ""))
+    monkeypatch.setattr(
+        QFileDialog,
+        "getOpenFileName",
+        lambda _parent, title, *_args: (picker_titles.append(title) or str(project), ""),
+    )
     manager.import_project()
+    assert picker_titles == ["Načíst nativní projekt Mutagenu"] * 3
     manager.table.selectRow(0)
     manager.open_selected()
     assert dialogs == ["viewer", "viewer"]
@@ -909,13 +948,18 @@ def test_project_manager_import_open_and_remove_decisions(tmp_path, monkeypatch)
     manager.open_selected()
     manager.remove_selected()
     assert manager.reference_store.references == [reference]
+    questions = []
     monkeypatch.setattr(
         QMessageBox,
         "question",
-        lambda *_args: QMessageBox.StandardButton.Cancel,
+        lambda *args: questions.append(args) or QMessageBox.StandardButton.Cancel,
     )
     manager.table.selectRow(0)
     manager.remove_selected()
+    assert questions[-1][1:3] == (
+        "Odebrat referenci projektu",
+        f"Odstranit místní referenci pro {reference.name}? Soubor nativního projektu zůstane beze změny.",
+    )
     assert manager.reference_store.references == [reference]
 
     monkeypatch.setattr(

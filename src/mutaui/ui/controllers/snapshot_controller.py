@@ -383,7 +383,7 @@ class SnapshotLifecycleMixin:
             if snap.version_error:
                 self.version_label.setToolTip(snap.version_error)
             elif snap.version_status == "cached":
-                self.version_label.setToolTip("Cached CLI version")
+                set_localized_tooltip(self.version_label, "Cached CLI version")
             else:
                 self.version_label.setToolTip("")
 
