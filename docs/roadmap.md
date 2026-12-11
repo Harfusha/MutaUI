@@ -268,7 +268,13 @@ stayed at 305 bytes, and app PID 38532 was alive. The soak remains in progress.
 
 At 2026-12-11 06:50:33 UTC it reached 241.9 minutes. Marker
 `soak-marker-012.txt` converged; Mutagen remained `Watching for changes`, stderr
-stayed at 305 bytes, and app PID 38532 was alive. The soak remains in progress.
+stayed at 305 bytes, and app PID 38532 was alive at that checkpoint.
+
+At 07:37 UTC the original command session was unavailable, PID 38532 was absent,
+and the log contained no later event or completion receipt. Windows System
+events Kernel-Power 41 at 06:55:37 UTC and EventLog 6008 report an unexpected
+restart after the last checkpoint. The reason for the restart is unknown. The
+eight-hour gate is unverified; preserve the isolated artifacts for inspection.
 
 Windows Computer Use inventory at 05:00 UTC found no MutaUI window; the only
 matching window was `consent.exe`, titled `Inno Setup is requesting your
