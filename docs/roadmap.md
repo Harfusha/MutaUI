@@ -291,7 +291,8 @@ On 2026-12-11, its per-user silent installation succeeded without a restart,
 created the HKCU uninstall entry, and the installed executable SHA-256 was
 `be96bb6facef3b1bb9f9a1fd2cbd930dd81c1066ead6398f2e0f80318ac56344`.
 The installed self-test reported rendered UI pages and server groups and
-verified project-hook consent. Logs are retained under ignored
+exercised project-hook denial, stale-target rejection and consent using a fake,
+non-executing CLI. A live installed-user hook remains unverified. Logs are retained under ignored
 `test-results/package-24e5935/`. Native visible UI, keyboard, uninstall,
 upgrade, and assistive-technology acceptance remain open.
 
