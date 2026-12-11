@@ -33,7 +33,7 @@ Technical detail: [manual-conflict audit](audits/2026-12-02-manual-conflict-zbyv
 
 ## Candidate and environment acceptance criteria
 
-Visual evidence note: an earlier handoff reported session status inline in the endpoint chooser (`SYNC · … · Sledování změn`). Current `update_endpoint_sessions` formats item text as localized kind/name (short ID only for duplicate names) and puts status in the tooltip; `tests/test_endpoint_chooser_ui.py` asserts that tooltip-only contract. Reconcile this discrepancy in a fresh capture of the exact candidate before closing native UI acceptance.
+Visual evidence note: an earlier 1280×800 handoff summarized the chooser and current status as `SYNC · … · Sledování změn`. Current source deliberately omits status from `endpoint_combo.currentText()` and shows localized status in both the tooltip and adjacent `endpoint_status` label. `test_endpoint_session_selector_and_details_follow_language` asserts this. Confirm that the handoff referred to the adjacent status label, not the combo row, in a fresh exact-candidate capture before treating it as a UI discrepancy.
 
 The [Connections guide](user/connections.md) describes the demo and unverified states shown by Endpoints and Servers. Desktop acceptance includes switching between English and Czech, comparing both endpoint kinds by keyboard, and checking that unavailable actions have a visible explanation. After losing the daemon, verify that retained endpoint details show neutral connection badges and that the refresh status stays compact. Demo session lists and history are covered in the [Overview guide](user/dashboard.md).
 
