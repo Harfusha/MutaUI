@@ -136,6 +136,10 @@ This is a portable package result, not an installer or installed-user receipt. I
 
 The offscreen eight-hour soak for product-source candidate `3c747ca7c4a3131413fa51de2085608607f3e145` started at `2026-12-11T02:48:34Z` with an isolated Windows profile and Mutagen 0.18.1. The 20-minute checkpoint passed, including convergence of a new marker from alpha to beta and a live `Watching for changes` session. The run is still active; this is not a passing soak. Its local log is `test-results/soak-3c747ca/soak.jsonl`.
 
+At `2026-12-11T03:28:55Z`, the same soak passed its 40-minute checkpoint: `soak-marker-002.txt` converged to beta, the exact Mutagen session remained `Watching for changes`, and app PID 38532 was alive. The final eight-hour receipt is still pending.
+
+For a local Windows installer build attempt, the CI-pinned Inno Setup 6.3.3 release asset was downloaded to ignored `dist/` and verified against SHA-256 `0bcb2a409dea17e305a27a6b09555cabe600e984f88570ab72575cd7e93c95e6`; Authenticode status was `Valid` for `Open Source Developer, Martijn Laan`. Two hidden portable-mode setup attempts exited `-1` without producing `ISCC.exe`; no compiler was installed and no MutaUI setup executable was built or run. The separate one-directory package evidence above remains valid. A candidate installer and installed-user interaction still require the compiler and exact-candidate operator approval.
+
 ## Current release baseline
 
 MutaUI v9.8.0 was published on 2026-12-03 from commit `97257f0a006da6d51db4d468fb35ac791e6e1810`. [Release workflow run 47202634119](https://github.com/Harfusha/MutaUI/actions/runs/47202634119) passed source security, all four build/test targets, canonical coverage aggregation, and publication. This closes the hosted release gates for that SHA; the native/manual validation areas below remain separate.
