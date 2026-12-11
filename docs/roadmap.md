@@ -641,3 +641,6 @@ upgrade/data-retention and accessibility acceptance remain open.
 ## Czech tooltip catalog follow-up (2026-12-11)
 
 On the local `master` source based on HEAD `97c1c7a`, the focused catalog test found `Cached CLI version` translated in the generic text catalog but absent from the tooltip catalog. Added the matching tooltip entry, `Verze CLI z mezipaměti`. The locked Windows run `uv run --locked --no-sync pytest -q -p no:cacheprovider tests/test_ui_preferences.py tests/test_gui_capture.py` passed **35/35**. This is focused local UI/catalog evidence; the exact candidate has no hosted CI run.
+
+After the tooltip fix was committed as `2947cd4`, the same focused tests were
+rerun on exact local `master` HEAD `327194d`: 35 passed in 3.27s.
