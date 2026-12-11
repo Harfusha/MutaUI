@@ -243,16 +243,15 @@ The canonical local Windows runner passed on the working tree at `master` HEAD `
 
 ## Windows soak and native UI review (2026-12-11)
 
-The offscreen soak remains in progress on exact product candidate
+The interrupted offscreen soak ran on exact product candidate
 `3c747ca7c4a3131413fa51de2085608607f3e145`. At 2026-12-11 05:09:44 UTC it
 reached 141.0 minutes: marker `soak-marker-007.txt` converged, Mutagen remained
 `Watching for changes`, stderr stayed at 305 bytes, and app PID 38532 was alive.
-The target remains 2026-12-11 10:48:34 UTC; final receipt and SQLite integrity
-are still required.
+Its target was 2026-12-11 10:48:34 UTC; it did not reach that target.
 
 At 2026-12-11 05:29:54 UTC the same run reached 161.2 minutes. Marker
 `soak-marker-008.txt` converged; Mutagen remained `Watching for changes`, stderr
-stayed at 305 bytes, and app PID 38532 was alive. The soak has not completed.
+stayed at 305 bytes, and app PID 38532 was alive at that checkpoint.
 
 At 2026-12-11 05:50:05 UTC it reached 181.3 minutes. Marker
 `soak-marker-009.txt` converged; Mutagen remained `Watching for changes`, stderr
@@ -260,11 +259,11 @@ stayed at 305 bytes, and app PID 38532 was alive.
 
 At 2026-12-11 06:10:16 UTC it reached 201.5 minutes. Marker
 `soak-marker-010.txt` converged; Mutagen remained `Watching for changes`, stderr
-stayed at 305 bytes, and app PID 38532 was alive. The soak remains in progress.
+stayed at 305 bytes, and app PID 38532 was alive at that checkpoint.
 
 At 2026-12-11 06:30:27 UTC it reached 221.7 minutes. Marker
 `soak-marker-011.txt` converged; Mutagen remained `Watching for changes`, stderr
-stayed at 305 bytes, and app PID 38532 was alive. The soak remains in progress.
+stayed at 305 bytes, and app PID 38532 was alive at that checkpoint.
 
 At 2026-12-11 06:50:33 UTC it reached 241.9 minutes. Marker
 `soak-marker-012.txt` converged; Mutagen remained `Watching for changes`, stderr
