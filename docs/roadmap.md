@@ -407,6 +407,9 @@ events Kernel-Power 41 at 06:55:37 UTC and EventLog 6008 report an unexpected
 restart after the last checkpoint. System event 1001 reports bugcheck
 `0x000000d1` and a minidump; the responsible component has not been identified. The
 eight-hour gate is unverified; preserve the isolated artifacts for inspection.
+On 2026-12-12, a read-only follow-up confirmed `121126-24000-01.dmp` exists.
+The current Windows account received `Access is denied` when opening it.
+Analyze the dump with an authorized Windows debugger before a fresh soak.
 On 2026-12-11 after the restart, a temporary copy of `metrics.sqlite3` with
 its WAL and shared-memory files returned `ok` from SQLite `integrity_check`.
 Both endpoints retained 12 marker files; the SHA-256 values of marker 012
@@ -758,6 +761,16 @@ and the isolated app process was stopped. This confirms read-only project
 inspection in a separated profile only. Installed GUI hook execution and
 consent remain unverified; resume when the isolated daemon is available and
 native UI input can target the app window.
+
+A separate Windows preflight verified the pinned Mutagen 0.18.1 executable
+with SHA-256 `D9829413DFD47304DED128FB6696C92E9726C0DAFD95C46F1909443EE17299FF`.
+Run `mutagen daemon run` as a supervised process with a disposable absolute
+`MUTAGEN_DATA_DIRECTORY`. Wait for both read-only JSON list requests to return
+`[]` before launching the installed app with that same data directory and a
+separate `MUTAGEN_CONTROL_CONFIG_DIR`. The preflight returned `[]` for sync and
+forwarding and both `daemon stop` and the daemon process exited with status 0.
+Evidence is under ignored `test-results/mutagen-foreground-21df74b3847a/`.
+The installed app and its hook actions were not run during this preflight.
 
 ## Linux full-run readiness recheck (2026-12-12)
 
