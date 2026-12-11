@@ -260,10 +260,16 @@ stayed at 305 bytes, and app PID 38532 was alive.
 
 Windows Computer Use inventory at 05:00 UTC found no MutaUI window; the only
 matching window was `consent.exe`, titled `Inno Setup is requesting your
-permission`. No UI action was taken. The current setup SHA-256
-`ba1c0fcd63b84db968bd67df6b24173498d75deeb134c64bda8fe699b1a273bc` does not
-match the previously approved `D67F9D5E…A90E1E9` candidate. Native visible UI,
-keyboard, and assistive-technology acceptance therefore remain open.
+permission`. No UI action was taken at that point. The operator subsequently
+approved setup SHA-256
+`ba1c0fcd63b84db968bd67df6b24173498d75deeb134c64bda8fe699b1a273bc`.
+On 2026-12-11, its per-user silent installation succeeded without a restart,
+created the HKCU uninstall entry, and the installed executable SHA-256 was
+`be96bb6facef3b1bb9f9a1fd2cbd930dd81c1066ead6398f2e0f80318ac56344`.
+The installed self-test reported rendered UI pages and server groups and
+verified project-hook consent. Logs are retained under ignored
+`test-results/package-24e5935/`. Native visible UI, keyboard, uninstall,
+upgrade, and assistive-technology acceptance remain open.
 
 ## Current product boundaries
 
