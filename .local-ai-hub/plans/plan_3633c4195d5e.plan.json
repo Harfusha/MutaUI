@@ -130,7 +130,7 @@
       "depends_on": [],
       "description": "Externí acceptance z G0/G1/G4 a AC/E/PR matic: assistive technology, usability, reference hardware, power/lifecycle, Linux desktop coverage and soak.",
       "kind": "code",
-      "next_action": "On exact local master HEAD 35092df035d11f4dd9efdbc3c770bfaff7256a22, tests/test_empty_state_truthfulness.py passed 8/8 in 3.62s. Its offscreen Qt event test verifies one polite announcement for the changed visible heading, matching accessible Name and no event when hidden. This is source-level evidence only; native screen-reader, keyboard, contrast/device and visible desktop acceptance remain open. The 8-hour soak also remains unverified after the recorded interrupted attempts. Resume native UX acceptance when operator-owned hardware is available; restart the soak only with a safe resource window. Do not treat offscreen checks or prior soak checkpoints as physical/final acceptance.",
+      "next_action": "Current local source passes `tests/test_empty_state_truthfulness.py` 8/8 in 4.80s on Windows CPython 3.12.10; the Qt event regression confirms one polite EN/CZ announcement for a changed visible heading, matching accessible Name, and no duplicate on refresh. This is offscreen API evidence only. Obtain native screen-reader/keyboard/visual acceptance when a physical Windows desktop is available; complete a fresh uninterrupted eight-hour soak after a safe resource window is confirmed. Do not treat either earlier interrupted soak as pass.",
       "title": "Physical UX, accessibility and reference-hardware acceptance",
       "work_status": "blocked"
     },
