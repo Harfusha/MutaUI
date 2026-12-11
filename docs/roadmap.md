@@ -485,6 +485,11 @@ passed 9 tests in 3.49s. `tests/test_endpoint_chooser_ui.py` passed 3 tests in
 accessibility events, and endpoint chooser behavior; they do not prove native
 screen-reader delivery or keyboard-focus behavior.
 
+On the working tree based on `62615fa` with a test-only addition,
+`tests/test_ui_formatting.py` passed 7 tests in 0.66s. The new Czech connection
+detail regression confirms localized labels while preserving dynamic counts and
+data values. Ruff check and format passed; production source was unchanged.
+
 On the same product-source checkpoint, `tests/test_mutagen_integration.py::test_real_mutagen_safe_report_export_uses_isolated_cli_snapshot` passed 1/1 in 1.82s using the pinned Mutagen 0.18.1 Windows CLI. The official archive SHA-256 was `76f8223d5e6b607efdd9516473669ae5492e4f142887352d59bc6934d1f07a2d`; executable SHA-256 was `D9829413DFD47304DED128FB6696C92E9726C0DAFD95C46F1909443EE17299FF`. The test used its temporary Mutagen data directory and temporary Control config. This verifies a local isolated daemon snapshot/export path only; it does not prove SSH/SFTP, project-hook execution, installed-user GUI consent or normal-profile isolation.
 
 The same pinned CLI also passed `tests/test_mutagen_integration.py::test_frozen_real_mutagen_refresh_does_not_spawn_process_storm` (1/1 in 3.97s). Its test-owned daemon is identified by exact executable and temporary data directory; cleanup resumes it if suspended and requests daemon stop. This verifies bounded local refresh responsiveness and CLI concurrency only, not remote SSH/SFTP or installed-user behavior.

@@ -78,6 +78,34 @@ def test_czech_session_details_translate_empty_record_fallbacks_and_missing_metr
         set_active_language(old_language)
 
 
+def test_czech_session_connection_details_translate_labels_and_keep_values():
+    old_language = active_language()
+    set_active_language("cs")
+    try:
+        rendered = session_detail_html(
+            [
+                "CONNECTION OVERVIEW",
+                "Open connections: 2",
+                "Total: 5",
+                "Data out: 1.0 KB",
+                "Data in: 2.0 KB",
+            ],
+            "---",
+        )
+
+        assert "PŘEHLED SPOJENÍ" in rendered
+        assert "Otevřená spojení:" in rendered
+        assert "Celkem:" in rendered
+        assert "Odesláno:" in rendered
+        assert "Přijato:" in rendered
+        assert ">2</span>" in rendered
+        assert ">5</span>" in rendered
+        assert "1.0 KB" in rendered
+        assert "2.0 KB" in rendered
+    finally:
+        set_active_language(old_language)
+
+
 def test_missing_metric_is_labeled_not_measured():
     assert field_format("forward_out_rate", None) == "Not measured"
     assert field_format("cpu", 1.25) == "1.2 %"

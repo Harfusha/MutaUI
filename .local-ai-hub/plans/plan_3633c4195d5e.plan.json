@@ -175,7 +175,7 @@
       "depends_on": [],
       "description": "Dokončit repo audit z původního master 799ff1d a všechna repo-level doplnění. Daemon-wide conflict fence/safe recovery a reálné Session Doctor privacy srovnání zůstávají otevřené; platformní a soak brány mají vlastní úlohy.",
       "kind": "code",
-      "next_action": "Product-source checkpoint ee66ddcbfa44eb925f540069af2d3f36a797e6ca is the tested code baseline; later master commits update roadmap and Hub evidence only. Current-candidate offscreen evidence: dynamic EN/CZ language and accessibility test 1/1; tests/test_empty_state_truthfulness.py 8/8. Manual conflict writes remain disabled until daemon-wide non-revocable fencing and full competing-client/interruption/recovery proof. Remaining external acceptance: live Mutagen/SSH/hooks and a real sanitized privacy incident; native Mac/Linux install and desktop integration; native assistive-tech/usability/reference hardware; uninterrupted eight-hour soak after unrelated workloads clear.",
+      "next_action": "Current product-source checkpoint ee66ddcbfa44eb925f540069af2d3f36a797e6ca passes fresh offscreen checks: empty state plus dynamic language/accessibility 9 passed in 3.49s; endpoint chooser 3 passed in 0.78s. On master working tree 62615fa, test-only Czech connection-detail regression passed: tests/test_ui_formatting.py, 7 passed in 0.66s; Ruff check and format passed. Manual conflict writes remain disabled until a daemon-wide non-revocable fence and complete race/interruption/recovery proof exist; do not weaken that gate.",
       "title": "Repo audit and complete acceptance crosswalk",
       "work_status": "blocked"
     },
