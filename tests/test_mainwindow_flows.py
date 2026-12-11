@@ -1820,18 +1820,14 @@ def test_endpoint_selector_keeps_exact_ids_and_preserves_filter_draft(window):
     first = {**base, "identifier": "sync-a-long-id", "name": "Duplicate"}
     second = {**base, "identifier": "sync-b-long-id", "name": "Duplicate"}
     unique = {**base, "identifier": "sync-unique-id", "name": "Unique"}
-    window.apply_snapshot(
-        _app_Snapshot(binary=window.client.binary, sync=[first, second, unique])
-    )
+    window.apply_snapshot(_app_Snapshot(binary=window.client.binary, sync=[first, second, unique]))
     window.set_page(9)
     window.apply_ui_language("cs")
 
     combo = window.endpoint_combo
     identity_role = _app_Qt.ItemDataRole.UserRole
     search_role = int(identity_role) + 1
-    indexes = {
-        combo.itemData(index, identity_role)[1]: index for index in range(combo.count())
-    }
+    indexes = {combo.itemData(index, identity_role)[1]: index for index in range(combo.count())}
     first_index = indexes["sync-a-long-id"]
     unique_index = indexes["sync-unique-id"]
     first_text = combo.itemText(first_index)
