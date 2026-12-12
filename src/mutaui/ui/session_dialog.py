@@ -830,28 +830,6 @@ class SessionDialog(QDialog):
             )
             if response != QMessageBox.StandardButton.Yes:
                 return
-        if self.kind == "sync":
-            mode_warnings = {
-                "two-way-resolved": (
-                    "This mode resolves conflicts automatically with ALPHA as the winner. "
-                    "Unmerged changes on BETA can be lost. Continue?"
-                ),
-                "one-way-replica": (
-                    "This mode makes BETA an exact copy of ALPHA and can overwrite or delete "
-                    "files on BETA that are not on ALPHA. Continue?"
-                ),
-            }
-            warning = mode_warnings.get(self.mode.currentText())
-            if warning:
-                response = QMessageBox.warning(
-                    self,
-                    translate_text("Risky Mode", active_language()),
-                    translate_text(warning, active_language()),
-                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                    QMessageBox.StandardButton.No,
-                )
-                if response != QMessageBox.StandardButton.Yes:
-                    return
         if self.kind == "forward":
             from mutaui.services.forward_configuration import classify_forward_listener
 
