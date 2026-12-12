@@ -1428,3 +1428,31 @@ Announcement manifest SHA-256:
 `979e0aaa1c40f50f4c2c5bfef13292dcda0c5f54aa649d7891bf969720dc4096`.
 These observations cover the exercised Orca paths in Docker. Native desktop,
 installed Windows Narrator and macOS VoiceOver acceptance remain open.
+
+## Narrator with installed Windows candidate 24e5935 (2026-12-12)
+
+Windows 11 Pro build 26300 ran the already-installed 9.8.0 executable from
+`24e5935f2c323fd551042c51a3bca6dde109bf2d`, SHA-256
+`be96bb6facef3b1bb9f9a1fd2cbd930dd81c1066ead6398f2e0f80318ac56344`.
+It opened the exact ID of a real local sync by `--open-session`. The app and
+the pinned Mutagen 0.18.1 daemon used separate disposable directories. The
+test marker matched at both endpoints before launch and after closing.
+
+Narrator Speech Recap showed the spoken Czech session detail after focusing
+its text by mouse. The recap included `narrator-fixture`, `sleduje změny`, the
+exact native ID and both endpoint labels. The automation helper could only
+read the recap window title through Windows UI Automation, so the speech
+evidence comes from the visible Speech Recap window.
+
+After exiting Narrator, a separate native keyboard check moved the visible
+focus from the selected table row into the detail with Alt+D. Tab moved the
+visible focus to **Nastavení relace**. Windows UI Automation still reported
+the search field as focused. The app closed with Alt+F4 and the isolated
+daemon exited 0.
+
+The captures and receipts are under ignored
+`test-results/mutaui-installed-narrator-24e5935/`. Manifest SHA-256:
+`d6c9bb7a8590c8861478ca5669fc5ab82f82a5dd01518d019fca7e2abb4ffb5f`.
+The installed speech and keyboard observations apply to this Czech sync
+and this installer candidate. Keyboard navigation with Narrator active and
+installed accessibility on a fresh current-source candidate remain open.

@@ -175,7 +175,7 @@
       "depends_on": [],
       "description": "Dokončit repo audit z původního master 799ff1d a všechna repo-level doplnění. Daemon-wide conflict fence/safe recovery a reálné Session Doctor privacy srovnání zůstávají otevřené; platformní a soak brány mají vlastní úlohy.",
       "kind": "code",
-      "next_action": "Compare Session Doctor output against one operator-sanitized real incident when available. Keep production manual writes gated until the daemon-wide fence and complete recoverable replacement are verified against competing clients, interruption and rollback. Continue native desktop, installed Windows Narrator, macOS VoiceOver and eight-hour soak validation when the required environments are available. The 8f68f32 Linux packages and f82b050 offline Ubuntu Orca speech for Czech Sync and English Forwarding menus and English empty-state transitions are recorded in docs/roadmap.md.",
+      "next_action": "Compare Session Doctor output against one operator-sanitized real incident when available. Keep production manual writes gated until the daemon-wide fence and complete recoverable replacement are verified against competing clients, interruption and rollback. Continue current-candidate native desktop, installed keyboard navigation with Narrator active, macOS VoiceOver and eight-hour soak validation when the required environments are available. The 24e5935 installed Czech sync has Narrator Speech Recap after mouse focus and separately verified Alt+D and Tab. The 8f68f32 Linux packages and f82b050 Orca speech evidence are recorded in docs/roadmap.md.",
       "title": "Repo audit and complete acceptance crosswalk",
       "work_status": "blocked"
     },
