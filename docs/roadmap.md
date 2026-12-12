@@ -1573,3 +1573,14 @@ unknown upstream fields stay excluded. Session log messages remain omitted by
 default, with separate explicit controls when a user chooses to include them.
 This verifies the synthetic export contract, not comparison against a real
 incident or review of a user-generated report.
+
+## Session empty-state accessibility follow-up (2026-12-12)
+
+On exact local `master` HEAD `6629a5e0a7335c59e21fb46077622fd44322da0e`,
+Windows Python 3.12.10 ran `tests/test_empty_state_truthfulness.py`:
+8 passed in 3.32s. The focused Qt offscreen test covers EN/CZ and
+visible/hidden session pages. It checks accessible Name against the visible
+heading, exactly one polite `QAccessibleAnnouncementEvent` for a changed
+visible heading, and no duplicate on repeated refresh. This verifies Qt event
+dispatch at the widget boundary; spoken output with Narrator or another screen
+reader on the fresh installed candidate remains unverified.
