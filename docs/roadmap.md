@@ -964,6 +964,19 @@ querying Nemo's version. The successful run and screenshots are under ignored
 this Ubuntu/Xvfb setup. The native desktop and exact-candidate Nautilus and
 Dolphin activation remain open.
 
+The exact AppImage also passed real Nautilus 46.4 activation on Ubuntu 24.04
+Docker/Xvfb. With a matching and an unrelated Mutagen 0.18.1 sync session
+present, the selected folder `Vybraná složka` was opened through
+**Scripts → MutaUI → Open folder in MutaUI**. The resulting Sync detail exposed
+matching native ID `sync_HpPR9uTe4tggK9ioLxhWWZAtUsW8tc2YF0iz2JbTZEs` and both
+expected endpoints. The isolated container ran without network, exited 0 and
+reported no OOM. The initial GTK accessibility probe did not expose the folder
+coordinates, so the successful clicks used the isolated display captures.
+Logs, menu screenshots and the exact-ID accessibility dump are under ignored
+`test-results/mutaui-nautilus-49de383/`. This closes the Nautilus activation
+check for the container setup. Dolphin on this candidate and native desktop
+acceptance on both distributions remain open.
+
 ## Empty-state accessibility and watcher regression (2026-12-12)
 
 On exact local `master` HEAD `a381e9e692dacae08ee02b02f7417e1d383cc596`,
