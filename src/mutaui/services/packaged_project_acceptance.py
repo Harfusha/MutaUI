@@ -122,7 +122,9 @@ def run_project_hook_acceptance() -> None:
                 ActionPlanner(now=monotonic),
             )
             dialogs.append(dialog)
-            dialog.action.setCurrentText("start")
+            start_index = dialog.action.findData("start")
+            assert start_index >= 0
+            dialog.action.setCurrentIndex(start_index)
             return dialog
 
         language = active_language()

@@ -1050,7 +1050,6 @@ class NativeProjectActionDialog(QDialog):
             cancel_unfinished_plan()
             self._running = False
             self.action.setEnabled(True)
-            self.command.setEnabled(self.action.currentText() == "run" and self.command.count() > 0)
             self.consent.setEnabled(True)
             self.shell_consent.setEnabled(True)
             self.refresh_preview()

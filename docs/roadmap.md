@@ -843,6 +843,26 @@ memory and workload samples within 55 seconds. Its last sample was 2.94 GiB.
 The full suite did not start. Preflight inputs are preserved under ignored
 `test-results/mutaui-full-9be3576-aa3026bd/`.
 
+A guarded run reached pytest on exact clean `master`
+`9b56e71547165265f66c7a24cc4c0f354c88ece4`. It used the same pinned image and CLI,
+`--init`, no network, a read-only source mount and a 2.5 GiB memory/swap cap.
+It reached 4,008 progress markers, including nine failure markers. At the
+memory cap a 90-second traceback showed the main thread in `app.processEvents()`
+while opening `tests/test_ui_responsive.py`'s demo window. The isolated run was
+interrupted, exited 130 and reported `OOMKilled=false`. No complete JUnit or
+coverage report was produced. Logs and resource diagnostics are under ignored
+`test-results/mutaui-full-9b56e71-892408e4/`.
+
+A 12-test Linux follow-up with a disposable `HOME` and default config path
+reproduced four self-test failures. The packaged hook check still selected the
+action by its obsolete visible text, leaving `list` selected. The source now
+selects `start` by its data ID, and the action dialog refreshes the command
+control from the same ID after errors. All 12 tests passed on the fixed working
+tree under the same focused Linux setup. Those reports are in the same ignored
+directory. The previous forced config path also affected default-profile tests,
+so the next full launcher uses an isolated `HOME` without that override. The
+late Qt slowdown and complete Linux suite remain open.
+
 ## Empty-state accessibility and watcher regression (2026-12-12)
 
 On exact local `master` HEAD `a381e9e692dacae08ee02b02f7417e1d383cc596`,
