@@ -1563,3 +1563,13 @@ disclosures, and the declined sensitive copy/export flow. Source presents a
 confirmation before copying or exporting raw session details. These offline
 fixtures do not compare diagnosis quality to a real incident; no sanitized
 incident was available, so that acceptance gate remains open.
+
+## Safe diagnostic export allowlist (2026-12-12)
+
+On exact local `master` HEAD `248db40`, `tests/test_insights.py` passed all
+18 tests. The `safe_diagnostic_report` contract is a strict allowlist that
+omits session IDs and names, paths, hosts, authentication data and errors;
+unknown upstream fields stay excluded. Session log messages remain omitted by
+default, with separate explicit controls when a user chooses to include them.
+This verifies the synthetic export contract, not comparison against a real
+incident or review of a user-generated report.
