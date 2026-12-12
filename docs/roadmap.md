@@ -1153,6 +1153,38 @@ for `evidence.json` and
 for `desktop-menus.json`. Native clean-user desktop and FUSE acceptance
 remain open.
 
+### Debian upgrade, rollback and purge in Ubuntu Docker (2026-12-12)
+
+An offline Ubuntu 24.04/Xvfb container installed published DEB 9.7.0,
+upgraded to the `46b2dad` DEB 9.8.0, rolled back to 9.7.0, upgraded again
+and purged 9.8.0. The stable baseline was published from `3b2db79`. Its
+package SHA-256 `044bb0d844fb6b05189771c2b1f649b2a2b76f52ccd51aa7a705a9db3a90141c`
+matched both the release asset digest and its published checksum file.
+[Published 9.7.0 release](https://github.com/Harfusha/MutaUI/releases/tag/v9.7.0)
+The candidate SHA-256 was
+`b9c28530cadfa0a787dc22b090b6ab107cef97e54d83a34b3454cfbb80d8e717`.
+Each installed executable matched its package entry and reported its version.
+
+At all four GUI launches, the disposable unprivileged user opened the same
+exact native Sync ID. Pinned Mutagen 0.18.1 transferred the phase marker and
+the unrelated destination remained untouched. Each GUI closed normally.
+Both 9.8.0 launches fit the 1280×800 test display at 1232×728. Both 9.7.0
+launches opened at 1480×940. AT-SPI showed the retained Czech session note
+with the localized `POZNÁMKA` caption in 9.8.0.
+
+The default XDG profile retained its Czech language, light theme, session
+note and notification setting. The two rows actually recorded by the first
+old-version GUI were compared field for field after upgrade, rollback,
+re-upgrade and purge. SQLite integrity was `ok` at each checkpoint. The final
+database had eight rows. Purge removed the executables and retained the
+profile and both disposable Mutagen session IDs. The daemon and container
+exited 0 without OOM.
+
+The receipts and screenshot pairs are under ignored
+`test-results/mutaui-deb-upgrade-46b2dad/run-full-history/`. Manifest SHA-256:
+`c3d2b74b7f603c628b17ad27850d18d2a831b178bbd2b056436d72d7d4e508ae`.
+Native target-desktop and upgrade acceptance remain open.
+
 ## Empty-state accessibility and watcher regression (2026-12-12)
 
 On exact local `master` HEAD `a381e9e692dacae08ee02b02f7417e1d383cc596`,

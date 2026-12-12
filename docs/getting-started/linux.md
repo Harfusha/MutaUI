@@ -17,6 +17,14 @@ rm -rf -- "$mutaui_tmp"
 
 The last command removes only the temporary extraction directory after the app exits. Source use on older systems still requires **Python 3.12**, the locked Python packages and Qt system libraries; follow [build and release](../developer/build-and-release.md).
 
+### Upgrade or roll back
+
+Close MutaUI and back up your profile before replacing the package. Upgrade a
+DEB installation with `sudo apt install ./<new-file>.deb`. With AppImage, use
+the same absolute path if folder actions are configured. For rollback, keep
+the previous verified package and a profile backup from that version. See
+[backup and recovery](../troubleshooting/backup-and-recovery.md).
+
 ### Optional folder actions
 
 AppImage builds can install per-user actions for Nautilus, Dolphin and Nemo without administrator access. Keep the AppImage in a permanent location and use its absolute path. The generated Dolphin folder action uses **Open folder in MutaUI** in English and **Otevřít složku v MutaUI** in Czech.
@@ -41,6 +49,14 @@ See [installation](../installation.md), the [capability matrix](../capability-ma
 4. Spusťte MutaUI a proveďte [první synchronizaci](first-sync.md) nad dočasnými složkami.
 
 AppImage používá systémovou knihovnu Fontconfig (`libfontconfig1` na Ubuntu, `fontconfig` ve Fedoře). Balíček Debian ji uvádí mezi závislostmi. Pokud FUSE není dostupné, použijte příkazy výše pro extrakci AppImage do soukromé dočasné složky. Nahraďte ukázkovou cestu cestou ke staženému souboru. Po ukončení aplikace se odstraní dočasná složka vytvořená pomocí `mktemp -d`. Spuštění ze zdrojů na starších systémech vyžaduje Python 3.12, připnuté Python balíčky a knihovny Qt. [Build a vydání](../developer/build-and-release.md)
+
+### Aktualizace a návrat ke starší verzi
+
+Před výměnou balíčku ukončete MutaUI a zálohujte profil. Instalaci DEB
+aktualizujte příkazem `sudo apt install ./<nový-soubor>.deb`. Pokud používáte
+akce správce souborů, ponechte AppImage na stejné absolutní cestě. Pro návrat
+si ponechte ověřený balíček předchozí verze a zálohu profilu z téže verze.
+Podrobnosti najdete v návodu [Záloha a obnova](../troubleshooting/backup-and-recovery.md).
 
 Volitelné akce pro Nautilus, Dolphin a Nemo se instalují pouze aktuálnímu uživateli. V ukázce nastavte `mutaui_appimage` na trvalou absolutní cestu a použijte `--install-linux-file-manager-integration`, případně `--remove-linux-file-manager-integration`. Instalace/migrace ze zdrojového režimu je odmítnuta. Starší manifest v2/v3 nejprve explicitně převeďte příkazem `--migrate-linux-file-manager-integration` na původně zaznamenané cestě k aplikaci. Podrobnosti uvádí [integrace správce souborů](../single-instance-cli.md). Vygenerovaná akce v Dolphinu má název **Otevřít složku v MutaUI**; při jiném jazyce systému se použije anglický název **Open folder in MutaUI**.
 

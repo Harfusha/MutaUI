@@ -42,12 +42,12 @@
         "File-manager integration passes in Nautilus, Dolphin, and Nemo across the supported distro matrix.",
         "Every additional declared Linux distribution outside Ubuntu has a clean-user smoke; unsupported distributions are explicitly excluded."
       ],
-      "blocker": "Local Linux full source gate passed on clean 19b37f9. Linux package candidate 46b2dad passed Ubuntu Docker AppImage/DEB self-tests, DEB install and purge with profile marker, and exact package validation. Ubuntu 24.04 and Fedora 45 under WSLg ran the rebuilt AppImage directly from read-only FUSE, exited cleanly and reported zero Fontconfig warnings. Loader trace confirmed the system Fontconfig in Fedora. Nemo, Nautilus and Dolphin all selected the exact real session on both Ubuntu and Fedora Docker/Xvfb with no Welcome, matching marker and untouched unrelated destination. All six exited 0 without OOM. Manifests and artifact hashes are in docs/roadmap.md. Native clean-user desktop, upgrade, and native FUSE still require target environments.",
+      "blocker": "Local Linux full source gate passed on clean 19b37f9. The 46b2dad package candidate passed Ubuntu Docker self-tests and all six real file-manager menu activations across Ubuntu and Fedora Docker/Xvfb. Both WSLg distros executed the rebuilt AppImage directly from FUSE and exited cleanly with zero Fontconfig warnings. On Ubuntu Docker/Xvfb the published DEB 9.7.0 upgraded to the exact 46b2dad DEB 9.8.0, rolled back, upgraded again and purged. Each installed GUI loaded the exact isolated native session and exited 0. Both original measured SQLite rows and Czech preferences survived every step; the exact session IDs were retained. Manifest c3d2b74b7f603c628b17ad27850d18d2a831b178bbd2b056436d72d7d4e508ae. Native target-distro desktop, upgrade and FUSE require target environments.",
       "clarifications": [],
       "depends_on": [],
       "description": "Clean-user release acceptance AppImage/DEB v Ubuntu a cílové Fedoře; doplnit podporované distribuce mimo Ubuntu podle PR-034/E14, bez obecného tvrzení 'Linux'.",
       "kind": "code",
-      "next_action": "Verify clean-user native desktop, upgrade and FUSE on Ubuntu 24.04 and Fedora 45 when target environments are available. Use the already rebuilt and hashed 46b2dad artifacts for this product checkpoint.",
+      "next_action": "Verify clean-user native desktop, upgrade and FUSE on Ubuntu 24.04 and Fedora 45 when target environments are available. Use the already rebuilt and hashed 46b2dad packages and the verified 9.7.0 baseline for the native Debian cycle.",
       "title": "Linux installed-user and distro acceptance",
       "work_status": "blocked"
     },
