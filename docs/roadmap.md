@@ -1332,7 +1332,7 @@ eight-hour soak. Those physical acceptance items remain open.
 
 The Linux accessibility capture above exposed a registration action on a platform
 where Mutagen cannot register at sign-in. Sync detail now hides that control when
-registration is unsupported or unverified and explains why in English and Czech.
-Pause and Resume stay available. On supported platforms the confirmation text
+registration is unsupported or unverified and explains why in English and Czech
+next to Pause and Resume. On supported platforms the confirmation text
 describes the immediate pause and the effect of registration on unpaused sessions.
 This source change still requires a capture and the relevant platform acceptance.

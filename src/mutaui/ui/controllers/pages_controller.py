@@ -758,6 +758,9 @@ class PagesMixin:
             destructive_controls.addWidget(b)
             control_buttons[action] = b
         actions_layout.addLayout(controls)
+        if kind == "sync":
+            actions_layout.addLayout(startup_line)
+            actions_layout.addWidget(self.sync_autostart_note)
         dl.addWidget(details)
         dl.addLayout(utility_controls)
         session_prefs = button("Session settings", partial(self.open_session_preferences, kind))
@@ -772,9 +775,6 @@ class PagesMixin:
         utility_controls.addWidget(favorite_button)
         utility_controls.addWidget(button("Copy ID", partial(self.copy_session_id, kind)))
         utility_controls.addWidget(button("Export JSON", partial(self.export_session_json, kind)))
-        if kind == "sync":
-            dl.addLayout(startup_line)
-            dl.addWidget(self.sync_autostart_note)
         dl.addLayout(destructive_controls)
         workspace.addWidget(detail, 2, Qt.AlignmentFlag.AlignTop)
         layout.addStretch(1)
