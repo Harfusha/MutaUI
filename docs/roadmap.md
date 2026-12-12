@@ -935,6 +935,20 @@ ignored `test-results/mutaui-fedora-49de383-c5bd877e/`. Native Fedora and Ubuntu
 desktop behavior, FUSE on the native target, and Nautilus/Dolphin/Nemo menu
 acceptance on this candidate remain open.
 
+The same SHA-256-verified AppImage installed and removed all three per-user
+file-manager entries and their ownership manifest on Ubuntu 24.04.5 and Fedora
+45 in disposable, network-disabled containers. Both runs preserved an
+unrelated marker. The generated Nautilus and Nemo scripts passed a single
+directory with spaces and Czech characters as one exact argument and rejected
+empty and multiple selections. An inert recorder at the generated executable
+path captured those arguments. The real AppImage was restored and rehashed
+before removal. The Dolphin entry had both labels, an executable permission
+bit, the single-directory declaration and a quoted AppImage path. Actual menu
+discovery and activation remain unverified. The first Fedora probe reached
+installation but lacked `cmp`; rechecks on both distributions used SHA-256
+comparison and exited 0. Logs are in the same ignored evidence directory as
+`fedora45-file-manager-recheck.log` and `ubuntu2404-file-manager-recheck.log`.
+
 ## Empty-state accessibility and watcher regression (2026-12-12)
 
 On exact local `master` HEAD `a381e9e692dacae08ee02b02f7417e1d383cc596`,
