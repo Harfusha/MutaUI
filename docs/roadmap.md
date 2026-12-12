@@ -1484,3 +1484,28 @@ The build receipts, executable checks and artifacts are under ignored
 `f1f0e85281eaadcc8e055844e47ed9fbda6757f00d742259c5cae21ecce2eae4`.
 The unsigned setup was compiled and hashed. Its installation lifecycle and
 installed Narrator acceptance remain open for this candidate.
+
+## Narrator keyboard path in the e5e132b portable ZIP (2026-12-12)
+
+Windows 11 Pro build 26300 ran a fresh extraction of the exact portable ZIP
+above. The executable SHA-256 was
+`01eef75192f112abdbc77633b12729ce4edffb5cd90fda6aa8050da40e320143`.
+It opened one live English sync by its native ID under a separate MutaUI
+profile and pinned Mutagen 0.18.1 daemon. The fixture marker matched at
+both endpoints before launch and after closing.
+
+With Narrator active, Shift+F10 opened the menu from the selected table row.
+Down moved through **Add to Favorites**, **Copy ID**, and
+**Copy Path / Endpoints** without invoking them. Escape returned focus to
+the row. Alt+D scrolled and focused the detail, and Tab moved to
+**Session settings**. Narrator Speech Recap showed all three menu names,
+the returned row, the full session detail and the final button. The
+automation helper still reported the search field as focused in the main
+window. The screenshots and visible Speech Recap establish the observed
+keyboard and speech sequence.
+
+The app closed with Alt+F4 and the isolated daemon exited 0. Evidence is under
+ignored `test-results/mutaui-portable-narrator-e5e132b/`. Manifest SHA-256:
+`19e4909d3820c9bb4298db6bc8171a60ba94fa0534fd1f8abb800be4856f21d1`.
+This verifies the English portable sync path. Installed accessibility for
+the current installer, other desktop targets and the soak remain open.
