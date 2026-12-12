@@ -1357,15 +1357,17 @@ class SessionActionsMixin:
                     translate_text("Sync Now", active_language()),
                     lambda: self.session_action(kind, "flush"),
                 )
-                startup_text = (
-                    "Enable Start at Sign-In"
-                    if sess.get("paused")
-                    else "Disable Start at Sign-In (Pause)"
-                )
-                menu.addAction(
-                    translate_text(startup_text, active_language()),
-                    self.toggle_sync_startup,
-                )
+                registration = self.snapshot.registration
+                if registration in _REGISTRATION_CAN_BE_CONFIGURED:
+                    startup_text = (
+                        "Disable Start at Sign-In (Pause)"
+                        if registration == "registered" and not sess.get("paused")
+                        else "Enable Start at Sign-In"
+                    )
+                    menu.addAction(
+                        translate_text(startup_text, active_language()),
+                        self.toggle_sync_startup,
+                    )
         menu.exec(table.viewport().mapToGlobal(point))
 
     def bulk_action(self: Any, kind: str, action: str, scope: str = "all") -> None:

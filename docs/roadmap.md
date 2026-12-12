@@ -1348,3 +1348,8 @@ Manifest SHA-256: `e45d23d117e0f6f920055c74d133547d8ec541638a7ad64b3176edeeacd2d
 On the same source, 37 focused Windows Qt tests passed, including startup and
 focus regressions. Supported-platform registration and native desktop
 acceptance remain open for the current candidate.
+
+The sync context menu follows the same registration availability as the
+detail. For a running session without registration, its action now offers
+to enable start at sign-in. The Czech bulk Resume label uses the same verb
+as individual sessions.
