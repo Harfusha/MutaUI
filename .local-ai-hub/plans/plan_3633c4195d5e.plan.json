@@ -42,12 +42,12 @@
         "File-manager integration passes in Nautilus, Dolphin, and Nemo across the supported distro matrix.",
         "Every additional declared Linux distribution outside Ubuntu has a clean-user smoke; unsupported distributions are explicitly excluded."
       ],
-      "blocker": "Exact clean master 9b56e71 reached 4,008 progress markers with nine failure markers in offline Docker, using --init, pinned Mutagen 0.18.1, read-only source and a 2.5 GiB memory/swap cap. At the cap a 90-second traceback showed tests/test_ui_responsive.py demo-window setup in app.processEvents(). The isolated run was interrupted (exit 130, OOMKilled=false); there is no complete JUnit/coverage. A focused default-profile Linux rerun reproduced four self-test failures caused by selection using the former visible action label. The source now selects by ID; all 12 focused tests passed after the fix. The guarded launcher no longer forces the config directory and keeps a disposable HOME. Native distro/package/file-manager acceptance remains open.",
+      "blocker": "Exact clean master 9b56e71 reached 4,008 progress markers and nine failure markers in offline Docker. It was interrupted at the 2.5 GiB cap after a 90-second Qt fixture traceback (exit 130, no OOM or complete JUnit/coverage). The packaged hook self-test is fixed (12/12 focused Linux tests, default config path). The responsive fixture now deletes its closed windows. A bounded Linux comparison went from 12 retained windows and 290,756 KiB RSS to zero and 107,056 KiB after the same 12 iterations. The responsive module passed 75/75 under 512 MiB. No complete source rerun or native distro/package/file-manager acceptance yet.",
       "clarifications": [],
       "depends_on": [],
       "description": "Clean-user release acceptance AppImage/DEB v Ubuntu a cílové Fedoře; doplnit podporované distribuce mimo Ubuntu podle PR-034/E14, bez obecného tvrzení 'Linux'.",
       "kind": "code",
-      "next_action": "Investigate demo-window resource retention in a bounded Linux probe. Then run the unchanged full source runner on exact current master with --init, no network, isolated HOME/default profile, read-only source, writable ignored results, a 2.5 GiB hard memory/swap cap and a stable host memory window. Preserve complete JUnit, coverage and state. Native desktop and package acceptance remain required.",
+      "next_action": "Run the unchanged full source runner on exact current master with --init, no network, isolated HOME/default profile, read-only source, writable ignored results, a 2.5 GiB hard memory/swap cap and a stable host memory window. Preserve complete JUnit, coverage and state. Native desktop and package acceptance remain required.",
       "title": "Linux installed-user and distro acceptance",
       "work_status": "blocked"
     },

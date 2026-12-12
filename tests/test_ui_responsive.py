@@ -6,7 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from PySide6.QtCore import QModelIndex, QPoint, QPointF, QRect, Qt
+from PySide6.QtCore import QCoreApplication, QEvent, QModelIndex, QPoint, QPointF, QRect, Qt
 from PySide6.QtGui import QAccessible, QColor, QFontDatabase, QWheelEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
@@ -33,18 +33,22 @@ def demo_window(monkeypatch, tmp_path):
     if not QFontDatabase.families() and "WINDIR" in os.environ:
         QFontDatabase.addApplicationFont(str(Path(os.environ["WINDIR"]) / "Fonts/segoeui.ttf"))
     window = MainWindow(demo=True)
-    window.set_ui_mode("advanced")
-    window.apply_ui_language("cs")
-    window.resize(900, 675)
-    window.show()
-    app.processEvents()
-    window.apply_snapshot(window.snapshot)
     try:
+        window.set_ui_mode("advanced")
+        window.apply_ui_language("cs")
+        window.resize(900, 675)
+        window.show()
+        app.processEvents()
+        window.apply_snapshot(window.snapshot)
         yield app, window
     finally:
         window._allow_exit = True
-        window.close()
+        assert window.close(), "The responsive test window did not close"
         window.history.close()
+        # Closing hides the Qt window but leaves it and its widgets alive.
+        window.deleteLater()
+        QCoreApplication.sendPostedEvents(window, QEvent.Type.DeferredDelete)
+        app.processEvents()
         set_active_language(language)
 
 

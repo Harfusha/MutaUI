@@ -863,6 +863,16 @@ directory. The previous forced config path also affected default-profile tests,
 so the next full launcher uses an isolated `HOME` without that override. The
 late Qt slowdown and complete Linux suite remain open.
 
+A bounded Linux probe isolated one contributor to the late slowdown. After
+12 repetitions of the responsive fixture, the old close-only sequence left
+12 `MainWindow` instances alive and reached 290,756 KiB RSS. With explicit
+deferred deletion it left zero main windows and stabilized at 107,056 KiB
+after the same 12 repetitions. The fixture now performs that deletion after
+closing each window. Under the same pinned offline image and a 512 MiB cap,
+`tests/test_ui_responsive.py` passed all 75 tests in 51.49s. The probe log and
+JUnit are in the same ignored evidence directory. A fresh complete run is
+still required to evaluate the full runner's resource usage and coverage.
+
 ## Empty-state accessibility and watcher regression (2026-12-12)
 
 On exact local `master` HEAD `a381e9e692dacae08ee02b02f7417e1d383cc596`,
