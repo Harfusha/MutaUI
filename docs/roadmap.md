@@ -832,6 +832,17 @@ Python 3.12.3, PySide6 Essentials 6.8.3 and Mutagen 0.18.1 (CLI SHA-256
 confirms a prepared offline test environment only; full Linux JUnit/coverage,
 package installation and native desktop acceptance remain open.
 
+On source commit `9be357647bb2dcafbdd4ef59d8939925abcdf16d`, an offline Docker
+preflight confirmed the clean checkout and matching `uv.lock` files, then
+stopped before pytest because the launch command contained a mistyped expected
+CLI digest. The recorded Linux executable SHA-256 is
+`0a8115a5b0d6462340eb33ccfe2e18a5ff0edf28142ff25e10985bd866f39a10`.
+A separate 128 MiB probe confirmed Mutagen 0.18.1 and Python 3.12.3. After the
+digest check was corrected, the launch guard did not see two consecutive safe
+memory and workload samples within 55 seconds. Its last sample was 2.94 GiB.
+The full suite did not start. Preflight inputs are preserved under ignored
+`test-results/mutaui-full-9be3576-aa3026bd/`.
+
 ## Empty-state accessibility and watcher regression (2026-12-12)
 
 On exact local `master` HEAD `a381e9e692dacae08ee02b02f7417e1d383cc596`,
