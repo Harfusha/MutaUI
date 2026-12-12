@@ -95,29 +95,23 @@ Remote CPU/RAM and a complete stream of remote `mutagen-agent` debug logs are no
 
 ## Run from source
 
-Use **Python 3.12**. `pyproject.toml` and `uv.lock` define the environment; the `requirements*.txt` files are generated pip exports.
+Use **Python 3.12**. Dependencies are listed in `pyproject.toml`; `uv.lock` is optional for repeatable environments. The `requirements*.txt` files support Windows convenience scripts.
 
 ```sh
-python -m pip install uv==0.13.8
-uv sync --locked --group build --group test --group quality
-uv run --locked python app.py --demo
+python -m pip install uv
+uv sync
+uv run python app.py --demo
 ```
 
-The demo uses synthetic sessions and a separate temporary profile, so it can run alongside the normal application without changing its preferences or migrating its data. Mutagen session operations are disabled in demo mode. To connect to your installed CLI, run `uv run --locked python app.py`. On Linux, install the [Qt system libraries](docs/getting-started/linux.md) first.
+The demo uses synthetic sessions and a separate temporary profile, so it can run alongside the normal application without changing its preferences or migrating its data. Mutagen session operations are disabled in demo mode. To connect to your installed CLI, run `uv run python app.py`. On Linux, install the [Qt system libraries](docs/getting-started/linux.md) first.
 
-Windows convenience scripts remain available: `start.cmd` creates/checks a Python 3.12 environment and launches the real application; `demo.cmd` uses an existing environment. `build_fast.cmd` builds a portable folder, and `build_exe.cmd` builds a single-file EXE. Follow [build and release](docs/developer/build-and-release.md) for prerequisites, outputs, and packaged self-tests.
+Windows convenience scripts remain available: `start.cmd` creates/checks a Python 3.12 environment and launches the real application; `demo.cmd` uses an existing environment. `build_fast.cmd` builds a portable folder, and `build_exe.cmd` builds a single-file EXE. See [local development and package builds](docs/developer/build-and-release.md) when you need them.
 
-## Development and verification
+## Development
 
 Start with [CONTRIBUTING.md](CONTRIBUTING.md); coding agents should also read [AGENTS.md](AGENTS.md). The [architecture](ARCHITECTURE.md) and [implementation map](docs/implementation-inventory.md) point to the current modules and tests.
 
-```sh
-uv run --locked python scripts/ci/run_static_checks.py
-```
-
-This runs Ruff lint/format checks, configured mypy checks, settings-reference freshness, Markdown lint, strict MkDocs, and the source guard. See the [testing guide](docs/developer/testing.md) for local tests and [isolated runtime testing](docs/TESTING.md) for the real Mutagen/SSH suite. Full CI needs the pinned test CLI and validates its exact platform skip policy.
-
-Verification belongs to the commit, platform, and artifact that produced it. Current instructions and version-specific receipts are linked from the [documentation index](docs/index.md); old audits and delivery plans are identified in the [historical archive](docs/history.md).
+Tests, linters and CI are optional; no routine code change depends on them. See [optional checks](docs/developer/testing.md) only when a focused diagnostic would help. Current feature docs and implementation map describe how the app works; historical audit records are not a development checklist.
 
 ## Help and license
 

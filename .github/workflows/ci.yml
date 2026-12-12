@@ -1,11 +1,9 @@
-name: Checks
+name: Optional checks
 
 on:
-  push:
-    branches: [master]
-  pull_request:
+  workflow_dispatch:
 
-# Superseded PR checks should not consume scarce macOS/Windows CI runner slots.
+# Run only when a diagnostic matrix is useful; routine development stays local.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true

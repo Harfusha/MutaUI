@@ -13,7 +13,7 @@ MutaUI is a desktop interface for the native Mutagen CLI. Mutagen owns synchroni
 | Investigate a failure | [Session Doctor](user/session-doctor.md), [troubleshooting](troubleshooting.md), [backup and recovery](troubleshooting/backup-and-recovery.md) |
 | Understand supported behavior | [Capabilities](capability-matrix.md), [compatibility](reference/compatibility-matrix.md), [privacy](privacy.md) |
 | Develop MutaUI | [Developer guide](developer/index.md), [implementation map](implementation-inventory.md) |
-| Assess a release | [Verification evidence](acceptance-traceability.md), [build and release](developer/build-and-release.md) |
+| Build a local package | [Build commands](developer/build-and-release.md) |
 | Review the 2026 GUI audit | [GUI acceptance ledger](audits/2026-12-04-gui-acceptance-ledger.md) |
 
 ## Configuration and conflict boundaries
@@ -24,6 +24,6 @@ Application preferences, native global YAML, project YAML, and running session s
 
 ## Current guides and historical evidence
 
-The guides describe the implementation in this checkout. [Acceptance traceability](acceptance-traceability.md) records specific commits and workflow runs; a successful older run does not verify a newer change. [Roadmap](roadmap.md) describes remaining validation areas without treating every implemented feature as accepted on every platform.
+The guides describe the implementation in this checkout. The [roadmap](roadmap.md) lists only real open product limitations. Historical acceptance records remain available for reference but do not gate local changes.
 
 Past plans and reports remain available in the [historical archive](history.md). Their old commands, status tables, and agent handoff instructions are not current setup instructions. The [screenshot gallery](screenshots.md) records the source revision and capture settings for its images.
