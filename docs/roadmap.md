@@ -1456,3 +1456,31 @@ The captures and receipts are under ignored
 The installed speech and keyboard observations apply to this Czech sync
 and this installer candidate. Keyboard navigation with Narrator active and
 installed accessibility on a fresh current-source candidate remain open.
+
+## Local Windows packages from e5e132b (2026-12-12)
+
+Windows 11 Pro build 26300 built the portable folder, single-file EXE and
+Inno Setup installer from clean archived source
+`e5e132b6ad82c4f7bbd8cad24403fe5f410af5e9`. The build used Python 3.12.10 and
+locked PyInstaller 6.22.3 and PySide6 Essentials 6.8.3. The portable ZIP
+matched all 288 files in the portable folder by path, size and SHA-256.
+
+Both EXEs passed PE version and CLI checks, the packaged rendering and
+project-hook consent self-test, and restart recovery of settings and SQLite
+history. The first recovery attempt picked up the caller's
+`MUTAGEN_CONTROL_CONFIG_DIR` and could not read the intended fixture. The
+recovery runner now explicitly selects the disposable fixture profile. Both
+unchanged EXEs passed again with a distinct caller profile configured. The
+caller settings hash and directory contents stayed identical.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Portable ZIP | `8e23c2ba5ee6af16ee10e36ccd09f60d97c77a60f4c62ac10c293d59f1cf1f91` |
+| Single-file EXE | `d8333d7fe1a5b09e5d5f584140e9edd6bab415e5fc284c337d663621d376aadc` |
+| Installer | `f304c4d3da5ecb6ffe6c7f6735562ddef23e13a1f85901c88359417a775ed0dd` |
+
+The build receipts, executable checks and artifacts are under ignored
+`test-results/mutaui-win-package-e5e132b/`. Manifest SHA-256:
+`f1f0e85281eaadcc8e055844e47ed9fbda6757f00d742259c5cae21ecce2eae4`.
+The unsigned setup was compiled and hashed. Its installation lifecycle and
+installed Narrator acceptance remain open for this candidate.

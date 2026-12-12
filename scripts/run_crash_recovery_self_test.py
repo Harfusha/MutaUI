@@ -78,6 +78,7 @@ def _run_packaged_restart(executable: Path) -> None:
         env.update(
             {
                 "APPDATA": str(appdata),
+                "MUTAGEN_CONTROL_CONFIG_DIR": str(settings_path.parent),
                 "MUTAUI_SELF_TEST_LOG": str(log_path),
                 "MUTAUI_SELF_TEST_HISTORY_PATH": str(history_path),
                 "MUTAUI_SELF_TEST_EXPECT_RECOVERED_THEME": "dark",

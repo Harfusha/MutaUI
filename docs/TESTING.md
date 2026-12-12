@@ -127,13 +127,13 @@ uv run --locked python scripts/run_self_test.py dist-fast/MutagenControl/Mutagen
 
 For `run_self_test.py`, use the matching executable path on Linux/macOS. The self-test renders demo pages and server groups, then exercises native-project hook consent with a non-executing fake executor. It does not connect to a real Mutagen daemon.
 
-The separate packaged crash-recovery helper is **Windows-only**, as in CI. It isolates the Windows application-data profile, interrupts a fixture during a SQLite WAL transaction, and verifies recovery in the packaged app:
+The separate packaged crash-recovery helper is **Windows-only**, as in CI. It sets an isolated Windows application-data directory and MutaUI profile for the packaged process, even if the caller has set `MUTAGEN_CONTROL_CONFIG_DIR`. It interrupts a fixture during a SQLite WAL transaction and verifies settings and history recovery:
 
 ```powershell
 uv run --locked python scripts/run_crash_recovery_self_test.py --executable dist-fast/MutagenControl/MutagenControl.exe
 ```
 
-Do not run this helper against Linux/macOS packages: its `APPDATA` isolation does not redirect those platforms' native settings paths.
+Run this helper only with Windows packages. Its fixture follows the Windows application-data layout.
 
 Regular PR CI checks packages on Windows, Linux, and both macOS architectures; the manually dispatched Windows build checks both onedir and onefile EXEs. Tagged releases build and test all four platform targets. These runs are separate from manual desktop, installer and accessibility walkthroughs. See [build and release](developer/build-and-release.md) and the [acceptance record](acceptance-traceability.md).
 
