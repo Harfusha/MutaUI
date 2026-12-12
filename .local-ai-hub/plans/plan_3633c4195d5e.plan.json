@@ -175,7 +175,7 @@
       "depends_on": [],
       "description": "Dokončit repo audit z původního master 799ff1d a všechna repo-level doplnění. Daemon-wide conflict fence/safe recovery a reálné Session Doctor privacy srovnání zůstávají otevřené; platformní a soak brány mají vlastní úlohy.",
       "kind": "code",
-      "next_action": "Compare Session Doctor output against one operator-sanitized real incident when available. Keep production manual writes gated until the daemon-wide fence and complete recoverable replacement are verified against competing clients, interruption and rollback. Continue native desktop, screen-reader, and eight-hour soak validation when the required environments are available. The 8f68f32 AppImage and DEB receipts and bilingual visual context-menu check are recorded in docs/roadmap.md. The AT-SPI traversal did not enumerate the popup items.",
+      "next_action": "Compare Session Doctor output against one operator-sanitized real incident when available. Keep production manual writes gated until the daemon-wide fence and complete recoverable replacement are verified against competing clients, interruption and rollback. Continue native desktop, screen-reader, and eight-hour soak validation when the required environments are available. The 8f68f32 Linux packages and 7b6e996 Shift+F10, keyboard focus and bilingual AT-SPI menu evidence are recorded in docs/roadmap.md. Actual screen-reader speech remains open.",
       "title": "Repo audit and complete acceptance crosswalk",
       "work_status": "blocked"
     },

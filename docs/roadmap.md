@@ -1388,3 +1388,16 @@ arrow navigation and restored table focus after Escape. Shift+F10 did not
 open the popup there. The Sync and Forwarding tables now bind Shift+F10 to
 the existing menu for the current visible session so keyboards without a
 Menu key can open it. Native screen-reader speech remains open.
+
+Exact source `7b6e996dd701516f3d18db031a692eaa99dba839` passed 33 focused
+Windows Qt tests. The shortcut tests select the second of two identically
+named rows by native ID and verify that the search field and an invalid row
+do not open the menu.
+
+Ubuntu 24.04 Docker/Xvfb ran that exact source with separate disposable Czech
+Sync and English Forwarding profiles and pinned Mutagen 0.18.1. Tab reached
+the correct table, Shift+F10 opened its menu, three Down presses produced
+AT-SPI focus events with the exact localized item names, and Escape returned
+focus to the same table. Both profiles exited cleanly. The event logs and
+screenshots are under ignored `test-results/mutaui-shiftf10-7b6e996/`.
+Manifest SHA-256: `70873a1683c7dc945a690db64bcf55a1aeac66515836c83c167c0fb84cc1c1fe`.
