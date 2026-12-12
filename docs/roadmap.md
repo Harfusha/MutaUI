@@ -671,6 +671,32 @@ The paired evidence is under ignored `test-results/mutaui-doctor-privacy-ee8d1f5
 Manifest SHA-256: `fe407033f39b599c81d370f1a5860c25c35d3686218f1b7a56d943dcd988fd14`.
 The operator-sanitized real incident remains unavailable.
 
+### Packaged SSH key rotation and recovery (2026-12-12)
+
+The exact `ee8d1f5` AppImage ran with Mutagen 0.18.1 and a separate OpenSSH
+peer on a private internal Docker network without published ports. Initially
+two-way-safe sync and TCP forwarding passed using the pinned fixture host
+key. Detaching the peer moved both native sessions to connecting states and
+the packaged Diagnostics page showed findings for both sessions.
+
+After the peer returned with a new key, OpenSSH and SFTP rejected it. The
+original `known_hosts` hash stayed unchanged and a queued marker did not reach
+the peer. The package's safe JSON reported `ssh_host_key_changed` and omitted
+eleven tested fixture identifiers, paths and trust details. Mutagen forwarding
+recorded the specific key rejection. Sync still reported its earlier poll
+error during the connecting state.
+
+After explicitly pinning the new key from the fixture's public key, both
+original native sessions recovered. A flush requested while sync was still
+connecting failed. Once both sessions reported healthy states, the same
+sessions transferred SHA-256-matching markers in both directions and carried
+the expected TCP response. A read-only SFTP download matched the recovered
+marker. After refresh, Diagnostics showed no findings. Both containers exited
+0 without OOM. Captures and receipts are under ignored
+`test-results/mutaui-packaged-ssh-ee8d1f5/`. Manifest SHA-256:
+`20c2aabb75b9689520837b7c59182d935bc9e9ea6dd7e971cf87376935b7c7ee`.
+Operator-owned remote topologies and cross-platform latency remain open.
+
 ## Linux Docker follow-up (2026-12-11)
 
 On exact local `master` HEAD `97c1c7a93711ad7604d784c73c895322159f9558`, an

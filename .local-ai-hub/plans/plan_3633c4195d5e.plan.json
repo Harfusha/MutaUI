@@ -77,12 +77,12 @@
         "Mutagen compatibility matrix covers the latest and immediately preceding stable releases with SHA-verified CLIs and isolated integration evidence.",
         "Destructive live conflict tests remain disabled; no real user session/files mutated."
       ],
-      "blocker": "Local Linux Docker evidence covers live sync, forwarding and disposable SSH recovery with pinned Mutagen 0.18.1. The f48b5ef AppImage now also has English and Czech GUI proof for Start/Terminate with real hooks, exact typed confirmation, isolated daemon, file transfer and the unrelated session preserved. The Czech run exited 0. English application evidence was independently verified from its stopped container after a case-sensitive harness error. Windows clean 1f7e81f full source runner passed 4,074 tests and 86 approved skips, including live Mutagen project Start/Terminate. The installed Windows 9.8.0 GUI reached the read-only list preview with the isolated daemon online. Installed native Windows GUI shell-hook execution and external SSH/SFTP and cross-platform fault/latency remain open. Candidate identities and hashed evidence are in docs/roadmap.md.",
+      "blocker": "Local Linux and Windows source tests covered live isolated Mutagen project actions. Packaged f48b5ef English and Czech AppImage GUIs proved Start/Terminate hook execution with consent. The ee8d1f5 AppImage has live isolated SSH GUI evidence with a distinct peer: disruption, changed-key refusal with an unchanged pin, safe diagnostic ssh_host_key_changed, explicit re-pinning, both-direction sync and TCP forwarding on original IDs, read-only SFTP and recovered no-findings GUI. Both containers exited 0 without OOM. Manifest 20c2aabb75b9689520837b7c59182d935bc9e9ea6dd7e971cf87376935b7c7ee. Native installed Windows shell-hook actions, operator-owned external SSH/SFTP, and cross-platform fault/latency remain open.",
       "clarifications": [],
       "depends_on": [],
       "description": "Uzavřít G2/G3/AC live matrix s kandidátním SHA: reálný Mutagen, forwarding/socket, network fault/reconnect, SSH host-key, remote inspection containment, SFTP latency. Pouze izolované test sessions; nikdy netestovat destruktivní zásahy na uživatelských datech.",
       "kind": "code",
-      "next_action": "Verify Start and Terminate with explicit hook consent through the installed native Windows GUI in a disposable profile where the native interaction is available. Verify external SSH/SFTP and cross-platform fault/latency when the corresponding host fixtures are available.",
+      "next_action": "Verify native installed Windows Start and Terminate with explicit hook consent in a disposable profile where interaction is available. Verify operator-owned external SSH/SFTP and cross-platform fault/latency when the corresponding fixtures are available.",
       "title": "Live Mutagen, SSH/SFTP and project-hook acceptance",
       "work_status": "in_progress"
     },
