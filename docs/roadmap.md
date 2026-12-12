@@ -893,6 +893,29 @@ It, JUnit, coverage, and the runner log are in ignored
 package acceptance on the exact candidate, and native distribution, desktop,
 and file-manager acceptance remain separate gates.
 
+## Ubuntu Docker package acceptance (2026-12-12)
+
+Built Linux x64 AppImage and DEB 9.8.0 from the archived, fully tested source
+`49de3838d8b0e9184c7fc077f45f093e996b248e` in the disposable Ubuntu 24.04 image.
+The lockfile matched, PyInstaller 6.22.3 built the portable bundle, the native
+library audit passed, and both AppImage tool digests matched their pins.
+Artifact SHA-256 values were independently verified:
+
+- AppImage: `6f4fefec0b81dab26faaedf94a75d66ccc2d54176b07f01fb07d3093e0847b57`.
+- DEB: `9a41ceffbb979012ea717cfe3123b07eadf6148eac24e1ca157e68128177f934`.
+
+The AppImage ran in extraction mode under Xvfb as a disposable user and
+passed the packaged self-test with clean exit. The original build job exited
+100 at `apt-get --no-download` when APT rejected its package pathname. The
+same DEB was then installed in a new network-disabled container with `dpkg`.
+The image normally excludes `/usr/share/doc/*`. Including only this package's
+documentation verified all four installed license and notice files. The DEB
+passed the same packaged self-test, was purged, and left the test user's
+profile marker intact. The self-tests exercise hook consent with a fake
+executor. Native desktop, file-manager and Fedora acceptance remain open.
+Artifacts and complete verification logs are under ignored
+`test-results/mutaui-package-49de383-7247927a/`.
+
 ## Empty-state accessibility and watcher regression (2026-12-12)
 
 On exact local `master` HEAD `a381e9e692dacae08ee02b02f7417e1d383cc596`,
