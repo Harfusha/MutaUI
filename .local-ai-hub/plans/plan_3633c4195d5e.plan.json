@@ -42,12 +42,12 @@
         "File-manager integration passes in Nautilus, Dolphin, and Nemo across the supported distro matrix.",
         "Every additional declared Linux distribution outside Ubuntu has a clean-user smoke; unsupported distributions are explicitly excluded."
       ],
-      "blocker": "Exact clean master 9b56e71 reached 4,008 progress markers and nine failure markers in offline Docker. It was interrupted at the 2.5 GiB cap after a 90-second Qt fixture traceback (exit 130, no OOM or complete JUnit/coverage). The packaged hook self-test is fixed (12/12 focused Linux tests, default config path). The responsive fixture now deletes its closed windows. A bounded Linux comparison went from 12 retained windows and 290,756 KiB RSS to zero and 107,056 KiB after the same 12 iterations. The responsive module passed 75/75 under 512 MiB. No complete source rerun or native distro/package/file-manager acceptance yet.",
+      "blocker": "Local Linux source gate passed on clean master 49de3838d8b0e9184c7fc077f45f093e996b248e. Offline Ubuntu 24.04 Docker exited 0: 4,051 passed, 101 policy-approved skips, 95.12% branch and 96.69% combined coverage. The linux-x64 local-observation manifest and all five artifact hashes were verified. Exact-candidate AppImage and DEB installation and uninstall, native Ubuntu/Fedora desktop usage, and Nautilus/Dolphin/Nemo are still unverified.",
       "clarifications": [],
       "depends_on": [],
       "description": "Clean-user release acceptance AppImage/DEB v Ubuntu a cílové Fedoře; doplnit podporované distribuce mimo Ubuntu podle PR-034/E14, bez obecného tvrzení 'Linux'.",
       "kind": "code",
-      "next_action": "Run the unchanged full source runner on exact current master with --init, no network, isolated HOME/default profile, read-only source, writable ignored results, a 2.5 GiB hard memory/swap cap and a stable host memory window. Preserve complete JUnit, coverage and state. Native desktop and package acceptance remain required.",
+      "next_action": "Verify package artifacts from the same product source on the authorized disposable Linux environments, then perform clean-user native desktop, install/uninstall and file-manager checks on the supported distro matrix. Keep the local-observation evidence distinct from hosted CI and native desktop acceptance.",
       "title": "Linux installed-user and distro acceptance",
       "work_status": "blocked"
     },

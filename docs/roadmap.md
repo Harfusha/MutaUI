@@ -873,6 +873,26 @@ closing each window. Under the same pinned offline image and a 512 MiB cap,
 JUnit are in the same ignored evidence directory. A fresh complete run is
 still required to evaluate the full runner's resource usage and coverage.
 
+## Complete local Linux source run (2026-12-12)
+
+On clean `master` `49de3838d8b0e9184c7fc077f45f093e996b248e`, the full Ubuntu
+24.04 Docker runner exited 0 with **4,051 passed and 101 policy-approved
+skips** in 641.62s. Python 3.12.3 used the pinned Mutagen 0.18.1 CLI and the
+matching lockfile. The runner used `--init`, a 2.5 GiB hard memory/swap
+limit, no network, an isolated `HOME` with the default profile path, and
+read-only source. Near 98% progress the container used 1.56 GiB and finished
+without an OOM signal. The validated coverage was **95.12% branch**
+(7,374/7,752) and **96.69% combined** (30,941/31,999).
+
+The schema 3 manifest is scoped to `local-observation` on `linux-x64` and
+records a clean checkout. All five artifact SHA-256 values were independently
+matched. The manifest SHA-256 is
+`34a58b157c5071cf4a698ac546fdc557c7f76c3a12ab42f0f7bef57897b312dd6`.
+It, JUnit, coverage, and the runner log are in ignored
+`test-results/mutaui-full-49de383-ec67aff0/`. Hosted coverage aggregation,
+package acceptance on the exact candidate, and native distribution, desktop,
+and file-manager acceptance remain separate gates.
+
 ## Empty-state accessibility and watcher regression (2026-12-12)
 
 On exact local `master` HEAD `a381e9e692dacae08ee02b02f7417e1d383cc596`,
