@@ -1535,3 +1535,20 @@ project-hook consent and exact-session behavior only; they do not prove
 external SSH/hooks, native Linux or macOS desktop acceptance, a daemon-wide
 conflict fence, manual conflict-write safety, or the interrupted eight-hour
 soak. Those acceptance gates remain open.
+
+## Offline EN/CZ visual sweep on `b0a0539` (2026-12-12)
+
+The documented `scripts/gui_capture.py` workflow rendered all 11 navigation
+pages and five dialogs in English and Czech at 1280×800, light theme, Advanced
+mode and 100% scale. I inspected all 32 screenshots. No horizontal overflow
+appeared. Longer pages and forms show a vertical scrollbar; pinned dialog
+footers stay visible while the content scrolls. The endpoint comparison
+shows the selected session and its status on separate, readable lines.
+
+Screenshots and per-image SHA-256 values are under ignored
+`test-results/ui-acceptance-b0a0539-{cs,en}/`; manifest SHA-256:
+`33036b5eabfd9bca6e20f6459f694a5c279a17b5d09fdbbb2da3d1253a577f39`.
+This is offline demo rendering with synthetic data. It does not establish
+interactive native desktop behavior, tooltip activation, duplicate-name
+selection, screen-reader speech, or platform/install acceptance; those gates
+remain separate.
