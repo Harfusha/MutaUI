@@ -1018,8 +1018,32 @@ Mutagen 0.18.1 Sync detail for a new profile and an explicit
 launches of both packages showed Welcome. The container exited 0 without
 OOM. Build evidence is under ignored `test-results/mutaui-package-f48b5ef-e86323de/`.
 Screenshots, accessibility output and Fedora receipts are under ignored
-`test-results/mutaui-targeted-onboarding/`. The full Linux suite and
-interactive menu evidence above remain bound to `49de383`.
+`test-results/mutaui-targeted-onboarding/`.
+
+The full Ubuntu 24.04 source runner then passed on clean
+`19b37f9febc5ea28afe59c2c80cf50b4609f0ee8`, which differs from
+`f48b5ef` only in the roadmap and plan. It ran offline with pinned
+Mutagen 0.18.1, Python 3.12.3, `--init`, and the 2.5 GiB hard memory/swap
+cap. Pytest reported **4,059 passed and 101 policy-approved skips** in
+579.17s. Coverage was **95.13% branch** (7,376/7,754) and
+**96.69% combined** (30,944/32,002). The runner exited 0 without OOM.
+All five artifact hashes in its clean `linux-x64` local-observation
+manifest were verified. Manifest SHA-256:
+`608d4c3dfeee6502ddebe85fd0d437db96b5a0a4ab3c4c6f314b126af2bfa8a2`.
+Logs, JUnit and coverage are under ignored
+`test-results/mutaui-full-19b37f9-780cc64d/`.
+
+The new `f48b5ef` AppImage also passed real folder-menu activation in Nemo
+6.0.2, Nautilus 46.4 and Dolphin 23.08.5 on Ubuntu Docker/Xvfb. Separate
+offline containers verified the AppImage hash, entered each menu with a
+Unicode folder selected, and opened the matching Sync detail among two live
+Mutagen 0.18.1 sessions. Each detail exposed its exact native ID and both
+endpoints with no Welcome dialog. Each selected session then transferred
+the fixture marker, and each unrelated destination remained untouched.
+All three containers exited 0 without OOM. Menu and detail captures,
+AT-SPI and runner logs are under ignored
+`test-results/mutaui-file-managers-f48b5ef/`. Natively installed desktop,
+FUSE, and Fedora menu activation remain open.
 
 ## Empty-state accessibility and watcher regression (2026-12-12)
 
