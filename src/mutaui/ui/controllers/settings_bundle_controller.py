@@ -38,7 +38,7 @@ from mutaui.services.portable_bundle import (
     load_bundle,
     selected_preferences,
 )
-from mutaui.services.portable_import import staged_portable_import
+from mutaui.services.portable_import import PortableImportError, staged_portable_import
 from mutaui.services.portable_projects import apply_project_import, project_reference_record
 from mutaui.ui.connection_profiles_dialog import ConnectionProfilesDialog
 from mutaui.ui.formatters import get_settings_path as settings_path
@@ -49,13 +49,12 @@ from mutaui.ui.preferences import active_language, translate_text
 from mutaui.ui.project_viewer import NativeProjectManagerDialog
 from mutaui.ui.ssh_profile_manager import SSHProfileManagerDialog
 
-_SETTINGS_RECOVERED_WARNING = "Settings restored from the last valid settings backup."
 _PORTABLE_SETTINGS_INCOMPLETE = "Local settings are incomplete or unavailable; portable operation stopped before exporting or applying settings."
 
 
 def _load_portable_settings(path: Path) -> Any:
     loaded = load_settings(path)
-    if loaded.warnings and loaded.warnings != (_SETTINGS_RECOVERED_WARNING,):
+    if loaded.warnings:
         raise PortableBundleError(
             translate_text(_PORTABLE_SETTINGS_INCOMPLETE, active_language())
             + "\n\n"
@@ -170,11 +169,6 @@ class SettingsBundleMixin:
                     "\n".join(result.warnings)
                     or "Absolute local paths were redacted; secrets were excluded."
                 )
-                + (
-                    "\n" + translate_text(_SETTINGS_RECOVERED_WARNING, active_language())
-                    if settings_load.warnings
-                    else ""
-                ),
             )
         except OSError as exc:
             QMessageBox.warning(
@@ -341,24 +335,23 @@ class SettingsBundleMixin:
                 if selected:
                     staged_settings = stage / settings_file_path.name
                     save_settings_file(staged_settings, merged_settings)
-                    # Settings and its recovery sidecar belong to the same generation.
-                    payload = staged_settings.read_bytes()
-                    sidecar = staged_settings.with_name(staged_settings.name + ".last-valid.bak")
-                    if read_private_bytes(sidecar) != payload:
-                        raise PortableBundleError("Could not stage the settings recovery backup.")
         except (OSError, ValueError) as exc:
+            message = translate_text(
+                "Portable import stopped; review the error before retrying.", active_language()
+            )
+            if isinstance(exc, PortableImportError) and exc.partially_applied:
+                message += "\n\n" + translate_text(
+                    "Some selected local files may already have been updated.",
+                    active_language(),
+                )
             QMessageBox.warning(
                 self,
                 translate_text("Portable Import", active_language()),
-                translate_text(
-                    "Portable import stopped; review the error before retrying.", active_language()
-                )
-                + "\n\n"
-                + str(exc),
+                message + "\n\n" + str(exc),
             )
             return
 
-        # Publish in-memory state only after the durable transaction commits.
+        # Publish in-memory state after selected files are written.
         if selected:
             self.conf.update(merged_settings)
             self._sync_imported_preferences(merged_settings, selected)

@@ -26,6 +26,7 @@ Work only on the existing default branch (`master`). Do not create branches, wor
 - Mutagen owns native sessions. Use exact IDs; do not target unrelated sessions or substitute display names for IDs.
 - Keep CLI/network work off the Qt event loop. Keep demo data isolated from real sessions; keep connection defaults/proposals separate from native state.
 - Use explicit migrations and current-schema runtime reads. The owner accepts clean installs; do not make a local backup a prerequisite. Changes to live native sessions still follow their operation permissions.
+- Settings writes do not keep recovery copies. Portable imports replace changed files one at a time without rollback; a failed import may be partial.
 - Preserve privacy, SSH host-key verification and implemented capabilities. Manual conflict writes remain disabled until safe concurrent replacement is demonstrated.
 
 ## Verification

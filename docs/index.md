@@ -14,7 +14,6 @@ MutaUI is a desktop interface for the native Mutagen CLI. Mutagen owns synchroni
 | Understand supported behavior | [Capabilities](capability-matrix.md), [compatibility](reference/compatibility-matrix.md), [privacy](privacy.md) |
 | Develop MutaUI | [Developer guide](developer/index.md), [implementation map](implementation-inventory.md) |
 | Build a local package | [Build commands](developer/build-and-release.md) |
-| Review the 2026 GUI audit | [GUI acceptance ledger](audits/2026-12-04-gui-acceptance-ledger.md) |
 
 ## Configuration and conflict boundaries
 
@@ -22,8 +21,8 @@ Application preferences, native global YAML, project YAML, and running session s
 
 [Conflict inspection](conflict-inspector.md) is read-only until a separately reviewed operation is selected. Optional [remote inspection](security/remote-inspection.md) opens a consented SSH/SFTP connection. [Manual resolution](manual-conflict-resolution.md) is limited to the supported local/local Windows path.
 
-## Current guides and historical evidence
+## Project status
 
-The guides describe the implementation in this checkout. The [roadmap](roadmap.md) lists only real open product limitations. Historical acceptance records remain available for reference but do not gate local changes.
+The [roadmap](roadmap.md) lists current product limitations. Local development does not require reports, approvals, or release evidence.
 
-Past plans and reports remain available in the [historical archive](history.md). Their old commands, status tables, and agent handoff instructions are not current setup instructions. The [screenshot gallery](screenshots.md) records the source revision and capture settings for its images.
+Old audit reports and plans are historical records, not current work instructions. See the [screenshot gallery](screenshots.md) for UI examples.

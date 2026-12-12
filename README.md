@@ -28,7 +28,7 @@ Requires a separately installed Mutagen CLI. MutaUI is an independent community 
 | macOS Apple Silicon / Intel | Separate ARM64 and x86-64 DMGs | [macOS](docs/getting-started/macos.md) |
 | Linux x86-64 | AppImage and Debian package | [Linux](docs/getting-started/linux.md) |
 
-Optional CI and on-demand package workflows cover Windows, Ubuntu, and both macOS architectures. Releases are unsigned, and macOS DMGs are not notarized. See [installation and upgrades](docs/installation.md), the [compatibility matrix](docs/reference/compatibility-matrix.md), and [version-specific verification evidence](docs/acceptance-traceability.md) for the tested baseline and remaining native-desktop limits.
+Build a package only when you need one. CI and release workflows are optional and run manually. See [installation and upgrades](docs/installation.md) and the [compatibility matrix](docs/reference/compatibility-matrix.md).
 
 ## What you can do
 
@@ -89,7 +89,7 @@ The watch profile selected in **New Sync** affects the session being created:
 
 Release checks are off by default. In **Advanced → Alerts → Release updates**, enable **Check releases on startup** and save the preference to allow GitHub release metadata checks. The same section provides a manual check. MutaUI never downloads or installs application updates.
 
-Application preferences, profiles, history, and audits are separate from Mutagen's state. Older supported data is converted through explicit one-time migrations; the runtime uses the current schemas. See [local data locations](docs/privacy.md) and [backup and recovery](docs/troubleshooting/backup-and-recovery.md) before moving or restoring a profile.
+Application preferences, profiles, and history are separate from Mutagen's state. Older supported data is converted through one-time migrations; the runtime uses current schemas. See [local data locations](docs/privacy.md) and [local data behavior](docs/troubleshooting/backup-and-recovery.md).
 
 Remote CPU/RAM and a complete stream of remote `mutagen-agent` debug logs are not supplied by the standard status interface. The UI reports available native data and can follow a selected existing local log file.
 

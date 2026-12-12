@@ -14,11 +14,10 @@ This page describes implemented data flows and storage. It is a product inventor
 
 The directory contains local application data such as:
 
-- `settings.json` and its recovery/migration backups: preferences, selected executable, favorites, notes, and session configuration proposals.
+- `settings.json`: preferences, selected executable, favorites, notes, and session configuration proposals. MutaUI does not keep settings backup copies.
 - `metrics.sqlite3`: process measurements, session history, and events.
 - `connection-profiles.json`, `ignore-presets.json`, and `mutagen-projects.json`: reusable endpoint/configuration data and native project references.
 - `session-provenance.json`: exact-ID session creation arguments used by reviewed replacement; it is excluded from portable export. The 8 MiB limit is checked before writes; invalid capacity is reported as an error. Archiving always retains inactive records in a separate private file, and never overwrites an existing archive.
-- `.portable-import-transaction.json`: exact before/after local profile, project-reference and preference data for interrupted import recovery. It is removed after commit or successful rollback; a conflicting external edit preserves it for review. Per-file `.pre-import.<id>.bak` backups remain until you remove them.
 - `.mutaui-profile.lock`: advisory coordination for application writers; it contains no profile data.
 - `replacement-journal/`: bounded durable replacement records, including exact IDs and old/new creation arguments. Interrupted records remain for explicit review; up to 32 completed records are retained. These records are excluded from portable exports.
 - `conflict-recommendations.json` and operation audit files: local conflict decisions and action records.

@@ -6,10 +6,11 @@ approval steps or release acceptance.
 
 ## Current local state
 
-The Windows installer from source `e5e132b` completed successfully on this
-machine. The installed app reports version 9.8.0. The installer did not launch
-the app. No separate Windows machine or Mac is currently available; Docker is
-available for Linux work.
+Development runs on Windows. Docker is available for Linux work; no Mac or
+separate Windows test machine is available.
+
+Settings writes create no backup copies. Portable imports atomically replace
+changed files one at a time and do not roll back a partial import.
 
 ## Open product work
 
