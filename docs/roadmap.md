@@ -916,6 +916,25 @@ executor. Native desktop, file-manager and Fedora acceptance remain open.
 Artifacts and complete verification logs are under ignored
 `test-results/mutaui-package-49de383-7247927a/`.
 
+## Fedora Docker AppImage runtime (2026-12-12)
+
+The same Linux x64 AppImage built from
+`49de3838d8b0e9184c7fc077f45f093e996b248e` passed the extraction-mode packaged
+self-test on Fedora 45 x86_64 under Xvfb. The runtime container had no network,
+used UID/GID 10001, mounted the artifact read-only and exited 0 without OOM.
+It verified the AppImage SHA-256
+`6f4fefec0b81dab26faaedf94a75d66ccc2d54176b07f01fb07d3093e0847b57` and printed
+both the UI rendering and fake-executor project-hook consent markers.
+
+The official Fedora base manifest was
+`sha256:53d138f25f6738257c78553d51369b662efc0e0eb1cd1556a2fe0ad5a115be88`.
+Host memory protection interrupted the dependency setup at 0.44 GiB free;
+the same preparation container later resumed and exited 0 before the offline
+runtime check. The initial stop, resumed setup and runtime logs are under
+ignored `test-results/mutaui-fedora-49de383-c5bd877e/`. Native Fedora and Ubuntu
+desktop behavior, FUSE on the native target, and Nautilus/Dolphin/Nemo menu
+acceptance on this candidate remain open.
+
 ## Empty-state accessibility and watcher regression (2026-12-12)
 
 On exact local `master` HEAD `a381e9e692dacae08ee02b02f7417e1d383cc596`,

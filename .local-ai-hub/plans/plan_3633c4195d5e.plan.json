@@ -42,12 +42,12 @@
         "File-manager integration passes in Nautilus, Dolphin, and Nemo across the supported distro matrix.",
         "Every additional declared Linux distribution outside Ubuntu has a clean-user smoke; unsupported distributions are explicitly excluded."
       ],
-      "blocker": "Local Linux source gate passed on clean master 49de3838d8b0e9184c7fc077f45f093e996b248e (4,051 passed, 101 skips, 95.12% branch, 96.69% combined). The same source built AppImage and DEB in Ubuntu 24.04 Docker; both artifact SHA-256 values were verified. AppImage extraction under Xvfb and DEB installation, notices, non-root self-test, and purge with profile-marker retention passed. APT --no-download rejected its install path in the first container; the exact DEB subsequently passed a fresh offline dpkg run with package-specific inclusion of notices suppressed by the image. Native Ubuntu/Fedora desktop usage, Fedora package runtime and Nautilus/Dolphin/Nemo remain unverified.",
+      "blocker": "Local Linux source gate passed on clean master 49de3838d8b0e9184c7fc077f45f093e996b248e (4,051 passed, 101 skips, 95.12% branch, 96.69% combined). The same source built AppImage and DEB in Ubuntu 24.04 Docker; both artifact SHA-256 values were verified. AppImage extraction under Xvfb and DEB installation, notices, non-root self-test, and purge with profile-marker retention passed. APT --no-download rejected its install path in the first container; the exact DEB subsequently passed a fresh offline dpkg run with package-specific inclusion of notices suppressed by the image. The same SHA-256-verified AppImage also passed the packaged extraction-mode self-test on Fedora 45 x86_64 under Xvfb as UID 10001, without network, exit 0. A memory-gated interruption of dependency preparation was recovered before runtime. Native Ubuntu/Fedora desktop usage, native FUSE and Nautilus/Dolphin/Nemo remain unverified.",
       "clarifications": [],
       "depends_on": [],
       "description": "Clean-user release acceptance AppImage/DEB v Ubuntu a cílové Fedoře; doplnit podporované distribuce mimo Ubuntu podle PR-034/E14, bez obecného tvrzení 'Linux'.",
       "kind": "code",
-      "next_action": "Check the verified AppImage on the supported Fedora target and perform clean-user native desktop, install/uninstall and file-manager checks across the supported distro matrix. Preserve exact-candidate receipts. Docker/Xvfb and its fake-executor self-tests do not certify native desktop or live hooks.",
+      "next_action": "Perform clean-user native desktop, AppImage FUSE and file-manager checks across the supported distro matrix. Preserve exact-candidate receipts. Docker/Xvfb and its fake-executor self-tests do not certify native desktop or live hooks.",
       "title": "Linux installed-user and distro acceptance",
       "work_status": "blocked"
     },
