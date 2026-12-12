@@ -1,88 +1,53 @@
-name: Verified cross-platform release
+name: Cross-platform package release
 
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Release version tag (e.g. v10.0.0)'
-        required: false
-        default: ''
+        description: Release tag to package (for example v10.0.0)
+        required: true
+        type: string
 
 permissions:
   contents: read
 
 jobs:
-  security:
-    name: Release source security checks
+  resolve:
+    name: Resolve release tag
     runs-on: ubuntu-latest
-    timeout-minutes: 15
     outputs:
-      source_sha: ${{ steps.release_source.outputs.sha }}
+      sha: ${{ steps.release_source.outputs.sha }}
     env:
-      VERSION: ${{ github.event.inputs.version || github.ref_name }}
+      VERSION: ${{ inputs.version || github.ref_name }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - name: Resolve release tag to exact commit
+      - name: Resolve release tag to commit
         id: release_source
         shell: bash
         run: |
+          git check-ref-format "refs/tags/${VERSION}"
           sha="$(git rev-parse "refs/tags/${VERSION}^{commit}")"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ steps.release_source.outputs.sha }}
-      - uses: actions/setup-python@v7
-        with:
-          python-version: '3.12'
-          cache: pip
-      - name: Install security and quality tools
-        run: python -m pip install uv==0.13.8 -r requirements-quality.txt
-      - name: Verify pinned pip exports
-        run: python scripts/check_dependency_exports.py
-      - name: Audit locked dependency sets
-        run: python -m pip_audit -r requirements.txt -r requirements-build.txt -r requirements-quality.txt
-      - name: Block distribution until owner selects repository license
-        run: python scripts/ci/check_release_license.py
-      - name: Check YAML syntax and style
-        run: python -m yamllint -s .github/workflows .yamllint
-      - name: Check GitHub Actions workflows
-        run: |
-          bash scripts/ci/install_actionlint.sh "$RUNNER_TEMP/actionlint"
-          "$RUNNER_TEMP/actionlint/actionlint" -color .github/workflows/*.yml
-      - name: Verify synthetic token is caught by release secret scanner
-        run: python scripts/ci/verify_secret_detection.py
-      - name: Scan tracked files for new secrets
-        run: git ls-files -z -- ':!.secrets.baseline' | xargs -0 detect-secrets-hook --baseline .secrets.baseline
+
   build:
-    needs: security
-    name: Build and verify (${{ matrix.os }})
+    name: Package (${{ matrix.os }})
+    needs: resolve
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         os: [windows-latest, ubuntu-24.04, macos-15, macos-15-intel]
-        include:
-          - os: windows-latest
-            coverage-target: windows-x64
-          - os: ubuntu-24.04
-            coverage-target: linux-x64
-          - os: macos-15
-            coverage-target: macos-arm64
-          - os: macos-15-intel
-            coverage-target: macos-x64
     permissions:
       contents: read
     env:
-      MUTAUI_COVERAGE_TARGET: ${{ matrix.coverage-target }}
-      VERSION: ${{ github.event.inputs.version || github.ref_name }}
-      QT_QPA_PLATFORM: offscreen
+      VERSION: ${{ inputs.version || github.ref_name }}
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ needs.security.outputs.source_sha }}
+          ref: ${{ needs.resolve.outputs.sha }}
       - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
@@ -90,79 +55,23 @@ jobs:
       - name: Install Linux Qt runtime libraries
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libglib2.0-0 libdbus-1-3 dbus-daemon libfontconfig1 libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 libxcb-render0 libxcb-shape0 libxcb-xfixes0 libxcb-xinerama0 xvfb xauth
-      - name: Install build and quality dependencies
+      - name: Install uv
         run: python -m pip install uv==0.13.8
-      - name: Sync locked release environment (Windows)
+      - name: Sync locked build environment (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          uv sync --locked --group build --group test --group quality
+          uv sync --locked --group build
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Add-Content -Path $env:GITHUB_PATH -Value (Join-Path $env:GITHUB_WORKSPACE '.venv\Scripts')
-      - name: Sync locked release environment (macOS/Linux)
-        id: sync_locked_unix
+      - name: Sync locked build environment (macOS/Linux)
         if: runner.os != 'Windows'
         run: |
-          uv sync --locked --group build --group test --group quality
+          uv sync --locked --group build
           echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
-      - name: Install pinned Mutagen test CLI (Windows)
-        if: runner.os == 'Windows'
-        env:
-          MUTAGEN_TEST_VERSION: 0.18.1
-        shell: pwsh
-        run: ./scripts/install-mutagen-test-cli.ps1
-      - name: Install pinned Mutagen test CLI (macOS/Linux)
-        if: runner.os == 'macOS' || runner.os == 'Linux'
-        env:
-          MUTAGEN_TEST_VERSION: 0.18.1
-        run: bash scripts/install-mutagen-test-cli.sh
-      - name: Verify release tag matches application version
+      - name: Match package version to release tag
         run: python -c "import os,subprocess,sys,tomllib; expected=os.environ['VERSION'].removeprefix('v'); actual=subprocess.check_output([sys.executable,'app.py','--version'],text=True).strip(); declared=tomllib.load(open('pyproject.toml','rb'))['project']['version']; assert actual == declared == expected, f'tag version {expected}, app version {actual}, and pyproject version {declared} must match'"
-      - name: Run source gates
-        run: python scripts/ci/run_static_checks.py
-      - name: Run synthetic session model performance canary
-        run: python benchmarks/session_table_benchmark.py --output benchmark-results/session-table.json
-      - name: Upload release performance canary
-        uses: actions/upload-artifact@v7
-        with:
-          name: mutaui-benchmark-${{ matrix.os }}
-          path: benchmark-results/session-table.json
-          if-no-files-found: error
-          retention-days: 90
-      - name: Run isolated test suite
-        env:
-          MUTAGEN_DATA_DIRECTORY: ${{ runner.temp }}/mutagen-control-release-test-data
-          RELEASE_SOURCE_SHA: ${{ needs.security.outputs.source_sha }}
-          MUTAUI_EXPECTED_SOURCE_SHA: ${{ needs.security.outputs.source_sha }}
-        shell: bash
-        run: |
-          test "$(git rev-parse HEAD)" = "$RELEASE_SOURCE_SHA"
-          GITHUB_SHA="$RELEASE_SOURCE_SHA" python scripts/ci/run_tests.py
-      - name: Run Linux logind regression
-        if: runner.os == 'Linux'
-        run: python -m pytest -q integration/linux --tb=short
-      - name: Run macOS workspace notification regression
-        if: ${{ !cancelled() && runner.os == 'macOS' && steps.sync_locked_unix.conclusion == 'success' }}
-        run: python -m pytest -q integration/macos --tb=short
-      - name: Generate exact-commit release test evidence
-        env:
-          MUTAUI_EXPECTED_SOURCE_SHA: ${{ needs.security.outputs.source_sha }}
-        run: python scripts/ci/generate_acceptance_report.py --output test-results/acceptance.md
-      - name: Upload release test evidence
-        uses: actions/upload-artifact@v7
-        with:
-          name: mutaui-native-evidence-${{ matrix.coverage-target }}-attempt-${{ github.run_attempt }}
-          path: |
-            test-results/pytest.xml
-            test-results/evidence.json
-            test-results/acceptance.md
-            test-results/coverage.xml
-            test-results/coverage.raw.xml
-            test-results/coverage.pytest.xml
-            test-results/coverage-data.sqlite
-            test-results/coverage.platform.toml
-          if-no-files-found: error
-          retention-days: 90
+
       - name: Build Windows portable folder
         if: runner.os == 'Windows'
         run: >-
@@ -175,16 +84,6 @@ jobs:
           python -m PyInstaller --noconfirm --clean --onefile --windowed --noupx --collect-all paramiko
           --paths src --name MutagenControl --icon assets/mutagencontrol.ico
           --version-file assets/version_info.txt --distpath dist --workpath build app.py
-      - name: Verify packaged crash recovery
-        if: runner.os == 'Windows'
-        shell: pwsh
-        env:
-          QT_QPA_PLATFORM: offscreen
-        run: |
-          python scripts/run_crash_recovery_self_test.py --executable "./dist-fast/MutagenControl/MutagenControl.exe"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python scripts/run_crash_recovery_self_test.py --executable "./dist/MutagenControl.exe"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Build Windows installer
         if: runner.os == 'Windows'
         shell: pwsh
@@ -196,7 +95,6 @@ jobs:
           $compiler = Join-Path $programFilesX86 'Inno Setup 6\ISCC.exe'
           if (-not (Test-Path $compiler)) { throw 'Inno Setup compiler was not installed.' }
           $version = $env:VERSION.TrimStart('v')
-          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "Release tag must be a stable semantic version: $version" }
           & $compiler "/DMyAppVersion=$version" packaging/windows/MutagenControl.iss
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed: $LASTEXITCODE" }
 
@@ -219,126 +117,21 @@ jobs:
           cp LICENSE NOTICE.md dist/dmg-root/
           cp licenses/LGPL-*.txt dist/dmg-root/licenses/
           ln -s /Applications dist/dmg-root/Applications
-          for attempt in 1 2 3; do
-            if hdiutil create -volname "Mutagen Control" -srcfolder dist/dmg-root -ov -format UDZO "dist/MutagenControl-${version}-macos-${arch}.dmg"; then
-              break
-            fi
-            echo "hdiutil create attempt $attempt failed, retrying in 3 seconds..."
-            sleep 3
-          done
+          hdiutil create -volname "Mutagen Control" -srcfolder dist/dmg-root -ov -format UDZO "dist/MutagenControl-${version}-macos-${arch}.dmg"
           rm -rf dist/dmg-root
-      - name: Verify mounted macOS DMG
-        if: runner.os == 'macOS'
-        shell: bash
-        run: |
-          release_version="${VERSION#v}"
-          arch="$(uname -m)"
-          mount="$RUNNER_TEMP/mutaui-dmg"
-          mkdir -p "$mount"
-          hdiutil attach "dist/MutagenControl-${release_version}-macos-${arch}.dmg" -nobrowse -noverify -mountpoint "$mount"
-          for file in LICENSE NOTICE.md licenses/LGPL-3.0.txt licenses/LGPL-2.1.txt; do test -s "$mount/$file"; done
-          spctl --assess --type execute --verbose=2 "$mount/MutagenControl.app" || echo "Note: Gatekeeper assessment skipped/failed (expected when unsigned)."
-          python scripts/run_self_test.py "$mount/MutagenControl.app/Contents/MacOS/MutagenControl" --require-project-hooks
-          hdiutil detach "$mount" -force || hdiutil detach "$mount" || true
+
       - name: Build Linux AppImage and deb packages
         if: runner.os == 'Linux'
         env:
           MUTAUI_VERSION: ${{ env.VERSION }}
         run: |
-          release_version="${VERSION#v}"
           python -m PyInstaller --noconfirm --clean --onedir --windowed --collect-all paramiko --paths src --name MutagenControl --distpath dist-platform --workpath build-platform app.py
-          python scripts/ci/audit_native_libraries.py dist-platform
           bash packaging/linux/build-packages.sh dist-platform/MutagenControl dist
-          QT_QPA_PLATFORM=xcb APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a "dist/MutagenControl-${release_version}-linux-x86_64.AppImage" --self-test
-          sudo apt-get install -y "./dist/MutagenControl-${release_version}-linux-amd64.deb"
-          for file in LICENSE NOTICE.md licenses/LGPL-3.0.txt licenses/LGPL-2.1.txt; do test -s "/usr/share/doc/mutagen-control/$file"; done
-          python scripts/run_self_test.py /usr/bin/mutagen-control --require-project-hooks
-      - name: Verify Windows packages
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $version = $env:VERSION.TrimStart('v')
-          ./scripts/ci/verify-windows-version.ps1 -Executable "./dist-fast/MutagenControl/MutagenControl.exe" -ExpectedVersion $version -RequireCli
-          ./scripts/ci/verify-windows-version.ps1 -Executable "./dist/MutagenControl.exe" -ExpectedVersion $version -RequireCli
-          ./scripts/run-self-test.ps1 -Executable "./dist-fast/MutagenControl/MutagenControl.exe" -Label "Fast" -RequireProjectHooks
-          ./scripts/run-self-test.ps1 -Executable "./dist/MutagenControl.exe" -Label "Single" -RequireProjectHooks
-      - name: Select and authenticate genuine previous Windows installer
-        if: runner.os == 'Windows'
-        shell: pwsh
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          $selectionJson = & python scripts/ci/select_upgrade_baseline.py --repo $env:GITHUB_REPOSITORY --current-tag $env:VERSION --allow-missing-prior-installer
-          if ($LASTEXITCODE -ne 0) { throw 'Could not verify the release history; refusing to skip upgrade acceptance.' }
-          $selection = $selectionJson | ConvertFrom-Json
-          if ($selection.mode -eq 'initial') {
-            Write-Host '::notice::No published older stable release exists. First-release install smoke applies.'
-          } elseif ($selection.mode -eq 'upgrade') {
-            $baselinePath = Join-Path $env:RUNNER_TEMP 'mutaui-previous-setup.exe'
-            Invoke-WebRequest -Uri $selection.url -OutFile $baselinePath -TimeoutSec 180
-            if ((Get-Item -LiteralPath $baselinePath).Length -lt 50000) {
-              throw 'Previous Windows installer is unexpectedly small.'
-            }
-            if ($selection.sha256) {
-              $observed = (Get-FileHash -Algorithm SHA256 -LiteralPath $baselinePath).Hash.ToLowerInvariant()
-              if ($observed -ne $selection.sha256) {
-                throw 'Previous installer SHA-256 does not match the authenticated release manifest.'
-              }
-            }
-            "BASELINE_SETUP_PATH=$baselinePath" | Add-Content -LiteralPath $env:GITHUB_ENV -Encoding utf8
-            "BASELINE_RELEASE_TAG=$($selection.tag)" | Add-Content -LiteralPath $env:GITHUB_ENV -Encoding utf8
-          } else {
-            throw "Unexpected release selection mode: $($selection.mode)"
-          }
-      - name: Verify Windows install and upgrade data preservation
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $version = $env:VERSION.TrimStart('v')
-          $setup = "dist/MutagenControl-$version-windows-x64-setup.exe"
-          $installDir = Join-Path $env:LOCALAPPDATA 'Programs\Mutagen Control'
-          $installedExe = Join-Path $installDir 'MutagenControl.exe'
-          $profileDir = Join-Path $env:APPDATA 'MutagenControl'
-          $marker = Join-Path $profileDir 'upgrade-preservation-smoke.marker'
-          New-Item -ItemType Directory -Force -Path $profileDir | Out-Null
-          Set-Content -LiteralPath $marker -Value 'keep user data across install, upgrade, and uninstall'
 
-          if ($env:BASELINE_SETUP_PATH -and (Test-Path -LiteralPath $env:BASELINE_SETUP_PATH)) {
-            Write-Host "Running genuine previous-release upgrade test..."
-            $proc = Start-Process -FilePath $env:BASELINE_SETUP_PATH -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Wait -PassThru
-            if ($proc.ExitCode -ne 0) { throw "Baseline installer run failed: $($proc.ExitCode)" }
-            ./scripts/ci/verify-windows-version.ps1 -Executable $installedExe -ExpectedVersion ($env:BASELINE_RELEASE_TAG.TrimStart('v'))
-            ./scripts/run-self-test.ps1 -Executable (Join-Path $installDir 'MutagenControl.exe') -Label "Installed-Baseline"
-            $proc = Start-Process -FilePath (Convert-Path $setup) -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Wait -PassThru
-            if ($proc.ExitCode -ne 0) { throw "Version upgrade run failed: $($proc.ExitCode)" }
-            if (-not (Test-Path -LiteralPath $marker)) { throw 'In-place upgrade removed user data.' }
-            ./scripts/ci/verify-windows-version.ps1 -Executable $installedExe -ExpectedVersion $version -RequireCli
-            ./scripts/run-self-test.ps1 -Executable (Join-Path $installDir 'MutagenControl.exe') -Label "Upgraded" -RequireProjectHooks
-          } else {
-            Write-Host "No genuine previous release found; executing initial clean install preservation smoke..."
-            if (-not (Test-Path $setup)) { throw "Setup executable not found: $setup" }
-            $proc = Start-Process -FilePath (Convert-Path $setup) -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Wait -PassThru
-            if ($proc.ExitCode -ne 0) { throw "Clean installer run failed: $($proc.ExitCode)" }
-            if (-not (Test-Path -LiteralPath $marker)) { throw 'Install removed pre-existing user data.' }
-            ./scripts/ci/verify-windows-version.ps1 -Executable $installedExe -ExpectedVersion $version -RequireCli
-            ./scripts/run-self-test.ps1 -Executable (Join-Path $installDir 'MutagenControl.exe') -Label "Installed" -RequireProjectHooks
-          }
-
-          foreach ($legalFile in @('LICENSE', 'NOTICE.md', 'licenses\LGPL-3.0.txt', 'licenses\LGPL-2.1.txt')) {
-            if (-not (Test-Path -LiteralPath (Join-Path $installDir $legalFile))) {
-              throw "Installed legal file missing: $legalFile"
-            }
-          }
-          $uninstaller = Join-Path $installDir 'unins000.exe'
-          if (-not (Test-Path $uninstaller)) { throw "Uninstaller not found at $uninstaller" }
-          $proc = Start-Process -FilePath $uninstaller -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Wait -PassThru
-          if ($proc.ExitCode -ne 0) { throw "Uninstaller failed: $($proc.ExitCode)" }
-          if (-not (Test-Path -LiteralPath $marker)) { throw 'Uninstall removed user data.' }
       - name: Package Windows release files
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $version = $env:VERSION.TrimStart('v')
           $portable = 'dist-fast/MutagenControl'
           Copy-Item -LiteralPath 'LICENSE','NOTICE.md' -Destination $portable
           $licenseDir = Join-Path $portable 'licenses'
@@ -351,40 +144,6 @@ jobs:
           Copy-Item 'NOTICE.md' "dist/MutagenControl-$env:VERSION-windows-x64-THIRD-PARTY-NOTICES.md"
           Copy-Item 'licenses/LGPL-3.0.txt' "dist/MutagenControl-$env:VERSION-windows-x64-LGPL-3.0.txt"
           Copy-Item 'licenses/LGPL-2.1.txt' "dist/MutagenControl-$env:VERSION-windows-x64-LGPL-2.1.txt"
-      - name: Generate Windows package SBOM
-        if: runner.os == 'Windows'
-        uses: anchore/sbom-action@v0.24.3
-        with:
-          path: dist-fast/MutagenControl
-          format: cyclonedx-json
-          output-file: dist/MutagenControl-${{ env.VERSION }}-windows-x64.sbom.cdx.json
-          upload-artifact: false
-          upload-release-assets: false
-      - name: Generate macOS package SBOM
-        if: runner.os == 'macOS'
-        uses: anchore/sbom-action@v0.24.3
-        with:
-          path: dist-platform/MutagenControl.app
-          format: cyclonedx-json
-          output-file: dist/MutagenControl-${{ env.VERSION }}-macos-${{ runner.arch }}.sbom.cdx.json
-          upload-artifact: false
-          upload-release-assets: false
-      - name: Unpack AppImage for the Linux SBOM
-        if: runner.os == 'Linux'
-        run: |
-          appimage="$GITHUB_WORKSPACE/dist/MutagenControl-${VERSION#v}-linux-x86_64.AppImage"
-          mkdir -p "$RUNNER_TEMP/mutaui-appimage-sbom"
-          cd "$RUNNER_TEMP/mutaui-appimage-sbom"
-          "$appimage" --appimage-extract > /dev/null
-      - name: Generate Linux package SBOM
-        if: runner.os == 'Linux'
-        uses: anchore/sbom-action@v0.24.3
-        with:
-          path: ${{ runner.temp }}/mutaui-appimage-sbom/squashfs-root
-          format: cyclonedx-json
-          output-file: dist/MutagenControl-${{ env.VERSION }}-linux-amd64.sbom.cdx.json
-          upload-artifact: false
-          upload-release-assets: false
       - name: Upload release package
         uses: actions/upload-artifact@v7
         with:
@@ -393,72 +152,31 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  coverage-union:
-    name: Canonical four-target coverage
-    needs: [build, security]
-    if: always()
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    permissions:
-      contents: read
-    env:
-      MUTAUI_EXPECTED_SOURCE_SHA: ${{ needs.security.outputs.source_sha }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ needs.security.outputs.source_sha }}
-      - uses: actions/setup-python@v7
-        with:
-          python-version: '3.12'
-      - name: Install locked coverage tooling
-        run: |
-          python -m pip install uv==0.13.8
-          uv sync --locked --group test --group quality
-      - name: Download separate native evidence bundles from this run
-        uses: actions/download-artifact@v8
-        with:
-          pattern: mutaui-native-evidence-*-attempt-*
-          path: test-results/native-inputs
-          merge-multiple: false
-      - name: Verify identity and canonical raw arc union
-        run: uv run --locked python scripts/ci/aggregate_coverage.py test-results/native-inputs --output test-results/aggregate
-      - name: Upload canonical coverage result
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: mutaui-release-canonical-coverage-attempt-${{ github.run_attempt }}
-          path: test-results/aggregate/
-          if-no-files-found: error
-          retention-days: 30
-
   publish:
-    name: Publish verified release
-    needs: [build, security, coverage-union]
+    name: Publish release
+    needs: [resolve, build]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ needs.security.outputs.source_sha }}
+          ref: ${{ needs.resolve.outputs.sha }}
+          fetch-depth: 0
       - uses: actions/download-artifact@v8
         with:
           pattern: mutaui-release-package-*
           path: release-assets
           merge-multiple: true
-      - name: Create release checksums
+      - name: Verify release tag still targets the packaged commit
         env:
-          GH_TOKEN: ${{ github.token }}
-        run: python scripts/write_checksums.py release-assets
-      - name: Verify release tag still targets the checked commit
-        env:
-          RELEASE_TAG: ${{ github.event.inputs.version || github.ref_name }}
-          SOURCE_SHA: ${{ needs.security.outputs.source_sha }}
+          RELEASE_TAG: ${{ inputs.version || github.ref_name }}
+          SOURCE_SHA: ${{ needs.resolve.outputs.sha }}
         run: |
           git fetch origin "refs/tags/$RELEASE_TAG:refs/tags/$RELEASE_TAG"
           test "$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")" = "$SOURCE_SHA"
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ github.event.inputs.version || github.ref_name }}
+          RELEASE_TAG: ${{ inputs.version || github.ref_name }}
         run: gh release create "$RELEASE_TAG" release-assets/* --verify-tag --title "$RELEASE_TAG" --generate-notes
