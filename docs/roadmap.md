@@ -977,6 +977,19 @@ Logs, menu screenshots and the exact-ID accessibility dump are under ignored
 check for the container setup. Dolphin on this candidate and native desktop
 acceptance on both distributions remain open.
 
+Dolphin 23.08.5 with KIO 5.115 completed the same real-menu check on
+Ubuntu 24.04 Docker/Xvfb. **Open folder in MutaUI** opened the matching
+live Sync detail from the exact AppImage. The detail showed Mutagen 0.18.1
+session ID `sync_RWhb7ITFQNLNqoviuYPyJnhmZtLxs5yn9WvyQtmR9Cg`, the selected
+folder `Vybraná složka` and the expected destination. A subsequent flush of
+that exact session transferred an identical fixture marker. The unrelated
+destination remained untouched. The network-disabled container exited 0
+without OOM. Menu and detail captures, accessibility output and container
+state are under ignored `test-results/mutaui-dolphin-49de383/`.
+Nautilus, Dolphin and Nemo activation are now evidenced on the exact candidate
+in Ubuntu/Xvfb. Native desktop, Fedora menu activation and native FUSE remain
+open.
+
 ## Empty-state accessibility and watcher regression (2026-12-12)
 
 On exact local `master` HEAD `a381e9e692dacae08ee02b02f7417e1d383cc596`,
