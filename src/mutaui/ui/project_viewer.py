@@ -1695,6 +1695,10 @@ class NativeProjectManagerDialog(QDialog):
         controls = FlowLayout()
         self.open_button = button("Inspect selected…", self.open_selected, kind="primary")
         self.remove_button = button("Remove local reference", self.remove_selected)
+        set_localized_tooltip(
+            self.remove_button,
+            "Remove only the local project reference. The native project file stays unchanged.",
+        )
         controls.addWidget(self.open_button)
         controls.addWidget(self.remove_button)
         controls.addWidget(button("Done", self.accept))
@@ -1807,18 +1811,6 @@ class NativeProjectManagerDialog(QDialog):
     def remove_selected(self) -> None:
         reference = self.selected_reference()
         if reference is None:
-            return
-        answer = QMessageBox.question(
-            self,
-            translate_text("Remove Project Reference", active_language()),
-            translate_text(
-                "Remove the local reference to {name}? The native project file will remain untouched.",
-                active_language(),
-            ).format(name=reference.name),
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
-            QMessageBox.StandardButton.Cancel,
-        )
-        if answer != QMessageBox.StandardButton.Yes:
             return
         try:
             self.reference_store.remove(reference.id)

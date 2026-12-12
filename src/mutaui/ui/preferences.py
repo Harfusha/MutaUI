@@ -181,8 +181,6 @@ _TEXT_CATALOG = {
     "Inspect remote conflict copy": "Zkontrolovat vzdálenou kopii konfliktu",
     "Read this single conflict file over SSH/SFTP?\n\n{target}\n\nThe host key must already be trusted in ~/.ssh/known_hosts. The copy is limited to 2 MiB and kept in a temporary folder until this window closes. No remote file is changed.": "Číst tento jediný soubor konfliktu přes SSH/SFTP?\n\n{target}\n\nKlíč hostitele už musí být důvěryhodný v ~/.ssh/known_hosts. Kopie má omezení 2 MiB a zůstane v dočasné složce, dokud toto okno nezavřete. Vzdálený soubor se nezmění.",
     "Added local reference: {name}\n\nThe native project file remains unchanged.": "Lokální reference přidána: {name}\n\nSoubor nativního projektu zůstal beze změny.",
-    "Remove Project Reference": "Odebrat referenci projektu",
-    "Remove the local reference to {name}? The native project file will remain untouched.": "Odstranit místní referenci pro {name}? Soubor nativního projektu zůstane beze změny.",
     "Preview blocked:": "Náhled zablokován:",
     "Preview valid. Creation writes a new file only; it does not execute hooks.": "Náhled je platný. Vytvoří se pouze nový soubor; hooky se nespustí.",
     "Wait until project creation finishes before closing.": "Před zavřením počkejte na dokončení vytváření projektu.",
@@ -1488,6 +1486,7 @@ _TEXT_CATALOG = {
 _TOOLTIP_CATALOG = {
     "Cached CLI version": "Verze CLI z mezipaměti",
     "Show the loaded YAML source path and its current status.": "Zobrazí cestu k načtenému YAML a jeho aktuální stav.",
+    "Remove only the local project reference. The native project file stays unchanged.": "Odebere jen místní odkaz na projekt. Soubor nativního projektu zůstane beze změny.",
     "Show diagnostic codes, identifiers, snapshot details, and session health history": "Zobrazí diagnostické kódy, identifikátory, podrobnosti snímku a historii stavu relací",
     "Browse ALPHA folder": "Vybrat složku ALPHA",
     "Browse BETA folder": "Vybrat složku BETA",
