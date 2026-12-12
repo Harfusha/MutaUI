@@ -1401,3 +1401,30 @@ AT-SPI focus events with the exact localized item names, and Escape returned
 focus to the same table. Both profiles exited cleanly. The event logs and
 screenshots are under ignored `test-results/mutaui-shiftf10-7b6e996/`.
 Manifest SHA-256: `70873a1683c7dc945a690db64bcf55a1aeac66515836c83c167c0fb84cc1c1fe`.
+
+## Orca speech in Ubuntu 24.04 Docker (2026-12-12)
+
+Exact source `f82b0509295acc2fe7782b5ee1a442ee7b63790f` ran in Xvfb with
+Orca 46.1, Speech Dispatcher 0.12.0~rc2, eSpeak NG 1.51 and an isolated
+PulseAudio sink. The container's network was disconnected before running
+MutaUI. Disposable profiles used pinned Mutagen 0.18.1.
+
+In Czech Sync and English Forwarding, Shift+F10 opened the selected session
+menu. Each of three Down presses produced a localized AT-SPI focus event, a
+matching Orca speech entry and a separate non-silent WAV from the sink.
+The Czech profile selected language `cs` for speech. Escape returned focus to
+the originating table. Both app and daemon processes exited cleanly.
+
+A separate English Sync run started with an empty list. Stopping the isolated
+daemon produced one `Session list unavailable` announcement. A second
+refresh during the outage did not repeat it. Restarting the daemon produced
+one `No sync sessions yet` announcement. Orca logged one utterance and the
+private sink captured audio for each transition.
+
+The WAV files, package versions, logs and receipts are under ignored
+`test-results/mutaui-orca-f82b050/`. Menu manifest SHA-256:
+`5c95f0ffb26c52efdb46db2e949ef8e8deab7ca525a7fa5b6419a5b04cf025ca`.
+Announcement manifest SHA-256:
+`979e0aaa1c40f50f4c2c5bfef13292dcda0c5f54aa649d7891bf969720dc4096`.
+These observations cover the exercised Orca paths in Docker. Native desktop,
+installed Windows Narrator and macOS VoiceOver acceptance remain open.
