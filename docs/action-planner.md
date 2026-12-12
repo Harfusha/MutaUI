@@ -10,16 +10,17 @@ Every mutating plan requires exact target identifiers, an argument preview, a
 current preflight fingerprint, stable preconditions, and a bounded target lock.
 Broad `--all` targeting is rejected. Consent rechecks the captured fingerprint;
 R3 additionally requires the exact `APPLY <target IDs>` phrase. Actions marked
-as requiring a backup, such as replica creation and manual conflict resolution,
-also require the same backup choice shown in the preview. A changed fingerprint, expiry, cancellation,
+as requiring a backup also require the same backup choice shown in the preview.
+A one-way replica warns that files on BETA may be overwritten or deleted; no
+backup is required. A changed fingerprint, expiry, cancellation,
 or post-check target mismatch closes the plan and releases its locks.
 
 The planner records planned, consented, executing, cancelled, stale, rejected, and finished
 decisions in a bounded in-memory audit and never executes a command. Single and
 explicitly confirmed bulk sync/forward pause, resume, flush, reset, and terminate
 now pass through this boundary. Session creation also uses an exact argument
-preview and operation digest; `one-way-replica` requires a confirmed recoverable
-destination backup plus the exact typed phrase. The CLI adapter compares a
+preview and operation digest; `one-way-replica` requires the exact typed phrase.
+The CLI adapter compares a
 reviewed existing-session fingerprint with a fresh native listing immediately
 before execution, identifies one created session by exact new ID, and checks
 targets afterward. Uncertain results close plans as stale. Live status and

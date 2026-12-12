@@ -71,7 +71,10 @@ ACTION_SPECS: dict[str, ActionSpec] = {
         "R2", True, "Terminate one forwarding session", required_capability="forward_terminate"
     ),
     "sync_replica": ActionSpec(
-        "R3", True, "Create a potentially destructive replica session", True, "sync_replica"
+        "R3",
+        True,
+        "Create a potentially destructive replica session",
+        required_capability="sync_replica",
     ),
     "resolve_conflict": ActionSpec("R3", True, "Resolve a file conflict", True, "resolve_conflict"),
     "delete_files": ActionSpec("R3", True, "Delete scoped files", True, "delete_files"),

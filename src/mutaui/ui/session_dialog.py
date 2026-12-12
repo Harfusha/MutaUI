@@ -304,14 +304,6 @@ class SessionDialog(QDialog):
             self.ignore_vcs,
             "Checked: ignore VCS directories. Unchecked: propagate them. Partially checked: inherit global and Mutagen defaults.",
         )
-        self.replica_backup = localized_checkbox(
-            "I have a recoverable backup of the BETA destination"
-        )
-        set_localized_tooltip(
-            self.replica_backup,
-            "Confirm a separate recoverable copy exists before using destructive replica mode.",
-        )
-        self.replica_backup.setVisible(False)
         if kind == "sync":
             self.profile = QComboBox()
             for code, (title, _flags) in PROFILES.items():
@@ -325,7 +317,6 @@ class SessionDialog(QDialog):
             add_localized_row(form, "Mode", self.mode)
             form.addRow(self.mode_help)
             update_mode_help(self.mode.currentText())
-            form.addRow(self.replica_backup)
             form.addRow(self.pause)
             ignore_form = add_form(add_section("Ignore rules"))
             self.ignore_preset = QComboBox()
@@ -402,8 +393,6 @@ class SessionDialog(QDialog):
             ):
                 if text_control is not None:
                     text_control.textChanged.connect(self.update_command_preview)
-        self.mode.currentIndexChanged.connect(self.update_replica_backup_visibility)
-        self.update_replica_backup_visibility()
         if self.connection_profile is not None:
             self.connection_profile.currentIndexChanged.connect(self.apply_connection_profile)
         if initial_path:
@@ -863,16 +852,6 @@ class SessionDialog(QDialog):
                 )
                 if response != QMessageBox.StandardButton.Yes:
                     return
-            if self.mode.currentText() == "one-way-replica" and not self.replica_backup.isChecked():
-                QMessageBox.warning(
-                    self,
-                    translate_text("Backup Required", active_language()),
-                    translate_text(
-                        "Create and verify a recoverable backup of BETA before continuing.",
-                        active_language(),
-                    ),
-                )
-                return
         if self.kind == "forward":
             from mutaui.services.forward_configuration import classify_forward_listener
 
@@ -896,18 +875,8 @@ class SessionDialog(QDialog):
                     return
         self.accept()
 
-    def update_replica_backup_visibility(self, *_args: object) -> None:
-        visible = self.kind == "sync" and self.mode.currentText() == "one-way-replica"
-        self.replica_backup.setVisible(visible)
-
     @property
     def backup_choice(self) -> str | None:
-        if (
-            self.kind == "sync"
-            and self.mode.currentText() == "one-way-replica"
-            and self.replica_backup.isChecked()
-        ):
-            return "operator-confirmed-recoverable-beta-backup"
         return None
 
     def arguments(self) -> list[str]:
