@@ -77,6 +77,10 @@ class SessionTableMixin:
         heading = getattr(self, f"{kind}_empty_heading")
         description = getattr(self, f"{kind}_empty_description")
         create_button = getattr(self, f"{kind}_empty_create_button")
+        sessions = getattr(self.snapshot, kind)
+        empty = not sessions
+        getattr(self, f"{kind}_empty_state").setVisible(empty)
+        getattr(self, f"{kind}_table").setVisible(not empty)
         status = getattr(self.snapshot, f"{kind}_status")
         previous_heading = heading.text()
         authoritative = self.snapshot.daemon and status == "fresh"
