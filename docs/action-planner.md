@@ -60,7 +60,8 @@ dialog still shows native hooks and requires separate shell-consent for them.
 
 The GUI action confirmation is the operator consent. The planner's argument
 preview is retained in its in-memory audit. Project actions use this shared planner; project-file editing separately
-validates the source hash, explicit consent, backup, and local audit. Controlled
+validates the proposed YAML and checks for intervening source changes. It saves
+without an extra approval dialog, backup, or local audit. Controlled
 sync and forwarding replacement uses a consented R2 plan through the same
 planner and a dedicated execution/recovery coordinator. The planner audit itself
 is in memory; durable project, replacement, and conflict records are written by

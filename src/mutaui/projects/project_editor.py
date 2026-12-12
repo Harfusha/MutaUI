@@ -3,11 +3,8 @@
 from __future__ import annotations
 
 import hashlib
-import os
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from pathlib import Path
-from uuid import uuid4
 
 from mutaui.adapters.yaml_config import load_yaml_file
 from mutaui.adapters.yaml_config_editor import (
@@ -39,8 +36,6 @@ class ProjectEditPreview:
 @dataclass(frozen=True, slots=True)
 class ProjectEditReceipt:
     write: YAMLWriteResult
-    audit_event_id: str
-    audit_complete: bool
 
 
 def preview_project_yaml_edit(
@@ -70,25 +65,10 @@ def preview_project_yaml_edit(
     )
 
 
-from mutaui.services.audit_retention import AuditRetentionError, safe_append_audit_record
-
-
-def _append_audit(path: Path, record: dict[str, object]) -> None:
-    try:
-        safe_append_audit_record(path, record)
-    except (AuditRetentionError, OSError) as exc:
-        raise ProjectEditError(f"Could not persist project edit audit: {exc}") from exc
-
-
 def apply_project_yaml_edit(
     preview: ProjectEditPreview,
-    *,
-    consent: bool,
-    audit_path: str | Path,
 ) -> ProjectEditReceipt:
-    """Apply one reviewed project edit with exact-source recheck and backup."""
-    if not consent:
-        raise ProjectEditError("Explicit consent is required to change native project YAML.")
+    """Save a validated project edit while the exact source is still current."""
     try:
         validate_yaml_preview(preview.yaml_preview)
     except (InvalidConfigForWrite, AttributeError, TypeError) as exc:
@@ -104,47 +84,11 @@ def apply_project_yaml_edit(
     if not valid:
         raise ProjectEditError("Invalid proposed Mutagen project: " + "; ".join(errors))
     target = preview.project_path.expanduser().absolute()
-    audit_target = Path(audit_path).expanduser().absolute()
-    if audit_target == target:
-        raise ProjectEditError("Audit data must be stored outside the native project file.")
-    if audit_target.exists() and os.path.samefile(audit_target, target):
-        raise ProjectEditError("Audit data must not alias the native project file.")
-    if not audit_target.parent.is_dir():
-        raise ProjectEditError("Project edit audit directory must already exist.")
     if target.is_symlink():
         raise ProjectEditError("Native project became a symbolic link; edit refused.")
     current = load_yaml_file(target)
     if not current.valid or current.sha256 != preview.project_sha256:
         raise ProjectEditError("Native project changed after preview; no edit was applied.")
 
-    event_id = uuid4().hex
-    common = {
-        "event_id": event_id,
-        "timestamp": datetime.now(UTC).isoformat(timespec="seconds"),
-        "action": "edit_project_yaml",
-        "project_path": str(target),
-        "before_sha256": preview.project_sha256,
-        "proposed_sha256": preview.proposed_sha256,
-    }
-    _append_audit(audit_target, {**common, "phase": "prepared"})
-    try:
-        result = apply_yaml_edit(preview.yaml_preview)
-    except Exception as exc:
-        _append_audit(
-            audit_target,
-            {**common, "phase": "failed", "error_type": type(exc).__name__},
-        )
-        raise
-    try:
-        _append_audit(
-            audit_target,
-            {
-                **common,
-                "phase": "applied",
-                "backup_path": str(result.backup_path),
-                "new_sha256": result.new_sha256,
-            },
-        )
-    except ProjectEditError:
-        return ProjectEditReceipt(result, event_id, False)
-    return ProjectEditReceipt(result, event_id, True)
+    result = apply_yaml_edit(preview.yaml_preview, keep_backup=False)
+    return ProjectEditReceipt(result)

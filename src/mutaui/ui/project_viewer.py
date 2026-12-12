@@ -79,9 +79,8 @@ from mutaui.ui.worker import Worker
 
 
 class NativeProjectCreationDialog(QDialog):
-    def __init__(self, audit_path: str | Path, parent: QWidget | None = None) -> None:
+    def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.audit_path = Path(audit_path)
         set_localized_title(self, "Create Native Mutagen Project")
         available = self.screen().availableGeometry()
         self.resize(min(760, available.width() - 48), min(600, available.height() - 72))
@@ -99,7 +98,7 @@ class NativeProjectCreationDialog(QDialog):
         layout.addWidget(scroll_page(body), 1)
         fields.addWidget(
             label(
-                "Creates a new mutagen.yml or mutagen.yaml. Project actions and hooks require separate consent.",
+                "Creates a new mutagen.yml or mutagen.yaml after validation. It does not run project actions or hooks.",
                 muted=True,
             )
         )
@@ -124,14 +123,6 @@ class NativeProjectCreationDialog(QDialog):
         self.status = QLabel()
         self.status.setWordWrap(True)
         layout.addWidget(self.status)
-        self.consent = localized_checkbox("I authorize creating this new project file")
-        set_localized_text(
-            self.consent,
-            "I authorize creating this new project file",
-            czech="Souhlasím s vytvořením tohoto nového souboru projektu",
-        )
-        self.consent.setEnabled(False)
-        layout.addWidget(self.consent)
         controls = FlowLayout()
         self.preview_button = button("Preview and validate", self.preview)
         self.create_button = button("Create new file", self.create_file, kind="primary")
@@ -143,15 +134,12 @@ class NativeProjectCreationDialog(QDialog):
         layout.addLayout(controls)
         self.yaml.textChanged.connect(self.invalidate_preview)
         self.path.textChanged.connect(self.invalidate_preview)
-        self.consent.toggled.connect(self._update_create_enabled)
         self.invalidate_preview()
         self.path.setFocus()
 
     def invalidate_preview(self) -> None:
         self._preview_input = None
         self._preview_valid = False
-        self.consent.setChecked(False)
-        self.consent.setEnabled(False)
         self.create_button.setEnabled(False)
         set_localized_text(self.status, "Preview required before file creation.")
 
@@ -182,15 +170,11 @@ class NativeProjectCreationDialog(QDialog):
                 errors = (*errors, "New project file must be named mutagen.yml or mutagen.yaml.")
             elif not path.parent.is_dir():
                 errors = (*errors, "Project directory must already exist.")
-            elif path.expanduser().absolute() == self.audit_path.expanduser().absolute():
-                errors = (*errors, "Project audit must be stored in a separate local file.")
             elif path.exists():
                 errors = (*errors, "File already exists; this flow never overwrites native YAML.")
             return valid and not errors, errors
 
         self._preview_valid = False
-        self.consent.setChecked(False)
-        self.consent.setEnabled(False)
         self.preview_button.setEnabled(False)
         self.create_button.setEnabled(False)
         self.path.setEnabled(False)
@@ -235,7 +219,6 @@ class NativeProjectCreationDialog(QDialog):
             return
         valid, errors = result
         self._preview_valid = bool(valid)
-        self.consent.setEnabled(self._preview_valid)
         if valid:
             set_localized_text(
                 self.status,
@@ -254,14 +237,6 @@ class NativeProjectCreationDialog(QDialog):
     def _worker_failed(self, error: str) -> None:
         if not self._closed and isValid(self):
             self._preview_valid = False
-            self.consent.setEnabled(False)
-            if self._writing and error.startswith("Project file was created at "):
-                set_localized_text(
-                    self.status,
-                    f"Project file was created, but audit completion failed: {error}",
-                    czech=f"Soubor projektu byl vytvořen, ale dokončení auditu selhalo: {error}",
-                )
-                return
             set_localized_text(
                 self.status,
                 f"Project file operation failed: {error}",
@@ -282,9 +257,7 @@ class NativeProjectCreationDialog(QDialog):
         self._update_create_enabled()
 
     def _update_create_enabled(self, *_args: object) -> None:
-        self.create_button.setEnabled(
-            self._worker is None and self._preview_valid and self.consent.isChecked()
-        )
+        self.create_button.setEnabled(self._worker is None and self._preview_valid)
 
     def create_file(self) -> None:
         current_input = (self.path.text().strip(), self.yaml.toPlainText())
@@ -293,7 +266,6 @@ class NativeProjectCreationDialog(QDialog):
             or self._worker is not None
             or not self._preview_valid
             or self._preview_input != current_input
-            or not self.consent.isChecked()
         ):
             return
         path, text = current_input
@@ -303,7 +275,6 @@ class NativeProjectCreationDialog(QDialog):
         self.path.setEnabled(False)
         self.yaml.setEnabled(False)
         self.browse_button.setEnabled(False)
-        self.consent.setEnabled(False)
         self.cancel_button.setEnabled(False)
         self._writing = True
         set_localized_text(
@@ -313,7 +284,7 @@ class NativeProjectCreationDialog(QDialog):
         )
 
         def create() -> NativeProjectSnapshot:
-            return create_native_project_file(path, text, audit_path=self.audit_path)
+            return create_native_project_file(path, text)
 
         self._start_worker(create, self._creation_finished, self._worker_failed)
 
@@ -792,9 +763,6 @@ class NativeProjectActionDialog(QDialog):
         lines.extend(
             (
                 "",
-                tr("Native file SHA-256:"),
-                plan.project_sha256,
-                "",
                 tr("Exact argv (JSON):"),
                 json.dumps(plan.argv, ensure_ascii=False, indent=2),
             )
@@ -1166,10 +1134,6 @@ class NativeProjectViewerDialog(QDialog):
         layout.addWidget(self.tabs, 1)
         controls = FlowLayout()
         self.edit_button = button("Edit project YAML…", self.edit_yaml)
-        if audit_path is None:
-            set_localized_tooltip(
-                self.edit_button, "A local audit path is required before editing project YAML."
-            )
         self.actions_button = button("Project actions…", self.open_actions, kind="primary")
         if executor is None:
             set_localized_tooltip(
@@ -1264,7 +1228,7 @@ class NativeProjectViewerDialog(QDialog):
                 self._last_seen_hash = snapshot.sha256
                 self.diff.setPlainText(
                     translate_text(
-                        "Project YAML saved with a backup. Review and run project actions separately.",
+                        "Project YAML saved. Review and run project actions separately.",
                         active_language(),
                     )
                     if purpose == "editor"
@@ -1498,21 +1462,20 @@ class NativeProjectViewerDialog(QDialog):
         self.heading.setText(str(snapshot.path))
         self.heading.setCursorPosition(0)
         self.heading.setToolTip(str(snapshot.path))
-        self.edit_button.setEnabled(self.audit_path is not None and snapshot.valid)
+        self.edit_button.setEnabled(snapshot.valid)
         self.reference_button.setEnabled(self.reference_store is not None and snapshot.valid)
         self.actions_button.setEnabled(
             self.executor is not None and self.audit_path is not None and snapshot.valid
         )
         if not snapshot.valid:
             self.summary.setPlainText(
-                f"{tr('Invalid native project file')}\n\n{snapshot.error}\n\nSHA-256: {snapshot.sha256}"
+                f"{tr('Invalid native project file')}\n\n{snapshot.error}"
             )
         else:
             none_declared = tr("None declared")
             missing_endpoint = tr("endpoint missing")
             rows = [
                 tr("Project directory: {path}").format(path=snapshot.path.parent),
-                f"SHA-256: {snapshot.sha256}",
                 tr("Sync sessions: {count}").format(
                     count=sum(item.kind == "sync" for item in snapshot.sessions)
                 ),
@@ -1636,12 +1599,11 @@ class NativeProjectViewerDialog(QDialog):
         if (
             self.current is None
             or self._loading
-            or self.audit_path is None
             or not self.current.valid
         ):
             return
         edited_snapshot = self.current
-        dialog = ProjectYamlEditorDialog(edited_snapshot, self.audit_path)
+        dialog = ProjectYamlEditorDialog(edited_snapshot)
         if dialog.exec() != QDialog.DialogCode.Accepted or dialog.receipt is None:
             return
         if not isValid(self) or self._closed:
@@ -1813,7 +1775,7 @@ class NativeProjectManagerDialog(QDialog):
         self.refresh()
 
     def create_project(self) -> None:
-        dialog = NativeProjectCreationDialog(self.audit_path, self)
+        dialog = NativeProjectCreationDialog(self)
         if dialog.exec() != QDialog.DialogCode.Accepted or dialog.created_path is None:
             return
         viewer = NativeProjectViewerDialog(

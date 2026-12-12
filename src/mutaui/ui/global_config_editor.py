@@ -224,11 +224,11 @@ def _show_loaded_snapshot(window: Any, path: str, snapshot: Any) -> None:
     if snapshot.valid:
         _set_yaml_status(
             window,
-            "YAML loaded. Review any changes before saving.",
+            "YAML loaded. Save writes this file without changing running sessions.",
             translate_text(
-                "Loaded {path} · SHA-256 {sha256} · source retained for collision checks.",
+                "Loaded {path} · source retained for external-change checks.",
                 active_language(),
-            ).format(path=path, sha256=snapshot.sha256),
+            ).format(path=path),
         )
     elif snapshot.text is None:
         _set_yaml_status(
@@ -376,7 +376,7 @@ def preview_global_config(window: Any) -> None:
             _finish_yaml_request(window, request)
             return
         _finish_yaml_request(window, request)
-        _review_yaml_preview(window, request, path, draft, snapshot, preview)
+        _save_yaml_preview(window, request, path, draft, preview)
 
     def preview_failed(error: str) -> None:
         if not _yaml_request_is_current(window, request, path, draft):
@@ -392,39 +392,9 @@ def preview_global_config(window: Any) -> None:
     )
 
 
-def _review_yaml_preview(
-    window: Any, request: int, path: str, draft: str, snapshot: Any, preview: Any
+def _save_yaml_preview(
+    window: Any, request: int, path: str, draft: str, preview: Any
 ) -> None:
-    if not _yaml_request_is_current(window, request, path, draft):
-        return
-    confirm = QMessageBox(window)
-    set_localized_title(confirm, "Review Mutagen YAML changes")
-    confirm.setIcon(QMessageBox.Icon.Question)
-    confirm.setTextFormat(Qt.TextFormat.PlainText)
-    raw_path = getattr(snapshot, "source_path", None) or getattr(snapshot, "path", None)
-    snapshot_path = Path(raw_path) if raw_path is not None else (Path.home() / ".mutagen.yml")
-    backup_target = snapshot_path.with_name(f"{snapshot_path.name}.bak")
-    confirm_text = translate_text(
-        "Target: {target}\n"
-        "Backup: {backup}\n\n"
-        "Scope: Global configuration defines defaults for newly created sessions and projects. "
-        "Currently running sessions will continue using their active configuration and are not changed. "
-        "Save creates a backup and atomically replaces the file.",
-        active_language(),
-    ).format(target=snapshot_path, backup=backup_target)
-    confirm.setText(confirm_text)
-    confirm.setDetailedText(preview.diff or translate_text("No changes.", active_language()))
-    apply_button = confirm.addButton(
-        translate_text("Save reviewed changes", active_language()),
-        QMessageBox.ButtonRole.AcceptRole,
-    )
-    cancel_button = confirm.addButton(
-        translate_text("Cancel", active_language()), QMessageBox.ButtonRole.RejectRole
-    )
-    confirm.setDefaultButton(cancel_button)
-    confirm.exec()
-    if confirm.clickedButton() is not apply_button:
-        return
     if not _yaml_request_is_current(window, request, path, draft):
         return
     window._global_yaml_busy = True
@@ -435,7 +405,7 @@ def _review_yaml_preview(
 
     def save_and_reload() -> tuple[Any, Any, Any, str | None]:
         try:
-            result = apply_yaml_edit(preview)
+            result = apply_yaml_edit(preview, keep_backup=False)
         except ConcurrentConfigChange as collision:
             return None, None, collision, None
         try:
@@ -497,9 +467,9 @@ def _review_yaml_preview(
             window,
             "Saved safely.",
             translate_text(
-                "Saved reviewed changes to {path}. Backup: {backup} · new SHA-256 {sha256}",
+                "Saved changes to {path}.",
                 active_language(),
-            ).format(path=result.path, backup=result.backup_path, sha256=result.new_sha256),
+            ).format(path=result.path),
         )
 
     def save_failed(error: str) -> None:

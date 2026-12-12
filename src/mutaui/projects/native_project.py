@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import difflib
-import hashlib
 import json
 import os
 import tempfile
@@ -22,7 +21,6 @@ from mutaui.adapters.private_files import (
     read_private_bytes,
 )
 from mutaui.adapters.yaml_config import YAMLReadResult, load_yaml_file, parse_yaml_bytes
-from mutaui.services.audit_retention import safe_append_audit_record
 
 PROJECT_STORE_SCHEMA = 1
 PROJECT_STORE_MAX_BYTES = 1024 * 1024
@@ -290,12 +288,9 @@ def validate_native_project_text(text: str) -> tuple[bool, tuple[str, ...]]:
 
 
 def create_native_project_file(
-    path: str | Path, text: str, *, audit_path: str | Path
+    path: str | Path, text: str
 ) -> NativeProjectSnapshot:
     target = Path(path).expanduser().absolute()
-    audit_target = Path(audit_path).expanduser().absolute()
-    if audit_target == target:
-        raise ProjectStoreError("Project audit must be stored in a separate local file.")
     if target.name.casefold() not in {"mutagen.yml", "mutagen.yaml"}:
         raise ProjectStoreError("New project file must be named mutagen.yml or mutagen.yaml.")
     valid, errors = validate_native_project_text(text)
@@ -309,18 +304,6 @@ def create_native_project_file(
         )
 
     payload = text.encode("utf-8")
-    event_id = uuid4().hex
-    _append_project_audit(
-        audit_target,
-        {
-            "event_id": event_id,
-            "timestamp": datetime.now(UTC).isoformat(timespec="seconds"),
-            "phase": "prepared",
-            "action": "create_project_file",
-            "project_path": str(target),
-            "content_sha256": hashlib.sha256(payload).hexdigest(),
-        },
-    )
     with tempfile.NamedTemporaryFile(
         mode="wb", dir=target.parent, prefix=".mutagen-project-", suffix=".tmp", delete=False
     ) as stream:
@@ -330,42 +313,9 @@ def create_native_project_file(
         os.fsync(stream.fileno())
     try:
         os.link(temporary, target)
-    except OSError as exc:
-        _append_project_audit(
-            audit_target,
-            {
-                "event_id": event_id,
-                "timestamp": datetime.now(UTC).isoformat(timespec="seconds"),
-                "phase": "failed",
-                "action": "create_project_file",
-                "error": str(exc),
-            },
-        )
-        raise
     finally:
         temporary.unlink(missing_ok=True)
-    snapshot = load_native_project(target)
-    try:
-        _append_project_audit(
-            audit_target,
-            {
-                "event_id": event_id,
-                "timestamp": datetime.now(UTC).isoformat(timespec="seconds"),
-                "phase": "created",
-                "action": "create_project_file",
-                "project_path": str(target),
-                "project_sha256": snapshot.sha256,
-            },
-        )
-    except OSError as exc:
-        raise ProjectStoreError(
-            f"Project file was created at {target}, but audit completion failed: {exc}"
-        ) from exc
-    return snapshot
-
-
-def _append_project_audit(path: Path, event: dict[str, object]) -> None:
-    safe_append_audit_record(path, event)
+    return load_native_project(target)
 
 
 def _reference_path_key(path: str) -> str:

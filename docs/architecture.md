@@ -8,7 +8,7 @@ MutaUI is a PySide6 desktop client for the locally installed Mutagen CLI. Mutage
 | --- | --- | --- |
 | Inspect sessions | Qt controllers → `MutagenClient` → local Mutagen CLI/daemon | Read session snapshots; no separate GUI transport to those endpoints |
 | Create or change a session | Validated draft/action plan → command preview → consent → CLI → refreshed session state | Mutagen creates, replaces, pauses, resumes, or terminates the selected sessions |
-| Edit global/project YAML | YAML reader → validated diff → source-hash recheck → backed-up write | Changes the selected configuration file; existing sessions are not silently rewritten |
+| Edit global/project YAML | YAML reader → validated diff → changed-source check → file write | Changes the selected configuration file; existing sessions are not silently rewritten |
 | Run native project actions | Project preflight and hook preview → consent → Mutagen project CLI | Executes the selected project action, including displayed hooks/custom commands |
 | Inspect an SSH profile | Bounded OpenSSH config reader → explicit `ssh -G` or connection test | Reads effective local options or opens a user-requested SSH test |
 | Read a remote conflict copy | Conflict selection → key/target confirmation → Paramiko SFTP | Reads one approved file into a temporary local copy; does not write to the remote endpoint |

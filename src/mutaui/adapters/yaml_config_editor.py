@@ -57,7 +57,7 @@ class YAMLPreview:
 @dataclass(frozen=True, slots=True)
 class YAMLWriteResult:
     path: Path
-    backup_path: Path
+    backup_path: Path | None
     sha256: str
     new_sha256: str
 
@@ -220,14 +220,23 @@ def validate_yaml_preview(preview: YAMLPreview) -> None:
         raise InvalidConfigForWrite("YAML preview diff does not match its content; stage it again.")
 
 
-def apply_yaml_edit(preview: YAMLPreview, *, backup_suffix: str | None = None) -> YAMLWriteResult:
+def apply_yaml_edit(
+    preview: YAMLPreview,
+    *,
+    backup_suffix: str | None = None,
+    keep_backup: bool = True,
+) -> YAMLWriteResult:
     """Write a reviewed preview only if its exact source bytes are still current."""
     validate_yaml_preview(preview)
     with profile_lock(preview.provenance.path.parent):
-        return _apply_yaml_edit_locked(preview, backup_suffix=backup_suffix)
+        return _apply_yaml_edit_locked(
+            preview, backup_suffix=backup_suffix, keep_backup=keep_backup
+        )
 
 
-def _apply_yaml_edit_locked(preview: YAMLPreview, *, backup_suffix: str | None) -> YAMLWriteResult:
+def _apply_yaml_edit_locked(
+    preview: YAMLPreview, *, backup_suffix: str | None, keep_backup: bool
+) -> YAMLWriteResult:
     provenance = preview.provenance
     path = provenance.path
     if path.is_symlink():
@@ -237,7 +246,7 @@ def _apply_yaml_edit_locked(preview: YAMLPreview, *, backup_suffix: str | None) 
         raise ConcurrentConfigChange(current)
     _check_source_mode(path, provenance.mode)
 
-    backup = _backup_name(path, backup_suffix)
+    backup = _backup_name(path, backup_suffix) if keep_backup else None
     fd, temp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
     temporary = Path(temp_name)
     try:
@@ -257,9 +266,8 @@ def _apply_yaml_edit_locked(preview: YAMLPreview, *, backup_suffix: str | None) 
         if os.name == "nt":
             replace_file_win32(path, temporary, backup)
         else:
-            exclusive_private_write(backup, provenance.raw_bytes)
-            # Backup IO can take time; recheck after it, immediately at the
-            # replacement boundary. Cooperating app writers hold the same lock.
+            if backup is not None:
+                exclusive_private_write(backup, provenance.raw_bytes)
             if path.is_symlink():
                 raise InvalidConfigForWrite("Mutagen config became a symlink; write cancelled.")
             current = load_yaml_file(path)

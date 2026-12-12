@@ -1,10 +1,9 @@
-"""Consent-gated native project YAML editor with an explicit diff preview."""
+"""Native project YAML editor with validation and an explicit diff preview."""
 
 from __future__ import annotations
 
 from collections.abc import Callable
 from contextlib import suppress
-from pathlib import Path
 from typing import cast
 
 from PySide6.QtCore import QMetaObject, QObject, QThreadPool, Slot
@@ -39,7 +38,6 @@ from mutaui.ui.widgets.basic import (
     add_localized_tab,
     button,
     label,
-    localized_checkbox,
     titled_dialog_layout,
 )
 from mutaui.ui.widgets.flow_layout import FlowLayout
@@ -50,12 +48,10 @@ class ProjectYamlEditorDialog(QDialog):
     def __init__(
         self,
         snapshot: NativeProjectSnapshot,
-        audit_path: str | Path,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
         self.snapshot = snapshot
-        self.audit_path = Path(audit_path)
         self.preview: ProjectEditPreview | None = None
         self.receipt: ProjectEditReceipt | None = None
         self._active_worker: Worker | None = None
@@ -70,8 +66,7 @@ class ProjectYamlEditorDialog(QDialog):
         layout = titled_dialog_layout(self, "Edit Native Mutagen Project")
         layout.addWidget(
             label(
-                "Saving updates this project file and keeps a backup. "
-                "Project actions and hooks require separate consent.",
+                "Saving updates this project file. It does not run project actions or hooks.",
                 muted=True,
             )
         )
@@ -95,22 +90,18 @@ class ProjectYamlEditorDialog(QDialog):
             set_localized_accessible_name(page, title)
             add_localized_tab(self.tabs, page, title)
         layout.addWidget(self.tabs, 1)
-        self.consent = localized_checkbox("Approve shown diff")
-        set_localized_accessible_name(self.consent, "I approve this diff for the shown file")
-        layout.addWidget(self.consent)
         self.status = QLabel()
         self.status.setWordWrap(True)
         self.status.setVisible(False)
         layout.addWidget(self.status)
         controls = FlowLayout()
         self.stage_button = button("Validate and preview diff", self.stage_edit)
-        self.apply_button = button("Apply with backup", self.apply_edit, kind="primary")
+        self.apply_button = button("Save project YAML", self.apply_edit, kind="primary")
         self.apply_button.setAutoDefault(False)
         controls.addWidget(self.stage_button)
         controls.addWidget(self.apply_button)
         controls.addWidget(button("Close", self.reject))
         layout.addLayout(controls)
-        self.consent.toggled.connect(self._update_apply_enabled)
         self.editor.textChanged.connect(self.invalidate_preview)
         self.invalidate_preview()
         self.editor.setFocus()
@@ -118,12 +109,10 @@ class ProjectYamlEditorDialog(QDialog):
     def invalidate_preview(self) -> None:
         self.preview = None
         self.diff.clear()
-        self.consent.setChecked(False)
-        self.consent.setEnabled(False)
         self._update_apply_enabled(False)
 
-    def _update_apply_enabled(self, checked: bool) -> None:
-        self.apply_button.setEnabled(checked and self.preview is not None)
+    def _update_apply_enabled(self, _checked: bool = False) -> None:
+        self.apply_button.setEnabled(self.preview is not None)
 
     def stage_edit(self) -> None:
         if self._active_worker is not None:
@@ -146,16 +135,13 @@ class ProjectYamlEditorDialog(QDialog):
         self.diff.setPlainText(self.preview.yaml_preview.diff or "No changes.")
         self.tabs.setCurrentWidget(self.diff)
         self.diff.setFocus()
-        self.consent.setEnabled(True)
+        self.apply_button.setEnabled(True)
 
     def _set_busy(self, busy: bool, message: str = "") -> None:
         self.editor.setEnabled(not busy)
         self.stage_button.setEnabled(not busy)
-        self.consent.setEnabled(not busy and self.preview is not None)
         if not self._applying:
-            self.apply_button.setEnabled(
-                not busy and self.consent.isChecked() and self.preview is not None
-            )
+            self.apply_button.setEnabled(not busy and self.preview is not None)
         set_localized_text(self.status, message)
         self.status.setVisible(bool(message))
 
@@ -252,47 +238,17 @@ class ProjectYamlEditorDialog(QDialog):
         self._show_success()
 
     def _show_success(self) -> None:
-        receipt = self.receipt
-        assert receipt is not None
-        language = active_language()
-        suffix = (
-            f" {translate_text('Audit completion could not be recorded.', language)}"
-            if not receipt.audit_complete
-            else ""
-        )
-        QMessageBox.information(
-            self,
-            translate_text("Native Mutagen Project", language),
-            translate_text(
-                "Project YAML saved. Backup: {backup_path}.{audit_suffix}\n"
-                "Use the separate project action preview to apply project-owned changes.",
-                language,
-            ).format(backup_path=receipt.write.backup_path, audit_suffix=suffix),
-        )
         self.accept()
 
     def apply_edit(self) -> None:
-        if self.preview is None or not self.consent.isChecked():
-            return
-        answer = QMessageBox.question(
-            self,
-            translate_text("Apply project configuration", active_language()),
-            translate_text(
-                "Write this reviewed diff to the exact project file and keep a backup?",
-                active_language(),
-            ),
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No,
-        )
-        if answer != QMessageBox.StandardButton.Yes:
+        if self.preview is None:
             return
         preview = self.preview
         self._applying = True
-        self.consent.setChecked(False)
         self.apply_button.setEnabled(False)
-        self._set_busy(True, "Saving project YAML and backup…")
+        self._set_busy(True, "Saving project YAML…")
         self._start_worker(
-            lambda: apply_project_yaml_edit(preview, consent=True, audit_path=self.audit_path),
+            lambda: apply_project_yaml_edit(preview),
             self._apply_ready,
             self._operation_failed,
         )

@@ -28,14 +28,14 @@ Requires a separately installed Mutagen CLI. MutaUI is an independent community 
 | macOS Apple Silicon / Intel | Separate ARM64 and x86-64 DMGs | [macOS](docs/getting-started/macos.md) |
 | Linux x86-64 | AppImage and Debian package | [Linux](docs/getting-started/linux.md) |
 
-Release and pull-request workflows cover Windows, Ubuntu, and both macOS architectures. Releases are unsigned, and macOS DMGs are not notarized. See [installation and upgrades](docs/installation.md), the [compatibility matrix](docs/reference/compatibility-matrix.md), and [version-specific verification evidence](docs/acceptance-traceability.md) for the tested baseline and remaining native-desktop limits.
+Optional CI and on-demand package workflows cover Windows, Ubuntu, and both macOS architectures. Releases are unsigned, and macOS DMGs are not notarized. See [installation and upgrades](docs/installation.md), the [compatibility matrix](docs/reference/compatibility-matrix.md), and [version-specific verification evidence](docs/acceptance-traceability.md) for the tested baseline and remaining native-desktop limits.
 
 ## What you can do
 
 | Area | Available behavior |
 | --- | --- |
 | Sessions | Create sync and TCP/Unix-socket forwarding sessions, inspect native state, and run reviewed actions against exact session IDs. [Sync guide](docs/user/sync-wizard.md), [forwarding guide](docs/user/forwarding.md) |
-| Configuration | Review effective global defaults, edit global/project YAML with validation and backups, and keep proposed changes separate from running sessions. [Configuration guide](docs/advanced/index.md) |
+| Configuration | Review global defaults and validate/save global or project YAML without changing running sessions. [Configuration guide](docs/advanced/index.md) |
 | Reconfiguration | Preview and apply controlled replacement of eligible standalone sync **and forwarding** sessions, with fresh-state checks and recovery reporting. Project-managed sessions remain owned by their project. [Replacement](docs/controlled-replacement.md) |
 | Profiles and projects | Reuse connection and ignore presets, inspect SSH aliases, import/export portable preferences, and run native project actions with explicit hook consent. [Connections](docs/user/connections.md), [projects](docs/user/projects.md) |
 | Conflicts | Inspect native conflict details, compare local copies, explicitly fetch bounded remote copies over SSH/SFTP, and review exact-path recommendations. Manual conflict writes remain disabled on every platform pending concurrency safety acceptance. [Conflicts](docs/user/conflicts.md) |

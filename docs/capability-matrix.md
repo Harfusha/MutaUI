@@ -7,8 +7,8 @@ This page describes implemented behavior and configured build targets. Dated tes
 | Capability | Windows | macOS | Linux |
 | --- | --- | --- | --- |
 | Desktop UI | PySide6 desktop and tray integration | PySide6 desktop and tray integration | PySide6 desktop and tray integration; runtime desktop libraries are required |
-| Regular pull-request CI | `windows-latest` | ARM64 `macos-15` and Intel `macos-15-intel` | `ubuntu-24.04` |
-| Tagged release builds | x64 installer, portable ZIP, single-file EXE | ARM64 and Intel DMGs on `macos-15` / `macos-15-intel` | x86-64 AppImage and DEB on `ubuntu-24.04` |
+| Optional CI workflow | `windows-latest` | ARM64 `macos-15` and Intel `macos-15-intel` | `ubuntu-24.04` |
+| On-demand package builds | x64 installer, portable ZIP, single-file EXE | ARM64 and Intel DMGs on `macos-15` / `macos-15-intel` | x86-64 AppImage and DEB on `ubuntu-24.04` |
 | Native daemon registration | Calls Mutagen `daemon register` / `unregister`; reads HKCU Run status | Calls Mutagen `daemon register` / `unregister`; reads `~/Library/LaunchAgents/io.mutagen.mutagen.plist` | Disabled and rejected as unsupported by the adapter; configure startup outside MutaUI |
 | File-manager routing | Optional Explorer Send To shortcut | Launch flags available; no Finder service installer in this repository | Optional per-user Nautilus, Dolphin, and Nemo integration |
 | Profile directory | `%APPDATA%\MutagenControl` | `~/Library/Application Support/MutagenControl` | `$XDG_CONFIG_HOME/MutagenControl` or `~/.config/MutagenControl` |
@@ -28,7 +28,7 @@ See the [package compatibility reference](reference/compatibility-matrix.md) for
 | New sessions | Validates drafts, shows exact arguments, and applies the relevant risk/consent flow | Native option behavior still depends on the installed Mutagen version and endpoint |
 | Session settings | Reads native values and stores local proposals | Saving a proposal alone does not change a running session |
 | Sync and forwarding replacement | Reviews a replacement, checks installed CLI help and provenance, executes it, and verifies the result | Missing creation provenance, stale source state, or an unsupported option can block execution; see [controlled replacement](controlled-replacement.md) |
-| Global/project YAML | Previews validated changes, rechecks original bytes, and writes a backup | Saving a file does not automatically recreate existing sessions |
+| Global/project YAML | Previews validated changes, checks for intervening edits, and saves the file | No backup or extra approval dialog; saving does not recreate existing sessions |
 | Project hooks/commands | Shows exact native action and project commands before consent | Hooks and custom commands can execute shell code |
 | SSH Profiles | Reads local OpenSSH configuration; explicit option resolution and connection test | Does not edit SSH config or `known_hosts` |
 | Remote conflict inspection | Explicit bounded Paramiko SFTP read into a temporary local copy | Existing host-key trust and a selected key are required; no remote write or two-remote-copy diff |
