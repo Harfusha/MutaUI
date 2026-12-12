@@ -40,7 +40,7 @@ Native project hooks/custom commands run only after their preview and consent; t
 
 ## Export choices
 
-- **Safe diagnostics:** uses an allowlist and excludes session IDs/names, paths, hosts, authentication material, and raw errors. It reports OS family and application/Python/Qt versions; exact OS release and Mutagen version are redacted. **Copy Summary** also uses a sanitized summary by default.
+- **Safe diagnostics** uses an allowlist and excludes session IDs and names, paths, hosts, authentication material and raw errors. It reports the OS family and application, Python and Qt versions. The exact OS release and Mutagen version are redacted. **Copy Safe Summary** copies a sanitized summary in the current app language.
 - **Full session snapshots and raw diagnostics, including Session Doctor reports:** can contain local paths, endpoints, names, executable locations, and raw errors. Exporting or copying requires confirmation; the full snapshot preview can be truncated.
 - **Session log snapshot:** omits event text and monitored log lines by default. Including either requires confirmation because raw logs may contain sensitive details.
 - **Action History text export:** keeps the original event text, which may include local paths or raw error details. Unlike Safe diagnostics, it is not sanitized; review it before sharing.

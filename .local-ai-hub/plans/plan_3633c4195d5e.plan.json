@@ -170,14 +170,14 @@
         "Superseded historical reports are removed from docs/reports with their Git history preserved; unique UI/UX detail, current screenshots, roadmap, acceptance traceability, and active gates remain reachable.",
         "Each finding has fresh focused regression evidence; full required suite and static CI checks reported with limitations."
       ],
-      "blocker": "Manual conflict writes remain disabled because no non-revocable daemon-wide fence is honored by Mutagen and every client, and no complete concurrent race/interruption/recovery proof exists. Exact local master HEAD 2b5c8cba7bab27414f67c2ebec1fbe1d8e01aed7: manual-conflict orchestration/inspector 71/71 in 2.25s; Action History display/export and history-schema 12/12 in 1.72s; event/recovery-truthfulness, forward replacement, settings import, and project recovery/receipt boundaries 107/107 in 27.01s. Source-level gates pass; real sanitized Session Doctor incident comparison remains unavailable.",
+      "blocker": "Manual conflict writes remain disabled pending a daemon-wide non-revocable fence honored by Mutagen and all clients and complete concurrent interruption/recovery proof. Existing source gate receipts are in docs/roadmap.md. The exact 46b2dad AppImage showed a real disposable Mutagen root-deletion halt; raw copy refusal preserved the clipboard and the safe export kept root_problem while excluding fixture identities and paths. Baseline manifest 7d63c06b98c0dbf1e191d5caf69c6f792f908cb766cd3448d46117f27658ec66. The Czech safe clipboard copied English on that candidate. The live master localization fix passed 91 tests with two skips. A real operator-sanitized incident remains unavailable.",
       "clarifications": [],
       "depends_on": [],
       "description": "Dokončit repo audit z původního master 799ff1d a všechna repo-level doplnění. Daemon-wide conflict fence/safe recovery a reálné Session Doctor privacy srovnání zůstávají otevřené; platformní a soak brány mají vlastní úlohy.",
       "kind": "code",
-      "next_action": "Keep the production gate disabled. Obtain one real sanitized Session Doctor incident and, separately, implement and demonstrate daemon-wide non-revocable fencing plus recoverable atomic replacement against competing native clients, interruption, rollback, and audit evidence.",
+      "next_action": "Build the updated local AppImage and verify its Czech safe clipboard against the disposable live fault. Keep the production conflict-write gate disabled and retain operator-sanitized incident comparison and daemon-wide fence/recovery as open dependencies.",
       "title": "Repo audit and complete acceptance crosswalk",
-      "work_status": "blocked"
+      "work_status": "in_progress"
     },
     "task_f3_windows_acceptance": {
       "acceptance_criteria": [

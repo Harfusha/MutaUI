@@ -280,14 +280,58 @@ def test_copy_diagnostics_defaults_to_safe(qapp: QApplication) -> None:
     assert any("Safe diagnostics summary copied" in log for log in host.logs)
 
 
-def test_copy_safe_diagnostics_includes_measured_resource_metrics(qapp: QApplication) -> None:
+@pytest.mark.parametrize(
+    ("language", "processes", "expected"),
+    [
+        ("en", 2, "System resource usage: 2 processes | CPU: 1.5 % | RAM: 50.0 MB"),
+        ("en", 1, "System resource usage: 1 process | CPU: 1.5 % | RAM: 50.0 MB"),
+        ("cs", 1, "Využití prostředků: počet procesů: 1 | CPU: 1.5 % | RAM: 50.0 MB"),
+    ],
+)
+def test_copy_safe_diagnostics_includes_measured_resource_metrics(
+    qapp: QApplication,
+    monkeypatch: pytest.MonkeyPatch,
+    language: str,
+    processes: int,
+    expected: str,
+) -> None:
+    monkeypatch.setattr(
+        "mutaui.ui.controllers.diagnostics_controller.active_language", lambda: language
+    )
     host = DummyDiagnosticsHost()
     host.snapshot.resource_observed_at = datetime.now().astimezone()
+    host.snapshot.processes = processes
 
     host.copy_diagnostics(safe=True)
 
     clipboard_lines = QApplication.clipboard().text().splitlines()
-    assert "System resource usage: 2 processes | CPU: 1.5 % | RAM: 50.0 MB" in clipboard_lines
+    assert expected in clipboard_lines
+
+
+def test_copy_safe_diagnostics_localizes_czech_summary(
+    qapp: QApplication, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "mutaui.ui.controllers.diagnostics_controller.active_language", lambda: "cs"
+    )
+    host = DummyDiagnosticsHost()
+    host.application_version = "9.8.0-private-build"
+    host.snapshot.version = "Mutagen version 0.18.1-private-build"
+    host.snapshot.registration = "unsupported"
+    host.snapshot.resource_observed_at = None
+
+    host.copy_diagnostics(safe=True)
+
+    clipboard = QApplication.clipboard().text()
+    assert "=== Bezpečný diagnostický souhrn MutaUI ===" in clipboard
+    assert "Verze aplikace: 9.8.0" in clipboard
+    assert "Verze Mutagenu: skryta (cesta ke spustitelnému souboru je skrytá)" in clipboard
+    assert "Služba Mutagen běží (registrace není podporována)" in clipboard
+    assert "Využití prostředků: počet procesů neznámý | CPU: neznámé | RAM: neznámá" in clipboard
+    assert "synchronizace: 1 · přesměrování: 0" in clipboard
+    assert "[SKRYTO PRO BEZPEČNÉ SDÍLENÍ]" in clipboard
+    for private in ("private-build", "0.18.1", "private-project", "private.ssh.internal"):
+        assert private not in clipboard
 
 
 def test_copy_safe_diagnostics_rejects_untrusted_resource_values(qapp: QApplication) -> None:

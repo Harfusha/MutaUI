@@ -253,6 +253,7 @@ Static review of remote inspection for source candidate `3c747ca` confirms the a
 ## Accessible session empty-state updates — 2026-12-11
 
 On local `master` HEAD `d1310da6df73b65f6a9c9336c60d8bec5a8ec96f`, `tests/test_empty_state_truthfulness.py` passed 8/8 in 4.80s. Its Qt accessibility-event regression verifies that the English and Czech unavailable-state heading is announced once when the session page is visible, is not announced while another page is open, and has an accessible Name matching the visible heading. A repeated refresh does not duplicate the event. This is offscreen Qt API evidence; native screen-reader announcement behavior and visual desktop acceptance remain open.
+
 ## Disposable Mutagen and SSH recovery — 2026-12-11
 
 On exact local `master` HEAD `d1310da6df73b65f6a9c9336c60d8bec5a8ec96f`, the disposable Linux acceptance container passed against Mutagen 0.18.1. Image: `mutaui-local-acceptance:verified-1f90341` (`sha256:6f44dff13272500447eefbc540f3793f12b4f39302f2fcbbc7118eef07760e87`). The run used `--network none`, 512 MiB memory, one CPU, no published ports, a generated SSH host/client key pair, strict pinned `known_hosts`, and a non-root disposable SSH peer. No host Mutagen profile or user data was used.
@@ -635,6 +636,27 @@ On the same source, `scripts/ci/run_static_checks.py` passed: Ruff, formatting
 (440 files), mypy (141 source files), settings-reference consistency, Markdown,
 strict MkDocs, source verification, and static Qt layout checks. MkDocs emitted
 its upstream end-of-life notice; the strict documentation build succeeded.
+
+### Packaged Session Doctor privacy and clipboard language (2026-12-12)
+
+The exact `46b2dad` AppImage ran with a disposable Mutagen 0.18.1 daemon
+in offline Ubuntu 24.04 Docker/Xvfb. Moving a synchronized fixture root
+aside produced the native `halted-on-root-deletion` state. The Czech UI
+reported a root problem, and the raw clipboard prompt named paths, hosts and
+technical details with No focused. Declining kept the test clipboard bytes
+unchanged. The separate safe clipboard summary and JSON export omitted the
+fixture identifiers, names, paths and CLI version. The safe JSON retained
+`root_problem` and current observation state. The container exited 0 without
+OOM. Captures and receipts are under ignored
+`test-results/mutaui-doctor-privacy-46b2dad/`. Manifest SHA-256:
+`7d63c06b98c0dbf1e191d5caf69c6f792f908cb766cd3448d46117f27658ec66`.
+
+The packaged Czech button produced an English clipboard summary. The fix
+uses the active UI language for its headings, status, resource and privacy
+labels. It retains the allowlisted inputs and JSON format. A targeted
+regression failed on the old Czech headline and passed with the fix. The
+diagnostic, privacy and troubleshooter suites passed 91 tests with two skips.
+The operator-sanitized real incident remains unavailable.
 
 ## Linux Docker follow-up (2026-12-11)
 

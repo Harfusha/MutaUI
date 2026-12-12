@@ -1201,31 +1201,55 @@ class DiagnosticsMixin:
                 application_version=getattr(self, "application_version", APP_VERSION),
                 qt_version=qVersion(),
             )
+            translate = partial(translate_text, language=active_language())
             mutagen_ver = safe_report["mutagen_version"]
-            daemon_online = "online" if safe_report["daemon_running"] else "offline"
+            daemon_status = translate(
+                "Daemon status: online"
+                if safe_report["daemon_running"]
+                else "Daemon status: offline"
+            )
             sync_count = len(getattr(snap, "sync", [])) if snap else 0
             forward_count = len(getattr(snap, "forward", [])) if snap else 0
             procs = safe_report["local_processes"]
             cpu = safe_report["cpu_percent_total"]
             memory = safe_report["memory_bytes_total"]
-            registration = safe_report["registration"]
-            stale = "stale" if safe_report["freshness"]["sessions_stale"] else "current"
+            registration = translate(f"registration: {safe_report['registration']}")
+            freshness = translate(
+                "data state: stale"
+                if safe_report["freshness"]["sessions_stale"]
+                else "data state: current"
+            )
+            process_count = (
+                translate("unknown processes")
+                if procs is None
+                else translate("1 process" if procs == 1 else "{count} processes").format(
+                    count=procs
+                )
+            )
             resource_usage = " | ".join(
                 (
-                    f"{procs} processes" if procs is not None else "unknown processes",
-                    f"CPU: {cpu:.1f} %" if cpu is not None else "CPU: unknown",
-                    f"RAM: {human_bytes(memory)}" if memory is not None else "RAM: unknown",
+                    process_count,
+                    f"CPU: {cpu:.1f} %" if cpu is not None else translate("CPU: unknown"),
+                    f"RAM: {human_bytes(memory)}"
+                    if memory is not None
+                    else translate("RAM: unknown"),
                 )
             )
 
             lines = [
-                "=== MutaUI Safe Diagnostic Summary (Sanitized) ===",
-                f"Application version: {safe_report['application_version']}",
-                f"Mutagen version: {mutagen_ver} (binary path redacted)",
-                f"Daemon status: {daemon_online} (registration: {registration})",
-                f"System resource usage: {resource_usage}",
-                f"Session summary: {sync_count} sync sessions, {forward_count} forwarding sessions (data state: {stale})",
-                "Endpoints, session names, local paths, and private hostnames: [REDACTED FOR SAFE SHARING]",
+                translate("=== MutaUI Safe Diagnostic Summary (Sanitized) ==="),
+                translate("Application version: {version}").format(
+                    version=safe_report["application_version"]
+                ),
+                translate(f"Mutagen version: {mutagen_ver} (binary path redacted)"),
+                f"{daemon_status} ({registration})",
+                translate("System resource usage: {usage}").format(usage=resource_usage),
+                translate(
+                    "Session summary: {sync} sync sessions, {forward} forwarding sessions ({freshness})"
+                ).format(sync=sync_count, forward=forward_count, freshness=freshness),
+                translate(
+                    "Endpoints, session names, local paths, and private hostnames: [REDACTED FOR SAFE SHARING]"
+                ),
             ]
             QApplication.clipboard().setText("\n".join(lines))
             self.add_log("Safe diagnostics summary copied (paths and identities excluded)")
