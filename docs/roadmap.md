@@ -411,11 +411,23 @@ eight-hour gate is unverified; preserve the isolated artifacts for inspection.
 On 2026-12-12, a read-only follow-up confirmed `121126-24000-01.dmp` exists.
 The current Windows account received `Access is denied` when opening it.
 Analyze the dump with an authorized Windows debugger before a fresh soak.
-On 2026-12-11 after the restart, a temporary copy of `metrics.sqlite3` with
-its WAL and shared-memory files returned `ok` from SQLite `integrity_check`.
-Both endpoints retained 12 marker files; the SHA-256 values of marker 012
-matched. These checks do not establish eight-hour completion or all data
-consistency.
+
+A read-only follow-up on December 12 matched SHA-256 for the seed and all
+12 logged markers across both endpoints. A temporary copy of the database,
+WAL and shared-memory files passed SQLite `integrity_check`. The 7,256
+persisted samples span 02:45:40 to 06:55:13 UTC, with a maximum adjacent
+sample gap of 8.326 seconds. The final sample preceded the kernel boot by
+about 22 seconds. The original source database and sidecar hashes stayed
+identical. The test log ends at 241.9 minutes without a completion receipt.
+
+System record 245119 (`nvlddmkm`, event 153) occurred at 06:52:47 UTC,
+before kernel boot at 06:55:35 UTC and WER record 245228 (bugcheck `0xD1`).
+The event sequence does not identify the faulting driver. The minidump is
+still inaccessible under the current account. The same follow-up ran the
+monitoring, recorder and instance lifecycle suite on `70995f1` (88 passed,
+one skip). Receipts are under ignored `test-results/soak-recovery-audit-3c747ca/`.
+The history receipt SHA-256 is
+`bc2026a04e4cdbeebb0ce5921798b7c0c674539b923b08570d9cf5926976e565`.
 
 Windows Computer Use inventory at 05:00 UTC found no MutaUI window; the only
 matching window was `consent.exe`, titled `Inno Setup is requesting your

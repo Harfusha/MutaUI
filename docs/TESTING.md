@@ -137,6 +137,29 @@ Do not run this helper against Linux/macOS packages: its `APPDATA` isolation doe
 
 Regular PR CI checks packages on Windows, Linux, and both macOS architectures; the manually dispatched Windows build checks both onedir and onefile EXEs. Tagged releases build and test all four platform targets. These runs are separate from manual desktop, installer and accessibility walkthroughs. See [build and release](developer/build-and-release.md) and the [acceptance record](acceptance-traceability.md).
 
+## Long-running packaged acceptance
+
+Run the 8-, 24- and 72-hour stages on the target reference hardware. Before
+starting, record the candidate commit and package hashes, OS and hardware,
+Mutagen CLI version and hash, test duration, refresh intervals and the
+resource budgets used for the decision. Use a disposable application profile,
+Mutagen daemon and two local endpoints. Establish successful synchronization
+before starting the timed stage.
+
+At each checkpoint, record process identity and start time, the exact native
+session ID, both endpoint connection states, app and daemon resources, and
+the SQLite and WAL sizes. Write a new fixture marker and compare its SHA-256
+on both endpoints. Keep wall-clock timestamps for correlating system events
+and monotonic elapsed time for measuring the run. Record failures or restarts
+with the last observed checkpoint and preserve the original logs and database.
+
+At the end, close the app normally and stop the isolated daemon. Verify exit
+codes and that their owned subprocesses have exited. Compare all marker
+hashes. Check SQLite integrity and the timing of persisted samples on a copy
+of the database with its sidecars. Record actual sample gaps, CPU and memory
+observations and database growth against the original budgets. A passing
+receipt requires the full elapsed duration and these terminal checks.
+
 ## Qt and visual checks
 
 Runtime dependencies pin `PySide6-Essentials==6.8.3` in `pyproject.toml`; this includes the QtCore, QtGui, QtWidgets and QtNetwork modules used by the application. Changing Qt requires rechecking frozen application startup on the target platforms.
