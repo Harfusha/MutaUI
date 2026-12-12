@@ -862,6 +862,40 @@ five passed after clearing the override and letting the test fixtures own
 profile isolation, followed by the clean full run. The failed invocation
 remains under ignored `test-results/mutaui-full-win-1f7e81f-7fde9e3b/`.
 
+### Windows portable packages and native launch (2026-12-12)
+
+Clean `6b26e173a45f2e0af5dfb72ef8b66990cbd69269` built the Windows x64
+onedir and onefile packages using locked Python 3.12.10, PyInstaller 6.22.3
+and PySide6 6.8.3. Both passed PE/CLI version checks, the packaged rendering
+and hook-consent self-test, and restart recovery of corrupt settings and
+SQLite history. The initial local build invocation needed an absolute
+version-info path because its generated spec lives in an isolated output
+directory. The corrected build passed both modes. The onedir executable
+SHA-256 was `78a5997383321e6014001d4ebf02f393cac2c2e42cfeea2293c78014a0a33084`.
+The onefile SHA-256 was
+`42758f75e903f9280f300d63ff7505a8fae6a21570132b5a644ab9b32f9fc02b`.
+The onedir manifest hashes all 284 payload files, including its Windows Qt
+platform plugin. The native-library audit enumerated 90 libraries.
+
+Both exact artifacts opened on the Windows desktop with fresh isolated
+profiles and the pinned Mutagen 0.18.1 daemon. The Czech onedir launched
+via `--open-folder`, selected the exact session for `Vybraná složka` and
+exposed its ID, endpoint paths and Czech detail in Windows UI Automation.
+Welcome did not appear. The ordinary English onefile launch showed Welcome
+and Escape dismissed it. Both applications exited 0 after Alt+F4. Their
+isolated daemons transferred the fixture marker to the intended destination,
+preserved the unrelated session and exited 0.
+
+Native monitor capture failed with `IGraphicsCaptureItemInterop.CreateForMonitor`
+and `0x80070057`. Tab, text entry and Alt+D did not produce observable
+native navigation changes. The eight Qt keyboard regression cases passed
+on the same source revision. Complete native keyboard and screen-reader
+acceptance and the installed-user workflow remain open.
+
+The package, UI Automation and recovery receipts are under ignored
+`test-results/mutaui-win-portable-6b26e17-e6af588e/`. Manifest SHA-256:
+`eb13b4e243823e3ace1465215010a8501d74c8091fcc07e2dd770205c4b9ba6e`.
+
 ## Linux full-run readiness recheck (2026-12-12)
 
 On exact local `master` HEAD
