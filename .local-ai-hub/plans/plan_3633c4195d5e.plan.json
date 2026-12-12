@@ -170,14 +170,14 @@
         "Superseded historical reports are removed from docs/reports with their Git history preserved; unique UI/UX detail, current screenshots, roadmap, acceptance traceability, and active gates remain reachable.",
         "Each finding has fresh focused regression evidence; full required suite and static CI checks reported with limitations."
       ],
-      "blocker": "Manual conflict writes remain disabled pending a daemon-wide non-revocable fence honored by Mutagen and all clients and complete concurrent interruption/recovery proof. Existing source gate receipts are in docs/roadmap.md. The exact 46b2dad AppImage showed a real disposable Mutagen root-deletion halt; raw copy refusal preserved the clipboard and the safe export kept root_problem while excluding fixture identities and paths. Baseline manifest 7d63c06b98c0dbf1e191d5caf69c6f792f908cb766cd3448d46117f27658ec66. The Czech safe clipboard copied English on that candidate. The live master localization fix passed 91 tests with two skips. A real operator-sanitized incident remains unavailable.",
+      "blocker": "Manual conflict writes remain disabled pending an enforceable daemon-wide fence and complete concurrent interruption/recovery proof. Existing source gate receipts are in docs/roadmap.md. The new ee8d1f5 AppImage and DEB built and passed package self-tests. Two exact AppImage GUI cases with a real disposable Mutagen root-deletion halt copied the safe summary in the selected EN/CZ language and kept the clipboard unchanged after declining raw copy. The safe clipboard and JSON omitted all eleven fixture values, with root_problem retained in JSON. Both exited 0 without OOM. Manifest fe407033f39b599c81d370f1a5860c25c35d3686218f1b7a56d943dcd988fd14. Source validation passed 91 tests with two skips and the complete static runner. An operator-sanitized real incident remains unavailable.",
       "clarifications": [],
       "depends_on": [],
       "description": "Dokončit repo audit z původního master 799ff1d a všechna repo-level doplnění. Daemon-wide conflict fence/safe recovery a reálné Session Doctor privacy srovnání zůstávají otevřené; platformní a soak brány mají vlastní úlohy.",
       "kind": "code",
-      "next_action": "Build the updated local AppImage and verify its Czech safe clipboard against the disposable live fault. Keep the production conflict-write gate disabled and retain operator-sanitized incident comparison and daemon-wide fence/recovery as open dependencies.",
+      "next_action": "Compare Session Doctor output against one operator-sanitized real incident when available. Keep production manual writes gated until the daemon-wide fence and complete recoverable replacement are verified against competing clients, interruption and rollback.",
       "title": "Repo audit and complete acceptance crosswalk",
-      "work_status": "in_progress"
+      "work_status": "blocked"
     },
     "task_f3_windows_acceptance": {
       "acceptance_criteria": [

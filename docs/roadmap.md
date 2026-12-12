@@ -656,6 +656,19 @@ uses the active UI language for its headings, status, resource and privacy
 labels. It retains the allowlisted inputs and JSON format. A targeted
 regression failed on the old Czech headline and passed with the fix. The
 diagnostic, privacy and troubleshooter suites passed 91 tests with two skips.
+
+Ubuntu Docker built and self-tested AppImage and DEB at exact source
+`ee8d1f51bcf3132677221aa00d43bbad9e3d1d10`. The disposable DEB profile
+survived installation and purge. AppImage SHA-256:
+`6cc323453bf2d753a04ef19e6e2b85231a1193c6f994cd001d5348377b9abc3f`.
+DEB SHA-256: `a68b0e2e9bf3e44285a465bf0af2fb2a7454bab1ae7711261a496d75ed32043c`.
+Two offline AppImage GUI cases with the native root-deletion halt copied
+the new safe summary in Czech and English respectively. Each left the
+clipboard unchanged when raw copy was declined. The safe clipboard and JSON
+omitted all eleven tested fixture values. The JSON retained `root_problem`
+and the active session counts. Both containers exited 0 without OOM.
+The paired evidence is under ignored `test-results/mutaui-doctor-privacy-ee8d1f5/`.
+Manifest SHA-256: `fe407033f39b599c81d370f1a5860c25c35d3686218f1b7a56d943dcd988fd14`.
 The operator-sanitized real incident remains unavailable.
 
 ## Linux Docker follow-up (2026-12-11)
