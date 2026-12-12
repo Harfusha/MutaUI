@@ -19,6 +19,12 @@ copy_legal_notices() {
   test -s "$destination/licenses/LGPL-3.0.txt"
   test -s "$destination/licenses/LGPL-2.1.txt"
 }
+copy_bundle() {
+  local destination="$1"
+  cp -a "$APP_BUNDLE/." "$destination/"
+  # Fontconfig must match the runtime distribution's font configuration.
+  rm -f -- "$destination/_internal"/libfontconfig.so*
+}
 copy_appimage_xcb_library() {
   local package="$1"
   local soname="$2"
@@ -43,7 +49,7 @@ mkdir -p "$OUTPUT_DIR"
 APPDIR="$STAGING/MutagenControl.AppDir"
 mkdir -p "$APPDIR/usr/bin/mutagen-control" "$APPDIR/usr/share/icons/hicolor/scalable/apps"
 copy_legal_notices "$APPDIR/usr/share/doc/mutagen-control"
-cp -a "$APP_BUNDLE/." "$APPDIR/usr/bin/mutagen-control/"
+copy_bundle "$APPDIR/usr/bin/mutagen-control"
 copy_appimage_xcb_library libxcb-icccm4 libxcb-icccm.so.4
 copy_appimage_xcb_library libxcb-keysyms1 libxcb-keysyms.so.1
 copy_appimage_xcb_library libxcb-shape0 libxcb-shape.so.0
@@ -59,7 +65,7 @@ DEB="$STAGING/deb"
 mkdir -p "$DEB/DEBIAN" "$DEB/opt/mutagen-control" "$DEB/usr/bin" \
   "$DEB/usr/share/applications" "$DEB/usr/share/icons/hicolor/scalable/apps"
 copy_legal_notices "$DEB/usr/share/doc/mutagen-control"
-cp -a "$APP_BUNDLE/." "$DEB/opt/mutagen-control/"
+copy_bundle "$DEB/opt/mutagen-control"
 cp "$ASSETS/mutagen-control.desktop" "$DEB/usr/share/applications/mutagen-control.desktop"
 cp "$ASSETS/mutagen-control.svg" "$DEB/usr/share/icons/hicolor/scalable/apps/mutagen-control.svg"
 cat > "$DEB/usr/bin/mutagen-control" <<'LAUNCHER'

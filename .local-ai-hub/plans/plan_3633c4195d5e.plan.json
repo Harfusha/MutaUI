@@ -42,14 +42,14 @@
         "File-manager integration passes in Nautilus, Dolphin, and Nemo across the supported distro matrix.",
         "Every additional declared Linux distribution outside Ubuntu has a clean-user smoke; unsupported distributions are explicitly excluded."
       ],
-      "blocker": "Local Linux suite passed on clean 19b37f9 (4,059 passed, 101 approved skips, 95.13% branch and 96.69% combined coverage). The f48b5ef AppImage and DEB passed Ubuntu Docker package checks. Actual folder-menu activation passed against that AppImage in Nemo, Nautilus and Dolphin on both Ubuntu 24.04 Docker/Xvfb and Fedora 45 Docker/Xvfb. Both matrices verified exact live session identity, no Welcome, matching marker and untouched unrelated destination. Fedora receipt: test-results/mutaui-fedora-menus-f48b5ef/evidence.json SHA-256 99c04a651134e4b4a9d049783597f13174adeeb3f666a21e4e95132993b23206. Native clean-user desktop and FUSE remain open.",
+      "blocker": "Local Linux full source gate, Ubuntu package checks and real Nemo/Nautilus/Dolphin menu activation in Ubuntu and Fedora Docker/Xvfb passed on the recorded candidates. The f48b5ef AppImage also mounted and its payload ran directly from read-only FUSE on Ubuntu 24.04 and Fedora 45 under WSLg. Fedora's bundled Fontconfig emitted 45 warnings. Removing only its build-host libfontconfig.so.1 from an extracted test copy allowed both distros to use their native Fontconfig and pass with no warnings. WSL evidence SHA-256 474fe0e9dd8c7d3538dd817fa676aea84c2dd370f1cb35b2ad7f2cd92e605fcf. Native installed clean-user desktop, upgrade and FUSE remain open.",
       "clarifications": [],
       "depends_on": [],
       "description": "Clean-user release acceptance AppImage/DEB v Ubuntu a cílové Fedoře; doplnit podporované distribuce mimo Ubuntu podle PR-034/E14, bez obecného tvrzení 'Linux'.",
       "kind": "code",
-      "next_action": "Verify clean-user native desktop workflows and FUSE on Ubuntu 24.04 and Fedora 45 when target environments are available. Keep Docker evidence scoped to Xvfb and AppImage extraction.",
+      "next_action": "Rebuild the revised AppImage and DEB, verify package contents and exact hashes, then rerun clean-user runtime checks when host memory allows. The source change stages distro Fontconfig and makes the Linux SBOM scan the unpacked AppImage. Native desktop acceptance awaits target environments.",
       "title": "Linux installed-user and distro acceptance",
-      "work_status": "blocked"
+      "work_status": "in_progress"
     },
     "task_f3_macos_acceptance": {
       "acceptance_criteria": [

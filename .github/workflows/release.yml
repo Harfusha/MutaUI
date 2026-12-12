@@ -372,11 +372,18 @@ jobs:
           output-file: dist/MutagenControl-${{ env.VERSION }}-macos-${{ runner.arch }}.sbom.cdx.json
           upload-artifact: false
           upload-release-assets: false
+      - name: Unpack AppImage for the Linux SBOM
+        if: runner.os == 'Linux'
+        run: |
+          appimage="$GITHUB_WORKSPACE/dist/MutagenControl-${VERSION#v}-linux-x86_64.AppImage"
+          mkdir -p "$RUNNER_TEMP/mutaui-appimage-sbom"
+          cd "$RUNNER_TEMP/mutaui-appimage-sbom"
+          "$appimage" --appimage-extract > /dev/null
       - name: Generate Linux package SBOM
         if: runner.os == 'Linux'
         uses: anchore/sbom-action@v0.24.3
         with:
-          path: dist-platform/MutagenControl
+          path: ${{ runner.temp }}/mutaui-appimage-sbom/squashfs-root
           format: cyclonedx-json
           output-file: dist/MutagenControl-${{ env.VERSION }}-linux-amd64.sbom.cdx.json
           upload-artifact: false

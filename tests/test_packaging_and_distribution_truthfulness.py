@@ -236,7 +236,7 @@ def test_packaging_scripts_and_workflows_consistency() -> None:
     assert "os: [windows-latest, ubuntu-24.04, macos-15, macos-15-intel]" in ci_yml
     # Must not contain hardcoded previous version in SBOM or artifact names
     assert "dist/MutagenControl-9.1.0" not in ci_yml
-    assert "dist-platform/MutagenControl" in ci_yml  # Scans unpacked payload for Linux SBOM
+    assert "path: ${{ runner.temp }}/mutaui-appimage-sbom/squashfs-root" in ci_yml
     assert "patch_macos_plist.py" in ci_yml
 
     release_yml = Path(".github/workflows/release.yml").read_text(encoding="utf-8")
@@ -244,6 +244,7 @@ def test_packaging_scripts_and_workflows_consistency() -> None:
     # Must not contain bare github.ref_name for Linux package version or SBOM
     assert "MUTAUI_VERSION: ${{ github.ref_name }}" not in release_yml
     assert "dist/MutagenControl-${{ github.ref_name }}-linux" not in release_yml
+    assert "path: ${{ runner.temp }}/mutaui-appimage-sbom/squashfs-root" in release_yml
     # Releases stay unsigned while retaining reproducible Windows packaging.
     assert "Sign inner Windows executables" not in release_yml
     assert "Sign Windows installer package" not in release_yml

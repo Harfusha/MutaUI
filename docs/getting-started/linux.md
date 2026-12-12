@@ -7,7 +7,7 @@
 3. Install Mutagen CLI separately using the [official guide](https://mutagen.io/documentation/introduction/installation), and verify `mutagen version` in a terminal.
 4. Launch MutaUI and follow [First sync](first-sync.md) with temporary local folders.
 
-For AppImage extraction mode, use an existing private temporary directory. Replace the example AppImage path with your downloaded file:
+The AppImage uses the distribution's Fontconfig library (`libfontconfig1` on Ubuntu, `fontconfig` on Fedora). The Debian package installs with its declared Fontconfig dependency. If FUSE is unavailable, start the AppImage in extraction mode using a private temporary directory. Replace the example path with your downloaded file.
 
 ```sh
 mutaui_tmp="$(mktemp -d)"
@@ -40,7 +40,7 @@ See [installation](../installation.md), the [capability matrix](../capability-ma
 3. Mutagen CLI nainstalujte zvlášť podle [oficiálního návodu](https://mutagen.io/documentation/introduction/installation) a v terminálu ověřte `mutagen version`.
 4. Spusťte MutaUI a proveďte [první synchronizaci](first-sync.md) nad dočasnými složkami.
 
-Příkazy výše ukazují extrakci AppImage do soukromé dočasné složky vytvořené pomocí `mktemp -d`; nahraďte cestu skutečným souborem. Po ukončení aplikace se odstraní pouze tato dočasná složka. Spuštění ze zdrojů na starších systémech stále vyžaduje Python 3.12, připnuté Python balíčky a knihovny Qt; viz [build a vydání](../developer/build-and-release.md).
+AppImage používá systémovou knihovnu Fontconfig (`libfontconfig1` na Ubuntu, `fontconfig` ve Fedoře). Balíček Debian ji uvádí mezi závislostmi. Pokud FUSE není dostupné, použijte příkazy výše pro extrakci AppImage do soukromé dočasné složky. Nahraďte ukázkovou cestu cestou ke staženému souboru. Po ukončení aplikace se odstraní dočasná složka vytvořená pomocí `mktemp -d`. Spuštění ze zdrojů na starších systémech vyžaduje Python 3.12, připnuté Python balíčky a knihovny Qt. [Build a vydání](../developer/build-and-release.md)
 
 Volitelné akce pro Nautilus, Dolphin a Nemo se instalují pouze aktuálnímu uživateli. V ukázce nastavte `mutaui_appimage` na trvalou absolutní cestu a použijte `--install-linux-file-manager-integration`, případně `--remove-linux-file-manager-integration`. Instalace/migrace ze zdrojového režimu je odmítnuta. Starší manifest v2/v3 nejprve explicitně převeďte příkazem `--migrate-linux-file-manager-integration` na původně zaznamenané cestě k aplikaci. Podrobnosti uvádí [integrace správce souborů](../single-instance-cli.md). Vygenerovaná akce v Dolphinu má název **Otevřít složku v MutaUI**; při jiném jazyce systému se použije anglický název **Open folder in MutaUI**.
 

@@ -1106,6 +1106,28 @@ output and hashed receipts are under ignored
 `99c04a651134e4b4a9d049783597f13174adeeb3f666a21e4e95132993b23206`.
 Native clean-user desktop and FUSE acceptance remain open on both distributions.
 
+### AppImage mount and Fontconfig check under WSLg (2026-12-12)
+
+Ubuntu 24.04.5 and Fedora 45 under WSL2/WSLg ran the exact `f48b5ef` AppImage
+as UID 65534. The standard launcher created a read-only FUSE mount and
+`AppRun` relaunched from an extracted copy. The UI and project-hook consent
+self-test markers were present and the processes exited 0. A separate direct
+invocation of `AppRun` inside each held mount confirmed the executable path
+under `/tmp/.mount_…`, both self-test markers and removal of the mount after
+exit. The first Fedora harness attempt stopped because the WSL image lacks
+`awk`. The Bash-only checks passed on retry.
+
+Fedora's host Fontconfig rules produced 45 warnings when the baseline AppImage
+loaded its bundled Ubuntu Fontconfig. In a separate extracted copy, moving
+only `libfontconfig.so.1` out of the loader path let both distributions load
+their host Fontconfig, pass the same self-test and emit zero Fontconfig
+warnings. Linux package staging now omits the build-host Fontconfig library
+from both the AppImage and DEB payloads. The DEB already declares `libfontconfig1`.
+CI and release inventory the unpacked AppImage payload for the Linux SBOM.
+Rebuilt-package checks and native clean-user desktop/FUSE acceptance remain
+open. Logs and hashes are under ignored `test-results/mutaui-appimage-fuse-f48b5ef/`.
+Manifest SHA-256: `474fe0e9dd8c7d3538dd817fa676aea84c2dd370f1cb35b2ad7f2cd92e605fcf`.
+
 ## Empty-state accessibility and watcher regression (2026-12-12)
 
 On exact local `master` HEAD `a381e9e692dacae08ee02b02f7417e1d383cc596`,
