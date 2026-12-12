@@ -1335,4 +1335,16 @@ where Mutagen cannot register at sign-in. Sync detail now hides that control whe
 registration is unsupported or unverified and explains why in English and Czech
 next to Pause and Resume. On supported platforms the confirmation text
 describes the immediate pause and the effect of registration on unpaused sessions.
-This source change still requires a capture and the relevant platform acceptance.
+
+Ubuntu 24.04 Docker/Xvfb ran exact source
+`c9794387edf5fa1d7507dd0a09ec59e6733fd934` with separate non-root English and
+Czech profiles and SHA-256-verified Mutagen 0.18.1. In both profiles a new
+disposable local session synchronized a marker. The matching live session ID
+was present in the accessibility tree. The localized note was visible below
+Pause, Pause was enabled, and the registration button was absent. The app and
+daemon exited 0 in each profile. Screenshots, accessibility trees and receipts
+are under ignored `test-results/mutaui-startup-detail-20261212-recheck/`.
+Manifest SHA-256: `e45d23d117e0f6f920055c74d133547d8ec541638a7ad64b3176edeeacd2d6d8`.
+On the same source, 37 focused Windows Qt tests passed, including startup and
+focus regressions. Supported-platform registration and native desktop
+acceptance remain open for the current candidate.
