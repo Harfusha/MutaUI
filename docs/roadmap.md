@@ -949,6 +949,21 @@ installation but lacked `cmp`; rechecks on both distributions used SHA-256
 comparison and exited 0. Logs are in the same ignored evidence directory as
 `fedora45-file-manager-recheck.log` and `ubuntu2404-file-manager-recheck.log`.
 
+On Ubuntu 24.04 Docker with Xvfb, the real Nemo 6.0.2 context menu
+showed **Scripts → Open folder in MutaUI**. After selecting the fixture
+directory by name, clicking that menu item launched the SHA-256-verified
+AppImage from source `49de3838d8b0e9184c7fc077f45f093e996b248e`. The app's
+Sync detail exposed the exact live Mutagen 0.18.1 session ID
+`sync_VDtePSNi6L3irObSvBciePz7Msw7riDDhHIgOVW6F2z` and the selected local
+endpoint `Vybraná složka`. The first-run Welcome dialog covered part of the
+already selected detail. The test container ran without network, exited 0
+and reported no OOM. A diagnostic click in a blank part of the row had opened
+the background menu with no selection; template setup also needed Xvfb before
+querying Nemo's version. The successful run and screenshots are under ignored
+`test-results/mutaui-nemo-49de383-ac6929da/`. Nemo activation is verified for
+this Ubuntu/Xvfb setup. The native desktop and exact-candidate Nautilus and
+Dolphin activation remain open.
+
 ## Empty-state accessibility and watcher regression (2026-12-12)
 
 On exact local `master` HEAD `a381e9e692dacae08ee02b02f7417e1d383cc596`,
