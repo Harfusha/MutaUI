@@ -1605,3 +1605,17 @@ consent.
 This proves the approved installer and self-test for that exact candidate. It
 does not prove native hook execution through the installed UI, acceptance of
 the newer `e5e132b` setup, or completion of the eight-hour soak.
+
+## Isolated acceptance for Windows setup candidate e5e132b (2026-12-12)
+
+The setup artifact from source
+`e5e132b6ad82c4f7bbd8cad24403fe5f410af5e9` has SHA-256
+`F304C4D3DA5ECB6FFE6C7F6735562DDEF23E13A1F85901C88359417A775ED0DD`. Its
+Inno Setup configuration uses AppId `{A247AF73-13F8-4D45-B7FC-F0AB374677A0}`
+and defaults to `{localappdata}\Programs\Mutagen Control`, the same identity
+and path as the existing approved 9.8.0 installation. This candidate was not
+installed. Host checks found no `WindowsSandbox.exe`; Docker engine reports
+`linux`; Hyper-V VM enumeration returned an authorization denial. Do not treat
+this as an isolated install or overwrite the existing app. Native setup and
+installed-UI acceptance need an operator-provided disposable Windows VM or
+separate Windows machine.
