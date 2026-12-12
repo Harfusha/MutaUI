@@ -18,7 +18,7 @@ On the Monitoring page, a missing reading leaves a gap for that metric across it
 
 If local history cannot be read, the Overview page shows a keyboard-accessible warning above its resource graphs and clears it after a successful refresh.
 
-On the Sync and Forwarding pages, select a session to see its status, endpoints and controls. Pause, Resume and Sync now are at the top of the detail. Settings, export and termination are below the session information. **Show details** or `Alt+D` brings the information into view.
+On the Sync and Forwarding pages, select a session to see its status, endpoints and controls. Pause, Resume and Sync now are at the top of the detail. Settings, export and termination are below the session information. **Show details** or `Alt+D` brings the information into view. With focus in the session table, `Shift+F10` opens the menu for the selected session.
 
 See [screenshots](../screenshots.md), [session health](../session-health.md), and [settings reference](../settings-reference.md).
 
@@ -40,6 +40,6 @@ Na stránce Monitoring chybějící měření ponechá pro danou metriku mezeru 
 
 Pokud se místní historii nepodaří načíst, stránka Přehled zobrazí nad grafy prostředků upozornění dostupné klávesnicí a po úspěšné obnově je skryje.
 
-Na stránkách Synchronizace a Přesměrování vyberte relaci. Nahoře v detailu jsou tlačítka pro pozastavení, obnovení a u synchronizace okamžité spuštění. Nastavení, export a ukončení najdete pod informacemi o relaci. **Zobrazit detail** nebo `Alt+D` posune informace do zobrazení.
+Na stránkách Synchronizace a Přesměrování vyberte relaci. Nahoře v detailu jsou tlačítka pro pozastavení, obnovení a u synchronizace okamžité spuštění. Nastavení, export a ukončení najdete pod informacemi o relaci. **Zobrazit detail** nebo `Alt+D` posune informace do zobrazení. Když je fokus v tabulce relací, `Shift+F10` otevře nabídku vybrané relace.
 
 Viz [snímky obrazovky](../screenshots.md), [zdraví relace](../session-health.md) a [přehled nastavení](../settings-reference.md).

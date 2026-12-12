@@ -1381,3 +1381,10 @@ the Czech **Obnovit vše** button. The AT-SPI traversal did not enumerate the
 popup items. The menu's screen-reader behavior remains unverified. Captures
 are under ignored `test-results/mutaui-startup-context-8f68f32-visual/`.
 Manifest SHA-256: `4d785b7372c5e5d61d9206e3a512d7be06611fdbe5589262bb25b23fd827ffac`.
+
+The focused table in the exact AppImage opened the menu with the Menu key in
+both languages. AT-SPI focus events included localized menu-item names during
+arrow navigation and restored table focus after Escape. Shift+F10 did not
+open the popup there. The Sync and Forwarding tables now bind Shift+F10 to
+the existing menu for the current visible session so keyboards without a
+Menu key can open it. Native screen-reader speech remains open.

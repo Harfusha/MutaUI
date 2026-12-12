@@ -1293,6 +1293,15 @@ class SessionActionsMixin:
                     3000,
                 )
 
+    def open_current_session_menu(self: Any, kind: str) -> None:
+        table = self.sync_table if kind == "sync" else self.forward_table
+        index = table.currentIndex()
+        if not index.isValid() or table.isRowHidden(index.row()):
+            return
+        name_index = index.siblingAtColumn(0)
+        table.scrollTo(name_index)
+        self.session_context_menu(kind, table.visualRect(name_index).center())
+
     def session_context_menu(self: Any, kind: str, point: QPoint) -> None:
         table = self.sync_table if kind == "sync" else self.forward_table
         if hasattr(table, "indexAt"):

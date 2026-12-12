@@ -557,6 +557,9 @@ class PagesMixin:
         table.customContextMenuRequested.connect(
             lambda point, k=kind: self.session_context_menu(k, point)
         )
+        menu_shortcut = QShortcut(QKeySequence("Shift+F10"), table)
+        menu_shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        menu_shortcut.activated.connect(partial(self.open_current_session_menu, kind))
         table.setMinimumHeight(0)
         table.setMaximumHeight(16777215)
         filter_feedback_row = FlowLayout()

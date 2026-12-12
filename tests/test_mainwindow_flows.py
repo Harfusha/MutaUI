@@ -456,6 +456,40 @@ def test_navigator_focuses_session_table_for_details_shortcut(window, qapp, kind
     assert window.focusWidget() is getattr(window, f"{kind}_details")
 
 
+@pytest.mark.parametrize("kind", ["sync", "forward"])
+def test_shift_f10_opens_session_menu_for_exact_current_row(window, qapp, monkeypatch, kind):
+    sessions = [
+        {**getattr(window.snapshot, kind)[0], "identifier": identifier, "name": "Shared name"}
+        for identifier in ("first-id", "second-id")
+    ]
+    window.apply_snapshot(replace(window.snapshot, **{kind: sessions}))
+    window.show()
+    window.activateWindow()
+    assert window.focus_session_from_navigator(kind, "second-id")
+    qapp.processEvents()
+    table = getattr(window, f"{kind}_table")
+    assert window.focusWidget() is table
+    opened = []
+    menu = SimpleNamespace(
+        addAction=lambda *_args: None,
+        addSeparator=lambda: None,
+        exec=lambda _position: opened.append(window.selected_session(kind)["identifier"]),
+    )
+    monkeypatch.setattr(session_actions_controller_module, "QMenu", lambda _parent: menu)
+
+    QTest.keyClick(table, Qt.Key.Key_F10, Qt.KeyboardModifier.ShiftModifier)
+
+    assert opened == ["second-id"]
+    search = getattr(window, f"{kind}_search")
+    search.setFocus()
+    QTest.keyClick(search, Qt.Key.Key_F10, Qt.KeyboardModifier.ShiftModifier)
+    assert opened == ["second-id"]
+    table.setFocus()
+    table.setCurrentIndex(table.model().index(-1, -1))
+    QTest.keyClick(table, Qt.Key.Key_F10, Qt.KeyboardModifier.ShiftModifier)
+    assert opened == ["second-id"]
+
+
 @pytest.mark.parametrize(("kind", "identifier"), [("unknown", "sync-1"), ("sync", "")])
 def test_focus_session_from_navigator_ignores_invalid_request(window, kind, identifier):
     current_page = window.pages.currentIndex()
