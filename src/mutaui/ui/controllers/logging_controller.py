@@ -70,20 +70,8 @@ class LoggingMixin:
         self.add_log("UI history cleared")
 
     def purge_database_history(self: Any) -> None:
-        """Permanently delete stored event history from database after explicit confirmation."""
+        """Delete stored event history; this does not change native Mutagen sessions."""
         if getattr(self, "demo", False) or getattr(self, "_history_purge_pending", False):
-            return
-        reply = QMessageBox.question(
-            self,
-            translate_text("Delete Event History", active_language()),
-            translate_text(
-                "Permanently delete stored event history from the database? This cannot be undone.",
-                active_language(),
-            ),
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
-            QMessageBox.StandardButton.Cancel,
-        )
-        if reply != QMessageBox.StandardButton.Yes:
             return
         if self.recorder is not None:
             result = self.recorder.clear_events()

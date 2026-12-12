@@ -34,6 +34,7 @@ from mutaui.ui.localization import (
     set_localized_placeholder,
     set_localized_text,
     set_localized_title,
+    set_localized_tooltip,
 )
 from mutaui.ui.preferences import active_language, translate_text
 from mutaui.ui.widgets.basic import add_localized_row, button, dialog_heading, label
@@ -89,7 +90,8 @@ class IgnorePresetManagerDialog(QDialog):
         controls = FlowLayout()
         self.save_button = button("Save as new", self._create, kind="primary")
         self.update_button = button("Update selected", self._update)
-        self.delete_button = button("Delete selected…", self._delete, kind="danger")
+        self.delete_button = button("Delete selected", self._delete, kind="danger")
+        set_localized_tooltip(self.delete_button, "Delete this local ignore preset.")
         for action in (self.save_button, self.update_button, self.delete_button):
             controls.addWidget(action)
         footer.addLayout(controls, 1)
@@ -163,18 +165,6 @@ class IgnorePresetManagerDialog(QDialog):
         if not 0 <= row < len(self.store.presets):
             return
         preset = self.store.presets[row]
-        language = active_language()
-        if (
-            QMessageBox.question(
-                self,
-                translate_text("Delete Ignore Preset", language),
-                translate_text("Delete preset '{name}'?", language).format(name=preset.name),
-                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                QMessageBox.StandardButton.No,
-            )
-            != QMessageBox.StandardButton.Yes
-        ):
-            return
         try:
             self.store.delete(preset.id)
             self._refresh(min(row, len(self.store.presets) - 1))

@@ -12,7 +12,7 @@ The refresh status stays on one line below the workspace. Hover over it for the 
 
 The history status reports rejected records and the cumulative number of records lost to failed writes or queue pressure.
 
-In **Action History**, **Clear View** clears the current view. **Delete saved history…** asks for confirmation before removing saved events. In demo mode, the session lists show sample data, events stay in the demo window, and deleting saved history is unavailable.
+In **Action History**, **Clear View** clears the current view. **Delete saved history** immediately removes stored events from the local database. In demo mode, the session lists show sample data, events stay in the demo window, and deleting saved history is unavailable.
 
 On the Monitoring page, a missing reading leaves a gap for that metric across its chart interval. If graph history cannot be refreshed, a warning identifies the displayed data as previous data.
 
@@ -34,7 +34,7 @@ Stav obnovování je na jednom řádku pod pracovním prostorem. Když nad ním 
 
 Stav historie upozorňuje na nepřijatý záznam a uvádí součet záznamů ztracených chybou zápisu nebo kvůli zatížení fronty.
 
-V **Historii akcí** volba **Vymazat zobrazení** vyčistí aktuální pohled. Volba **Smazat uloženou historii…** si před smazáním uložených událostí vyžádá potvrzení. V demo režimu seznamy obsahují ukázkové relace, události zůstávají v okně a smazání uložené historie je vypnuté.
+V **Historii akcí** volba **Vymazat zobrazení** vyčistí aktuální pohled. Volba **Smazat uloženou historii** ihned odstraní uložené události z místní databáze. V demo režimu seznamy obsahují ukázkové relace, události zůstávají v okně a smazání uložené historie je vypnuté.
 
 Na stránce Monitoring chybějící měření ponechá pro danou metriku mezeru v příslušném intervalu grafu. Pokud se historii grafu nepodaří obnovit, upozornění označí zobrazená data jako předchozí.
 

@@ -33,6 +33,7 @@ from mutaui.ui.localization import (
     set_localized_placeholder,
     set_localized_text,
     set_localized_title,
+    set_localized_tooltip,
 )
 from mutaui.ui.preferences import active_language, translate_text
 from mutaui.ui.theme_constants import RED
@@ -201,7 +202,11 @@ class ConnectionProfilesDialog(QDialog):
         self.edit_button = button("Edit…", self.edit_selected)
         self.duplicate_button = button("Duplicate", self.duplicate_selected)
         self.favorite_button = button("Add to favorites", self.toggle_favorite)
-        self.delete_button = button("Delete…", self.delete_selected, kind="danger")
+        self.delete_button = button("Delete", self.delete_selected, kind="danger")
+        set_localized_tooltip(
+            self.delete_button,
+            "Delete this local connection profile. Existing Mutagen sessions stay unchanged.",
+        )
         for action in (
             self.edit_button,
             self.duplicate_button,
@@ -430,18 +435,6 @@ class ConnectionProfilesDialog(QDialog):
     def delete_selected(self) -> None:
         profile = self.selected_profile()
         if profile is None:
-            return
-        result = QMessageBox.question(
-            self,
-            translate_text("Delete Profile", active_language()),
-            translate_text(
-                "Delete local profile '{name}'? This does not affect any Mutagen session.",
-                active_language(),
-            ).format(name=profile.name),
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No,
-        )
-        if result != QMessageBox.StandardButton.Yes:
             return
         try:
             self.store.delete(profile.id)

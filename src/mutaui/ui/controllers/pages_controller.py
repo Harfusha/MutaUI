@@ -844,7 +844,7 @@ class PagesMixin:
             clear_logs_btn, "Clears entries from this view (does not delete database history)"
         )
         row.addWidget(clear_logs_btn)
-        purge_logs_btn = button("Delete saved history…", self.purge_database_history, kind="danger")
+        purge_logs_btn = button("Delete saved history", self.purge_database_history, kind="danger")
         purge_logs_btn.setEnabled(not self.demo)
         set_localized_tooltip(
             purge_logs_btn, "Permanently delete event history from the SQLite database"
