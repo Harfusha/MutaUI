@@ -20,9 +20,11 @@ available for Linux work.
 - **External connections and hooks:** source support exists; real SSH peers,
   host hooks and a representative sanitized incident were not available for
   hands-on use. These checks are optional for ordinary local use.
-- **Native desktop behavior:** Windows screen-reader speech and long-running
-  soak were not fully observed. The previous soak ended when the machine
-  rebooted. macOS hardware is unavailable; Docker can cover Linux-only work.
+- **Native desktop behavior:** The session list emits a Qt accessibility
+  announcement when a visible empty-state heading changes. Actual Windows
+  screen-reader speech and installed desktop navigation remain unverified. The
+  previous long-running soak ended when the machine rebooted. macOS hardware is
+  unavailable; Docker can cover Linux-only work.
 
 ## Development
 
