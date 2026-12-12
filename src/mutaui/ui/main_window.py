@@ -111,6 +111,7 @@ class MainWindow(
         *,
         history_path: str | Path | None = None,
         initial_settings: SettingsLoad | None = None,
+        show_startup_onboarding: bool = True,
     ) -> None:
         super().__init__()
         self.preferences_controller = PreferencesController(self, stylesheet=CSS)
@@ -295,8 +296,8 @@ class MainWindow(
             if has_existing_profile:
                 # Existing valid profile from earlier version: mark completed to avoid repeated popups on upgrade (M92)
                 self.conf["onboarding_completed"] = True
-            else:
-                QTimer.singleShot(500, self.open_onboarding)
+            elif show_startup_onboarding:
+                QTimer.singleShot(500, self, self.open_onboarding)
         QTimer.singleShot(1500, self.check_for_release_update_on_startup)
         if not demo:
             QTimer.singleShot(0, self.refresh_replacement_recovery)

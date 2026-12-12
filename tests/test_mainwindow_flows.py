@@ -4387,6 +4387,44 @@ def test_existing_profile_marks_onboarding_complete(tmp_path, monkeypatch, qapp)
         window.history.close()
 
 
+@pytest.mark.parametrize("show_startup_onboarding", [False, True])
+def test_fresh_profile_schedules_onboarding_only_when_allowed(
+    tmp_path, monkeypatch, qapp, show_startup_onboarding
+):
+    import mutaui.ui.main_window as main_window_module
+    from mutaui.adapters.settings import DEFAULT_SETTINGS, SettingsLoad
+
+    callbacks = []
+    monkeypatch.setenv("MUTAGEN_CONTROL_CONFIG_DIR", str(tmp_path))
+    monkeypatch.setattr(
+        main_window_module.QTimer, "singleShot", lambda *args: callbacks.append(args[-1])
+    )
+    monkeypatch.setattr(
+        main_window_module.MainWindow, "_attach_health_network_monitor", lambda _self: None
+    )
+    settings = SettingsLoad(
+        values={**DEFAULT_SETTINGS, "binary": "", "onboarding_completed": False}
+    )
+    window = main_window_module.MainWindow(
+        history_path=":memory:",
+        initial_settings=settings,
+        show_startup_onboarding=show_startup_onboarding,
+    )
+    try:
+        assert (window.open_onboarding in callbacks) is show_startup_onboarding
+        assert window.conf["onboarding_completed"] is False
+    finally:
+        callbacks.clear()
+        window.timer.stop()
+        window.metric_timer.stop()
+        window.tail_timer.stop()
+        window._allow_exit = True
+        window.close()
+        window.history.close()
+        window.deleteLater()
+        qapp.sendPostedEvents(window, QEvent.Type.DeferredDelete)
+
+
 def test_creation_wizard_rejects_invalid_forward_endpoint_and_warns_on_public_bind(
     window, monkeypatch
 ):
@@ -8587,8 +8625,23 @@ def test_main_self_test_writes_result_and_returns_explicit_status(
 
 
 @pytest.mark.parametrize("primary", [False, True])
-def test_main_forwards_launch_request_or_opens_primary_window(monkeypatch, primary, tmp_path):
+@pytest.mark.parametrize(
+    ("arguments", "message"),
+    [
+        (["--open-session", "exact-id"], {"command": "open_session", "session_id": "exact-id"}),
+        (["--open-folder", "chosen folder"], {"command": "open_folder", "path": "chosen folder"}),
+        (["--open-project", "mutagen.yml"], {"command": "open_project", "path": "mutagen.yml"}),
+        (["--doctor"], {"command": "doctor"}),
+    ],
+)
+def test_main_forwards_launch_request_or_opens_primary_window(
+    monkeypatch, primary, tmp_path, arguments, message
+):
     events = []
+    if "path" in message:
+        path = str(tmp_path / message["path"])
+        arguments = [arguments[0], path]
+        message = {**message, "path": path}
     settings_file = tmp_path / "settings.json"
     settings_file.write_text("{}", encoding="utf-8")
 
@@ -8627,7 +8680,7 @@ def test_main_forwards_launch_request_or_opens_primary_window(monkeypatch, prima
     class FakeWindow:
         def __init__(self, demo, **_kwargs):
             self.demo = demo
-            events.append(("window", demo))
+            events.append(("window", demo, _kwargs.get("show_startup_onboarding", True)))
 
         def show(self):
             events.append("show")
@@ -8635,7 +8688,7 @@ def test_main_forwards_launch_request_or_opens_primary_window(monkeypatch, prima
         def handle_launch_request(self, message):
             events.append(("launch", message))
 
-    monkeypatch.setattr(_app_sys, "argv", ["mutaui", "--open-session", "exact-id"])
+    monkeypatch.setattr(_app_sys, "argv", ["mutaui", *arguments])
     monkeypatch.setattr(app_module, "_QApplication", FakeApplication)
     monkeypatch.setattr(instance_lifecycle, "SingleInstanceBroker", FakeBroker)
     monkeypatch.setattr(app_module, "MainWindow", FakeWindow)
@@ -8650,7 +8703,7 @@ def test_main_forwards_launch_request_or_opens_primary_window(monkeypatch, prima
     )
 
     assert app_module.main() == (7 if primary else 0)
-    assert ("broker", {"command": "open_session", "session_id": "exact-id"}) in events
+    assert ("broker", message) in events
     migrations = [
         event
         for event in events
@@ -8658,13 +8711,13 @@ def test_main_forwards_launch_request_or_opens_primary_window(monkeypatch, prima
     ]
     assert migrations == (["profile", "settings", "history"] if primary else [])
     assert (
-        ("window", False) in events
+        ("window", False, False) in events
         if primary
         else not any(isinstance(event, tuple) and event[0] == "window" for event in events)
     )
     if primary:
         assert "show" in events
-        assert ("launch", {"command": "open_session", "session_id": "exact-id"}) in events
+        assert ("launch", message) in events
 
 
 @pytest.mark.parametrize("monitor_state", ["none", "without_stop", "stoppable"])
@@ -8709,6 +8762,7 @@ def test_main_focus_command_does_not_forward_launch_request_and_hooks_power_moni
     class FakeWindow:
         def __init__(self, demo, **_kwargs):
             self.demo = demo
+            events.append(("startup-onboarding", _kwargs.get("show_startup_onboarding", True)))
             self.health_tracker = SimpleNamespace(
                 note_environment_event=lambda *_args, **_kwargs: None
             )
@@ -8739,6 +8793,7 @@ def test_main_focus_command_does_not_forward_launch_request_and_hooks_power_moni
 
     assert app_module.main() == 0
     assert "show" in events
+    assert ("startup-onboarding", True) in events
     assert not any(event[0] == "launch" for event in events if isinstance(event, tuple))
     assert any(event[:2] == ("connected", "quit") for event in events) is (
         monitor_state == "stoppable"

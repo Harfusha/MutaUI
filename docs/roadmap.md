@@ -990,6 +990,20 @@ Nautilus, Dolphin and Nemo activation are now evidenced on the exact candidate
 in Ubuntu/Xvfb. Native desktop, Fedora menu activation and native FUSE remain
 open.
 
+## First-run launch target
+
+The first-run Welcome dialog no longer covers an explicitly requested folder,
+session, native project or Session Doctor on a fresh startup. The ordinary
+launch still schedules onboarding, and a targeted launch leaves the
+completion flag unset on a new profile. In an offline Ubuntu Xvfb source
+check, the live Mutagen 0.18.1 Sync detail for `Vybraná složka` exposed the
+exact fixture session ID without the dialog. A separate fresh ordinary launch
+showed the dialog. The Windows main-window, launch-output and instance
+lifecycle regression suite passed 578 tests with one skip.
+Captures and AT-SPI output are under ignored
+`test-results/mutaui-targeted-onboarding/`. The AppImage receipts above apply
+to the earlier product source; this UI change needs a fresh package run.
+
 ## Empty-state accessibility and watcher regression (2026-12-12)
 
 On exact local `master` HEAD `a381e9e692dacae08ee02b02f7417e1d383cc596`,

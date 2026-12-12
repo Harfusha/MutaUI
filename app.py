@@ -348,7 +348,11 @@ def _run_gui(launch: _LaunchCommand) -> int:
                 str(exc),
             )
             return 2
-        window = MainWindow(demo=launch.demo, initial_settings=prepared_settings)
+        window = MainWindow(
+            demo=launch.demo,
+            initial_settings=prepared_settings,
+            show_startup_onboarding=launch.command == "focus",
+        )
         from mutaui.services.power_events import install_platform_power_event_monitor
 
         window._power_event_monitor = install_platform_power_event_monitor(

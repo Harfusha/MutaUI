@@ -40,6 +40,10 @@ výstup a při úspěšném zápisu diagnostiky vracejí kód 2.
 
 A second ordinary GUI launch sends one bounded JSON request to the first instance and exits after acknowledgement. The local socket is scoped to the OS user and the normalized profile directory. Independent profiles do not route commands to each other. `--version`, `--self-test` and file-manager maintenance are handled before the GUI instance broker. Demo launches use an isolated temporary profile and do not route to the normal instance.
 
+On a new profile, opening a folder, session, project, or Session Doctor from
+the command line shows the requested view without the automatic Welcome
+wizard. The next ordinary launch can still show the wizard.
+
 The primary instance holds a separate per-user process lock for its lifetime.
 A connection failure never authorizes removal while another live process owns
 that lock. Only after acquiring it, and observing a refused or missing socket,
