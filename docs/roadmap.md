@@ -812,6 +812,56 @@ remained disabled without consent. Captures are under ignored
 `test-results/project-action-review-20261212/`. Installed hook execution
 remains open.
 
+### Live packaged project actions on Ubuntu Docker (2026-12-12)
+
+The AppImage from `f48b5ef9bb9a4010ab0e936845eb20a831cd22f5` ran with the
+pinned Mutagen 0.18.1 CLI in two offline, non-root Ubuntu 24.04 Docker/Xvfb
+profiles, one English and one Czech. AppImage SHA-256:
+`fe3bd4621d245d87445c2feda9fe4bc45b885c5b50c55d6d27237655d74ff588`.
+The packaged inspector opened the fixture directly on a fresh profile.
+Start and Terminate exposed the hook, exact target and consent controls.
+Execute was disabled before consent. In English, approving only the exact
+action left Execute disabled, and entering the wrong target phrase produced a
+visible rejection without running the hook.
+
+After both consents and the exact phrase, Start ran `beforeCreate`, created
+one project sync and transferred the fixture file. Terminate ran
+`afterTerminate` and removed that exact sync. The YAML SHA-256, endpoint
+file hashes and unrelated session ID matched their expected values. Project
+sync IDs were `sync_oSywuDoCuGNXU0j0sfesoDsgawSxjUGp9y2lcLuG4Fn` in English
+and `sync_YiR3l0S9AY8MAjwhk4ylWnZ6zgFgr3ird47b0RZ8crR` in Czech.
+
+The Czech container exited 0 without OOM. The English container exited 1 in
+the final harness check because it expected `Identifier` where Mutagen
+emits `identifier`. A separate verifier copied the files from the exact
+stopped container and checked both markers, before/running/after native
+snapshots, UI results and endpoint hashes. English and Czech manifests,
+captures and logs are under ignored `test-results/mutaui-packaged-project-f48b5ef/`
+and `test-results/mutaui-packaged-project-cs-f48b5ef/`, respectively.
+The manifest SHA-256 values are
+`f09462d78e467fca0889752a4e0a7e64256d916c376d988eeb851c9e7ee78c93`
+and `1ed1a39de948405ac2cbb69ac1d4dfbd7b94242428de859946b2c6dbb1a32163`.
+Native installed Windows Start and Terminate from the GUI remain open.
+
+### Full local Windows source run (2026-12-12)
+
+The full locked runner on clean `1f7e81fd34c5efddc19581579c70a87e3c055790`,
+Windows x64, Python 3.12.10 and pinned Mutagen 0.18.1 exited 0 in 459.47s.
+It reported **4,074 passed, 86 approved skips and zero failures or errors**,
+with **95.11% branch coverage** (7,523/7,910) and **96.93% combined coverage**
+(31,698/32,702). The source integration case
+`test_native_project_start_and_terminate_against_isolated_mutagen` passed
+with the real CLI and an isolated daemon. All five artifact hashes in the
+schema 3 `windows-x64` local-observation manifest were checked.
+Manifest SHA-256: `f65fad5f8575325c64ac230e4be3274bd2a5ec137b4070bd0f05f6337e85c4d9`.
+Evidence is under ignored `test-results/mutaui-full-win-1f7e81f-standard-profile-a6d8f57b/`.
+
+The initial invocation set `MUTAGEN_CONTROL_CONFIG_DIR` globally, overriding
+the paths expected by five profile-resolution and migration tests. Those
+five passed after clearing the override and letting the test fixtures own
+profile isolation, followed by the clean full run. The failed invocation
+remains under ignored `test-results/mutaui-full-win-1f7e81f-7fde9e3b/`.
+
 ## Linux full-run readiness recheck (2026-12-12)
 
 On exact local `master` HEAD
