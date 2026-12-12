@@ -1002,7 +1002,24 @@ showed the dialog. The Windows main-window, launch-output and instance
 lifecycle regression suite passed 578 tests with one skip.
 Captures and AT-SPI output are under ignored
 `test-results/mutaui-targeted-onboarding/`. The AppImage receipts above apply
-to the earlier product source; this UI change needs a fresh package run.
+to the earlier product source.
+
+The new Ubuntu 24.04 Docker AppImage and DEB built from
+`f48b5ef9bb9a4010ab0e936845eb20a831cd22f5` passed native-library inspection,
+non-root packaged self-tests, and DEB installation and purge with the
+test profile marker intact. The independently checked SHA-256 values were
+`fe3bd4621d245d87445c2feda9fe4bc45b885c5b50c55d6d27237655d74ff588` (AppImage)
+and `b8f890baad17b75dd5ce4ff7905a8f9aafdc2ef7838b892206779efdb782d612` (DEB).
+The same AppImage passed its extraction-mode self-test on Fedora 45/Xvfb.
+
+In a separate offline Ubuntu container, both packages opened a real
+Mutagen 0.18.1 Sync detail for a new profile and an explicit
+`--open-folder` request, without showing Welcome. Separate ordinary
+launches of both packages showed Welcome. The container exited 0 without
+OOM. Build evidence is under ignored `test-results/mutaui-package-f48b5ef-e86323de/`.
+Screenshots, accessibility output and Fedora receipts are under ignored
+`test-results/mutaui-targeted-onboarding/`. The full Linux suite and
+interactive menu evidence above remain bound to `49de383`.
 
 ## Empty-state accessibility and watcher regression (2026-12-12)
 
