@@ -1124,9 +1124,34 @@ their host Fontconfig, pass the same self-test and emit zero Fontconfig
 warnings. Linux package staging now omits the build-host Fontconfig library
 from both the AppImage and DEB payloads. The DEB already declares `libfontconfig1`.
 CI and release inventory the unpacked AppImage payload for the Linux SBOM.
-Rebuilt-package checks and native clean-user desktop/FUSE acceptance remain
-open. Logs and hashes are under ignored `test-results/mutaui-appimage-fuse-f48b5ef/`.
-Manifest SHA-256: `474fe0e9dd8c7d3538dd817fa676aea84c2dd370f1cb35b2ad7f2cd92e605fcf`.
+Baseline logs and hashes are under ignored `test-results/mutaui-appimage-fuse-f48b5ef/`.
+Baseline manifest SHA-256:
+`474fe0e9dd8c7d3538dd817fa676aea84c2dd370f1cb35b2ad7f2cd92e605fcf`.
+
+Ubuntu Docker rebuilt both packages at `46b2dad248158824d7beb57fbc3c89cb0325ff55`
+using the verified `f48b5ef` portable app bundle. Application sources, assets
+and lockfile were identical. The build checked the unpacked AppImage and DEB
+contents, ran their non-root self-tests, installed and purged the DEB, and
+verified that the isolated profile marker survived. The container exited 0
+without OOM. AppImage SHA-256:
+`eba69578d804844d2d4c5e0f725186be374351ec972b3c2070400b3328988278`.
+DEB SHA-256: `b9c28530cadfa0a787dc22b090b6ab107cef97e54d83a34b3454cfbb80d8e717`.
+Both WSLg environments ran the rebuilt AppImage directly from read-only FUSE,
+passed the self-test, reported zero Fontconfig warnings and released the mount.
+The normal Fedora launcher also passed with `/lib64/libfontconfig.so.1`
+confirmed by the loader trace.
+
+Nemo, Nautilus and Dolphin all opened the selected live Sync session from the
+rebuilt AppImage on Ubuntu 24.04 and Fedora 45 Docker/Xvfb. All six offline
+containers verified the exact session ID and endpoints in AT-SPI, no Welcome
+dialog, matching marker transfer and an untouched unrelated destination.
+Each exited 0 without OOM. The package and menu manifests are under ignored
+`test-results/mutaui-repack-46b2dad-017179ea/`. SHA-256 values are
+`a67347c78631fea158c2748b52ed2e3a49fa39608aa6d0d4f03f986a14f1ddf9`
+for `evidence.json` and
+`38012e8eb920f7d1f054ee236cae3e038a8a579235759216daf5e07582baf35e`
+for `desktop-menus.json`. Native clean-user desktop and FUSE acceptance
+remain open.
 
 ## Empty-state accessibility and watcher regression (2026-12-12)
 
