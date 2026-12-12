@@ -1282,6 +1282,26 @@ Native target-desktop and upgrade acceptance remain open.
 
 ## Empty-state accessibility and watcher regression (2026-12-12)
 
+The exact `ee8d1f5` AppImage ran in two offline Ubuntu 24.04 Docker/Xvfb
+profiles, Czech Sync and English Forwarding. An independent AT-SPI2 client
+over D-Bus received exactly one announcement when the visible empty list
+became unavailable after stopping the isolated Mutagen 0.18.1 daemon.
+Refreshing the same unavailable state produced no duplicate. After the
+daemon restarted, the client received exactly one announcement of verified
+emptiness. Both announcements carried the accessible label's exact text.
+The first-session creation button disappeared during the outage and returned
+when a new empty snapshot was confirmed.
+
+After creating a disposable session for each page, Alt+D moved focus from its
+table to the detail containing the exact native ID and scrolled it into view.
+Tab moved focus to Session settings. AT-SPI focus events and screenshots
+confirmed the transition. Both AppImage and daemon processes exited 0 in
+each container. The paired manifest and captures are under ignored
+`test-results/mutaui-atspi-ee8d1f5/` and `test-results/mutaui-atspi-ee8d1f5-en/`.
+Manifest SHA-256: `2831943fa8404f8971525589171b5eb997cb59496386f669756287b27a42579b`.
+Screen-reader speech and native Windows, Linux and macOS desktop acceptance
+remain open.
+
 On exact local `master` HEAD `a381e9e692dacae08ee02b02f7417e1d383cc596`,
 Windows Python 3.12.10 ran
 `uv run --locked --no-sync pytest -q -p no:cacheprovider tests/test_empty_state_truthfulness.py tests/test_project_watch_process.py`:
