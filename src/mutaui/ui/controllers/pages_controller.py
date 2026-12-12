@@ -729,13 +729,8 @@ class PagesMixin:
             startup_line = QHBoxLayout()
             startup_line.addWidget(self.sync_autostart_button)
             startup_line.addStretch()
-            note = label(
-                "Automatic session start means the daemon starts at sign-in and the session is not paused. "
-                "Turning off auto-start pauses it now; no additional service is needed.",
-                muted=True,
-                size=10,
-            )
-            note.setWordWrap(True)
+            self.sync_autostart_note = label("", muted=True, size=10)
+            self.sync_autostart_note.setWordWrap(True)
         controls = QGridLayout()
         controls.setHorizontalSpacing(10)
         controls.setVerticalSpacing(10)
@@ -779,7 +774,7 @@ class PagesMixin:
         utility_controls.addWidget(button("Export JSON", partial(self.export_session_json, kind)))
         if kind == "sync":
             dl.addLayout(startup_line)
-            dl.addWidget(note)
+            dl.addWidget(self.sync_autostart_note)
         dl.addLayout(destructive_controls)
         workspace.addWidget(detail, 2, Qt.AlignmentFlag.AlignTop)
         layout.addStretch(1)

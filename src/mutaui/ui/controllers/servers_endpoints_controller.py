@@ -541,8 +541,7 @@ class ServersEndpointsMixin:
             "Server groups use simulated sessions. Actions are disabled in demo mode."
             if getattr(self, "demo", False)
             else "Bulk commands use only the selected IDs. Pausing and resuming take effect immediately "
-            "and also affect these sessions after the daemon's next start. "
-            "To start at Windows sign-in, register the daemon on the Daemon page.",
+            "and persist after the daemon restarts.",
             muted=True,
             size=11,
         )

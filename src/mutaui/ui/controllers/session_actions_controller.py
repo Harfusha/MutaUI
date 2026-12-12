@@ -104,6 +104,8 @@ from mutaui.ui.widgets.basic import (
 )
 from mutaui.ui.widgets.flow_layout import FlowLayout
 
+_REGISTRATION_CAN_BE_CONFIGURED = {"registered", "unregistered", "other"}
+
 
 class SessionActionsMixin:
     def _warn_replacement_failure(self: Any, receipt: ReplacementReceipt) -> None:
@@ -201,12 +203,32 @@ class SessionActionsMixin:
             b.setEnabled(bool(sess) and not self.demo and not self.pending_action)
         if kind == "sync":
             auto = self.sync_autostart_button
-            auto.setEnabled(bool(sess) and not self.demo and not self.pending_action)
+            registration = self.snapshot.registration
+            can_configure = registration in _REGISTRATION_CAN_BE_CONFIGURED
+            auto.setVisible(bool(sess) and can_configure)
+            auto.setEnabled(
+                bool(sess) and can_configure and not self.demo and not self.pending_action
+            )
+            if can_configure:
+                startup_note = (
+                    "Start at sign-in requires a registered Mutagen daemon and an unpaused session. "
+                    "Turning it off pauses this session immediately."
+                )
+            elif registration == "unsupported":
+                startup_note = (
+                    "MutaUI cannot set up start at sign-in on this platform. "
+                    "You can still pause or resume this sync."
+                )
+            else:
+                startup_note = (
+                    "MutaUI could not verify start at sign-in. Refresh the status to check again."
+                )
+            set_localized_text(self.sync_autostart_note, startup_note)
             if not sess:
                 set_localized_text(auto, "Start at sign-in: select a session")
             elif sess.get("paused"):
                 set_localized_text(auto, "◯ Start at sign-in: off")
-            elif self.snapshot.registration == "registered":
+            elif registration == "registered":
                 set_localized_text(auto, "● Start at sign-in: on")
             else:
                 set_localized_text(auto, "⚠ Enable start at sign-in · register daemon")
@@ -1497,7 +1519,11 @@ class SessionActionsMixin:
 
     def toggle_sync_startup(self: Any) -> None:
         """Native semantics: Mutagen persists paused/unpaused state across daemon restarts."""
-        if self.demo or self.pending_action:
+        if (
+            self.demo
+            or self.pending_action
+            or self.snapshot.registration not in _REGISTRATION_CAN_BE_CONFIGURED
+        ):
             return
         session = self.selected_session("sync")
         if not session:
@@ -1511,7 +1537,7 @@ class SessionActionsMixin:
                     self,
                     translate_text("Enable Start at Sign-In?", active_language()),
                     translate_text(
-                        "Sync is running, but automatic start of the Mutagen daemon is not registered. Register the daemon to start at Windows sign-in? This also affects other active sessions.",
+                        "Register the Mutagen daemon to start at sign-in? This also affects other unpaused sessions.",
                         active_language(),
                     ),
                     QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
@@ -1524,7 +1550,7 @@ class SessionActionsMixin:
                 self,
                 translate_text("Turn Off Sync Start?", active_language()),
                 translate_text(
-                    "Mutagen has no separate option to ‘not start next time but keep running now’. Turning this off therefore pauses the session immediately. Resume?",
+                    "Turn off start at sign-in by pausing this session now? It will stay paused until you resume it.",
                     active_language(),
                 ),
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,

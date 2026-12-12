@@ -8428,6 +8428,69 @@ def test_session_quick_ignore_requires_local_root_and_adds_path_aware_draft(
     assert logs[-1].startswith("Quick Ignore drafted for BETA:")
 
 
+@pytest.mark.parametrize(
+    ("language", "registration", "paused", "note"),
+    [
+        (
+            "en",
+            "unsupported",
+            False,
+            "MutaUI cannot set up start at sign-in on this platform. You can still pause or resume this sync.",
+        ),
+        (
+            "cs",
+            "unsupported",
+            True,
+            "Na této platformě MutaUI nenastaví spouštění při přihlášení. Relaci můžete pozastavit nebo obnovit.",
+        ),
+        (
+            "en",
+            "unknown",
+            True,
+            "MutaUI could not verify start at sign-in. Refresh the status to check again.",
+        ),
+        (
+            "cs",
+            "unknown",
+            False,
+            "Spouštění při přihlášení se nepodařilo ověřit. Obnovte stav a zkuste to znovu.",
+        ),
+    ],
+)
+def test_sync_detail_only_offers_start_at_sign_in_when_available(
+    window, monkeypatch, request, language, registration, paused, note
+):
+    previous_language = _app_active_language()
+    request.addfinalizer(lambda: _app_set_active_language(previous_language))
+    window.demo = False
+    window.apply_ui_language(language)
+    monkeypatch.setattr(
+        window, "selected_session", lambda _kind: {"identifier": "sync-1", "paused": paused}
+    )
+    monkeypatch.setattr(
+        _app_QMessageBox, "question", lambda *_args: pytest.fail("Unexpected prompt")
+    )
+    monkeypatch.setattr(
+        window, "run_command", lambda *_args, **_kwargs: pytest.fail("Unexpected command")
+    )
+    window.snapshot.registration = registration
+
+    window.refresh_detail("sync")
+    window.toggle_sync_startup()
+
+    assert window.sync_autostart_button.isHidden()
+    assert not window.sync_autostart_button.isEnabled()
+    assert window.sync_autostart_note.text() == note
+    assert window.sync_controls["resume" if paused else "pause"].isEnabled()
+
+    window.snapshot.registration = "registered"
+    window.refresh_detail("sync")
+
+    assert not window.sync_autostart_button.isHidden()
+    assert window.sync_autostart_button.isEnabled()
+    assert window.sync_autostart_note.text() != note
+
+
 def test_refresh_detail_renders_sync_transfer_issues_and_forwarding_totals(window, monkeypatch):
     sync = {
         "identifier": "detail-sync-id",

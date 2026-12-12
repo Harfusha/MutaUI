@@ -1327,3 +1327,12 @@ This verifies the Qt accessibility API event and watcher behavior in automated
 tests only. It does not verify delivery by a native screen reader, complete
 keyboard traversal, independent usability, reference hardware or the interrupted
 eight-hour soak. Those physical acceptance items remain open.
+
+## Sync detail startup control (2026-12-12)
+
+The Linux accessibility capture above exposed a registration action on a platform
+where Mutagen cannot register at sign-in. Sync detail now hides that control when
+registration is unsupported or unverified and explains why in English and Czech.
+Pause and Resume stay available. On supported platforms the confirmation text
+describes the immediate pause and the effect of registration on unpaused sessions.
+This source change still requires a capture and the relevant platform acceptance.

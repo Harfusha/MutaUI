@@ -1265,6 +1265,7 @@ def test_session_actions_controller_branches() -> None:
             self.sync_progress = QPushButton()
             self.sync_favorite_button = QPushButton()
             self.sync_autostart_button = QPushButton()
+            self.sync_autostart_note = QLabel()
             self.sync_troubleshoot_button = QPushButton()
 
             self.forward_detail_card = MagicMock(spec=QWidget)
