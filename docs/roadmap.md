@@ -1353,3 +1353,31 @@ The sync context menu follows the same registration availability as the
 detail. For a running session without registration, its action now offers
 to enable start at sign-in. The Czech bulk Resume label uses the same verb
 as individual sessions.
+
+On source `8f68f3263a229c213b38060ed897aca53182a355`, Windows Qt passed 29
+focused tests for the context menu, startup controls and adjacent session
+actions. The context menu cases cover registered, unregistered, unknown,
+and unsupported registration, demo mode, and forwarding.
+
+Ubuntu 24.04 Docker built the Linux x64 AppImage and DEB from that exact
+source using the locked dependencies. Both packaged self-tests ran in Xvfb
+as a disposable non-root user and passed with project hooks required and a
+clean shutdown. The DEB installed successfully, included the expected license
+files, and left the per-user marker intact after purge. The container exited 0.
+
+| Package | SHA-256 |
+| --- | --- |
+| AppImage | `6a0da941dbbbe8b479d8c313608ee95717c5c7a3149d4170e2d8f3f1a5ee21e8` |
+| DEB | `8ad708e9d548bb216d4a6ffed469e9e929cbbd3b8516b62b00bc9dd1ae6a60bf` |
+
+The build receipts are under ignored `test-results/mutaui-package-8f68f32/`.
+Manifest SHA-256: `a6d45f459d8f4359c0404294bf937294c578128e2aeba919ae8713c30a27f67d`.
+
+The exact AppImage opened the session context menu in Czech and English
+against live isolated Mutagen 0.18.1 in offline Ubuntu Docker/Xvfb. Both
+screenshots show Pause and Sync now and omit the unsupported sign-in action.
+The main-window accessibility tree confirms the localized detail note and
+the Czech **Obnovit vše** button. The AT-SPI traversal did not enumerate the
+popup items. The menu's screen-reader behavior remains unverified. Captures
+are under ignored `test-results/mutaui-startup-context-8f68f32-visual/`.
+Manifest SHA-256: `4d785b7372c5e5d61d9206e3a512d7be06611fdbe5589262bb25b23fd827ffac`.
