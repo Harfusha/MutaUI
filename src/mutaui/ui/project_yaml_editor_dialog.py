@@ -66,7 +66,7 @@ class ProjectYamlEditorDialog(QDialog):
         layout = titled_dialog_layout(self, "Edit Native Mutagen Project")
         layout.addWidget(
             label(
-                "Saving updates this project file. It does not run project actions or hooks.",
+                "Saving updates this project file. It does not run project actions or hooks. Preview is optional.",
                 muted=True,
             )
         )
@@ -85,7 +85,7 @@ class ProjectYamlEditorDialog(QDialog):
         set_localized_placeholder(self.editor, "Native Mutagen project YAML")
         self.diff = QPlainTextEdit()
         self.diff.setReadOnly(True)
-        set_localized_placeholder(self.diff, "Validate the edit to review the exact YAML diff.")
+        set_localized_placeholder(self.diff, "Preview changes to see the YAML diff.")
         for page, title in ((self.editor, "Project YAML"), (self.diff, "Diff preview")):
             set_localized_accessible_name(page, title)
             add_localized_tab(self.tabs, page, title)
@@ -95,7 +95,7 @@ class ProjectYamlEditorDialog(QDialog):
         self.status.setVisible(False)
         layout.addWidget(self.status)
         controls = FlowLayout()
-        self.stage_button = button("Validate and preview diff", self.stage_edit)
+        self.stage_button = button("Preview diff (optional)", self.stage_edit)
         self.apply_button = button("Save project YAML", self.apply_edit, kind="primary")
         self.apply_button.setAutoDefault(False)
         controls.addWidget(self.stage_button)
@@ -109,10 +109,13 @@ class ProjectYamlEditorDialog(QDialog):
     def invalidate_preview(self) -> None:
         self.preview = None
         self.diff.clear()
-        self._update_apply_enabled(False)
+        self._update_apply_enabled()
 
-    def _update_apply_enabled(self, _checked: bool = False) -> None:
-        self.apply_button.setEnabled(self.preview is not None)
+    def _update_apply_enabled(self) -> None:
+        self.apply_button.setEnabled(self._has_changes())
+
+    def _has_changes(self) -> bool:
+        return self.editor.toPlainText() != (self.snapshot.raw_text or "")
 
     def stage_edit(self) -> None:
         if self._active_worker is not None:
@@ -135,13 +138,13 @@ class ProjectYamlEditorDialog(QDialog):
         self.diff.setPlainText(self.preview.yaml_preview.diff or "No changes.")
         self.tabs.setCurrentWidget(self.diff)
         self.diff.setFocus()
-        self.apply_button.setEnabled(True)
+        self.apply_button.setEnabled(self._has_changes())
 
     def _set_busy(self, busy: bool, message: str = "") -> None:
         self.editor.setEnabled(not busy)
         self.stage_button.setEnabled(not busy)
         if not self._applying:
-            self.apply_button.setEnabled(not busy and self.preview is not None)
+            self.apply_button.setEnabled(not busy and self._has_changes())
         set_localized_text(self.status, message)
         self.status.setVisible(bool(message))
 
@@ -241,14 +244,20 @@ class ProjectYamlEditorDialog(QDialog):
         self.accept()
 
     def apply_edit(self) -> None:
-        if self.preview is None:
+        if self._active_worker is not None or not self._has_changes():
             return
         preview = self.preview
+        text = self.editor.toPlainText()
         self._applying = True
         self.apply_button.setEnabled(False)
         self._set_busy(True, "Saving project YAML…")
+
+        def save() -> ProjectEditReceipt:
+            current_preview = preview or preview_project_yaml_edit(self.snapshot, text)
+            return apply_project_yaml_edit(current_preview)
+
         self._start_worker(
-            lambda: apply_project_yaml_edit(preview),
+            save,
             self._apply_ready,
             self._operation_failed,
         )

@@ -8,15 +8,14 @@ configuration, hooks, custom commands, and external source changes.
 
 ## Edit the project file
 
-The in-place editor validates the proposed project structure and shows a unified
-diff. The YAML adapter retains comments and unknown values. Choose **Validate
-and preview diff**, review the change, then choose **Save project YAML**. There
-is no extra approval dialog or automatic backup. Validation and saving run in
-the background; once saving starts, wait for it to finish before closing the
-editor.
+The in-place editor validates the proposed project structure when saving. The
+YAML adapter retains comments and unknown values. **Preview diff** is optional;
+choose **Save project YAML** to save directly. There is no extra approval dialog
+or automatic backup. Validation and saving run in the background; once saving
+starts, wait for it to finish before closing the editor.
 
-Ověření a uložení běží na pozadí. Po zahájení ukládání vyčkejte na jeho
-dokončení, než editor zavřete.
+Náhled změn je volitelný. Uložení před zápisem ověří strukturu YAML a běží na
+pozadí. Po jeho zahájení vyčkejte na dokončení, než editor zavřete.
 
 Saving YAML does not recreate sessions or run project hooks. After saving, the
 viewer reloads the file. Review a separate native project action when you want
