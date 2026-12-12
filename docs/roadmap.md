@@ -986,9 +986,8 @@ that exact session transferred an identical fixture marker. The unrelated
 destination remained untouched. The network-disabled container exited 0
 without OOM. Menu and detail captures, accessibility output and container
 state are under ignored `test-results/mutaui-dolphin-49de383/`.
-Nautilus, Dolphin and Nemo activation are now evidenced on the exact candidate
-in Ubuntu/Xvfb. Native desktop, Fedora menu activation and native FUSE remain
-open.
+Nautilus, Dolphin and Nemo activation passed on that Ubuntu/Xvfb candidate.
+See the first-run launch target below for the later AppImage on Fedora.
 
 ## First-run launch target
 
@@ -1042,8 +1041,20 @@ endpoints with no Welcome dialog. Each selected session then transferred
 the fixture marker, and each unrelated destination remained untouched.
 All three containers exited 0 without OOM. Menu and detail captures,
 AT-SPI and runner logs are under ignored
-`test-results/mutaui-file-managers-f48b5ef/`. Natively installed desktop,
-FUSE, and Fedora menu activation remain open.
+`test-results/mutaui-file-managers-f48b5ef/`.
+
+The same AppImage passed real menu activation in Nemo 6.8.5, Nautilus 51.1
+and Dolphin 26.08.3 on Fedora 45 x86_64 Docker/Xvfb in extraction mode.
+Each offline container ran as a disposable user and verified the AppImage
+and Mutagen 0.18.1 hashes. The menu opened the Sync detail for the selected
+Unicode folder among two live sessions, with the exact ID and both endpoints
+visible to AT-SPI. No Welcome dialog appeared. Each exact-ID flush transferred
+the fixture marker with matching SHA-256, leaving the other destination
+untouched. All three containers exited 0 without OOM. Captures, accessibility
+output and hashed receipts are under ignored
+`test-results/mutaui-fedora-menus-f48b5ef/`. The `evidence.json` SHA-256 is
+`99c04a651134e4b4a9d049783597f13174adeeb3f666a21e4e95132993b23206`.
+Native clean-user desktop and FUSE acceptance remain open on both distributions.
 
 ## Empty-state accessibility and watcher regression (2026-12-12)
 
