@@ -1552,3 +1552,14 @@ This is offline demo rendering with synthetic data. It does not establish
 interactive native desktop behavior, tooltip activation, duplicate-name
 selection, screen-reader speech, or platform/install acceptance; those gates
 remain separate.
+
+## Session Doctor privacy workflow fixtures (2026-12-12)
+
+On exact local `master` HEAD `198285030dfdbe8cc094fe29b758c4555ba4c787`,
+`tests/test_diagnostics_workflow.py` and `tests/test_session_doctor.py` passed
+25 tests; `tests/test_troubleshooter_dialog.py` passed 30 tests. Coverage
+includes current versus stale/unverified diagnosis, EN/CZ sensitive-content
+disclosures, and the declined sensitive copy/export flow. Source presents a
+confirmation before copying or exporting raw session details. These offline
+fixtures do not compare diagnosis quality to a real incident; no sanitized
+incident was available, so that acceptance gate remains open.
