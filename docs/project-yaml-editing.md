@@ -3,6 +3,7 @@
 Open **Settings → Native Mutagen Projects → Manage Native Projects…** to add an
 existing `mutagen.yml`/`mutagen.yaml` or create a new project. Creating a project
 never overwrites an existing file and does not require an audit path or approval.
+Previewing a new file is optional; creation validates it before writing.
 The viewer shows syncs, forwards, merged
 configuration, hooks, custom commands, and external source changes.
 
@@ -16,6 +17,8 @@ starts, wait for it to finish before closing the editor.
 
 Náhled změn je volitelný. Uložení před zápisem ověří strukturu YAML a běží na
 pozadí. Po jeho zahájení vyčkejte na dokončení, než editor zavřete.
+Náhled před vytvořením nového souboru je také volitelný; tlačítko
+**Create new file** ověří YAML před zápisem.
 
 Saving YAML does not recreate sessions or run project hooks. After saving, the
 viewer reloads the file. Review a separate native project action when you want

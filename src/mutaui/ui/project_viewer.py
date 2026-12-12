@@ -87,7 +87,6 @@ class NativeProjectCreationDialog(QDialog):
         self.created_path: Path | None = None
         self._closed = False
         self._writing = False
-        self._preview_valid = False
         self._preview_input: tuple[str, str] | None = None
         self._worker: Worker | None = None
         layout = titled_dialog_layout(self, "Create Native Mutagen Project")
@@ -98,7 +97,7 @@ class NativeProjectCreationDialog(QDialog):
         layout.addWidget(scroll_page(body), 1)
         fields.addWidget(
             label(
-                "Creates a new mutagen.yml or mutagen.yaml after validation. It does not run project actions or hooks.",
+                "Creates a new mutagen.yml or mutagen.yaml after validation. Preview is optional. It does not run project actions or hooks.",
                 muted=True,
             )
         )
@@ -124,7 +123,7 @@ class NativeProjectCreationDialog(QDialog):
         self.status.setWordWrap(True)
         layout.addWidget(self.status)
         controls = FlowLayout()
-        self.preview_button = button("Preview and validate", self.preview)
+        self.preview_button = button("Preview project (optional)", self.preview)
         self.create_button = button("Create new file", self.create_file, kind="primary")
         self.create_button.setAutoDefault(False)
         self.cancel_button = button("Cancel", self.reject)
@@ -139,9 +138,12 @@ class NativeProjectCreationDialog(QDialog):
 
     def invalidate_preview(self) -> None:
         self._preview_input = None
-        self._preview_valid = False
-        self.create_button.setEnabled(False)
-        set_localized_text(self.status, "Preview required before file creation.")
+        self._update_create_enabled()
+        set_localized_text(
+            self.status,
+            "Preview is optional. Creation validates the file before writing.",
+            czech="Náhled je volitelný. Před zápisem se soubor ověří.",
+        )
 
     def choose_path(self) -> None:
         initial = self.path.text().strip() or str(Path.home() / "mutagen.yml")
@@ -174,7 +176,6 @@ class NativeProjectCreationDialog(QDialog):
                 errors = (*errors, "File already exists; this flow never overwrites native YAML.")
             return valid and not errors, errors
 
-        self._preview_valid = False
         self.preview_button.setEnabled(False)
         self.create_button.setEnabled(False)
         self.path.setEnabled(False)
@@ -218,7 +219,6 @@ class NativeProjectCreationDialog(QDialog):
         ):
             return
         valid, errors = result
-        self._preview_valid = bool(valid)
         if valid:
             set_localized_text(
                 self.status,
@@ -236,7 +236,6 @@ class NativeProjectCreationDialog(QDialog):
     @Slot(str)
     def _worker_failed(self, error: str) -> None:
         if not self._closed and isValid(self):
-            self._preview_valid = False
             set_localized_text(
                 self.status,
                 f"Project file operation failed: {error}",
@@ -257,19 +256,17 @@ class NativeProjectCreationDialog(QDialog):
         self._update_create_enabled()
 
     def _update_create_enabled(self, *_args: object) -> None:
-        self.create_button.setEnabled(self._worker is None and self._preview_valid)
+        self.create_button.setEnabled(self._worker is None and bool(self.path.text().strip()))
 
     def create_file(self) -> None:
         current_input = (self.path.text().strip(), self.yaml.toPlainText())
         if (
             self._closed
             or self._worker is not None
-            or not self._preview_valid
-            or self._preview_input != current_input
+            or not current_input[0]
         ):
             return
         path, text = current_input
-        self._preview_valid = False
         self.create_button.setEnabled(False)
         self.preview_button.setEnabled(False)
         self.path.setEnabled(False)
