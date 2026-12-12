@@ -16,7 +16,6 @@ from ruamel.yaml.comments import CommentedMap
 
 from mutaui.adapters.private_files import (
     atomic_private_write,
-    exclusive_private_write,
     profile_lock,
     read_private_bytes,
 )
@@ -441,13 +440,6 @@ class ProjectReferenceStore:
         if len(encoded) > PROJECT_STORE_MAX_BYTES or len(references) > 1000:
             raise ProjectStoreError("Project reference store exceeds its size limit.")
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        if current is not None:
-            backup = self.path.with_suffix(self.path.suffix + ".bak")
-            if backup.exists():
-                backup = self.path.with_name(
-                    f"{self.path.name}.{datetime.now(UTC).strftime('%Y%m%dT%H%M%S%fZ')}.bak"
-                )
-            exclusive_private_write(backup, current)
         if read_private_bytes(self.path, limit=PROJECT_STORE_MAX_BYTES) != current:
             raise ProjectStoreError("Project references changed on disk; reload before editing.")
         atomic_private_write(self.path, encoded)

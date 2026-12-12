@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Literal
 from uuid import uuid4
 
-from mutaui.adapters.private_files import exclusive_private_write, profile_lock, read_private_bytes
+from mutaui.adapters.private_files import profile_lock, read_private_bytes
 
 IGNORE_SCHEMA_VERSION = 1
 MAX_IGNORE_FILE_BYTES = 1024 * 1024
@@ -278,13 +278,6 @@ class IgnorePresetStore:
                 stream.write(payload)
                 stream.flush()
                 os.fsync(stream.fileno())
-            if self.path.exists():
-                backup = self.path.with_suffix(self.path.suffix + ".bak")
-                if backup.exists():
-                    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
-                    backup = self.path.with_name(f"{self.path.name}.{stamp}.bak")
-                if self._source_bytes is not None:
-                    exclusive_private_write(backup, self._source_bytes)
             if read_private_bytes(self.path) != self._source_bytes:
                 raise IgnorePresetError("Local data changed during save; reload before editing.")
             os.replace(temporary, self.path)

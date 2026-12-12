@@ -36,7 +36,8 @@ limit; the ignore preset store has a 5 MiB limit. Saves enforce the same limits
 before publishing a new generation. An unreadable store stays on disk for review.
 Profile and preset edits retain the exact bytes used to load their displayed
 entries; a change made during or after loading cannot become an unnoticed
-replacement baseline for a later save.
+replacement baseline for a later save. Successful saves replace the local store
+atomically and do not create extra `.bak` copies.
 Automatic settings recovery takes the profile writer lock and rechecks both the
 main file and the recovery copy before and after creating a corrupt-file backup.
 If either generation changes, recovery stops and retains the current files.
@@ -95,7 +96,8 @@ a speciální soubory jsou odmítnuty. Nastavení a úložiště profilů mají 
 zveřejněním nové verze. Nečitelný soubor zůstane na disku ke kontrole.
 Úpravy profilů a presetů si uchovávají přesné bajty, ze kterých načetly zobrazené
 položky. Změna provedená během načítání nebo po něm se nemůže nepozorovaně stát
-novým výchozím stavem pro pozdější přepsání.
+novým výchozím stavem pro pozdější přepsání. Úspěšné uložení místní úložiště
+atomicky nahradí a nevytváří další kopie `.bak`.
 Automatická obnova nastavení drží zámek zápisu profilu a znovu ověřuje hlavní
 soubor i obnovovací kopii před vytvořením zálohy poškozených dat i po něm.
 Změní-li se kterákoli verze, obnova se zastaví a současné soubory zachová.

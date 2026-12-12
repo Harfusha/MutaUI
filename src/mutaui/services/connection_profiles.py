@@ -14,7 +14,7 @@ from types import MappingProxyType
 from typing import Any, Literal
 from uuid import uuid4
 
-from mutaui.adapters.private_files import exclusive_private_write, profile_lock, read_private_bytes
+from mutaui.adapters.private_files import profile_lock, read_private_bytes
 from mutaui.services.forward_configuration import validate_forward_proposal
 from mutaui.services.sync_configuration import validate_sync_proposal
 
@@ -297,14 +297,6 @@ class ConnectionProfileStore:
                 stream.write(payload + "\n")
                 stream.flush()
                 os.fsync(stream.fileno())
-            if self.path.exists():
-                backup = self.path.with_suffix(self.path.suffix + ".bak")
-                if backup.exists():
-                    backup = self.path.with_name(
-                        f"{self.path.name}.{_timestamp().replace(':', '-')}.bak"
-                    )
-                if self._source_bytes is not None:
-                    exclusive_private_write(backup, self._source_bytes)
             if read_private_bytes(self.path) != self._source_bytes:
                 raise ProfileStoreError("Local data changed during save; reload before editing.")
             os.replace(temporary, self.path)
