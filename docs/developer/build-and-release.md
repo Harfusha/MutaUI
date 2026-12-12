@@ -28,9 +28,6 @@ existing Python environment and write output under ignored `dist*` folders:
 | `build_exe.cmd` | Single executable in `dist/` |
 | `build_debug.cmd` | Diagnostic folder in `dist-debug/` |
 
-CI and release workflows are manual. They do not run on local changes and do
-not gate ordinary development. The optional CI workflow runs the full matrix;
-the Windows workflow builds packages when dispatched manually.
 
 ## Česky
 
@@ -61,6 +58,3 @@ použijí stávající Python prostředí a ukládají výstup do ignorovaných 
 | `build_exe.cmd` | Samostatný program v `dist/` |
 | `build_debug.cmd` | Diagnostická složka v `dist-debug/` |
 
-CI a release workflow se spouštějí ručně. Nereagují na místní změny a
-neblokují běžný vývoj. Volitelné CI spustí celou matici; ručně spuštěný
-Windows workflow sestaví balíčky.

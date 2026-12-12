@@ -76,7 +76,6 @@ from mutaui.adapters.settings import (
 from mutaui.services.command_line import LaunchCommand as _LaunchCommand
 from mutaui.services.command_line import write_launch_output as _write_launch_output
 from mutaui.services.monitoring import migrate_history_database as _migrate_history_database
-from mutaui.services.portable_import import recover_portable_import as _recover_portable_import
 from mutaui.ui.main_window import MainWindow
 
 del annotations
@@ -405,7 +404,6 @@ def _show_startup_error(
 
 def _prepare_profile_data() -> _SettingsLoad | None:
     settings_file = _settings_path()
-    _recover_portable_import(settings_file)
     _migrate_legacy_profile()
     loaded = None
     warnings: tuple[str, ...] = ()

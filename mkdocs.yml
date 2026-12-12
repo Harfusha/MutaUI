@@ -2,8 +2,6 @@ site_name: Mutagen Control
 site_description: Desktop management for Mutagen sync and forwarding sessions.
 docs_dir: docs
 site_dir: site
-strict: true
-
 validation:
   links:
     anchors: warn
@@ -81,7 +79,6 @@ nav:
       - Action planner: action-planner.md
       - Reconfiguration preview: reconfiguration-preview.md
       - Single instance and CLI: single-instance-cli.md
-      - Implementation map: implementation-inventory.md
       - Roadmap: roadmap.md
   - Capabilities: capability-matrix.md
   - Profiles and projects:
@@ -101,8 +98,6 @@ nav:
   - Security:
       - Threat model: security/threat-model.md
       - Remote inspection: security/remote-inspection.md
-      - Secret baseline review: security/secrets-baseline.md
-  - Historical archive: history.md
 
 not_in_nav: |
   reports/**

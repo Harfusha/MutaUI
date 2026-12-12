@@ -7,6 +7,8 @@ search:
 
 **Historical record — not current instructions.** This document preserves the scope, evidence, and plans recorded at the time. Its commands, completion claims, and agent handoff steps may be superseded. Use the [current guides and archive index](../../history.md) before acting on it.
 
+**Archived proposal.** The owner chose local development without routine tests, coverage thresholds, quality gates, approvals, or CI prerequisites. Do not treat this proposal as current work; see [AGENTS.md](../../../AGENTS.md) and the [roadmap](../../roadmap.md).
+
 ## Cíl
 
 Doplnit opakovatelné statické kontroly a testy pro každou významnou oblast aplikace, měřit jejich pokrytí a vyžadovat quality gate ve Windows CI.

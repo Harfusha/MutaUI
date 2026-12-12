@@ -413,8 +413,12 @@ class NativeProjectActionDialog(QDialog):
         self.execute_button.setAutoDefault(False)
         controls.addWidget(self.execute_button)
         self.recovery_button = button(
-            "Recover interrupted project action…",
+            "Recover interrupted project action",
             lambda: self.recover_interrupted_action(async_execution=True),
+        )
+        set_localized_tooltip(
+            self.recovery_button,
+            "Recovery updates project bookkeeping without rerunning hooks or changing sessions.",
         )
         self.recovery_button.setAutoDefault(False)
         self.recovery_button.setVisible(False)
@@ -785,17 +789,6 @@ class NativeProjectActionDialog(QDialog):
         if self._closed or self._running:
             return
         tr = partial(translate_text, language=active_language())
-        answer = QMessageBox.question(
-            self,
-            tr("Recover interrupted project action"),
-            tr(
-                "Reconcile the saved native project state for {path}? Recovery updates project bookkeeping without rerunning hooks or changing sessions."
-            ).format(path=self.snapshot.path),
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
-            QMessageBox.StandardButton.Cancel,
-        )
-        if answer != QMessageBox.StandardButton.Yes:
-            return
         self._running = True
         self.recovery_button.setEnabled(False)
         self.action.setEnabled(False)

@@ -38,7 +38,7 @@ Build a package only when you need one. CI and release workflows are optional an
 | Configuration | Review global defaults and validate/save global or project YAML without changing running sessions. [Configuration guide](docs/advanced/index.md) |
 | Reconfiguration | Preview and apply controlled replacement of eligible standalone sync **and forwarding** sessions, with fresh-state checks and recovery reporting. Project-managed sessions remain owned by their project. [Replacement](docs/controlled-replacement.md) |
 | Profiles and projects | Reuse connection and ignore presets, inspect SSH aliases, import/export portable preferences, and run native project actions with explicit hook consent. [Connections](docs/user/connections.md), [projects](docs/user/projects.md) |
-| Conflicts | Inspect native conflict details, compare local copies, explicitly fetch bounded remote copies over SSH/SFTP, and review exact-path recommendations. Manual conflict writes remain disabled on every platform pending concurrency safety acceptance. [Conflicts](docs/user/conflicts.md) |
+| Conflicts | Inspect native conflict details, compare local copies, explicitly fetch bounded remote copies over SSH/SFTP, and review exact-path recommendations. Manual conflict writes stay disabled because independent Mutagen clients can replace the same file concurrently. [Conflicts](docs/user/conflicts.md) |
 | Diagnostics | Use Session Doctor, health history, local CPU/RAM and traffic graphs, alerts, and previewed support exports. [Session Doctor](docs/user/session-doctor.md), [privacy](docs/privacy.md) |
 | Desktop integration | Use the tray, Ctrl+K navigator, exact-ID/path launch routes, optional Windows Send To, and Linux Nautilus/Dolphin/Nemo integration. [Launch and OS integration](docs/single-instance-cli.md) |
 
@@ -109,13 +109,11 @@ Windows convenience scripts remain available: `start.cmd` creates/checks a Pytho
 
 ## Development
 
-Start with [CONTRIBUTING.md](CONTRIBUTING.md); coding agents should also read [AGENTS.md](AGENTS.md). The [architecture](ARCHITECTURE.md) and [implementation map](docs/implementation-inventory.md) point to the current modules and tests.
-
-Tests, linters and CI are optional; no routine code change depends on them. See [optional checks](docs/developer/testing.md) only when a focused diagnostic would help. Current feature docs and implementation map describe how the app works; historical audit records are not a development checklist.
+Start with [CONTRIBUTING.md](CONTRIBUTING.md); coding agents should also read [AGENTS.md](AGENTS.md). [Architecture](ARCHITECTURE.md) maps the current modules.
 
 ## Help and license
 
-Use [GitHub Issues](https://github.com/Harfusha/MutaUI/issues) with the app/Mutagen versions, OS, reproduction steps, and relevant redacted diagnostics. Read [Support](SUPPORT.md) and the [Security policy](SECURITY.md) before sharing logs or reporting a vulnerability.
+For help, see [Support](SUPPORT.md). Remove private data before sharing logs; report security issues using the [Security policy](SECURITY.md).
 
 MutaUI's code uses the [MIT License](LICENSE); dependency and redistribution notices are in [NOTICE.md](NOTICE.md).
 

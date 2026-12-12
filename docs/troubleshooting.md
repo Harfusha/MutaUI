@@ -18,23 +18,24 @@ Pause before making further changes. Do not reset, replace, or terminate the ses
 
 ## The application does not open or behaves differently after an upgrade
 
-Record the OS version and architecture, MutaUI release, Mutagen version, and the exact error. Verify the release checksum and use an artifact for the matching OS and architecture. Check the current capability and acceptance pages for the tested platform and package combinations. See the [installation guide](installation.md) and [acceptance traceability](acceptance-traceability.md).
+Download the package for your OS and architecture from [GitHub Releases](https://github.com/Harfusha/MutaUI/releases). See the [installation guide](installation.md) and [capability matrix](capability-matrix.md).
 
 ## Startup coordination or profile preparation fails
 
-On an ordinary desktop launch and the GUI routes `--open-session`, `--open-folder`, and `--open-project`, MutaUI shows an error dialog if it cannot safely establish single-instance coordination or prepare its profile. A coordination error does not prove that another instance is running. These failures still return code 2 and write to stderr where available. Keep the dialog details with any support report.
+On an ordinary desktop launch and the GUI routes `--open-session`, `--open-folder`, and `--open-project`, MutaUI shows an error dialog if it cannot safely establish single-instance coordination or prepare its profile. A coordination error does not prove that another instance is running. These failures still return code 2 and write to stderr where available.
 
 The CLI and preview routes `--doctor` and `--demo` do not show a blocking startup dialog. Check stderr where available and the process exit code; startup failures return code 2. `--self-test` also avoids dialogs and reports through its self-test result/log.
 
-A profile-preparation failure stops startup before the main window opens. Migration and recovery paths preserve originals and create backups where needed, but a failed preparation does not guarantee that every profile file stayed unchanged. Keep the profile and all backups intact while diagnosing; do not replace them with defaults.
+A profile-preparation failure stops startup before the main window opens. A failed migration can leave some local settings changed. If those settings do not matter, start with a clean profile; otherwise inspect the affected files before retrying.
 
 ## The v9.8.0 Linux AppImage closes during suspend
 
-Reopen MutaUI after waking the system. The published v9.8.0 AppImage can exit when logind announces suspend. The repair is in source. [Linux suspend verification](acceptance-traceability.md#linux-suspend-in-v980-and-repaired-source)
+Reopen MutaUI after waking the system. The v9.8.0 AppImage can exit when logind announces suspend; the issue is fixed in current source.
 
 ## Share diagnostics safely
 
-Use the app’s diagnostics or the relevant session status and local logs only when needed. Remove private paths, hostnames, account names, tokens, and key material before sharing output. Never share private key contents. Report reproducible issues through the project issue tracker with the versions and steps needed to reproduce them.
+Sharing diagnostics is optional. Remove private paths, hostnames, account names,
+tokens, and key material first. Never share private key contents.
 
 ## Mutagen CLI chybí
 
@@ -54,20 +55,22 @@ Než provedete další změny, pozastavte práci. Nepoužívejte reset, nahrazen
 
 ## Aplikace se neotevře nebo se po aktualizaci chová jinak
 
-Zaznamenejte verzi a architekturu OS, vydání MutaUI, verzi Mutagenu a přesnou chybu. Ověřte kontrolní součet vydání a použijte balíček pro odpovídající OS a architekturu. Ověřené kombinace platforem a balíčků uvádí aktuální přehled schopností a akceptace. Viz [instalace](installation.md) a [přehled akceptace](acceptance-traceability.md).
+Z [GitHub Releases](https://github.com/Harfusha/MutaUI/releases) stáhněte balíček pro svůj OS a architekturu. Viz [instalace](installation.md) a [matice schopností](capability-matrix.md).
 
 ## Selže koordinace při spuštění nebo příprava profilu
 
-Při běžném spuštění z plochy i při GUI trasách `--open-session`, `--open-folder` a `--open-project` MutaUI zobrazí chybu, pokud nedokáže bezpečně zajistit koordinaci jediné instance nebo připravit profil. Chyba koordinace sama o sobě nedokazuje, že jiná instance běží. Tyto chyby přesto vrací kód 2 a zapisují do stderr, pokud je dostupné. Text dialogu přiložte k případnému hlášení podpory.
+Při běžném spuštění z plochy i při GUI trasách `--open-session`, `--open-folder` a `--open-project` MutaUI zobrazí chybu, pokud nedokáže bezpečně zajistit koordinaci jediné instance nebo připravit profil. Chyba koordinace sama o sobě nedokazuje, že jiná instance běží. Tyto chyby přesto vrací kód 2 a zapisují do stderr, pokud je dostupné.
 
 CLI a ukázková trasa `--doctor` a `--demo` nezobrazují blokující dialog. Sledujte stderr, pokud je dostupné, a návratový kód procesu; chyba při spuštění vrací kód 2. `--self-test` také nezobrazuje dialog a výsledek zapisuje do svého výstupu nebo logu.
 
-Při chybě přípravy se hlavní okno neotevře. Migrační a obnovovací postupy podle potřeby zachovávají originály a vytvářejí zálohy, ale neúspěšná příprava nezaručuje, že všechny soubory profilu zůstaly beze změny. Při diagnostice ponechte profil i všechny zálohy nedotčené; nenahrazujte je výchozím nastavením.
+Při chybě přípravy se hlavní okno neotevře. Neúspěšná migrace může některá místní nastavení změnit. Pokud na nich nezáleží, použijte čistý profil; jinak před opakováním zkontrolujte dotčené soubory.
 
 ## AppImage v9.8.0 se při uspání Linuxu ukončí
 
-Po probuzení systému spusťte MutaUI znovu. Vydaný AppImage v9.8.0 se může ukončit, když logind oznámí uspání. Oprava je ve zdrojovém kódu. [Ověření uspání Linuxu](acceptance-traceability.md#linux-suspend-in-v980-and-repaired-source)
+Po probuzení systému spusťte MutaUI znovu. AppImage v9.8.0 může při uspání oznámeném logindem skončit; aktuální zdrojový kód obsahuje opravu.
 
 ## Bezpečné sdílení diagnostiky
 
-Diagnostiku aplikace, stav relace a místní logy použijte jen v potřebném rozsahu. Před sdílením odstraňte soukromé cesty, názvy hostitelů a účtů, tokeny a údaje o klíčích. Obsah soukromého klíče nikdy nesdílejte. Opakovatelnou chybu nahlaste v issue trackeru projektu s verzemi a kroky k reprodukci.
+Sdílení diagnostiky je dobrovolné. Před sdílením odstraňte soukromé cesty,
+názvy hostitelů a účtů, tokeny a údaje o klíčích. Obsah soukromého klíče nikdy
+nesdílejte.

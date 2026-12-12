@@ -272,6 +272,7 @@ class TroubleshooterDialog(QDialog):
                 explanation=remedy.explanation,
                 detail=detail,
                 remedy=remedy,
+                certainty="confirmed" if self._snapshot_is_current(session) else "suspected",
             )
             return
 
@@ -406,6 +407,20 @@ class TroubleshooterDialog(QDialog):
         button.setText("Zkopírováno!" if self._czech else "Copied!")
         QTimer.singleShot(1800, button, lambda: button.setText(orig_text))
 
+    def _unreported_session_error(
+        self,
+        session: SessionSnapshot,
+        *,
+        has_reported_issues: bool,
+        language: str,
+    ) -> tuple[DiagnosticRemedy, str, str] | None:
+        if has_reported_issues or session.state.casefold() not in {"error", "halted"}:
+            return None
+        detail = str(session.native_config.get("lastError", ""))
+        remedy = get_diagnostic_remedy("session_error", language=language, detail=detail)
+        certainty = "confirmed" if self._snapshot_is_current(session) else "suspected"
+        return remedy, detail, certainty
+
     def _generate_diagnostic_summary(self) -> str:
         selected_id = self.session_combo.currentData()
         session = next((s for s in self._sessions if s.identity.identifier == selected_id), None)
@@ -414,8 +429,17 @@ class TroubleshooterDialog(QDialog):
 
         issues = self._issues_for_session(session.identity.identifier)
         language = "cs" if self._czech else "en"
+        unreported_error = self._unreported_session_error(
+            session, has_reported_issues=bool(issues), language=language
+        )
         header = "Diagnostika relace MutaUI" if self._czech else "MutaUI Session Diagnostics"
         state_label = "Stav" if self._czech else "State"
+        snapshot_label = "Stav snímku" if self._czech else "Snapshot status"
+        snapshot_state = (
+            ("aktuální" if self._snapshot_is_current(session) else "neověřený")
+            if self._czech
+            else ("current" if self._snapshot_is_current(session) else "unverified")
+        )
         issues_label = "Nalezené problémy" if self._czech else "Issues found"
         detail_label = "Podrobnosti" if self._czech else "Detail"
         step_label = "Krok" if self._czech else "Step"
@@ -428,20 +452,43 @@ class TroubleshooterDialog(QDialog):
         lines = [
             f"{header}: {session.identity.name or session.identity.identifier}",
             f"{state_label}: {translate_text(session.state, language)}",
-            f"{issues_label}: {len(issues)}",
+            f"{snapshot_label}: {snapshot_state}",
+            f"{issues_label}: {len(issues) + int(unreported_error is not None)}",
             "-" * 40,
         ]
         for issue in issues:
             severity = severity_labels.get(issue.severity.casefold(), issue.severity.upper())
+            certainty = (
+                ("Potvrzeno" if issue.certainty == "confirmed" else "Podezření")
+                if self._czech
+                else issue.certainty.capitalize()
+            )
             remedy = get_diagnostic_remedy(
                 issue.code or "session_error",
                 language=language,
                 detail=issue.technical_detail or issue.explanation,
             )
             explanation = translate_text(issue.explanation or remedy.explanation, language)
-            lines.append(f"[{severity}] {issue.code}: {explanation}")
+            lines.append(f"[{severity} · {certainty}] {issue.code}: {explanation}")
             if issue.technical_detail:
                 lines.append(f"{detail_label}: {issue.technical_detail.strip()}")
+            for idx, step in enumerate(remedy.remedy_steps, start=1):
+                lines.append(f"  {step_label} {idx}: {step}")
+            if remedy.quick_command:
+                lines.append(f"  {command_label}: {remedy.quick_command}")
+            lines.append("")
+
+        if unreported_error:
+            remedy, detail, certainty_value = unreported_error
+            certainty = (
+                ("Potvrzeno" if certainty_value == "confirmed" else "Podezření")
+                if self._czech
+                else certainty_value.capitalize()
+            )
+            severity = "CHYBA" if self._czech else "ERROR"
+            lines.append(f"[{severity} · {certainty}] session_error: {remedy.explanation}")
+            if detail.strip():
+                lines.append(f"{detail_label}: {detail.strip()}")
             for idx, step in enumerate(remedy.remedy_steps, start=1):
                 lines.append(f"  {step_label} {idx}: {step}")
             if remedy.quick_command:
@@ -543,6 +590,9 @@ class TroubleshooterDialog(QDialog):
 
         issues = self._issues_for_session(session.identity.identifier)
         lang = "cs" if self._czech else "en"
+        unreported_error = self._unreported_session_error(
+            session, has_reported_issues=bool(issues), language=lang
+        )
         labels = (
             {
                 "title": "Diagnostická zpráva MutaUI",
@@ -550,6 +600,7 @@ class TroubleshooterDialog(QDialog):
                 "identifier": "Identifikátor",
                 "kind": "Typ",
                 "state": "Stav",
+                "snapshot": "Ověření snímku",
                 "issues": "Problémy",
                 "section": "Problémy a doporučený postup",
                 "explanation": "Vysvětlení",
@@ -564,6 +615,7 @@ class TroubleshooterDialog(QDialog):
                 "identifier": "Identifier",
                 "kind": "Kind",
                 "state": "State",
+                "snapshot": "Snapshot status",
                 "issues": "Issues",
                 "section": "Issues and Remediation",
                 "explanation": "Explanation",
@@ -585,11 +637,13 @@ class TroubleshooterDialog(QDialog):
                     "name": session.identity.name,
                     "kind": session.identity.kind,
                     "state": session.state,
+                    "snapshot_authoritative": self._snapshot_is_current(session),
                 },
                 "issues": [
                     {
                         "code": issue.code,
                         "severity": issue.severity,
+                        "certainty": issue.certainty,
                         "explanation": issue.explanation,
                         "technical_detail": issue.technical_detail,
                         "remedy": {
@@ -608,7 +662,27 @@ class TroubleshooterDialog(QDialog):
                             detail=issue.technical_detail or issue.explanation,
                         )
                     ]
-                ],
+                ]
+                + (
+                    [
+                        {
+                            "code": "session_error",
+                            "severity": "error",
+                            "certainty": unreported_error[2],
+                            "explanation": unreported_error[0].explanation,
+                            "technical_detail": unreported_error[1],
+                            "remedy": {
+                                "title": unreported_error[0].title,
+                                "explanation": unreported_error[0].explanation,
+                                "steps": list(unreported_error[0].remedy_steps),
+                                "quick_command": unreported_error[0].quick_command,
+                                "article_url": unreported_error[0].article_url,
+                            },
+                        }
+                    ]
+                    if unreported_error
+                    else []
+                ),
             }
             return json.dumps(data, indent=2, ensure_ascii=False)
 
@@ -619,12 +693,18 @@ class TroubleshooterDialog(QDialog):
             f"- **{labels['identifier']}**: `{session.identity.identifier}`",
             f"- **{labels['kind']}**: `{session.identity.kind}`",
             f"- **{labels['state']}**: `{translate_text(session.state, lang)}`",
-            f"- **{labels['issues']}**: {len(issues)}",
+            f"- **{labels['snapshot']}**: "
+            + (
+                ("aktuální" if self._snapshot_is_current(session) else "neověřený")
+                if self._czech
+                else ("current" if self._snapshot_is_current(session) else "unverified")
+            ),
+            f"- **{labels['issues']}**: {len(issues) + int(unreported_error is not None)}",
             "",
             f"## {labels['section']}",
             "",
         ]
-        if not issues:
+        if not issues and not unreported_error:
             lines.append(
                 "No active issues detected."
                 if not self._czech
@@ -637,11 +717,35 @@ class TroubleshooterDialog(QDialog):
                 detail=issue.technical_detail or issue.explanation,
             )
             severity = severity_labels.get(issue.severity.casefold(), issue.severity.upper())
+            certainty = (
+                ("Potvrzeno" if issue.certainty == "confirmed" else "Podezření")
+                if self._czech
+                else issue.certainty.capitalize()
+            )
             explanation = translate_text(issue.explanation or remedy.explanation, lang)
-            lines.append(f"### {idx}. [{severity}] {remedy.title or issue.code}")
+            lines.append(f"### {idx}. [{severity} · {certainty}] {remedy.title or issue.code}")
             lines.append(f"**{labels['explanation']}**: {explanation}")
             if issue.technical_detail:
                 lines.append(f"**{labels['detail']}**: `{issue.technical_detail.strip()}`")
+            if remedy.remedy_steps:
+                lines.append(f"**{labels['steps']}**:")
+                for step_idx, step in enumerate(remedy.remedy_steps, start=1):
+                    lines.append(f"{step_idx}. {step}")
+            if remedy.quick_command:
+                lines.append(f"**{labels['command']}**:\n```bash\n{remedy.quick_command}\n```")
+            lines.append("")
+        if unreported_error:
+            remedy, detail, certainty_value = unreported_error
+            severity = "CHYBA" if self._czech else "ERROR"
+            certainty = (
+                ("Potvrzeno" if certainty_value == "confirmed" else "Podezření")
+                if self._czech
+                else certainty_value.capitalize()
+            )
+            lines.append(f"### {len(issues) + 1}. [{severity} · {certainty}] {remedy.title or 'session_error'}")
+            lines.append(f"**{labels['explanation']}**: {remedy.explanation}")
+            if detail.strip():
+                lines.append(f"**{labels['detail']}**: `{detail.strip()}`")
             if remedy.remedy_steps:
                 lines.append(f"**{labels['steps']}**:")
                 for step_idx, step in enumerate(remedy.remedy_steps, start=1):

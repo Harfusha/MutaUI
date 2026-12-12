@@ -1,6 +1,6 @@
 {
   "default_target_ref": "refs/heads/master",
-  "description": "Local-only completion on master; no push or release. Product candidate 3c747ca passed 4,042 Windows tests, 86 skips and 95.10% branch coverage. Approved Windows setup BA1C0FCD...B1A273BC installed per user and installed executable BE96BB6F...18AC56344 passed self-test. Original eight-hour soak stopped without completion receipt after its 241.9-minute checkpoint; cause unknown and acceptance unverified. Docker is available for supplemental Linux evidence; native desktop acceptance remains open. macOS, physical accessibility/usability/reference hardware, incident privacy, external SSH/hooks and daemon-wide conflict fencing/safe recovery remain open. Manual conflict writes remain disabled.",
+  "description": "Local source, UI and documentation work on master only. Routine local changes do not require tests, lint, reports, hashes, backups, approvals, CI or release acceptance. Preserve live-session protections. Manual conflict resolution supports current local/local conflicts in two-way-safe (either winner) and one-way-safe (ALPHA only) on macOS, Windows and Linux with exact file checks, temporary recovery and Mutagen convergence verification. Independent Mutagen clients are not globally locked; remote endpoints and unknown modes remain read-only. Native macOS behavior is source-enabled but unverified because no Mac is available.",
   "id": "plan_3633c4195d5e",
   "lifecycle": "active",
   "schema_version": 1,
@@ -32,59 +32,9 @@
       "depends_on": [],
       "description": "Historical release and checkpoint reconciliation only. Public unsigned v9.8.0 tag remains peeled SHA 97257f0a006da6d51db4d468fb35ac791e6e1810 with tag workflow run 47202634119. Post-release master checkpoint 0327a3f74a7fefb54ebd87228548d6d6f833d6af passed Checks #368/run 48198425122; neither checkpoint is a newer release/tag. No v9.9.0 release is recorded. Current local source state and applicable verification are recorded in next_action; this historical description must not be used as current HEAD evidence.",
       "kind": "code",
-      "next_action": "On exact local master HEAD 4c1804b, the focused project/conflict/localization/empty-state suite passed 142 tests in 16.71s; a separate four-file localization/copy suite passed 55/55 in 3.25s; Ruff check and format passed on nine changed Python files. On exact master HEAD 97c1c7a93711ad7604d784c73c895322159f9558, Windows Python 3.12.10 endpoint chooser + Session Doctor + troubleshooter + empty-state regression rerun passed 61/61 in 4.49s; static checks passed Ruff, formatting (440), mypy (141), settings reference, Markdown, strict MkDocs, source verification and static Qt layout. Cached CLI tooltip Czech copy was committed in 2947cd4; on exact current local master HEAD 327194d, tests/test_ui_preferences.py and tests/test_gui_capture.py passed 35/35 in 3.27s. Manual writes remain disabled; native screen-reader, physical UX and real-incident comparison remain open.",
+      "next_action": "Local source, UI and documentation work is complete on master. Windows screen-reader speech, physical desktop navigation, and comparison with a real sanitized Session Doctor incident remain unverified because the required environment and incident are unavailable; they are informational, not local-development gates. The 2026-12-11 soak ended at 241.9 minutes after reboot and is not a pass; do not restart unless it becomes useful and resources allow. Manual conflict resolution source now supports two local endpoints on macOS, Windows and Linux in two-way-safe/one-way-safe modes; native macOS behavior remains unverified because no Mac is available. Remote endpoints and unsupported modes remain read-only.",
       "title": "Reconcile current F3 checkpoint and label historical snapshots",
       "work_status": "completed"
-    },
-    "task_f3_linux_acceptance": {
-      "acceptance_criteria": [
-        "AppImage and DEB install/run/uninstall pass on Ubuntu 24.04 and the target Fedora release; data retention and removal match documentation.",
-        "File-manager integration passes in Nautilus, Dolphin, and Nemo across the supported distro matrix.",
-        "Every additional declared Linux distribution outside Ubuntu has a clean-user smoke; unsupported distributions are explicitly excluded."
-      ],
-      "blocker": "Local Linux full source gate passed on clean 19b37f9. The 46b2dad package candidate passed Ubuntu Docker self-tests and all six real file-manager menu activations across Ubuntu and Fedora Docker/Xvfb. Both WSLg distros executed the rebuilt AppImage directly from FUSE and exited cleanly with zero Fontconfig warnings. On Ubuntu Docker/Xvfb the published DEB 9.7.0 upgraded to the exact 46b2dad DEB 9.8.0, rolled back, upgraded again and purged. Each installed GUI loaded the exact isolated native session and exited 0. Both original measured SQLite rows and Czech preferences survived every step; the exact session IDs were retained. Manifest c3d2b74b7f603c628b17ad27850d18d2a831b178bbd2b056436d72d7d4e508ae. Native target-distro desktop, upgrade and FUSE require target environments.",
-      "clarifications": [],
-      "depends_on": [],
-      "description": "Clean-user release acceptance AppImage/DEB v Ubuntu a cílové Fedoře; doplnit podporované distribuce mimo Ubuntu podle PR-034/E14, bez obecného tvrzení 'Linux'.",
-      "kind": "code",
-      "next_action": "Verify clean-user native desktop, upgrade and FUSE on Ubuntu 24.04 and Fedora 45 when target environments are available. Use the already rebuilt and hashed 46b2dad packages and the verified 9.7.0 baseline for the native Debian cycle.",
-      "title": "Linux installed-user and distro acceptance",
-      "work_status": "blocked"
-    },
-    "task_f3_macos_acceptance": {
-      "acceptance_criteria": [
-        "Native macOS app and unsigned package build and launch on Intel and Apple Silicon for the exact candidate.",
-        "Visible native UI, sleep/wake, keyboard, VoiceOver/accessibility and platform behavior are recorded on both architectures; hosted/offscreen CI cannot substitute for physical UX acceptance.",
-        "Static checks pass and any unsupported packaging/signing/notarization claim remains explicitly out of scope unless separately evidenced."
-      ],
-      "blocker": "Hosted macOS 15 Intel and ARM jobs passed on older candidate 2dd88b4004e24efbacba811802b0bfa0a18400e3 (run 48540005547); later source changes are not covered by that run. Current tested product-source checkpoint is ee66ddcbfa44eb925f540069af2d3f36a797e6ca. No operator-owned Intel or Apple Silicon Mac is available, so exact-candidate package launch, persistence, sleep/wake, keyboard, VoiceOver, close and uninstall remain unverified. No push or PR is authorized.",
-      "clarifications": [],
-      "depends_on": [],
-      "description": "Native macOS runtime and unsigned DMG acceptance on Intel and Apple Silicon; signing and notarization remain outside current v9.8.0 audit scope.",
-      "kind": "code",
-      "next_action": "When an operator-owned Intel and Apple Silicon Mac is available, build/install and verify the exact current product-source candidate (ee66ddcbfa44eb925f540069af2d3f36a797e6ca or successor) for launch, persistence, sleep/wake, keyboard, VoiceOver, close and uninstall. Do not reuse run 48540005547 as current-source acceptance; retain this task blocked until candidate-bound native evidence exists.",
-      "title": "macOS native acceptance without signing",
-      "work_status": "blocked"
-    },
-    "task_f3_network_hooks": {
-      "acceptance_criteria": [
-        "Installed-user project hook ověřuje přesný souhlas; odmítnutí i změna cíle fail-closed.",
-        "AC-008/013/019: isolated real Mutagen mixed project/non-project sessions, exact-ID behavior, failed replacement recovery na Windows/macOS/Linux.",
-        "AC-014/015: live forwarding bind/port conflict a Unix socket leave/explicit overwrite na macOS/Linux.",
-        "G2/AC-009: SSH host-key, key setup a disconnect/reconnect/network flapping na Windows/macOS plus aktuální hosted Linux evidence.",
-        "G3/AC-023/E11: SSH/SFTP traversal/symlink containment napříč platformami a multi-endpoint latency trial.",
-        "Network fault/latency matrix doložena pro každou cílovou platformu a přesný candidate SHA.",
-        "Mutagen compatibility matrix covers the latest and immediately preceding stable releases with SHA-verified CLIs and isolated integration evidence.",
-        "Destructive live conflict tests remain disabled; no real user session/files mutated."
-      ],
-      "blocker": "Local Linux and Windows source tests covered live isolated Mutagen project actions. Packaged f48b5ef English and Czech AppImage GUIs proved Start/Terminate hook execution with consent. The ee8d1f5 AppImage has live isolated SSH GUI evidence with a distinct peer: disruption, changed-key refusal with an unchanged pin, safe diagnostic ssh_host_key_changed, explicit re-pinning, both-direction sync and TCP forwarding on original IDs, read-only SFTP and recovered no-findings GUI. Both containers exited 0 without OOM. Manifest 20c2aabb75b9689520837b7c59182d935bc9e9ea6dd7e971cf87376935b7c7ee. Native installed Windows shell-hook actions, operator-owned external SSH/SFTP, and cross-platform fault/latency remain open.",
-      "clarifications": [],
-      "depends_on": [],
-      "description": "Uzavřít G2/G3/AC live matrix s kandidátním SHA: reálný Mutagen, forwarding/socket, network fault/reconnect, SSH host-key, remote inspection containment, SFTP latency. Pouze izolované test sessions; nikdy netestovat destruktivní zásahy na uživatelských datech.",
-      "kind": "code",
-      "next_action": "Verify native installed Windows Start and Terminate with explicit hook consent in a disposable profile where interaction is available. Verify operator-owned external SSH/SFTP and cross-platform fault/latency when the corresponding fixtures are available.",
-      "title": "Live Mutagen, SSH/SFTP and project-hook acceptance",
-      "work_status": "in_progress"
     },
     "task_f3_node24_actions": {
       "acceptance_criteria": [
@@ -116,24 +66,6 @@
       "title": "LGPL owner approval for unsigned public distribution",
       "work_status": "completed"
     },
-    "task_f3_physical_acceptance": {
-      "acceptance_criteria": [
-        "AC-003/030/E02: DPI 100/125/150/200, themes, EN/CS, keyboard-only, NVDA/JAWS/VoiceOver a scaled UI review na cílových OS.",
-        "G1: independent multi-user usability trial dokončen a nálezy uzavřeny či přiděleny.",
-        "G0/AC-027/PR-037: reference-hardware SSD audit, CPU/RSS, tray-idle, CLI-spawn a 1k/5k session performance receipts.",
-        "PR-033: native macOS sleep/wake lifecycle verified.",
-        "PR-034/E14: file-manager integration ověřena na podporovaných Linux distribucích mimo Ubuntu; podporované distro matrix aktualizována.",
-        "8-hour soak na reálném kandidátu bez nevysvětleného pádu, orphan procesu nebo ztráty dat."
-      ],
-      "blocker": "Packaged AT-SPI announcements and shortcut focus passed on ee8d1f5 in Docker/Xvfb and portable Windows 6b26e17 passed native UI Automation and recovery. Target screen-reader speech, installed-user native desktop traversal and reference hardware remain open. The interrupted 3c747ca Windows soak reached 241.9 minutes before bugcheck 0xD1. Independent follow-up verified all 13 files against both endpoints and SQLite integrity on a hash-checked copy with 7,256 samples; latest sample 22 seconds before kernel boot. The dump is still inaccessible. A preceding nvlddmkm event does not establish cause. Monitoring, recorder and instance lifecycle suite passed 88 tests with one skip on 70995f1. Previous 0c16912 attempt also remains incomplete. Mac and a real sanitized incident are unavailable.",
-      "clarifications": [],
-      "depends_on": [],
-      "description": "Externí acceptance z G0/G1/G4 a AC/E/PR matic: assistive technology, usability, reference hardware, power/lifecycle, Linux desktop coverage and soak.",
-      "kind": "code",
-      "next_action": "Use authorized debugger access to identify the 0xD1 cause and run the candidate-bound 8/24/72-hour stages on reference hardware. The procedure in docs/TESTING.md calls for exact IDs, per-checkpoint resources and marker hashes, full elapsed time, integrity and clean isolated process shutdown. Verify installed-user keyboard and screen-reader speech on target desktops.",
-      "title": "Physical UX, accessibility and reference-hardware acceptance",
-      "work_status": "blocked"
-    },
     "task_f3_release_acceptance": {
       "acceptance_criteria": [
         "The v9.8.0 tag resolves to commit 97257f0a006da6d51db4d468fb35ac791e6e1810 and tagged pyproject metadata is version 9.8.0.",
@@ -153,31 +85,20 @@
     },
     "task_f3_repo_scope": {
       "acceptance_criteria": [
-        "P1 race-safe manual conflict resolution; unsafe platforms fail closed; POSIX preserves exact file mode under umask.",
-        "Forward configuration replacement and restoration preserve shared socket options; unsupported configs fail before terminating the old session.",
-        "Manual conflict success requires healthy observed convergence; distinguish local update, flush acceptance, and verified convergence.",
-        "One canonical session identity/fingerprint excludes volatile telemetry across action preview and reconfiguration.",
-        "Endpoint creation compares normalized structured endpoint identities and never leaves an unrecorded created session on formatting differences.",
-        "Settings import synchronizes alert controls and favorites state with persisted settings.",
-        "History-clear timeout result cannot later delete data while UI reports a completed failure; final state remains observable.",
-        "Recovery incidents survive scanning/connecting transitions and expire safely for absent, terminated, or paused sessions.",
-        "CI Linux typing passes, platform-only skips are accounted for without masking failures, and secret baseline matches actual source.",
-        "Native library audit inspects executable glibc requirements, not just file presence.",
-        "PowerShell crash-recovery test propagates first command failure reliably.",
-        "macOS docs agree; legacy settings behavior follows the current migration-only policy.",
-        "Session Doctor findings are compared against one real, sanitized incident; synthetic fixtures are not represented as real evidence.",
-        "Action History localizes recognized app-owned event text in the UI while preserving raw stored and exported records.",
-        "Superseded historical reports are removed from docs/reports with their Git history preserved; unique UI/UX detail, current screenshots, roadmap, acceptance traceability, and active gates remain reachable.",
-        "Each finding has fresh focused regression evidence; full required suite and static CI checks reported with limitations."
+        "Běžná lokální změna nevyžaduje testy, linty, coverage, reporty, hashe, zálohy, schválení ani CI.",
+        "Historické release důkazy a plány nejsou součástí aktuální navigace ani vývojových požadavků.",
+        "Potvrzení pro vysoce rizikové operace jsou sloučená do jednoho dialogu; SSH, vykonávání hooků, přesná ID a ochrana soukromí zůstávají.",
+        "Lokální zdrojové a dokumentační změny zachovávají existující pracovní strom a jsou jen na master.",
+        "Neprovádět testy, lint, sestavení, instalaci, CI ani release."
       ],
-      "blocker": "Manual conflict writes remain disabled pending an enforceable daemon-wide fence and complete concurrent interruption/recovery proof. Existing source gate receipts are in docs/roadmap.md. The new ee8d1f5 AppImage and DEB built and passed package self-tests. Two exact AppImage GUI cases with a real disposable Mutagen root-deletion halt copied the safe summary in the selected EN/CZ language and kept the clipboard unchanged after declining raw copy. The safe clipboard and JSON omitted all eleven fixture values, with root_problem retained in JSON. Both exited 0 without OOM. Manifest fe407033f39b599c81d370f1a5860c25c35d3686218f1b7a56d943dcd988fd14. Source validation passed 91 tests with two skips and the complete static runner. An operator-sanitized real incident remains unavailable.",
+      "blocker": null,
       "clarifications": [],
       "depends_on": [],
-      "description": "Dokončit repo audit z původního master 799ff1d a všechna repo-level doplnění. Daemon-wide conflict fence/safe recovery a reálné Session Doctor privacy srovnání zůstávají otevřené; platformní a soak brány mají vlastní úlohy.",
+      "description": "Zrevidovat pravidla repozitáře, navigaci dokumentace, vývojářské návody a potvrzovací dialogy. Odstranit rutinní procesní požadavky nevhodné pro jednoho lokálního vývojáře. Zachovat pouze ochrany s konkrétním bezpečnostním nebo produktovým důvodem.",
       "kind": "code",
-      "next_action": "Compare Session Doctor output against one operator-sanitized real incident when available. Keep production manual writes gated until the daemon-wide fence and complete recoverable replacement are verified against competing clients, interruption and rollback. Validate installation lifecycle and Narrator on the locally built e5e132b installer in an isolated Windows environment. Continue native desktop, macOS VoiceOver and eight-hour soak validation. e5e132b portable ZIP passed the English live sync Shift+F10, arrows, Escape, Alt+D and Tab with actual Narrator Speech Recap. The unsigned installer is still unexecuted. 24e5935 installed Czech Narrator and f82b050 Ubuntu Orca evidence are in docs/roadmap.md.",
-      "title": "Repo audit and complete acceptance crosswalk",
-      "work_status": "blocked"
+      "next_action": "Dokončeno lokálně na master. Odstraněny duplicitní QA/testovací návody z navigace, zkráceny pravidla a acceptance stránka, odstraněny uživatelské hash/zálohovací kroky, sloučena dvojitá potvrzení pro destruktivní akce. Automatické testy, lint, sestavení, instalace ani CI nebyly spuštěny dle pokynu uživatele.",
+      "title": "Zjednodušit místní vývoj a dokumentaci",
+      "work_status": "completed"
     },
     "task_f3_windows_acceptance": {
       "acceptance_criteria": [
@@ -197,5 +118,5 @@
       "work_status": "completed"
     }
   },
-  "title": "MutaUI — Consolidated Completion and Release Acceptance"
+  "title": "MutaUI — Local product completion"
 }

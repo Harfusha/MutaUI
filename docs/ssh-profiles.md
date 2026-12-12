@@ -16,7 +16,8 @@ Resolution and connection tests run in the background. **Done**, **Esc**, and
 the window close control all ask for confirmation while an operation is running.
 After the dialog closes, late results are discarded without reopening a message
 box. An OpenSSH process already running can continue until it completes or reaches
-its execution timeout.
+its execution timeout. A completed connection-test result appears in the details
+panel and is announced to an active screen reader.
 
 ## Host key errors
 
@@ -47,7 +48,8 @@ a společný limit výstupu 1 MiB; neúplný výstup se nezobrazí jako úspěš
 Načtení efektivních voleb a test spojení běží na pozadí. **Hotovo**, **Esc** i křížek
 okna během operace vyžadují potvrzení zavření. Po zavření se pozdní výsledky zahodí
 a neotevřou další zprávu. Již běžící proces OpenSSH může pokračovat do dokončení
-nebo vypršení svého časového limitu.
+nebo vypršení svého časového limitu. Výsledek dokončeného testu spojení se zobrazí
+v panelu podrobností a oznámí aktivní čtečce obrazovky.
 
 ### Chyba host klíče
 

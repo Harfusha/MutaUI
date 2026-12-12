@@ -1,62 +1,91 @@
-# Conflict Inspector
+# Conflict Inspector / Inspektor konfliktů
+
+## English
 
 Open **Diagnostics → Conflict Inspector** to review conflicts from the latest
-successful native `sync list` snapshot. The view groups conflicts by session and
-relative path, supports text and session filters, and shows the exact session ID
-and reported ALPHA/BETA changes. Mutagen can truncate large conflict lists;
-MutaUI displays the native excluded count when present.
+successful native `sync list` snapshot. The view groups them by session and
+relative path, supports text and session filters, and shows the exact session
+ID and reported ALPHA/BETA changes. When Mutagen truncates a large list, MutaUI
+shows its excluded count.
 
-On Linux and Windows, opening the inspector also checks the `conflict-recovery` directory
-beside the application settings in the background. If experimental recovery
-records are present, **Review interrupted operations…** lists their session,
-target, retained original, proposed file and backup locations. Readable records
-remain visible when another entry is corrupt; the review also lists each
-unreadable entry and unfinished journal publication. If the journal directory
-itself cannot be trusted, the inspector shows its location for investigation. Keep affected
-sessions paused and preserve all current files while reviewing them; this view
-does not pause sessions or restore files. The public manual writer remains
-disabled and does not currently create these experimental records.
-On Windows, the experimental journal is limited to fixed NTFS volumes and
-requires a private directory owned by the current user; unsupported volumes or
-unverified permissions are reported as a read error. New journal directories and
-records explicitly assign the current user as owner with a protected private
-ACL, including when the application runs elevated. Existing directories with a
-different owner or untrusted permissions are rejected without changing them.
+On Linux and Windows the inspector shows unfinished manual-resolution data
+found in system temporary folders, along with recovery records left by older
+experimental builds. Review the affected session, conflict path and retained
+file locations. The app does not restore files automatically. Keep affected
+sessions paused while reviewing retained recovery data. Manual resolution is
+available only for supported local/local conflicts; transaction data stays
+outside both sync roots.
 
-On Linux and Windows, a record is written and flushed as a private `.pending`
-file, then published without replacing an existing record. Only the complete
-published `.json` file can authorize an experimental filesystem operation.
-Interrupted `.pending` files are retained for review; they never authorize a
-restore. An invalid published entry blocks writes and restores even though the
-other valid entries remain available in the read-only review.
+Change kinds come from native `old`/`new` fields. Missing values stay unknown.
+The conflict list uses loaded metadata and never chooses a winning copy. Remote
+contents are read only when you explicitly choose **Fetch ALPHA…** or
+**Fetch BETA…**. A stale snapshot or one without a successful observation time
+shows no current conflict rows. Refresh native status before acting.
 
-A published preparation record with a zero proposal device or inode identifier
-remains visible for review and cannot authorize recovery on Linux or Windows.
-Preserve the record and all current files when preparation was interrupted.
+### Actions
 
-Change kinds come from native `old`/`new` fields. Missing fields remain unknown.
-Opening the inspector reads the loaded metadata; it does not fetch remote files
-or choose a winning copy. A stale snapshot or one without a successful
-observation time produces no current conflict rows. Refresh native status before
-acting on a conflict.
+- **Open ALPHA / Open BETA** opens an existing local path inside that
+  endpoint root. Paths that escape the root through traversal or symlinks are
+  refused.
+- **Fetch ALPHA… / Fetch BETA…** reads one selected conflict file over SFTP.
+  Choose a private key; host-key verification uses `~/.ssh/known_hosts`.
+  Fetch starts after key selection, reads at most 2 MiB, keeps the copy in a
+  temporary folder until this window closes, and does not change remote files.
+  See [remote inspection](remote-inspection.md).
+- **Compare…** compares the inspected remote copy with the local endpoint using
+  a diff program you select. Its accessible name is “Compare with local copy”.
+  See [copy comparison](conflict-diff.md).
+- **Advice rules…** opens the optional exact-path
+  [recommendations](conflict-recommendations.md). Its accessible name is
+  “Manage advice rules”. Advice never applies a choice automatically.
 
-## Available actions
+Remote inspection and comparison are read-only. Manual resolution replaces the
+losing local copy, then asks Mutagen to converge the exact session. Close other
+Mutagen clients that can change the paths first; the daemon does not expose a
+global lock for independent clients. Remote endpoints remain read-only. See
+[manual conflict resolution](manual-conflict-resolution.md).
 
-- **Open ALPHA path / Open BETA path** opens an existing local path contained in
-  that endpoint root. Traversal and symlinks escaping the root are refused.
-- **Inspect ALPHA remote copy… / Inspect BETA remote copy…** explicitly reads one
-  SSH conflict file through the separate SFTP inspector. You select a private key
-  and confirm the host/path. The host must already be trusted in
-  `~/.ssh/known_hosts`; the copy is limited to 2 MiB. See
-  [remote inspection](remote-inspection.md) for supported endpoints and limits.
-- **Compare with local copy…** is available after inspecting a remote copy when
-  the other endpoint is local. It launches a selected diff executable with two
-  temporary copies. See [copy comparison](conflict-diff.md).
-- Selected conflict details explain why [manual file writes are disabled](manual-conflict-resolution.md)
-  on every platform.
-- **Manage advice rules…** configures optional exact-path
-  [recommendations](conflict-recommendations.md). Advice never applies a choice
-  automatically.
+## Česky
 
-Remote inspection and comparison are read-only. Work on a separate copy before
-deciding which changes to apply to an endpoint.
+Otevřete **Diagnostika → Inspektor konfliktů** a prohlédněte konflikty z
+posledního úspěšného nativního výpisu `sync list`. Seznam seskupuje konflikty
+podle relace a relativní cesty, podporuje filtrování textem a relací a ukazuje
+přesné ID relace i nahlášené změny ALPHA/BETA. Pokud Mutagen velký seznam
+zkrátí, MutaUI zobrazí počet vynechaných položek.
+
+Na Linuxu a Windows inspektor zobrazí nedokončená data ručního řešení nalezená
+v systémových dočasných složkách i záznamy o obnově ze starších experimentálních
+sestavení. Prohlédněte relaci, cestu konfliktu a umístění zachovaných souborů.
+Aplikace soubory automaticky neobnovuje. Dotčené relace ponechte při kontrole
+pozastavené. Ruční řešení je dostupné jen pro podporované místní/místní konflikty;
+transakční data zůstávají mimo oba kořeny synchronizace.
+
+Druhy změn vycházejí z nativních polí `old`/`new`. Chybějící hodnoty zůstávají
+neznámé. Seznam konfliktů používá načtená metadata a nikdy nevybírá vítěznou
+kopii. Obsah vzdáleného souboru načte až po výslovné volbě **Načíst ALPHA…**
+nebo **Načíst BETA…**. U zastaralého snímku nebo bez úspěšného času pozorování
+nezobrazí aktuální konflikty. Před akcí obnovte nativní stav.
+
+### Akce
+
+- **Otevřít ALPHA / Otevřít BETA** otevře existující místní cestu
+  uvnitř kořene endpointu. Cesty mimo kořen přes průchod nadřazenými složkami
+  nebo symbolické odkazy odmítne.
+- **Načíst ALPHA… / Načíst BETA…** přečte vybraný konfliktní soubor přes SFTP.
+  Vyberte soukromý klíč; hostitelský klíč ověří podle `~/.ssh/known_hosts`.
+  Načítání začne po výběru klíče, přečte nejvýše 2 MiB, ponechá kopii v
+  dočasné složce do zavření okna a vzdálené soubory nezmění. Podrobnosti viz
+  [vzdálená kontrola](remote-inspection.md).
+- **Porovnat…** porovná načtenou vzdálenou kopii s místním endpointem pomocí
+  zvoleného programu pro rozdíly. Přístupný název je „Porovnat s místní kopií“.
+  Viz [porovnání kopií](conflict-diff.md).
+- **Pravidla doporučení…** otevře volitelná
+  [doporučení pro přesné cesty](conflict-recommendations.md). Přístupný název je
+  „Spravovat pravidla doporučení“. Doporučení nikdy nevybírá kopii automaticky.
+
+Vzdálená kontrola i porovnání jsou pouze pro čtení. Než změny použijete na
+endpointu, pracujte se samostatnou kopií. Ruční řešení nahradí prohrávající
+místní kopii a požádá Mutagen o sjednocení přesné relace. Nejdřív zavřete ostatní
+klienty Mutagenu, které mohou tyto cesty měnit; daemon neposkytuje globální
+zámek pro nezávislé klienty. Vzdálené koncové body zůstávají pouze pro čtení.
+Viz [ruční řešení konfliktů](manual-conflict-resolution.md).

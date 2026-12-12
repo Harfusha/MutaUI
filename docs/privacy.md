@@ -43,11 +43,11 @@ Native project hooks/custom commands run only after their preview and consent; t
 - **Full session snapshots and raw diagnostics, including Session Doctor reports:** can contain local paths, endpoints, names, executable locations, and raw errors. Exporting or copying requires confirmation; the full snapshot preview can be truncated.
 - **Session log snapshot:** omits event text and monitored log lines by default. Including either requires confirmation because raw logs may contain sensitive details.
 - **Action History text export:** keeps the original event text, which may include local paths or raw error details. Unlike Safe diagnostics, it is not sanitized; review it before sharing.
-- **Portable profile bundle:** includes connection profiles, ignore presets, project references, and selected preferences. Machine-local endpoint and project paths are redacted by default, while remote endpoint labels/paths, usernames, and tags can remain. Importing project references is optional and starts with every project skipped. Project YAML, hooks, lock files, and sessions are excluded. Export and importing selected preferences stop when local settings are incomplete instead of silently using defaults; a successful restore from the last-valid backup is allowed with a notice. See the [bundle schema](reference/profile-export-schema.md).
+- **Portable profile bundle:** includes connection profiles, ignore presets, project references, and selected preferences. Machine-local endpoint and project paths are redacted by default, while remote endpoint labels/paths, usernames, and tags can remain. Importing project references is optional and starts with every project skipped. Project YAML, hooks, lock files, and sessions are excluded. Export and importing selected preferences stop when local settings are incomplete instead of silently using defaults. See the [bundle schema](reference/profile-export-schema.md).
 
 Monitored log lines are limited to their last 4096 bytes; a visible marker identifies truncation when gap annotations are enabled.
 
-Exports are saved locally or copied to the clipboard; MutaUI does not automatically upload them. Review their contents before sharing. The Support Bundle dialog also offers a local self-check of paths, database integrity, runtime versions, and the Mutagen executable.
+Exports are saved locally or copied to the clipboard; MutaUI does not automatically upload them. Review their contents before sharing. The Support tools dialog also offers a local self-check of paths, database integrity, runtime versions, and the Mutagen executable. It runs outside the UI thread, opens an on-disk history database read-only, and reports in-memory demo history as unchecked.
 
 ## Audit files and retention
 
@@ -55,12 +55,11 @@ Exports are saved locally or copied to the clipboard; MutaUI does not automatica
 | --- | --- | --- |
 | `mutagen-project-actions.jsonl` | Project creation/actions/YAML edits, source hashes, paths, and outcome records | Shared audit rotation |
 | `mutagen-remote-inspection.jsonl` | Prepared/completed/failed SFTP inspections, target hashes, sizes, and host-key digest; no raw host/path/key names | Shared audit rotation |
-| `manual-conflict-resolution-audit.jsonl` | Session ID, candidate hashes, selected side, and resolution outcome | Shared audit rotation |
 | `session-replacement-audit.jsonl` | Plan/session IDs, phases, argument fingerprint, outcomes, and notes for sync/forward replacement | Shared audit rotation |
 
 The shared `audit_retention.py` writer rotates an existing file once it has reached 5 MiB, **before the next append**, and keeps up to three numbered backups (`.1`, `.2`, `.3`). Each appended record is limited to 64 KiB of UTF-8 bytes, including its single LF terminator on every platform, so the active file can exceed 5 MiB by at most one record. Existing records with CRLF terminators remain readable and unchanged when new records are appended. Application writers use the profile lock during append and rotation. Linked files, reparse points, incomplete final records, and observed generation changes are rejected. These operational logs are separate from recovery journals; an advisory lock does not make external filesystem edits atomic with an append.
 
-The gated manual-conflict prototypes can save original file contents and an integrity manifest in `mutaui-conflict-<hex>` directories under the selected backup location. Public manual conflict writes are disabled on all platforms, so do not expect the application to create or restore these files during normal use. If a prototype or prior candidate has already created recovery data, audit rotation and clearing UI logs or metrics do not remove it. Keep it until reviewed; treat it as sensitive local content.
+Manual conflict resolution writes no audit log. It creates temporary original-file copies and a manifest containing the session ID, relative conflict path, and chosen side in `mutaui-conflict-<hex>` under a writable system temporary folder outside both sync roots. It removes them after verified convergence; the Conflict Inspector lists any folders left by an interrupted operation. Treat retained files as sensitive local content.
 
 ## Source references
 

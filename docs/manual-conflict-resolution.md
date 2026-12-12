@@ -1,54 +1,49 @@
-# Manual single-file conflict resolution
+# Manual conflict resolution / Ruční řešení konfliktů
 
-Manual file writes are currently disabled on every platform. The service and preview path remain as an unexposed prototype; tests that force-enable the gate do not establish production safety.
+## English
 
-The Windows writer pins and hashes a destination handle, then renames a temporary file over the destination by path. Win32 documents the rename target and replace flags, but no condition on the destination file identity ([`FILE_RENAME_INFO`](https://learn.microsoft.com/en-us/windows/win32/api/winbase/ns-winbase-file_rename_info), [rename information class](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-fscc/4217551b-d2c0-42cb-9dc1-69a716cf6d0c)). Another process can replace the path after the hash and have its file overwritten by the resolver. POSIX directory descriptors pin the parent directory, but POSIX rename also lacks a conditional destination identity check. A non-atomic in-place write would expose partial contents to the active sync session and is not a safe substitute. Therefore the public API rejects writes and the Conflict Inspector shows this reason; there is no caller-controlled override.
+Manual resolution is available for conflicts whose ALPHA and BETA endpoints are
+both local on macOS, Windows, or Linux. In `two-way-safe`, either side can win. In
+`one-way-safe`, only ALPHA can win. Unknown or auto-resolved modes are refused.
+Remote endpoints remain read only.
 
-On Windows, `test_windows_prototype_overwrites_competing_posix_rename`
-reproduces this failure against the gated prototype. A competing POSIX rename
-replaces the destination immediately after its hash is checked, and the
-prototype overwrites that competing version. This is a failure demonstration,
-not an acceptance test for enabling writes.
+Choose the winning copy and confirm the exact session and path once. MutaUI
+requires the session to be unpaused, rechecks the current native conflict and
+both local files, refuses known overlapping sync sessions, pauses the exact
+session, replaces only the losing copy atomically, resumes it, then asks Mutagen
+to flush that session. It reports success only after both local copies match the
+winner and the conflict disappears.
 
-Do not treat an accepted native flush as proof of healthy convergence. Remote endpoints, directory conflicts, deletion, mass resolution, and replica mode also remain unsupported. Re-enable writes only after a platform-specific design and concurrent-replacement acceptance test prove that a concurrent destination is preserved or the operation fails without changing it.
+MutaUI chooses a writable system temporary folder outside both sync roots for
+transaction data. It removes that data after verified success and retains it if
+recovery is needed. You do not need to choose or maintain a backup folder.
 
-## Experimental Windows candidate / Experimentální kandidát pro Windows
+Mutagen does not expose a global lock for independent clients. Close other
+Mutagen clients that can change these paths before applying a resolution. MutaUI
+checks known sessions and file identity, but cannot stop a separate process from
+changing a file during the operation. If state changes or convergence cannot be
+verified, MutaUI reports an incomplete result and keeps recovery data.
 
-The separate journaled candidate keeps backups and the proposed file private
-during preparation. After verifying the exact file identities and the proposal's
-private security snapshot, it applies the target's owner, group and DACL to the
-exclusively held proposal. The native setter requires `WRITE_OWNER`, `WRITE_DAC`
-and `READ_CONTROL`, preserves the DACL inheritance control, and requires exact
-descriptor readback. The no-replace backend still rejects unequal descriptors.
-If installation stops while the proposal remains staged, its private descriptor
-is restored and flushed before releasing the handle. An installed proposal keeps
-the target descriptor even if a later directory barrier fails. This uses the
-documented [native security setter](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/ntifs/nf-ntifs-zwsetsecurityobject)
-and [descriptor control flags](https://learn.microsoft.com/en-us/windows/win32/secauthz/security-descriptor-control).
-Native NTFS acceptance remains necessary; portable policy tests do not establish
-ACL, sharing or rename safety, and manual writes remain disabled.
+## Česky
 
-Samostatný experimentální kandidát s žurnálem uchovává zálohy i navržený soubor
-během přípravy se soukromými oprávněními. Po ověření totožnosti souborů a původního
-soukromého deskriptoru přenese vlastníka, skupinu a DACL cíle na výlučně držený
-návrh. Vyžaduje potřebná přístupová práva a přesnou shodu zpětně přečteného
-deskriptoru včetně příznaků dědění. Kontrola shody před přesunem zůstává přísná.
-Při zastavení před instalací návrhu obnoví jeho soukromá oprávnění; již instalovaný
-soubor si ponechá oprávnění cíle i při pozdější chybě zápisu adresáře. Nativní
-akceptace na NTFS je stále nutná a ruční zápis zůstává vypnutý.
+Ruční řešení je dostupné pro konflikty, jejichž koncové body ALPHA i BETA jsou
+místní a aplikace běží v macOS, Windows nebo Linuxu. V režimu `two-way-safe` může
+vyhrát kterákoli strana; v režimu `one-way-safe` pouze ALPHA. Neznámé a
+automaticky řešené režimy aplikace odmítne. Vzdálené koncové body zůstávají
+pouze pro čtení.
 
-## Historical outcomes
+Vyberte vítěznou kopii a jednou potvrďte přesnou relaci a cestu. MutaUI vyžaduje
+nepozastavenou relaci, ověří aktuální nativní konflikt i oba místní soubory,
+odmítne známé překrývající se relace, přesnou relaci pozastaví, atomicky nahradí
+prohrávající kopii, obnoví ji a požádá Mutagen o synchronizaci. Úspěch oznámí až
+poté, co se obě místní kopie shodují s vítězem a konflikt zmizí.
 
-The prototype's receipt format distinguishes preview-only, verified resolution, verified rollback, and uncertain state. Those labels are not evidence that production manual writes are enabled or accepted.
+MutaUI sama vybere zapisovatelnou systémovou dočasnou složku mimo oba kořeny
+synchronizace. Po ověřeném úspěchu transakční data odstraní; při potřebě obnovy
+je ponechá. Nemusíte vybírat ani spravovat složku záloh.
 
-### Manual recovery
-
-For an existing receipt, inspect `manifest.json` and restore only from the verified backup named in that receipt. Then inspect native Mutagen status and logs; a flush alone does not establish convergence.
-
-The Conflict Inspector can review experimental recovery journals independently
-of the disabled writer. It preserves the visibility of valid records alongside
-corruption diagnostics, and distinguishes unpublished `.pending` files from
-committed records. These diagnostics do not grant permission to modify a file:
-the recovery services still reject an untrusted journal, verify exact file and
-directory identities, and restore only into a vacant destination. See the
-[journal review](conflict-inspector.md) for directory and platform requirements.
+Mutagen neposkytuje globální zámek pro nezávislé klienty. Před potvrzením
+zavřete ostatní klienty Mutagenu, které mohou tyto cesty měnit. MutaUI kontroluje
+známé relace a identitu souborů, nedokáže však zastavit samostatný proces, aby
+během operace soubor nezměnil. Při změně stavu nebo neověřeném sjednocení oznámí
+neúplný výsledek a ponechá data pro obnovu.

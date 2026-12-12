@@ -141,6 +141,39 @@ _TEXT_CATALOG = {
     "No entries": "Žádné položky",
     "No value": "Neuvedeno",
     "Not measured": "Neměřeno",
+    "Complete current snapshot": "Úplný aktuální snímek",
+    "Sync": "Synchronizace",
+    "Forwarding": "Přesměrování",
+    "yes": "ano",
+    "NO — refresh required": "ne — je nutné obnovit stav",
+    "Sessions assessed": "Vyhodnocené relace",
+    "findings": "nálezy",
+    "Health mode": "Režim stavu relací",
+    "Trend": "Vývoj",
+    "unavailable; snapshot is stale or incomplete": "není k dispozici; snímek je zastaralý nebo neúplný",
+    "baseline; next complete snapshot enables comparison": "výchozí stav; další úplný snímek umožní srovnání",
+    "unchanged": "beze změny",
+    "increased": "vzrostl",
+    "decreased": "klesl",
+    "Severity summary": "Souhrn podle závažnosti",
+    "none": "žádné",
+    "Per-session finding counts": "Počet nálezů podle relace",
+    "unknown": "neznámé",
+    "initial": "počáteční",
+    "Monitor only": "Pouze sledování",
+    "Assisted — manual recommendations": "Asistovaný — ruční doporučení",
+    "Auto-safe — status checks only": "Auto-safe — pouze kontrola stavu",
+    "[HEALTH] {identifier}: {state}; confirmed error streak={streak}; reconnects={reconnects}; last healthy observation age={success_age}; latest list command={duration}": "[STAV] {identifier}: {state}; série potvrzených chyb={streak}; opětovná připojení={reconnects}; stáří posledního úspěšného stavu={success_age}; poslední příkaz výpisu trval {duration}",
+    "Incident: {identifier}": "Incident: {identifier}",
+    "Transition: {from_state} → {to_state} ({observed_at})": "Změna stavu: {from_state} → {to_state} ({observed_at})",
+    "Environment grace: {event}": "Ochranná lhůta: {event}",
+    "Device sleep": "uspávání zařízení",
+    "Device wake": "probuzení zařízení",
+    "Network change": "změna sítě",
+    "Assisted recommendation is ready; no recovery action was executed.": "Doporučení asistovaného režimu je připravené; žádná akce obnovy se neprovedla.",
+    "[AUTO-SAFE] Status refresh coalesced with active poll for {count} session(s)": "[AUTO-SAFE] Obnovení stavu spojeno s probíhající kontrolou. Počet relací: {count}",
+    "[AUTO-SAFE] Status refresh deferred: user action pending for {count} session(s)": "[AUTO-SAFE] Obnovení stavu odloženo, čeká na akci uživatele. Počet relací: {count}",
+    "[AUTO-SAFE] Scoped status refresh requested for {count} session(s)": "[AUTO-SAFE] Vyžádáno cílené obnovení stavu. Počet relací: {count}",
     "Local path": "Místní cesta",
     "Path": "Cesta",
     "Status": "Stav",
@@ -161,7 +194,9 @@ _TEXT_CATALOG = {
     "Technical details were recorded in Action History.": "Technické podrobnosti jsou zaznamenány v Historii akcí.",
     "UI history cleared": "Zobrazený protokol vymazán",
     "Database event history permanently purged": "Historie událostí z databáze byla trvale odstraněna",
-    "Recover interrupted project action…": "Obnovit přerušenou akci projektu…",
+    "Recovery updates project bookkeeping without rerunning hooks or changing sessions.": (
+        "Obnova upraví evidenci projektu, aniž by znovu spustila hooky nebo změnila relace."
+    ),
     "Native project ID: {identifier}": "ID nativního projektu: {identifier}",
     "Project target changed after preview; refresh and review again.": "Cíl projektu se od náhledu změnil; aktualizujte jej a znovu zkontrolujte.",
     "Native project changed after preview; reload and review it again.": "Nativní projekt se od náhledu změnil. Načtěte ho znovu a zkontrolujte jej.",
@@ -178,8 +213,6 @@ _TEXT_CATALOG = {
     "Current source accepted as the new in-memory comparison baseline.": "Aktuální zdroj nastaven jako nová základna porovnání v paměti.",
     "Cached CLI version": "Verze CLI z mezipaměti",
     "Choose an SSH private key": "Vybrat soukromý klíč SSH",
-    "Inspect remote conflict copy": "Zkontrolovat vzdálenou kopii konfliktu",
-    "Read this single conflict file over SSH/SFTP?\n\n{target}\n\nThe host key must already be trusted in ~/.ssh/known_hosts. The copy is limited to 2 MiB and kept in a temporary folder until this window closes. No remote file is changed.": "Číst tento jediný soubor konfliktu přes SSH/SFTP?\n\n{target}\n\nKlíč hostitele už musí být důvěryhodný v ~/.ssh/known_hosts. Kopie má omezení 2 MiB a zůstane v dočasné složce, dokud toto okno nezavřete. Vzdálený soubor se nezmění.",
     "Added local reference: {name}\n\nThe native project file remains unchanged.": "Lokální reference přidána: {name}\n\nSoubor nativního projektu zůstal beze změny.",
     "Preview blocked:": "Náhled zablokován:",
     "Preview valid. Creation writes a new file only; it does not execute hooks.": "Náhled je platný. Vytvoří se pouze nový soubor; hooky se nespustí.",
@@ -208,7 +241,6 @@ _TEXT_CATALOG = {
     "Action planning is unavailable; no project action was run.": "Plánování akce není dostupné; akce projektu nebyla spuštěna.",
     "An interrupted project action needs recovery before another mutation.": "Před další změnou je třeba obnovit přerušenou akci projektu.",
     "Recover interrupted project action": "Obnova přerušené akce projektu",
-    "Reconcile the saved native project state for {path}? Recovery updates project bookkeeping without rerunning hooks or changing sessions.": "Obnovit uložený nativní stav projektu {path}? Obnova opraví evidenci projektu, aniž by znovu spouštěla hooky nebo měnila relace.",
     "Project state recovered. Refresh native sessions and review a new action before continuing.": "Stav projektu byl obnoven. Než budete pokračovat, aktualizujte nativní relace a zkontrolujte novou akci.",
     "Default Mutagen configuration": "Výchozí nastavení Mutagenu",
     "File change events (portable watch)": "Události změn souborů (přenosný režim)",
@@ -222,6 +254,21 @@ _TEXT_CATALOG = {
     "CONNECTION OVERVIEW": "PŘEHLED SPOJENÍ",
     "RECENT CONFLICTS": "POSLEDNÍ KONFLIKTY",
     "RECENT ISSUES": "POSLEDNÍ PROBLÉMY",
+    "Root": "Kořen",
+    "Digest": "Otisk",
+    "Endpoint": "Koncový bod",
+    "Protocol": "Protokol",
+    "Host": "Hostitel",
+    "User": "Uživatel",
+    "Alpha": "ALPHA",
+    "Beta": "BETA",
+    "Connection": "Spojení",
+    "Connected": "Připojeno",
+    "Last error": "Poslední chyba",
+    "Scan problems": "Problémy při kontrole",
+    "Transition problems": "Problémy při přechodu",
+    "Excluded scan problems": "Vynechané problémy při kontrole",
+    "Excluded transition problems": "Vynechané problémy při přechodu",
     "Files": "Soubory",
     "Total size": "Celková velikost",
     "Successful cycles": "Úspěšné cykly",
@@ -270,8 +317,17 @@ _TEXT_CATALOG = {
     "Review manual resolution…": "Zkontrolovat ruční řešení…",
     "Conflict list": "Seznam konfliktů",
     "Conflict details": "Podrobnosti konfliktu",
-    "Review the winning copy and backups before applying any changes.": "Před použitím změn zkontrolujte vítěznou kopii a zálohy.",
+    "Choose the winner; MutaUI replaces only the other local copy.": (
+        "Vyberte vítěznou kopii; MutaUI nahradí pouze druhou místní kopii."
+    ),
     "Open the temporary read-only SSH preview.": "Otevřete dočasný náhled z SSH pouze ke čtení.",
+    "Fetch ALPHA…": "Načíst ALPHA…",
+    "Fetch BETA…": "Načíst BETA…",
+    "Read one remote file over SFTP with a chosen private key and trusted host key. No remote writes; 2 MiB limit; temporary copy is deleted when this window closes.": (
+        "Přečte jeden vzdálený soubor přes SFTP s vybraným soukromým klíčem a ověřeným "
+        "hostitelským klíčem. Vzdálený soubor nezmění; limit 2 MiB; dočasná kopie se "
+        "smaže při zavření okna."
+    ),
     "ALPHA changes": "Změny na straně ALPHA",
     "BETA changes": "Změny na straně BETA",
     "Some sync sessions have stale status. Refresh to check them.": "Stav některých synchronizačních relací je zastaralý. Obnovte seznam a zkontrolujte je.",
@@ -546,7 +602,7 @@ _TEXT_CATALOG = {
     "Technical diagnostic details": "Technické podrobnosti diagnostiky",
     "Show technical details": "Zobrazit technické podrobnosti",
     "Hide technical details": "Skrýt technické podrobnosti",
-    "Export diagnostic reports, session snapshots, or logs": "Exportovat diagnostické zprávy, snímky relací nebo protokoly",
+    "Export reports or run a local check": "Exportovat reporty nebo spustit místní kontrolu",
     "Endpoint Comparison": "Porovnání koncových bodů",
     "Session Overview": "Přehled relace",
     "Events": "Události",
@@ -596,11 +652,88 @@ _TEXT_CATALOG = {
     "ALPHA": "ALPHA",
     "BETA": "BETA",
     "CONFLICTS": "KONFLIKTY",
+    "MutaUI briefly pauses the exact session, replaces only the losing local copy, then resumes and asks Mutagen to converge it. Two-way-safe supports either winner; one-way-safe supports ALPHA only. Close other Mutagen clients that can change these paths. Temporary recovery data is removed after successful verification.": (
+        "MutaUI na chvíli pozastaví přesnou relaci, nahradí pouze prohrávající místní kopii, "
+        "obnoví ji a požádá Mutagen o sjednocení. "
+        "Režim two-way-safe podporuje obě vítězné strany; one-way-safe povoluje pouze ALPHA. "
+        "Zavřete ostatní klienty Mutagenu, které mohou tyto cesty měnit. Dočasná data pro "
+        "obnovu se po úspěšném ověření odstraní."
+    ),
+    "Manual conflict resolution is available only for two local endpoints on macOS, Windows, or Linux.": (
+        "Ruční řešení konfliktu je dostupné pouze pro dva místní koncové body "
+        "v macOS, Windows nebo Linuxu."
+    ),
+    "Manual resolution needs a current local/local conflict and a supported Mutagen sync mode.": (
+        "Ruční řešení vyžaduje aktuální konflikt mezi dvěma místními koncovými body a podporovaný "
+        "režim synchronizace Mutagenu."
+    ),
+    "This session uses one-way-safe mode; ALPHA is the only supported winner.": (
+        "Tato relace používá režim one-way-safe; jedinou podporovanou vítěznou stranou je ALPHA."
+    ),
+    "This conflict has an unknown or unsupported Mutagen sync mode.": (
+        "Tento konflikt má neznámý nebo nepodporovaný režim synchronizace Mutagenu."
+    ),
+    "Resume the exact sync session before resolving its conflict.": (
+        "Před řešením konfliktu obnovte přesnou synchronizační relaci."
+    ),
+    "The selected session mode changed or no longer supports this winner.": (
+        "Režim vybrané relace se změnil nebo již tuto vítěznou stranu nepodporuje."
+    ),
+    "The current sync list is incomplete; refresh first.": (
+        "Aktuální seznam synchronizací není úplný; nejprve obnovte stav."
+    ),
+    "The exact session is missing or ambiguous.": "Přesná relace chybí nebo není jednoznačná.",
+    "Project-managed sessions cannot use manual resolution.": (
+        "Relace spravované projektem nelze řešit ručně."
+    ),
+    "Manual resolution supports local/local sessions only.": (
+        "Ruční řešení podporuje pouze relace s místním endpointem na obou stranách."
+    ),
+    "The exact native conflict changed; refresh first.": (
+        "Přesný nativní konflikt se změnil; nejprve obnovte stav."
+    ),
+    "No writable temporary folder is available outside both sync roots.": (
+        "Není dostupná zapisovatelná dočasná složka mimo oba kořeny synchronizace."
+    ),
+    "The sync session may still be paused; check its status in MutaUI.": (
+        "Synchronizační relace může být stále pozastavená; zkontrolujte její stav v MutaUI."
+    ),
+    "In one-way-safe mode, only ALPHA can win.": "V režimu one-way-safe může vyhrát pouze ALPHA.",
+    "The other local copy will be replaced.": "Druhá místní kopie bude nahrazena.",
+    "MutaUI pauses this exact session briefly, then resumes it for sync.": (
+        "MutaUI tuto přesnou relaci krátce pozastaví a poté ji obnoví pro synchronizaci."
+    ),
+    "Temporary recovery data stays in a system temporary folder until the result is verified. Close other Mutagen clients that can change these paths.": (
+        "Dočasná data pro obnovu zůstávají v systémové dočasné složce do ověření výsledku. "
+        "Zavřete ostatní klienty Mutagenu, které mohou tyto cesty měnit."
+    ),
+    "Temporary recovery data remains at:": "Dočasná data pro obnovu zůstala zde:",
+    "Temporary recovery folder (files may be incomplete):": "Dočasná složka pro obnovu (soubory mohou být neúplné):",
+    "Temporary recovery folder": "Dočasná složka pro obnovu",
+    "No temporary recovery data was created; original files were not changed.": "Dočasná data pro obnovu nevznikla; původní soubory nebyly změněny.",
+    "Interrupted conflict operations need review. Keep affected sync sessions paused.": (
+        "Přerušené řešení konfliktu je třeba zkontrolovat. Dotčené synchronizační relace ponechte pozastavené."
+    ),
+    "Interrupted manual conflict resolution": "Přerušené ruční řešení konfliktu",
+    "Automatic recovery is not available here. Keep affected sessions paused while you review these paths and files.": (
+        "Automatická obnova zde není dostupná. Při kontrole cest a souborů ponechte dotčené relace pozastavené."
+    ),
+    "Details are incomplete; compare the current files before restoring.": (
+        "Údaje nejsou úplné; před obnovou porovnejte aktuální soubory."
+    ),
+    "Keep the session paused. Compare current endpoint files with alpha.backup and beta.backup before restoring.": (
+        "Relaci ponechte pozastavenou. Před obnovou porovnejte aktuální soubory endpointů s "
+        "alpha.backup a beta.backup."
+    ),
+    "Keep the affected sync paused. Compare current files with alpha.backup and beta.backup before restoring; choose which version to keep.": (
+        "Nechte dotčenou synchronizaci pozastavenou. Před obnovou porovnejte aktuální soubory "
+        "s alpha.backup a beta.backup a rozhodněte, kterou verzi zachovat."
+    ),
+    "The local application data folder is unavailable.": "Místní složka dat aplikace není dostupná.",
+    "Winning copy": "Vítězná kopie",
     "Resolve conflict": "Řešit konflikt",
     "Choose the winning copy": "Vyberte vítěznou kopii",
-    "Choose backup folder": "Vyberte složku záloh",
     "Review manual resolution": "Zkontrolovat ruční řešení",
-    "Confirm exact session": "Potvrdit přesnou relaci",
     "Resolve selected conflict…": "Vyřešit vybraný konflikt…",
     "Resolve selected conflict": "Vyřešit vybraný konflikt",
     "Review interrupted operations…": "Zkontrolovat přerušené operace…",
@@ -614,15 +747,6 @@ _TEXT_CATALOG = {
     "Quarantine": "Karanténa",
     "Proposed file": "Navržený soubor",
     "Backup folder": "Složka záloh",
-    "Manual file writes are disabled: MutaUI cannot lock every Mutagen client. Another "
-    "client could change the inspected file or resume the paused session during resolution. "
-    "Pausing is not an exclusive lock, so concurrent changes can make recovery unsafe. "
-    "Resolve conflicts outside MutaUI for now.": (
-        "Ruční zápis konfliktu je vypnutý: MutaUI nedokáže uzamknout všechny klienty "
-        "Mutagenu. Jiný klient může během řešení změnit kontrolovaný soubor nebo obnovit "
-        "pozastavenou relaci. Pozastavení není výhradní zámek, souběžné změny mohou "
-        "ohrozit bezpečnou obnovu. Konflikty zatím řešte mimo MutaUI."
-    ),
     "SERVER": "SERVER",
     "SYNC": "SYNCHRONIZACE",
     "PORTS": "PORTY",
@@ -639,9 +763,33 @@ _TEXT_CATALOG = {
     "Reconciling": "Vyhodnocování změn",
     "Staging to ALPHA": "Příprava pro ALPHA",
     "Staging to BETA": "Příprava pro BETA",
+    "Staging": "Příprava",
+    "staging": "Příprava",
+    "Staging-alpha": "Příprava pro ALPHA",
+    "staging-alpha": "Příprava pro ALPHA",
+    "Staging-beta": "Příprava pro BETA",
+    "staging-beta": "Příprava pro BETA",
+    "scanning": "Prohledávání",
+    "Transitioning": "Přechod",
+    "transitioning": "Přechod",
+    "reconciling": "Vyhodnocování změn",
     "Saving": "Ukládání",
+    "saving": "Ukládání",
+    "disconnected": "Odpojeno",
     "Connecting source": "Připojování ke zdroji",
     "Connecting destination": "Připojování k cíli",
+    "Connecting-source": "Připojování ke zdroji",
+    "connecting-source": "Připojování ke zdroji",
+    "Connecting-destination": "Připojování k cíli",
+    "connecting-destination": "Připojování k cíli",
+    "Connecting": "Připojování",
+    "connecting": "Připojování",
+    "Connecting-alpha": "Připojování k ALPHA",
+    "connecting-alpha": "Připojování k ALPHA",
+    "Connecting-beta": "Připojování k BETA",
+    "connecting-beta": "Připojování k BETA",
+    "Waiting-for-rescan": "Čeká na opětovnou kontrolu",
+    "waiting-for-rescan": "Čeká na opětovnou kontrolu",
     "Forwarding active": "Přesměrování aktivní",
     "Needs attention": "Vyžaduje pozornost",
     "The Mutagen daemon returned no sessions.": "Služba Mutagen nevrátila žádné relace.",
@@ -717,8 +865,8 @@ _TEXT_CATALOG = {
     "error": "chyba",
     "idle": "nečinný",
     "paused": "pozastaveno",
-    "watching": "sleduje změny",
-    "forwarding": "přesměrovává",
+    "watching": "Sleduje změny",
+    "forwarding": "Přesměrovává",
     "issues": "problémy",
     "Application load": "Vytížení aplikace",
     "Processes: {count}": "Procesy: {count}",
@@ -1365,7 +1513,7 @@ _TEXT_CATALOG = {
     "Resource and Traffic Trends": "Vývoj využití prostředků a provozu",
     "Review portable ignore presets": "Zkontrolovat přenosné předvolby ignorování",
     "Safe JSON Report": "Bezpečný přehled JSON",
-    "Support Bundle": "Balíček podpory",
+    "Support tools": "Nástroje podpory",
     "Save .txt": "Uložit .txt",
     "Save Alert Rules": "Uložit pravidla upozornění",
     "Save Health Policy": "Uložit zásady stavu",
@@ -1434,8 +1582,8 @@ _TEXT_CATALOG = {
     "Release check failed. See GitHub Releases.": "Kontrola vydání selhala. Viz GitHub Releases.",
     "Native daemon registration through the Mutagen CLI (HKCU Run). After sign-in, only unpaused sessions resume; paused sessions remain paused.": "Nativní registrace služby přes Mutagen CLI (HKCU Run). Po přihlášení se obnoví pouze nepozastavené relace; pozastavené zůstanou pozastavené.",
     "This view does not measure the server's overall CPU, RAM, disk, or network use, or detailed internal logs from the remote agent. This information is not included in the standard Mutagen output and cannot be reliably obtained without additional remote access. File counts are from the latest known scans, not guaranteed live counters.": "Toto zobrazení neměří celkové využití CPU, RAM, disku ani sítě na serveru ani podrobné interní protokoly vzdáleného agenta. Standardní výstup Mutagenu tyto údaje neobsahuje a bez dalšího vzdáleného přístupu je nelze spolehlivě získat. Počty souborů pocházejí z posledních známých kontrol; nejde o zaručeně živé hodnoty.",
-    "Diagnostics help troubleshoot session issues. Use Support Bundle to create exportable reports.": (
-        "Diagnostika pomáhá řešit potíže s relacemi. Pomocí Balíčku podpory můžete vytvořit souhrnný report k exportu."
+    "Diagnostics help troubleshoot session issues. Use Support tools to export a report or run a local self-check.": (
+        "Diagnostika pomáhá řešit potíže s relacemi. V Nástrojích podpory můžete exportovat report nebo spustit místní kontrolu."
     ),
     "Mutagen manages sessions through a per-user background daemon. Mutagen Control will automatically connect to your daemon when starting.": (
         "Mutagen spravuje relace prostřednictvím služby běžící na pozadí. Mutagen Control se k ní po spuštění automaticky připojí."
@@ -1492,7 +1640,7 @@ _TOOLTIP_CATALOG = {
     "All Forwarding Sessions →": "Všechna přesměrování →",
     "All Sync Sessions →": "Všechny synchronizační relace →",
     "Open monitoring": "Otevřít monitorování",
-    "Export diagnostic reports, session snapshots, or logs": "Exportovat diagnostické zprávy, snímky relací nebo protokoly",
+    "Export reports or run a local check": "Exportovat reporty nebo spustit místní kontrolu",
     "A local project action audit path is required.": "Je nutná místní cesta k auditnímu záznamu akcí projektu.",
     "Start the session manually with Resume.": "Relaci spusťte ručně tlačítkem Obnovit.",
     "Uses the last saved proposal. Save edits before reviewing replacement.": "Použije se poslední uložený návrh. Před kontrolou náhrady změny uložte.",
@@ -1525,7 +1673,9 @@ _TOOLTIP_CATALOG = {
     "Paused. Open matching sessions": "Pozastaveno. Otevřít odpovídající relace",
     "Issues. Open matching sessions": "Problémy. Otevřít odpovídající relace",
     "Clears displayed lines (the file remains unchanged)": "Vymaže zobrazené řádky (soubor zůstane beze změny)",
-    "Clears entries from this view (does not delete database history)": "Vymaže položky z tohoto zobrazení (historie v databázi zůstane)",
+    "Clears the current log view. Saved history remains unchanged.": (
+        "Vymaže aktuální zobrazení protokolu. Uložená historie zůstane beze změny."
+    ),
     "Copies the diagnostic summary to the clipboard": "Zkopíruje diagnostický souhrn do schránky",
     "Copies the sanitized diagnostic summary to the clipboard": "Zkopíruje bezpečný diagnostický souhrn do schránky",
     "Ctrl+K — Quick navigation: go to any page": "Ctrl+K — Rychlá navigace: přejít na libovolnou stránku",
@@ -1648,8 +1798,6 @@ _DIALOG_CATALOG = {
     "Loading Mutagen global YAML…": "Načítá se globální YAML Mutagenu…",
     "Mutagen projects (mutagen.yml mutagen.yaml)": "Projekty Mutagenu (mutagen.yml mutagen.yaml)",
     "Session Log Snapshot": "Snímek protokolů relace",
-    "Sensitive Log Details": "Citlivé podrobnosti protokolu",
-    "Selected log text may contain local paths, hostnames, usernames, or credentials. Save only to a local file you control. Continue?": "Vybraný text protokolu může obsahovat místní cesty, názvy hostitelů, uživatelská jména nebo přihlašovací údaje. Uložte jej pouze do místního souboru, který ovládáte. Pokračovat?",
     "Quick Ignore unavailable": "Rychlé ignorování není dostupné",
     "No active file conflicts were reported in the available snapshots.": "Dostupné snímky nehlásí žádné aktivní konflikty souborů.",
     "Filter by session or relative path": "Filtrovat podle relace nebo relativní cesty",
@@ -1821,7 +1969,6 @@ _DIALOG_CATALOG = {
     "Register Mutagen Daemon Start?": "Zaregistrovat spouštění služby Mutagen?",
     "SSH connection test": "Test připojení SSH",
     "Save Failed": "Uložení se nezdařilo",
-    "Sensitive Snapshot": "Snímek obsahuje citlivé údaje",
     "Settings Rollback": "Vrácení nastavení",
     "Stop daemon?": "Zastavit službu?",
     "Stopping interrupts all sync and forwarding sessions managed by this daemon. Resume?": "Zastavení přeruší všechny synchronizace a přesměrování spravované touto službou. Pokračovat?",
@@ -1830,7 +1977,6 @@ _DIALOG_CATALOG = {
     "The original file stays unchanged. Fix it outside MutaUI, then load it again.": "Původní soubor zůstane beze změny. Opravte jej mimo MutaUI a znovu ho načtěte.",
     "The selected mutagen.exe file does not exist or is unavailable.": "Vybraný soubor mutagen.exe neexistuje nebo není dostupný.",
     "The selected Mutagen CLI file does not exist or is unavailable.": "Vybraný soubor Mutagen CLI neexistuje nebo není dostupný.",
-    "This full snapshot can contain local paths, SSH hosts, usernames, and session names. Only save or share it with people you trust. Continue?": "Tento úplný snímek může obsahovat místní cesty, SSH hostitele, uživatelská jména a názvy relací. Uložte jej nebo sdílejte pouze s důvěryhodnými osobami. Pokračovat?",
     "This source binds beyond loopback and may expose the destination publicly. Continue?": "Tento zdroj naslouchá mimo loopback a může cíl zpřístupnit veřejně. Pokračovat?",
     "Turn Off Sync Start?": "Vypnout spouštění synchronizace?",
     "Wait for the current command to finish first.": "Nejprve počkejte na dokončení aktuálního příkazu.",
@@ -1838,11 +1984,6 @@ _DIALOG_CATALOG = {
     "YAML loaded. Review any changes before saving.": "YAML je načtený. Před uložením zkontrolujte změny.",
     "Invalid source retained unchanged: {error}": "Neplatný zdroj zůstává beze změny: {error}",
     "Source text unavailable; preserved editor draft is not loaded source.": "Text zdroje není dostupný; zachovaný návrh v editoru není načtený zdroj.",
-    "Saved safely. Backup: {backup} · new SHA-256 {sha256}": "Bezpečně uloženo. Záloha: {backup} · nový SHA-256 {sha256}",
-    "Legacy settings migrated; exact source backup created.": "Starší nastavení byla migrována; byla vytvořena přesná záloha zdroje.",
-    "Exact backup: {path}": "Přesná záloha: {path}",
-    "Restore the exact settings bytes from this backup? A backup of current settings will also be kept.\n\n{backup}": "Obnovit z této zálohy přesné bajty nastavení? Zároveň se uchová záloha současného nastavení.\n\n{backup}",
-    "Exact migration backup restored: {path}": "Přesná záloha migrace obnovena: {path}",
     "Connect to {alias} now? OpenSSH may run local commands configured for this alias, such as Match exec or ProxyCommand. The test uses BatchMode and StrictHostKeyChecking=yes. It will not add or replace host keys.": "Připojit se nyní k {alias}? OpenSSH může spustit místní příkazy nastavené pro tento alias, například Match exec nebo ProxyCommand. Test používá BatchMode a StrictHostKeyChecking=yes. Nepřidá ani nenahradí hostitelské klíče.",
     "Write Error": "Chyba zápisu",
     "\nTesting SSH connection in background…": "\nTestování SSH spojení na pozadí…",
@@ -1873,6 +2014,23 @@ _DIALOG_CATALOG = {
     "Resolving effective SSH configuration in background…": "Zjišťování efektivní SSH konfigurace na pozadí…",
     "Resolve effective SSH configuration": "Zjištění efektivní konfigurace SSH",
     "Resolve effective OpenSSH options for {alias}? OpenSSH can run local commands from Match exec directives while resolving configuration. This does not connect to the host. Continue?": "Zjistit efektivní volby OpenSSH pro alias {alias}? OpenSSH může při zjišťování konfigurace spustit místní příkazy z direktiv Match exec. Tento krok se k hostiteli nepřipojuje. Pokračovat?",
+    "Invalid SSH alias.": "Neplatný alias SSH.",
+    "Explicit approval is required; OpenSSH may run Match exec commands during resolution.": "Je vyžadován výslovný souhlas; OpenSSH může při zjišťování spustit příkazy Match exec.",
+    "OpenSSH client was not found.": "Klient OpenSSH nebyl nalezen.",
+    "OpenSSH option resolution timed out.": "Časový limit při zjišťování voleb OpenSSH vypršel.",
+    "OpenSSH output exceeded the inspection limit.": "Výstup OpenSSH překročil limit pro kontrolu.",
+    "Could not run OpenSSH: {error}": "OpenSSH se nepodařilo spustit: {error}",
+    "OpenSSH could not resolve this alias.": "OpenSSH nedokázal zjistit konfiguraci tohoto aliasu.",
+    "Effective OpenSSH options resolved locally.": "Efektivní volby OpenSSH byly zjištěny místně.",
+    "SSH connection test timed out; no host-key setting was changed.": "Časový limit testu připojení SSH vypršel; nastavení klíče hostitele zůstalo beze změny.",
+    "SSH connection test succeeded with strict host-key checking.": "Test připojení SSH uspěl s přísným ověřováním klíče hostitele.",
+    "Host key is missing or does not match known_hosts; verify it through your normal trusted process.": "Klíč hostitele chybí nebo neodpovídá souboru known_hosts; ověřte jej obvyklým důvěryhodným postupem.",
+    "SSH connection test failed.": "Test připojení SSH selhal.",
+    "Alias: {alias}": "Alias: {alias}",
+    "Effective values from local `ssh -G`:": "Efektivní hodnoty z místního příkazu `ssh -G`:",
+    "  Key file exists: {exists} (contents not read)": "  Soubor klíče existuje: {exists} (obsah nebyl načten)",
+    "Unexpanded directives in config listing: {directives}": "Nevyhodnocené direktivy v konfiguraci: {directives}",
+    "WARNING: effective config disables strict host-key checking. Connection test overrides it to yes.": "UPOZORNĚNÍ: efektivní konfigurace vypíná přísné ověřování klíče hostitele. Test připojení jej nastaví na `yes`.",
     "SSH operation in progress": "Operace SSH probíhá",
     "Sensitive Diagnostics Details": "Citlivé diagnostické podrobnosti",
     "Session Unavailable": "Relace nedostupná",
@@ -1999,6 +2157,9 @@ def translate(key: str, language: str) -> str:
 
 
 def translate_text(text: str, language: str) -> str:
+    unknown_status_prefix = "Unknown status: "
+    if language == "cs" and text.startswith(unknown_status_prefix):
+        return native_shortcut_text(f"Neznámý stav: {text[len(unknown_status_prefix):]}")
     if language == "cs":
         demo_version = re.fullmatch(r"Mutagen version (.+) \(demo data\)", text)
         if demo_version:

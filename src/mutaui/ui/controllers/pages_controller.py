@@ -462,6 +462,7 @@ class PagesMixin:
         summary = label("No sessions loaded yet", muted=True)
         summary.setWordWrap(True)
         summary_box.addWidget(summary)
+        setattr(self, f"{kind}_session_summary", summary)
         row.addLayout(summary_box, 1)
         new_btn = button(
             "New sync" if kind == "sync" else "New forward",
@@ -841,7 +842,7 @@ class PagesMixin:
         row.addWidget(export_logs_btn)
         clear_logs_btn = button("Clear View", self.clear_logs)
         set_localized_tooltip(
-            clear_logs_btn, "Clears entries from this view (does not delete database history)"
+            clear_logs_btn, "Clears the current log view. Saved history remains unchanged."
         )
         row.addWidget(clear_logs_btn)
         purge_logs_btn = button("Delete saved history", self.purge_database_history, kind="danger")

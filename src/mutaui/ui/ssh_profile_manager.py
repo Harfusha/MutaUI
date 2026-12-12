@@ -25,6 +25,7 @@ from mutaui.services.ssh_profiles import (
     test_ssh_connection,
 )
 from mutaui.ui.localization import (
+    announce_accessible_message,
     set_localized_accessible_name,
     set_localized_placeholder,
     set_localized_title,
@@ -33,6 +34,16 @@ from mutaui.ui.preferences import active_language, translate_text
 from mutaui.ui.widgets.basic import button, dialog_heading, label
 from mutaui.ui.widgets.flow_layout import FlowLayout
 from mutaui.ui.worker import Worker
+
+
+def _localized_ssh_result_message(message: str) -> str:
+    language = active_language()
+    prefix = "Could not run OpenSSH: "
+    if message.startswith(prefix):
+        return translate_text("Could not run OpenSSH: {error}", language).format(
+            error=message.removeprefix(prefix)
+        )
+    return translate_text(message, language)
 
 
 class SSHProfileManagerDialog(QDialog):
@@ -275,8 +286,8 @@ class SSHProfileManagerDialog(QDialog):
             self._running = False
             self._update_actions()
             success = getattr(result, "success", False)
-            message = getattr(result, "message", "") or translate_text(
-                "SSH resolution failed", active_language()
+            message = _localized_ssh_result_message(
+                getattr(result, "message", "") or "SSH resolution failed"
             )
             stderr = getattr(result, "stderr", "")
             if not success:
@@ -294,7 +305,11 @@ class SSHProfileManagerDialog(QDialog):
                 "globalknownhostsfile",
                 "connecttimeout",
             )
-            lines = [f"Alias: {alias}", "Effective values from local `ssh -G`:"]
+            language = active_language()
+            lines = [
+                translate_text("Alias: {alias}", language).format(alias=alias),
+                translate_text("Effective values from local `ssh -G`:", language),
+            ]
             options = getattr(result, "options", {})
             for key in keys:
                 values = options.get(key)
@@ -304,15 +319,25 @@ class SSHProfileManagerDialog(QDialog):
                 if key == "identityfile":
                     for value in values:
                         key_path = Path(value).expanduser()
-                        lines.append(f"  key file exists: {key_path.is_file()} (contents not read)")
+                        exists = translate_text("Yes" if key_path.is_file() else "No", language)
+                        lines.append(
+                            translate_text(
+                                "  Key file exists: {exists} (contents not read)", language
+                            ).format(exists=exists)
+                        )
             profile = self._profiles.get(alias)
             if profile and profile.unsupported:
                 lines.append(
-                    "Unexpanded directives in config listing: " + ", ".join(profile.unsupported)
+                    translate_text(
+                        "Unexpanded directives in config listing: {directives}", language
+                    ).format(directives=", ".join(profile.unsupported))
                 )
             if str(options.get("stricthostkeychecking", ("",))[0]).lower() == "no":
                 lines.append(
-                    "WARNING: effective config disables strict host-key checking. Connection test overrides it to yes."
+                    translate_text(
+                        "WARNING: effective config disables strict host-key checking. Connection test overrides it to yes.",
+                        language,
+                    )
                 )
             self.details.setPlainText("\n".join(lines))
 
@@ -357,21 +382,14 @@ class SSHProfileManagerDialog(QDialog):
         def on_success(result: object) -> None:
             self._running = False
             self._update_actions()
-            message = getattr(result, "message", "")
+            message = _localized_ssh_result_message(getattr(result, "message", ""))
             stderr = getattr(result, "stderr", "")
-            success = getattr(result, "success", False)
             detail = message
             if stderr.strip():
                 detail += "\n\n" + stderr.strip()
             self.details.appendPlainText(detail)
-            if success:
-                QMessageBox.information(
-                    self, translate_text("SSH connection test", active_language()), detail
-                )
-            else:
-                QMessageBox.warning(
-                    self, translate_text("SSH connection test", active_language()), detail
-                )
+            self.details.ensureCursorVisible()
+            announce_accessible_message(self, message)
 
         def on_error(err_str: str) -> None:
             self._running = False
@@ -380,10 +398,7 @@ class SSHProfileManagerDialog(QDialog):
                 error=err_str
             )
             self.details.appendPlainText(detail)
-            QMessageBox.warning(
-                self,
-                translate_text("SSH connection test", active_language()),
-                detail,
-            )
+            self.details.ensureCursorVisible()
+            announce_accessible_message(self, detail)
 
         self._start_operation(do_test, on_success, on_error)

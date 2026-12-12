@@ -21,7 +21,9 @@ write. An operating-system name lookup or a non-cooperating SSH implementation
 can finish in the background after cancellation; the caller returns within its
 budget, no later artifact is delivered, and later network steps are refused.
 
-The source is `src/mutaui/services/remote_inspector.py`; `src/mutaui/ui/conflict_inspector_dialog.py` constructs the desktop request and manages cleanup. Unit tests inject an SSH/SFTP client. The Linux suite in `integration/ssh` starts an isolated OpenSSH server to exercise real SFTP reads, host-key rejection, and audit redaction. Passing this fixture establishes the tested local protocol behavior, not arbitrary external-host or packaged installed-user acceptance. See [acceptance traceability](../acceptance-traceability.md) for dated runs and remaining platform/manual gaps.
+The implementation is in `src/mutaui/services/remote_inspector.py`; the desktop
+request and temporary-copy cleanup are in
+`src/mutaui/ui/conflict_inspector_dialog.py`.
 
 ## Hranice zabezpečení vzdálené kontroly
 
@@ -46,4 +48,6 @@ zápisu. Překlad jména v operačním systému nebo nespolupracující SSH impl
 může po zrušení doběhnout na pozadí; volající se vrátí v časovém limitu, žádný
 pozdní artefakt nepředá a další síťové kroky odmítne.
 
-Implementace je v `src/mutaui/services/remote_inspector.py`; desktopový požadavek a úklid kopií řídí `src/mutaui/ui/conflict_inspector_dialog.py`. Jednotkové testy používají vloženého SSH/SFTP klienta. Linuxová sada `integration/ssh` spouští izolovaný OpenSSH server a ověřuje skutečné SFTP čtení, odmítnutí chybného host key a redakci auditu. Úspěch této sady dokládá testované místní chování protokolu, nikoli libovolný externí host nebo nainstalovaný balíček. Datované výsledky a zbývající ruční/platformní ověření uvádí [přehled akceptace](../acceptance-traceability.md).
+Implementace je v `src/mutaui/services/remote_inspector.py`; desktopový
+požadavek a úklid dočasné kopie řídí
+`src/mutaui/ui/conflict_inspector_dialog.py`.

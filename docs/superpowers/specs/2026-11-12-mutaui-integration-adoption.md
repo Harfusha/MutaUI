@@ -7,16 +7,18 @@ search:
 
 **Historical record — not current instructions.** This document preserves the scope, evidence, and plans recorded at the time. Its commands, completion claims, and agent handoff steps may be superseded. Use the [current guides and archive index](../../history.md) before acting on it.
 
+**Archived proposal.** Its test, approval, backup, CI, and release gates do not govern local development. Current scope is in [AGENTS.md](../../../AGENTS.md) and the [roadmap](../../roadmap.md). Preserve product safety boundaries, especially live-session permissions and disabled manual conflict writes.
+
 Status: accepted for implementation by the user's explicit request on 2026-11-12.
 
-## Authoritative requirements
+## Requirements in the original proposal
 
 Implement all requirements in these supplied documents:
 
 - `C:/Users/Adam/Downloads/MutaUI_MASTER_INTEGRATION_PLAN.md`
 - `C:/Users/Adam/Downloads/MutaUI_INTEGRACNI_PLAN_CZ.md`
 
-The master plan defines product architecture, E01–E22, AC-001…AC-040, PR-001…PR-041 and delivery gates G0–G4. The Czech plan gives the matching implementation contract, safety rules, tests, documentation and release expectations. Neither source document is evidence that a requirement is already implemented. Preserve their full acceptance conditions; use `docs/implementation-inventory.md` only as a living map.
+The master plan defines product architecture, E01–E22, AC-001…AC-040, PR-001…PR-041 and delivery gates G0–G4. The Czech plan gives the matching implementation contract. Neither source document is evidence that a requirement is already implemented. Current feature behavior is summarized in the [capability matrix](../../capability-matrix.md); this archived proposal is not an active checklist.
 
 ## Product contract
 

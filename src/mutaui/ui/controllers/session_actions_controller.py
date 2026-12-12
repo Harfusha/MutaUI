@@ -1473,26 +1473,29 @@ class SessionActionsMixin:
         body += "\n\n" + translate_text("Command preview: {command}", language).format(
             command="mutagen " + " ".join(preview_args)
         )
-        choice = QMessageBox.question(
-            self,
-            translate_text("Confirm Bulk Action", active_language()),
-            body,
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No,
-        )
-        if choice != QMessageBox.StandardButton.Yes:
-            return
         if action in ("reset", "terminate"):
             expected = "RESET" if action == "reset" else "TERMINATE"
             value, accepted = QInputDialog.getText(
                 self,
-                translate_text("Second Confirmation", active_language()),
-                translate_text(
+                translate_text("Confirm Bulk Action", active_language()),
+                body
+                + "\n\n"
+                + translate_text(
                     "To confirm this action for {count} sessions, type {expected}:",
                     active_language(),
                 ).format(count=len(ids), expected=expected),
             )
             if not accepted or value.strip() != expected:
+                return
+        else:
+            choice = QMessageBox.question(
+                self,
+                translate_text("Confirm Bulk Action", active_language()),
+                body,
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if choice != QMessageBox.StandardButton.Yes:
                 return
         self.pending_action = True
         self.add_log(f"Bulk action: {kind} {action} · {len(ids)} explicit IDs")

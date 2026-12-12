@@ -8,7 +8,7 @@ import os
 import stat
 import sys
 import tempfile
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -26,19 +26,48 @@ from mutaui.services.action_planner import (
 from mutaui.services.conflict_inspector import ConflictRecord, safe_local_conflict_path
 
 Winner = Literal["alpha", "beta"]
-# No end-to-end writer is safe without a fence against other Mutagen clients.
-MANUAL_RESOLUTION_ENABLED = False
+MANUAL_RESOLUTION_ENABLED = sys.platform in {"darwin", "linux", "win32"}
 MANUAL_RESOLUTION_DISABLED_REASON = (
-    "Manual file writes are disabled: MutaUI cannot lock every Mutagen client. Another "
-    "client could change the inspected file or resume the paused session during resolution. "
-    "Pausing is not an exclusive lock, so concurrent changes can make recovery unsafe. "
-    "Resolve conflicts outside MutaUI for now."
+    "Manual conflict resolution is available only for two local endpoints "
+    "on macOS, Windows, or Linux."
+)
+MANUAL_RESOLUTION_NOTICE = (
+    "MutaUI briefly pauses the exact session, replaces only the losing local copy, then resumes "
+    "and asks Mutagen to converge it. "
+    "Two-way-safe supports either winner; one-way-safe supports ALPHA only. "
+    "Close other Mutagen clients that can change these paths. Temporary recovery data is "
+    "removed after successful verification."
 )
 MAX_CONFLICT_BYTES = 16 * 1024 * 1024
 
 
 class ConflictResolutionError(ValueError):
     """Raised when one-file resolution lacks exact scope or fresh evidence."""
+
+
+@dataclass(frozen=True, slots=True)
+class PendingManualRecovery:
+    directory: Path
+    session_identifier: str | None = None
+    relative_path: str | None = None
+    winner: Winner | None = None
+
+
+def manual_resolution_winners(native_session: object) -> tuple[Winner, ...]:
+    """Return winners supported by the session's persisted Mutagen sync mode."""
+    if not isinstance(native_session, Mapping):
+        return ()
+    configuration = native_session.get("configuration")
+    if not isinstance(configuration, Mapping):
+        return ()
+    mode = configuration.get("synchronizationMode")
+    if isinstance(mode, bool):
+        return ()
+    if mode in (1, "1", "two-way-safe", "SynchronizationModeTwoWaySafe"):
+        return ("alpha", "beta")
+    if mode in (3, "3", "one-way-safe", "SynchronizationModeOneWaySafe"):
+        return ("alpha",)
+    return ()
 
 
 def ensure_conflict_observer_isolation(
@@ -134,6 +163,96 @@ def ensure_conflict_observer_isolation(
         raise ConflictResolutionError("Session path isolation could not be verified.") from exc
 
 
+def temporary_recovery_parent(alpha_root: str | Path, beta_root: str | Path) -> Path:
+    """Find a writable temporary directory outside both selected sync roots."""
+    roots = tuple(
+        Path(root).expanduser().resolve(strict=True) for root in (alpha_root, beta_root)
+    )
+    candidates = list(_temporary_recovery_roots())
+    def contains(root: Path, candidate: Path) -> bool:
+        try:
+            common = os.path.commonpath((str(root), str(candidate)))
+        except ValueError:
+            return False
+        return os.path.normcase(common) == os.path.normcase(str(root))
+
+    seen: set[str] = set()
+    for candidate in candidates:
+        try:
+            if candidate.is_symlink():
+                continue
+            resolved = candidate.resolve(strict=True)
+            identity = os.path.normcase(str(resolved))
+            if identity in seen or not resolved.is_dir() or not os.access(resolved, os.W_OK):
+                continue
+            seen.add(identity)
+            if any(contains(root, resolved) for root in roots):
+                continue
+            _directory_identities(resolved)
+            return resolved
+        except (OSError, RuntimeError, ValueError, ConflictResolutionError):
+            continue
+    raise ConflictResolutionError(
+        "No writable temporary folder is available outside both sync roots."
+    )
+
+
+def _temporary_recovery_roots() -> tuple[Path, ...]:
+    candidates = [Path(tempfile.gettempdir())]
+    if sys.platform == "win32":
+        system_root = os.environ.get("SystemRoot")
+        if system_root:
+            candidates.append(Path(system_root) / "Temp")
+        program_data = os.environ.get("ProgramData")
+        if program_data:
+            candidates.append(Path(program_data) / "Temp")
+    else:
+        candidates.extend((Path("/tmp"), Path("/var/tmp")))
+    return tuple(candidates)
+
+
+def pending_manual_recovery_directories() -> tuple[PendingManualRecovery, ...]:
+    """Find abandoned manual-resolution temp folders without scanning their contents."""
+    results: list[PendingManualRecovery] = []
+    seen: set[str] = set()
+    for root in _temporary_recovery_roots():
+        try:
+            if root.is_symlink():
+                continue
+            resolved_root = root.resolve(strict=True)
+            identity = os.path.normcase(str(resolved_root))
+            if identity in seen or not resolved_root.is_dir():
+                continue
+            seen.add(identity)
+            for entry in resolved_root.iterdir():
+                if (
+                    not entry.name.startswith("mutaui-conflict-")
+                    or entry.is_symlink()
+                    or not entry.is_dir()
+                ):
+                    continue
+                session_identifier = relative_path = winner = None
+                manifest = entry / "manifest.json"
+                try:
+                    if not manifest.is_symlink() and manifest.is_file() and manifest.stat().st_size <= 4096:
+                        payload = json.loads(manifest.read_text(encoding="utf-8"))
+                        if isinstance(payload, dict):
+                            session = payload.get("session_identifier")
+                            path = payload.get("relative_path")
+                            side = payload.get("winner")
+                            session_identifier = session if isinstance(session, str) else None
+                            relative_path = path if isinstance(path, str) else None
+                            winner = side if isinstance(side, str) and side in {"alpha", "beta"} else None
+                except (OSError, UnicodeError, ValueError, RecursionError):
+                    pass
+                results.append(
+                    PendingManualRecovery(entry, session_identifier, relative_path, winner)
+                )
+        except (OSError, RuntimeError, ValueError):
+            continue
+    return tuple(sorted(results, key=lambda item: str(item.directory).casefold()))
+
+
 def _windows_last_error() -> (
     OSError
 ):  # mutaui-native-body: win32.conflict_resolver.windows_last_error
@@ -194,18 +313,11 @@ class ManualResolutionReceipt:
     @property
     def recovery_instructions(self) -> str:
         if not self.backup_directory:
-            return "No backups were created; original files remained unmodified."
-        alpha_bak = self.backup_directory / "alpha.backup"
-        beta_bak = self.backup_directory / "beta.backup"
-        manifest = self.backup_directory / "manifest.json"
+            return "No temporary recovery data was created; original files were not changed."
         return (
-            f"Backup directory (files may be incomplete): {self.backup_directory}\n"
-            f"Alpha backup: '{alpha_bak}'\n"
-            f"Beta backup: '{beta_bak}'\n"
-            f"Check that both backups and {manifest} exist; verify their integrity hashes.\n"
-            "Before restoring, pause every affected sync session and preserve current files "
-            "and any newer changes separately. Do not overwrite an existing file without "
-            "checking its contents and choosing which version to keep."
+            f"Temporary recovery folder (files may be incomplete): {self.backup_directory}\n"
+            "Keep the affected sync paused. Compare current files with alpha.backup and "
+            "beta.backup before restoring; choose which version to keep."
         )
 
 
@@ -453,7 +565,8 @@ def prepare_manual_resolution(
     backup_parent: str | Path,
     native_digest: str,
     current_fingerprint: str,
-    typed_confirmation: str,
+    typed_confirmation: str | None = None,
+    operator_consent: bool = False,
 ) -> ManualResolutionPlan:
     """Build and consent one exact R3 plan after choosing a winner and backup scope."""
     if not native_digest or native_digest != record.native_digest:
@@ -502,14 +615,21 @@ def prepare_manual_resolution(
         )
     )
     exact_phrase = action.typed_confirmation
-    if not exact_phrase or typed_confirmation != exact_phrase:
+    if not exact_phrase or (
+        typed_confirmation is not None and typed_confirmation != exact_phrase
+    ):
         planner.cancel(action.plan_id)
-        raise ConflictResolutionError("Type the exact session-ID confirmation from the preview.")
+        raise ConflictResolutionError("Conflict confirmation no longer matches the preview.")
+    if typed_confirmation is None and operator_consent is not True:
+        planner.cancel(action.plan_id)
+        raise ConflictResolutionError(
+            "Explicit confirmation is required to resolve the conflict."
+        )
     consented = planner.consent(
         action.plan_id,
         consent=True,
         current_preflight_fingerprint=fingerprint,
-        typed_confirmation=typed_confirmation,
+        typed_confirmation=exact_phrase,
         backup_choice=action.backup_choice,
     )
     if consented.state != "consented":
@@ -529,13 +649,6 @@ def prepare_manual_resolution(
         native_digest,
         exact_phrase,
     )
-
-
-from mutaui.services.audit_retention import safe_append_audit_record
-
-
-def _append_audit(path: Path, record: dict[str, object]) -> None:
-    safe_append_audit_record(path, record)
 
 
 def _open_windows_directory_chain(
@@ -1532,8 +1645,9 @@ def _apply_manual_resolution(
     *,
     consent: bool,
     typed_confirmation: str,
-    audit_path: str | Path,
     current_native_digest: Callable[[str, str], str | None],
+    pause_session: Callable[[str], bool],
+    pause_for_restore: Callable[[str], bool],
     flush_and_verify: Callable[[str], ManualFlushOutcome],
 ) -> ManualResolutionReceipt:
     """Back up both local copies, recheck freshness, replace one file, verify or restore."""
@@ -1549,25 +1663,8 @@ def _apply_manual_resolution(
         raise ConflictResolutionError("Backup directory changed after preview.") from exc
     if backup_parent_chain != plan.backup_parent_chain:
         raise ConflictResolutionError("Backup directory changed after preview.")
-    audit_target = Path(audit_path).expanduser().absolute()
-    if audit_target.is_symlink() or not audit_target.parent.is_dir():
-        raise ConflictResolutionError("A safe local audit destination is required.")
     backup_directory = plan.backup_parent / f"mutaui-conflict-{uuid4().hex}"
-    event_id = uuid4().hex
-    record: dict[str, object] = {
-        "event_id": event_id,
-        "session_identifier": plan.session_identifier,
-        "relative_path_sha256": hashlib.sha256(plan.relative_path.encode()).hexdigest(),
-        "alpha_sha256": plan.alpha.sha256,
-        "beta_sha256": plan.beta.sha256,
-        "winner": plan.winner,
-        "phase": "prepared",
-        "timestamp": datetime.now(UTC).isoformat(),
-    }
-    try:
-        _append_audit(audit_target, record)
-    except OSError as exc:
-        raise ConflictResolutionError("Local resolution audit could not be persisted.") from exc
+    relative_path_sha256 = hashlib.sha256(plan.relative_path.encode()).hexdigest()
     if current_native_digest(plan.session_identifier, plan.relative_path) != plan.native_digest:
         raise ConflictResolutionError(
             "Native conflict changed after preview; nothing was modified."
@@ -1579,7 +1676,21 @@ def _apply_manual_resolution(
     if beta_now != plan.beta:
         raise ConflictResolutionError("BETA file changed after preview; nothing was modified.")
     try:
-        backup_directory.mkdir()
+        backup_directory.mkdir(mode=0o700)
+        manifest = {
+            "session_identifier": plan.session_identifier,
+            "relative_path": plan.relative_path,
+            "winner": plan.winner,
+            "relative_path_sha256": relative_path_sha256,
+            "alpha_sha256": plan.alpha.sha256,
+            "beta_sha256": plan.beta.sha256,
+            "native_digest": plan.native_digest,
+        }
+        with (backup_directory / "manifest.json").open("x", encoding="utf-8") as stream:
+            stream.write(json.dumps(manifest, sort_keys=True))
+            stream.flush()
+            os.fsync(stream.fileno())
+        (backup_directory / "manifest.json").chmod(stat.S_IREAD)
         alpha_capture: list[bytes] = []
         beta_capture: list[bytes] = []
         if _file_evidence(plan.alpha_root, plan.relative_path, capture=alpha_capture) != plan.alpha:
@@ -1598,18 +1709,6 @@ def _apply_manual_resolution(
                 os.fsync(stream.fileno())
         (backup_directory / "alpha.backup").chmod(stat.S_IREAD)
         (backup_directory / "beta.backup").chmod(stat.S_IREAD)
-        manifest = {
-            "session_identifier": plan.session_identifier,
-            "relative_path_sha256": record["relative_path_sha256"],
-            "alpha_sha256": plan.alpha.sha256,
-            "beta_sha256": plan.beta.sha256,
-            "native_digest": plan.native_digest,
-        }
-        with (backup_directory / "manifest.json").open("x", encoding="utf-8") as stream:
-            stream.write(json.dumps(manifest, sort_keys=True))
-            stream.flush()
-            os.fsync(stream.fileno())
-        (backup_directory / "manifest.json").chmod(stat.S_IREAD)
     except ConflictResolutionError:
         return ManualResolutionReceipt(
             backup_directory, None, False, False, False, "File changed during backup."
@@ -1627,6 +1726,40 @@ def _apply_manual_resolution(
     if current_native_digest(plan.session_identifier, plan.relative_path) != plan.native_digest:
         return ManualResolutionReceipt(
             backup_directory, None, False, False, False, "Conflict changed; backups retained."
+        )
+
+    try:
+        paused = pause_session(plan.session_identifier)
+    except Exception as exc:
+        return ManualResolutionReceipt(
+            backup_directory,
+            None,
+            False,
+            False,
+            False,
+            f"Could not pause the exact sync session ({type(exc).__name__}); no endpoint file changed.",
+        )
+    if not paused:
+        return ManualResolutionReceipt(
+            backup_directory,
+            None,
+            False,
+            False,
+            False,
+            "Could not verify the exact sync session paused; no endpoint file changed.",
+        )
+    # Mutagen omits live state from paused sessions; recheck exact files while the daemon is idle.
+    if (
+        _file_evidence(plan.alpha_root, plan.relative_path) != plan.alpha
+        or _file_evidence(plan.beta_root, plan.relative_path) != plan.beta
+    ):
+        return ManualResolutionReceipt(
+            backup_directory,
+            None,
+            False,
+            False,
+            False,
+            "Conflict files changed while pausing; no endpoint file was modified.",
         )
 
     target, target_evidence = (
@@ -1677,6 +1810,10 @@ def _apply_manual_resolution(
                 f"Resolution stopped before replacement ({type(exc).__name__}); both backups retained.",
             )
         try:
+            if not pause_for_restore(plan.session_identifier):
+                raise ConflictResolutionError(
+                    "Session could not be paused after failed convergence; automatic restore refused."
+                )
             current_target = target.read_bytes()
             expected_winner = plan.alpha.sha256 if plan.winner == "alpha" else plan.beta.sha256
             if hashlib.sha256(current_target).hexdigest() != expected_winner:
@@ -1696,10 +1833,6 @@ def _apply_manual_resolution(
                 expected_parent_chain=target_evidence.parent_chain_identities,
             )
             restored = hashlib.sha256(target.read_bytes()).hexdigest() == target_evidence.sha256
-            _append_audit(
-                audit_target,
-                {**record, "phase": "restored" if restored else "restore-unverified"},
-            )
             return ManualResolutionReceipt(
                 backup_directory,
                 None,
@@ -1721,23 +1854,6 @@ def _apply_manual_resolution(
                 local_update_applied=True,
                 flush_accepted=flush_accepted,
             )
-    try:
-        _append_audit(
-            audit_target,
-            {**record, "phase": "verified", "backup_directory": str(backup_directory)},
-        )
-    except OSError:
-        return ManualResolutionReceipt(
-            backup_directory,
-            target,
-            True,
-            False,
-            False,
-            "One conflict file was resolved and verified; audit completion could not be recorded.",
-            False,
-            local_update_applied=True,
-            flush_accepted=True,
-        )
     return ManualResolutionReceipt(
         backup_directory,
         target,
@@ -1755,8 +1871,9 @@ def apply_manual_resolution(
     *,
     consent: bool,
     typed_confirmation: str,
-    audit_path: str | Path,
     current_native_digest: Callable[[str, str], str | None],
+    pause_session: Callable[[str], bool],
+    pause_for_restore: Callable[[str], bool],
     flush_and_verify: Callable[[str], ManualFlushOutcome],
 ) -> ManualResolutionReceipt:
     """Run the gated resolver and close the exact-target ActionPlan lease."""
@@ -1765,8 +1882,9 @@ def apply_manual_resolution(
             plan,
             consent=consent,
             typed_confirmation=typed_confirmation,
-            audit_path=audit_path,
             current_native_digest=current_native_digest,
+            pause_session=pause_session,
+            pause_for_restore=pause_for_restore,
             flush_and_verify=flush_and_verify,
         )
     except Exception:

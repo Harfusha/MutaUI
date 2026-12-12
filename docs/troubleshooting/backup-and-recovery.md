@@ -13,7 +13,8 @@ at a time. If an import is interrupted or a write fails, some selected files may
 already have changed. MutaUI does not roll back the import.
 
 MutaUI does not back up endpoint contents when creating or replacing a Mutagen
-session. Manual conflict writes remain unavailable. See [controlled
+session. Manual conflict resolution keeps temporary transaction data only for
+the duration of resolution or recovery. See [controlled
 replacement](../controlled-replacement.md), [manual conflict
 resolution](../manual-conflict-resolution.md), [settings schema](../reference/app-settings-schema.md),
 and [portable bundle schema](../reference/profile-export-schema.md).
@@ -31,7 +32,8 @@ přerušení nebo chybě zápisu už mohou být některé soubory změněné. Mu
 nevrací.
 
 MutaUI při vytvoření ani nahrazení relace Mutagenu nezálohuje obsah endpointů.
-Ruční zápis konfliktu zůstává nedostupný. Viz [řízené
+Ruční řešení konfliktu uchovává dočasná transakční data pouze po dobu řešení či
+obnovy. Viz [řízené
 nahrazení](../controlled-replacement.md), [ruční řešení
 konfliktů](../manual-conflict-resolution.md), [schéma
 nastavení](../reference/app-settings-schema.md) a [schéma přenosného

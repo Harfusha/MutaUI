@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
 )
 
 from mutaui.ui.formatters import get_active_language as active_language
+from mutaui.ui.localization import announce_accessible_message
 from mutaui.ui.widgets.basic import card, label, titled_dialog_layout
 
 
@@ -30,8 +31,8 @@ class SupportBundleDialog(QDialog):
         super().__init__(parent)
         self._czech = czech = active_language().casefold().startswith("cs")
         copy = {
-            "title": "Balíček podpory" if czech else "Support Bundle",
-            "type": "Typ exportu" if czech else "Export type",
+            "title": "Nástroje podpory" if czech else "Support tools",
+            "type": "Akce" if czech else "Action",
             "safe": "Bezpečný diagnostický report" if czech else "Safe diagnostics report",
             "full": "Úplný snímek relací" if czech else "Full session snapshot",
             "logs": "Místní snímek protokolů" if czech else "Local session log snapshot",
@@ -40,6 +41,16 @@ class SupportBundleDialog(QDialog):
             "line_details": "Zahrnout sledované řádky protokolu"
             if czech
             else "Include monitored log lines",
+            "export_notice": (
+                "Export se uloží do zvoleného souboru; MutaUI jej nikam neodesílá."
+                if czech
+                else "The export is saved to the selected file; MutaUI does not upload it."
+            ),
+            "check_notice": (
+                "Kontrola probíhá pouze místně a nic neodesílá."
+                if czech
+                else "The check runs locally and sends nothing."
+            ),
             "save": "Uložit…" if czech else "Save…",
             "cancel": "Zrušit" if czech else "Cancel",
         }
@@ -62,9 +73,11 @@ class SupportBundleDialog(QDialog):
         self.include_event_messages = QCheckBox(copy["event_details"], self)
         self.include_monitored_log_lines = QCheckBox(copy["line_details"], self)
         details_warning = (
-            "Text může obsahovat cesty, adresy a další citlivé údaje."
+            "Může obsahovat místní cesty, adresy endpointů, uživatelská jména, "
+            "ID a názvy relací i texty chyb. Před sdílením prohlédněte náhled."
             if czech
-            else "Text may contain paths, addresses, and other sensitive details."
+            else "May include local paths, endpoint addresses, usernames, session IDs and names, "
+            "and error text. Review the preview before sharing."
         )
         for option in (self.include_event_messages, self.include_monitored_log_lines):
             option.setToolTip(details_warning)
@@ -83,6 +96,9 @@ class SupportBundleDialog(QDialog):
         self.disclosure.setObjectName("supportExportDisclosure")
         self.disclosure.setWordWrap(True)
         review_layout.addWidget(self.disclosure)
+        self.delivery_notice = label("", muted=True, size=11)
+        self.delivery_notice.setWordWrap(True)
+        review_layout.addWidget(self.delivery_notice)
         self.preview = QPlainTextEdit(self)
         self.preview.setReadOnly(True)
         self.preview.setAccessibleName(review_title)
@@ -111,6 +127,7 @@ class SupportBundleDialog(QDialog):
 
     def update_preview(self, *_args: object) -> None:
         czech = self._czech
+        previous_disclosure = self.disclosure.text()
         mode = self.mode.currentData()
         logs_selected = mode == "logs"
         for option in (self.include_event_messages, self.include_monitored_log_lines):
@@ -122,9 +139,11 @@ class SupportBundleDialog(QDialog):
 
         if mode == "full":
             disclosure = (
-                "Citlivý export. Úplný snímek může obsahovat cesty, adresy a názvy relací."
+                "Citlivý export. Může obsahovat místní cesty, adresy endpointů, "
+                "uživatelská jména, ID a názvy relací i původní chybová hlášení."
                 if czech
-                else "Sensitive export. The full snapshot may include paths, addresses, and session names."
+                else "Sensitive export. May include local paths, endpoint addresses, "
+                "usernames, session IDs, session names, and raw error messages."
             )
             if self._snapshot_preview_truncated:
                 disclosure += (
@@ -132,15 +151,19 @@ class SupportBundleDialog(QDialog):
                 )
         elif include_sensitive_logs:
             disclosure = (
-                "Citlivý export. Uložení vybraného textu protokolu vyžaduje potvrzení."
+                "Citlivý export. Vybraný text může obsahovat cesty, adresy a další citlivé údaje."
                 if czech
-                else "Sensitive export. Saving the selected log text requires confirmation."
+                else "Sensitive export. Selected text may include paths, addresses, and other sensitive details."
             )
         elif mode == "self_check":
             disclosure = "Místní kontrola" if czech else "Local check"
         else:
             disclosure = "Export bez citlivého textu" if czech else "Export without raw text"
         self.disclosure.setText(disclosure)
+        delivery_notice = (
+            self._copy["check_notice"] if mode == "self_check" else self._copy["export_notice"]
+        )
+        self.delivery_notice.setText(delivery_notice)
 
         self.button_box.button(QDialogButtonBox.StandardButton.Save).setText(
             ("Spustit kontrolu" if czech else "Run self-check")
@@ -185,6 +208,8 @@ class SupportBundleDialog(QDialog):
                 f"{', '.join(details)}."
             )
         self.preview.setPlainText(preview)
+        if disclosure != previous_disclosure and self.disclosure.isVisible():
+            announce_accessible_message(self.disclosure, disclosure)
 
 
 __all__ = ["SupportBundleDialog"]

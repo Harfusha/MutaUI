@@ -32,7 +32,7 @@ def set_localized_text(
 
 
 def announce_accessible_message(widget: QWidget, message: str) -> None:
-    if not message or not widget.isVisible() or not QAccessible.isActive():
+    if not message or not widget.isVisible():
         return
     QAccessible.updateAccessibility(QAccessibleAnnouncementEvent(widget, message))
 

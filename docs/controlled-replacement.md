@@ -94,6 +94,4 @@ The implementation is in `mutaui.services.replacement`,
 `mutaui.services.replacement_journal`,
 `mutaui.services.replacement_command`,
 `mutaui.services.forward_configuration`, and the session actions controller.
-See [runtime testing](TESTING.md) and [acceptance evidence](acceptance-traceability.md)
-for available tests and platform receipts; a source implementation alone does
-not establish acceptance for every CLI/endpoint combination.
+Behavior depends on the installed Mutagen CLI and selected endpoint.

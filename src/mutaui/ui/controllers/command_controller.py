@@ -477,26 +477,32 @@ class CommandExecutionMixin:
             )
 
             preview = "\n\n".join(preview_lines)
-            answer = QMessageBox.question(
-                self,
-                translate_text("Review Planned Action", language),
-                preview,
-                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                QMessageBox.StandardButton.No,
-            )
-            if answer != QMessageBox.StandardButton.Yes:
-                cancel_open_plans()
-                return
             typed_confirmation = None
             if create_plan.requires_typed_confirmation:
                 typed_confirmation, accepted = QInputDialog.getText(
                     self,
-                    translate_text("Second Confirmation", language),
-                    translate_text(
+                    translate_text("Review Planned Action", language),
+                    preview
+                    + "\n\n"
+                    + translate_text(
                         "To confirm this destructive action, type {expected}:", language
                     ).format(expected=create_plan.typed_confirmation),
                 )
-                if not accepted:
+                if (
+                    not accepted
+                    or typed_confirmation.strip() != create_plan.typed_confirmation
+                ):
+                    cancel_open_plans()
+                    return
+            else:
+                answer = QMessageBox.question(
+                    self,
+                    translate_text("Review Planned Action", language),
+                    preview,
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                    QMessageBox.StandardButton.No,
+                )
+                if answer != QMessageBox.StandardButton.Yes:
                     cancel_open_plans()
                     return
             try:

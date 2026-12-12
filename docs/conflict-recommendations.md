@@ -15,8 +15,5 @@ It never calls a resolver, writes a file, changes session mode, or chooses a sid
 automatically. Choosing and applying a winning copy remains a separate explicit operator
 action; see the platform limits in [manual resolution](manual-conflict-resolution.md).
 
-Acceptance: round-trip storage; missing file defaults disabled; malformed or
-unknown documents are rejected without changing bytes; editor enforces the pure
-policy limits; matching advisory is visible only after explicit opt-in; no
-mutation/resolver method is reachable from the feature. Platform acceptance is tracked in the current
-[acceptance evidence](acceptance-traceability.md).
+Invalid and unknown-version documents stay unchanged. Recommendations remain
+display-only and never call a resolver or write a file.

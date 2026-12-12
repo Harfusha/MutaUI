@@ -852,7 +852,8 @@ def diagnose_sessions(
             "confirmed" if certainty == "confirmed" else "suspected"
         )
         if session is not None and (
-            not _recent(session.measured_at, generated_at, freshness_seconds)
+            not authoritative
+            or not _recent(session.measured_at, generated_at, freshness_seconds)
             or session.stale_reason is not None
         ):
             current_certainty = "suspected"

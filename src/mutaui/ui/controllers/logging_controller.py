@@ -67,7 +67,6 @@ class LoggingMixin:
             self.log_view.clear()
         if hasattr(self, "log_count_label"):
             set_localized_text(self.log_count_label, "0 entries")
-        self.add_log("UI history cleared")
 
     def purge_database_history(self: Any) -> None:
         """Delete stored event history; this does not change native Mutagen sessions."""
@@ -112,7 +111,6 @@ class LoggingMixin:
             self.log_view.clear()
         if hasattr(self, "log_count_label"):
             set_localized_text(self.log_count_label, "0 entries")
-        self.add_log("Database event history permanently purged")
 
     def _finish_pending_history_purge(self: Any) -> None:
         result = self.recorder.take_completed_clear_result()
@@ -136,7 +134,6 @@ class LoggingMixin:
         self.logs.clear()
         self.logs.extend(remaining_logs)
         self.render_log_view()
-        self.add_log("Database event history permanently purged")
 
     def export_logs(self: Any) -> None:
         path, _ = QFileDialog.getSaveFileName(

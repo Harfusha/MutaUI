@@ -64,7 +64,9 @@ class PreferencesController:
             if section_route is not None and route_visible:
                 visible_sections.add(section_route)
         for route_id, section_label in window.nav_section_labels.items():
-            section_label.setVisible(route_id in visible_sections)
+            section_label.setVisible(
+                route_id in visible_sections and not getattr(window, "nav_compact", False)
+            )
 
     def apply_theme(self, theme: str) -> None:
         try:

@@ -2,11 +2,11 @@
 
 These documents preserve earlier investigations, decisions, and execution receipts. Their status words, commands, test counts, environment paths, and agent handoff instructions apply to the recorded work. They do not describe today's checkout unless rechecked against the current source.
 
-For current work, use the [documentation index](index.md), [implementation map](implementation-inventory.md), [verification evidence](acceptance-traceability.md), and [developer guide](developer/index.md). Coding instructions are in the repository's [AGENTS.md](https://github.com/Harfusha/MutaUI/blob/master/AGENTS.md). The archive pages are excluded from documentation search to keep old handoffs out of ordinary setup and feature results.
+Current behavior lives in the [documentation index](index.md), [roadmap](roadmap.md), and [developer guide](developer/index.md). Dated audits and handoffs are archived context, not current instructions.
 
 ## Reports
 
-The active requirements and acceptance status from the phase 0–4, 2026-11-13/14 coverage, pre-v9.8 release-candidate, and archived acceptance-latest reports were reconciled with the current [roadmap](roadmap.md), [implementation map](implementation-inventory.md), [acceptance traceability](acceptance-traceability.md), and [GUI acceptance ledger](audits/2026-12-04-gui-acceptance-ledger.md). Their dated files were removed from this working archive on 2026-12-07; their original contents remain in Git history and are not current acceptance evidence.
+Older report links remain for historical context only. They do not define new work or acceptance steps.
 
 ## Audits and handoffs
 

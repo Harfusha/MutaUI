@@ -21,6 +21,26 @@ from mutaui.ui.localization import announce_accessible_message, set_localized_te
 from mutaui.ui.preferences import active_language, translate_text
 
 
+def _session_count_copy(count: int, *, demo: bool) -> tuple[str, str]:
+    if demo:
+        english_noun = "sample session" if count == 1 else "sample sessions"
+        if count == 1:
+            czech_noun = "ukázková relace"
+        elif 2 <= count % 10 <= 4 and not 12 <= count % 100 <= 14:
+            czech_noun = "ukázkové relace"
+        else:
+            czech_noun = "ukázkových relací"
+    else:
+        english_noun = "session" if count == 1 else "sessions"
+        if count == 1:
+            czech_noun = "relace"
+        elif 2 <= count % 10 <= 4 and not 12 <= count % 100 <= 14:
+            czech_noun = "relace"
+        else:
+            czech_noun = "relací"
+    return f"{count} {english_noun}", f"{count} {czech_noun}"
+
+
 class SessionTableMixin:
     """Mixin providing session table population, filtering, selection, and launch routing."""
 
@@ -79,11 +99,26 @@ class SessionTableMixin:
         create_button = getattr(self, f"{kind}_empty_create_button")
         sessions = getattr(self.snapshot, kind)
         empty = not sessions
-        getattr(self, f"{kind}_empty_state").setVisible(empty)
+        empty_state = getattr(self, f"{kind}_empty_state")
+        empty_state.setVisible(empty)
         getattr(self, f"{kind}_table").setVisible(not empty)
         status = getattr(self.snapshot, f"{kind}_status")
         previous_heading = heading.text()
         authoritative = self.snapshot.daemon and status == "fresh"
+        summary = getattr(self, f"{kind}_session_summary")
+        if sessions:
+            if authoritative:
+                summary_en, summary_cs = _session_count_copy(len(sessions), demo=self.demo)
+            elif self.snapshot.daemon_state == "checking":
+                summary_en = "Checking Mutagen; showing the last available session list."
+                summary_cs = "Kontroluji Mutagen; zobrazuji poslední dostupný seznam relací."
+            else:
+                summary_en = "Showing the last available session list."
+                summary_cs = "Zobrazuji poslední dostupný seznam relací."
+            set_localized_text(summary, summary_en, czech=summary_cs)
+            summary.show()
+        else:
+            summary.hide()
         if authoritative:
             heading_en, heading_cs, desc_en, desc_cs = getattr(self, f"{kind}_empty_default_text")
         elif status == "unknown" or self.snapshot.daemon_state == "checking":
@@ -98,7 +133,7 @@ class SessionTableMixin:
             desc_cs = "Aktuální relace nelze ověřit. Obnovte stav nebo použijte Řešení potíží."
         set_localized_text(heading, heading_en, czech=heading_cs)
         set_localized_text(description, desc_en, czech=desc_cs)
-        if heading.text() != previous_heading:
+        if heading.text() != previous_heading and empty_state.isVisible():
             announce_accessible_message(heading, heading.text())
         create_button.setVisible(authoritative)
 

@@ -2,7 +2,7 @@
 
 ## English
 
-1. Download the x86-64 AppImage or amd64 Debian package from [GitHub Releases](https://github.com/Harfusha/MutaUI/releases) and verify it against `SHA256SUMS.txt`. Prebuilt binaries require **glibc 2.39 or newer**. This minimum is not a guarantee for every distribution; Ubuntu 24.04 is the CI target.
+1. Download the x86-64 AppImage or amd64 Debian package for your system from [GitHub Releases](https://github.com/Harfusha/MutaUI/releases). Prebuilt binaries require **glibc 2.39 or newer**.
 2. Mark the AppImage executable (`chmod +x <file>.AppImage`) and launch it, or install the Debian package using `sudo apt install ./<file>.deb` on a system satisfying its dependencies.
 3. Install Mutagen CLI separately using the [official guide](https://mutagen.io/documentation/introduction/installation), and verify `mutagen version` in a terminal.
 4. Launch MutaUI and follow [First sync](first-sync.md) with temporary local folders.
@@ -11,19 +11,18 @@ The AppImage uses the distribution's Fontconfig library (`libfontconfig1` on Ubu
 
 ```sh
 mutaui_tmp="$(mktemp -d)"
-TMPDIR="$mutaui_tmp" APPIMAGE_EXTRACT_AND_RUN=1 ./MutagenControl-9.8.0-linux-x86_64.AppImage
+TMPDIR="$mutaui_tmp" APPIMAGE_EXTRACT_AND_RUN=1 ./MutagenControl-10.0.0-linux-x86_64.AppImage
 rm -rf -- "$mutaui_tmp"
 ```
 
-The last command removes only the temporary extraction directory after the app exits. Source use on older systems still requires **Python 3.12**, the locked Python packages and Qt system libraries; follow [build and release](../developer/build-and-release.md).
+The last command removes only the temporary extraction directory after the app exits. Source use on older systems needs **Python 3.12**, installed project dependencies, and Qt system libraries; see [build and release](../developer/build-and-release.md).
 
 ### Upgrade or roll back
 
-Close MutaUI and back up your profile before replacing the package. Upgrade a
-DEB installation with `sudo apt install ./<new-file>.deb`. With AppImage, use
-the same absolute path if folder actions are configured. For rollback, keep
-the previous verified package and a profile backup from that version. See
-[backup and recovery](../troubleshooting/backup-and-recovery.md).
+Close MutaUI before replacing the package. Upgrade a DEB installation with
+`sudo apt install ./<new-file>.deb`. With AppImage, use the same absolute path
+if folder actions are configured. A clean MutaUI profile is fine if you want to
+start over; Mutagen sessions and synchronized data are separate.
 
 ### Optional folder actions
 
@@ -43,7 +42,7 @@ See [installation](../installation.md), the [capability matrix](../capability-ma
 
 ## Česky
 
-1. Z [GitHub Releases](https://github.com/Harfusha/MutaUI/releases) stáhněte x86-64 AppImage nebo amd64 balíček Debian a ověřte ho proti `SHA256SUMS.txt`. Předpřipravené binárky vyžadují **glibc 2.39 nebo novější**. Toto minimum nezaručuje podporu všech distribucí; cílem CI je Ubuntu 24.04.
+1. Z [GitHub Releases](https://github.com/Harfusha/MutaUI/releases) stáhněte x86-64 AppImage nebo amd64 balíček Debian pro svůj systém. Předpřipravené binárky vyžadují **glibc 2.39 nebo novější**.
 2. Povolte spuštění AppImage (`chmod +x <soubor>.AppImage`) a spusťte jej, nebo nainstalujte balíček pomocí `sudo apt install ./<soubor>.deb` na systému splňujícím jeho závislosti.
 3. Mutagen CLI nainstalujte zvlášť podle [oficiálního návodu](https://mutagen.io/documentation/introduction/installation) a v terminálu ověřte `mutagen version`.
 4. Spusťte MutaUI a proveďte [první synchronizaci](first-sync.md) nad dočasnými složkami.
@@ -52,11 +51,10 @@ AppImage používá systémovou knihovnu Fontconfig (`libfontconfig1` na Ubuntu,
 
 ### Aktualizace a návrat ke starší verzi
 
-Před výměnou balíčku ukončete MutaUI a zálohujte profil. Instalaci DEB
-aktualizujte příkazem `sudo apt install ./<nový-soubor>.deb`. Pokud používáte
-akce správce souborů, ponechte AppImage na stejné absolutní cestě. Pro návrat
-si ponechte ověřený balíček předchozí verze a zálohu profilu z téže verze.
-Podrobnosti najdete v návodu [Záloha a obnova](../troubleshooting/backup-and-recovery.md).
+Před výměnou balíčku ukončete MutaUI. Instalaci DEB aktualizujte příkazem
+`sudo apt install ./<nový-soubor>.deb`. Pokud používáte akce správce souborů,
+ponechte AppImage na stejné absolutní cestě. Čistý profil MutaUI je v pořádku,
+pokud chcete začít znovu; relace Mutagenu a synchronizovaná data jsou oddělené.
 
 Volitelné akce pro Nautilus, Dolphin a Nemo se instalují pouze aktuálnímu uživateli. V ukázce nastavte `mutaui_appimage` na trvalou absolutní cestu a použijte `--install-linux-file-manager-integration`, případně `--remove-linux-file-manager-integration`. Instalace/migrace ze zdrojového režimu je odmítnuta. Starší manifest v2/v3 nejprve explicitně převeďte příkazem `--migrate-linux-file-manager-integration` na původně zaznamenané cestě k aplikaci. Podrobnosti uvádí [integrace správce souborů](../single-instance-cli.md). Vygenerovaná akce v Dolphinu má název **Otevřít složku v MutaUI**; při jiném jazyce systému se použije anglický název **Open folder in MutaUI**.
 

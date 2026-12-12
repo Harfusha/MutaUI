@@ -6,7 +6,7 @@ There are two command surfaces: the MutaUI application launcher and the separate
 
 ### MutaUI launcher
 
-Run `uv run --locked python app.py --help` from a source checkout, or use `--help` on the packaged executable. Launch routes include `--open-session`, `--open-folder`, `--open-project`, and `--doctor`; `--demo`, `--self-test`, and `--version` are separate modes. Linux also has explicit install/remove/migrate file-manager integration switches. Routes are mutually exclusive. See the complete [single-instance and launch CLI guide](../single-instance-cli.md).
+Run `uv run python app.py --help` from a source checkout, or use `--help` on the packaged executable. Launch routes include `--open-session`, `--open-folder`, `--open-project`, and `--doctor`; `--demo`, `--self-test`, and `--version` are separate modes. Linux also has explicit install/remove/migrate file-manager integration switches. Routes are mutually exclusive. See the complete [single-instance and launch CLI guide](../single-instance-cli.md).
 
 Opening a folder, session, or project selects a GUI context. It does not automatically create, terminate, or edit a Mutagen session. A normal second launch forwards its route to the existing local application instance.
 
@@ -24,7 +24,7 @@ Sources: `src/mutaui/services/command_line.py`, `src/mutaui/ui/onboarding.py`, `
 
 Existují dvě rozhraní příkazů: spouštěč MutaUI a samostatně nainstalovaný Mutagen CLI.
 
-Pro MutaUI použijte `uv run --locked python app.py --help` nebo `--help` u hotového programu. Volby `--open-session`, `--open-folder`, `--open-project` a `--doctor` otevřou kontext v GUI. `--demo`, `--self-test` a `--version` jsou samostatné režimy; Linux má také volby pro instalaci, odstranění a migraci integrace správce souborů. Režimy se navzájem vylučují. Otevření kontextu samo nevytváří ani neupravuje relace. Běžné druhé spuštění předá požadavek existující místní instanci. Podrobnosti: [spouštění a jedna instance](../single-instance-cli.md).
+Pro MutaUI použijte `uv run python app.py --help` nebo `--help` u hotového programu. Volby `--open-session`, `--open-folder`, `--open-project` a `--doctor` otevřou kontext v GUI. `--demo`, `--self-test` a `--version` jsou samostatné režimy; Linux má také volby pro instalaci, odstranění a migraci integrace správce souborů. Režimy se navzájem vylučují. Otevření kontextu samo nevytváří ani neupravuje relace. Běžné druhé spuštění předá požadavek existující místní instanci. Podrobnosti: [spouštění a jedna instance](../single-instance-cli.md).
 
 Průvodce ověřuje nalezený Mutagen pomocí `version`, `sync create --help` a `forward create --help`. Jde o dostupnost programu a rodin příkazů, nikoli o potvrzení každé volby či všech endpointů. Návrhy vytvoření/náhrady se validují; sestavení příkazů náhrady kontroluje potřebné přepínače proti nápovědě instalovaného CLI. Některá pole stále vyžadují ověření CLI, endpointu či platformy. Neznámé nativní hodnoty zůstávají viditelné a zablokovaná operace má vysvětlit důvod.
 

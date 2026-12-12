@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import sqlite3
 import sys
 import time
@@ -39,7 +40,9 @@ from mutaui.services.conflict_resolver import (
     apply_manual_resolution,
     ensure_conflict_observer_isolation,
     manual_resolution_fingerprint,
+    manual_resolution_winners,
     prepare_manual_resolution,
+    temporary_recovery_parent,
 )
 from mutaui.services.insights import local_self_check, safe_diagnostic_report, session_log_report
 from mutaui.services.replacement import (
@@ -285,8 +288,8 @@ class DiagnosticsMixin:
         copy_btn = button("Copy Safe Summary", self.copy_diagnostics, kind="primary")
         set_localized_tooltip(copy_btn, "Copies the sanitized diagnostic summary to the clipboard")
         report_actions.addWidget(copy_btn)
-        support_btn = button("Support Bundle", self.open_support_bundle)
-        set_localized_tooltip(support_btn, "Export diagnostic reports, session snapshots, or logs")
+        support_btn = button("Support tools", self.open_support_bundle)
+        set_localized_tooltip(support_btn, "Export reports or run a local check")
         report_actions.addWidget(support_btn)
         support_layout.addLayout(report_actions)
         layout.addWidget(support)
@@ -356,6 +359,8 @@ class DiagnosticsMixin:
     def resolve_manual_conflict(self: Any, record: ConflictRecord) -> bool:
         if not MANUAL_RESOLUTION_ENABLED:
             return False
+        session_pause_attempted = False
+        resume_note = ""
         try:
             client = MutagenClient(self.client.binary, action_planner=self.client.action_planner)
             observed = client.list_sessions_checked("sync")
@@ -369,6 +374,13 @@ class DiagnosticsMixin:
             if len(rows) != 1:
                 raise ConflictResolutionError("The exact session is missing or ambiguous.")
             raw = rows[0]
+            if raw.get("paused") is True:
+                raise ConflictResolutionError(
+                    translate_text(
+                        "Resume the exact sync session before resolving its conflict.",
+                        active_language(),
+                    )
+                )
             labels = raw.get("labels", {})
             if not isinstance(labels, dict) or "io.mutagen.project" in labels:
                 raise ConflictResolutionError(
@@ -384,6 +396,14 @@ class DiagnosticsMixin:
             if len(matches) != 1:
                 raise ConflictResolutionError("The exact native conflict changed; refresh first.")
             fresh_record = matches[0]
+            allowed_winners = manual_resolution_winners(raw)
+            if not allowed_winners:
+                raise ConflictResolutionError(
+                    translate_text(
+                        "This conflict has an unknown or unsupported Mutagen sync mode.",
+                        active_language(),
+                    )
+                )
             alpha = snapshot.alpha_or_source
             beta = snapshot.beta_or_destination
             if (
@@ -404,31 +424,44 @@ class DiagnosticsMixin:
                 beta_root=beta.path,
                 native_digest=fresh_record.native_digest or "",
             )
-            winner_text, accepted = QInputDialog.getItem(
-                self,
-                translate_text("Resolve conflict", active_language()),
-                translate_text("Choose the winning copy", active_language()),
-                ["ALPHA", "BETA"],
-                0,
-                False,
-            )
-            if not accepted:
-                return False
-            winner: Literal["alpha", "beta"] = "alpha" if winner_text == "ALPHA" else "beta"
-            backup_parent = QFileDialog.getExistingDirectory(
-                self,
-                translate_text("Choose backup folder", active_language()),
-                str(Path.home()),
-            )
-            if not backup_parent:
-                return False
-            confirmation = f"APPLY {record.session_identifier}"
-            message = (
-                f"Session: {record.session_identifier}\n"
-                f"Conflict path: {record.relative_path}\n"
-                f"Winning copy: {winner.upper()}\n"
-                f"Back up both files under: {backup_parent}\n\n"
-                "The losing file will be replaced after backups are written."
+            if len(allowed_winners) == 1:
+                winner: Literal["alpha", "beta"] = allowed_winners[0]
+            else:
+                winner_text, accepted = QInputDialog.getItem(
+                    self,
+                    translate_text("Resolve conflict", active_language()),
+                    translate_text("Choose the winning copy", active_language()),
+                    [side.upper() for side in allowed_winners],
+                    0,
+                    False,
+                )
+                if not accepted:
+                    return False
+                winner = "alpha" if winner_text == "ALPHA" else "beta"
+            backup_parent = temporary_recovery_parent(alpha.path, beta.path)
+            language = active_language()
+            message = "\n".join(
+                (
+                    f"{translate_text('Session', language)}: {record.session_identifier}",
+                    f"{translate_text('Conflict path', language)}: {record.relative_path}",
+                    f"{translate_text('Winning copy', language)}: {winner.upper()}",
+                    *(
+                        [translate_text("In one-way-safe mode, only ALPHA can win.", language)]
+                        if allowed_winners == ("alpha",)
+                        else []
+                    ),
+                    translate_text("The other local copy will be replaced.", language),
+                    translate_text(
+                        "MutaUI pauses this exact session briefly, then resumes it for sync.",
+                        language,
+                    ),
+                    "",
+                    translate_text(
+                        "Temporary recovery data stays in a system temporary folder until the "
+                        "result is verified. Close other Mutagen clients that can change these paths.",
+                        language,
+                    ),
+                )
             )
             if (
                 QMessageBox.question(
@@ -440,13 +473,6 @@ class DiagnosticsMixin:
                 )
                 != QMessageBox.StandardButton.Yes
             ):
-                return False
-            typed, accepted = QInputDialog.getText(
-                self,
-                translate_text("Confirm exact session", active_language()),
-                f"Type {confirmation} to continue:",
-            )
-            if not accepted:
                 return False
             protected_alpha = Path(alpha.path) / fresh_record.relative_path
             protected_beta = Path(beta.path) / fresh_record.relative_path
@@ -462,6 +488,23 @@ class DiagnosticsMixin:
                     from_session_dict("sync", item, measured_at=datetime.now(UTC))
                     for item in listing.sessions
                 ]
+                selected = next(
+                    (
+                        item
+                        for item in snapshots
+                        if item.identity.identifier == record.session_identifier
+                    ),
+                    None,
+                )
+                if selected is None or winner not in manual_resolution_winners(
+                    selected.native_config
+                ):
+                    raise ConflictResolutionError(
+                        translate_text(
+                            "The selected session mode changed or no longer supports this winner.",
+                            active_language(),
+                        )
+                    )
                 ensure_conflict_observer_isolation(
                     snapshots,
                     record.session_identifier,
@@ -482,7 +525,7 @@ class DiagnosticsMixin:
                 backup_parent=backup_parent,
                 native_digest=fresh_record.native_digest or "",
                 current_fingerprint=fingerprint,
-                typed_confirmation=typed,
+                operator_consent=True,
             )
 
             def current_digest(identifier: str, path: str) -> str | None:
@@ -510,7 +553,58 @@ class DiagnosticsMixin:
                     return None
                 return matching[0].native_digest
 
+            def set_session_paused(
+                identifier: str, paused: bool, *, require_change: bool = False
+            ) -> bool:
+                nonlocal session_pause_attempted
+                try:
+                    listing = client.list_sessions_checked("sync")
+                    ensure_scope(listing)
+                    current_rows = [
+                        row
+                        for row in listing.sessions
+                        if row.get("identifier") == identifier
+                    ]
+                    if len(current_rows) != 1:
+                        return False
+                    current_paused = current_rows[0].get("paused", False) is True
+                    if current_paused == paused:
+                        if require_change:
+                            return False
+                        if not paused:
+                            session_pause_attempted = False
+                        return True
+                    if paused:
+                        session_pause_attempted = True
+                    client.execute(
+                        "sync",
+                        "pause" if paused else "resume",
+                        identifier,
+                        operator_consent=True,
+                    )
+                    updated = client.list_sessions_checked("sync")
+                    ensure_scope(updated)
+                    updated_rows = [
+                        row
+                        for row in updated.sessions
+                        if row.get("identifier") == identifier
+                    ]
+                    if len(updated_rows) != 1:
+                        return False
+                    verified = updated_rows[0].get("paused", False) is True
+                    if verified == paused:
+                        session_pause_attempted = paused
+                        return True
+                    return False
+                except Exception:
+                    return False
+
+            def pause_for_operation(identifier: str) -> bool:
+                return set_session_paused(identifier, True, require_change=True)
+
             def flush_and_verify(identifier: str) -> ManualFlushOutcome:
+                if not set_session_paused(identifier, False):
+                    return ManualFlushOutcome(False, False)
                 flush_client = MutagenClient(client.binary)
                 flush_client.execute("sync", "flush", identifier, operator_consent=True)
                 listing = flush_client.list_sessions_checked("sync")
@@ -552,19 +646,51 @@ class DiagnosticsMixin:
                     ),
                 )
 
-            receipt = apply_manual_resolution(
-                plan,
-                consent=True,
-                typed_confirmation=typed,
-                audit_path=settings_path().with_name("manual-conflict-resolution-audit.jsonl"),
-                current_native_digest=current_digest,
-                flush_and_verify=flush_and_verify,
-            )
+            try:
+                receipt = apply_manual_resolution(
+                    plan,
+                    consent=True,
+                    typed_confirmation=plan.typed_confirmation,
+                    current_native_digest=current_digest,
+                    pause_session=pause_for_operation,
+                    pause_for_restore=partial(set_session_paused, paused=True),
+                    flush_and_verify=flush_and_verify,
+                )
+            finally:
+                if session_pause_attempted and not set_session_paused(
+                    record.session_identifier, False
+                ):
+                    resume_note = translate_text(
+                        "The sync session may still be paused; check its status in MutaUI.",
+                        active_language(),
+                    )
             if receipt.verified:
+                cleanup_note = ""
+                if receipt.backup_directory is not None:
+                    transaction = receipt.backup_directory
+                    try:
+                        if transaction.exists():
+                            expected_parent = Path(backup_parent).resolve(strict=True)
+                            if (
+                                transaction.parent.resolve(strict=True) != expected_parent
+                                or not transaction.name.startswith("mutaui-conflict-")
+                                or transaction.is_symlink()
+                            ):
+                                raise OSError("temporary recovery path changed")
+                            for item in transaction.iterdir():
+                                if not item.is_symlink() and item.is_file():
+                                    item.chmod(0o600)
+                            shutil.rmtree(transaction)
+                    except (OSError, RuntimeError):
+                        cleanup_label = translate_text(
+                            "Temporary recovery data remains at:", active_language()
+                        )
+                        cleanup_note = f"\n\n{cleanup_label} {transaction}"
                 QMessageBox.information(
                     self,
                     translate_text("Conflict resolved", active_language()),
-                    receipt.message,
+                    f"{receipt.message}{cleanup_note}"
+                    + (f"\n\n{resume_note}" if resume_note else ""),
                 )
                 if hasattr(self, "refresh"):
                     self.refresh()
@@ -572,16 +698,38 @@ class DiagnosticsMixin:
             QMessageBox.warning(
                 self,
                 translate_text("Conflict resolution incomplete", active_language()),
-                f"{receipt.message}\n\n{receipt.recovery_instructions}",
+                f"{receipt.message}\n\n{_manual_resolution_recovery_message(receipt)}"
+                + (f"\n\n{resume_note}" if resume_note else ""),
             )
             return False
         except Exception as exc:
             QMessageBox.warning(
                 self,
                 translate_text("Conflict resolution refused", active_language()),
-                str(exc),
+                f"{translate_text(str(exc), active_language())}\n\n{resume_note}"
+                if resume_note
+                else translate_text(str(exc), active_language()),
             )
             return False
+
+    def _manual_resolution_recovery_message(receipt: Any) -> str:
+        language = active_language()
+        if receipt.backup_directory is None:
+            return translate_text(
+                "No temporary recovery data was created; original files were not changed.",
+                language,
+            )
+        return "\n".join(
+            (
+                f"{translate_text('Temporary recovery folder (files may be incomplete):', language)} "
+                f"{receipt.backup_directory}",
+                translate_text(
+                    "Keep the affected sync paused. Compare current files with alpha.backup and "
+                    "beta.backup before restoring; choose which version to keep.",
+                    language,
+                ),
+            )
+        )
 
     def open_troubleshooter(self: Any, session_id: str | None = None) -> None:
         sessions = []
@@ -736,12 +884,22 @@ class DiagnosticsMixin:
             now=health_now,
             prune_missing=report.authoritative,
         )
+        language = active_language()
+        health_mode = {
+            "monitor_only": "Monitor only",
+            "assisted": "Assisted — manual recommendations",
+            "auto_safe": "Auto-safe — status checks only",
+        }.get(self.health_tracker.policy.mode, self.health_tracker.policy.mode)
         notes = [
-            "Authoritative snapshot: "
-            + ("yes" if report.authoritative else "NO — refresh required"),
-            f"Sessions assessed: {report.session_count}; findings: {report.issue_count}",
-            f"Health mode: {self.health_tracker.policy.mode}",
+            f"{translate_text('Complete current snapshot', language)}: "
+            + translate_text(
+                "yes" if report.authoritative else "NO — refresh required", language
+            ),
+            f"{translate_text('Sessions assessed', language)}: {report.session_count}; "
+            f"{translate_text('findings', language)}: {report.issue_count}",
+            f"{translate_text('Health mode', language)}: {translate_text(health_mode, language)}",
         ]
+        trend_label = translate_text("Trend", language)
         snapshot_time_key = (snap.sync_observed_at, snap.forward_observed_at)
         if report.authoritative and snapshot_time_key != self._doctor_observation_key:
             if self._doctor_observation_key is not None:
@@ -749,9 +907,15 @@ class DiagnosticsMixin:
             self._doctor_observation_key = snapshot_time_key
             self._doctor_current_issue_count = report.issue_count
         if not report.authoritative:
-            notes.append("Trend: unavailable; snapshot is stale or incomplete")
+            notes.append(
+                f"{trend_label}: "
+                + translate_text("unavailable; snapshot is stale or incomplete", language)
+            )
         elif self._doctor_previous_issue_count is None:
-            notes.append("Trend: baseline; next complete snapshot enables comparison")
+            notes.append(
+                f"{trend_label}: "
+                + translate_text("baseline; next complete snapshot enables comparison", language)
+            )
         else:
             previous = self._doctor_previous_issue_count
             trend = (
@@ -761,18 +925,33 @@ class DiagnosticsMixin:
                 if report.issue_count > previous
                 else "decreased"
             )
-            notes.append(f"Trend: {trend} ({previous} → {report.issue_count} findings)")
+            notes.append(
+                f"{trend_label}: {translate_text(trend, language)} "
+                f"({previous} → {report.issue_count})"
+            )
         severity_counts: dict[str, int] = {}
         for issue in report.issues:
             severity_counts[issue.severity] = severity_counts.get(issue.severity, 0) + 1
-        notes.append(
-            "Severity summary: "
-            + (
-                ", ".join(f"{severity}={count}" for severity, count in severity_counts.items())
-                or "none"
-            )
+        severity_labels = (
+            {
+                "critical": "kritické",
+                "error": "chyby",
+                "warning": "upozornění",
+                "info": "informace",
+            }
+            if language == "cs"
+            else {
+                "critical": "critical",
+                "error": "errors",
+                "warning": "warnings",
+                "info": "information",
+            }
         )
-        language = active_language()
+        severity_summary = ", ".join(
+            f"{severity_labels.get(severity, severity)}: {count}"
+            for severity, count in severity_counts.items()
+        ) or translate_text("none", language)
+        notes.append(f"{translate_text('Severity summary', language)}: {severity_summary}")
         theme = self.diagnostics_view.window().property("mutauiResolvedTheme") or "dark"
         link_color = theme_color(BLUE, theme)
         findings: list[str] = []
@@ -886,43 +1065,78 @@ class DiagnosticsMixin:
                 findings.append(help_link)
                 summary_findings.append(help_link)
         for health in health_results:
-            success_age = (
-                "unknown"
-                if health.last_success_at is None
-                else f"{max(0.0, health_now - health.last_success_at):.0f}s ago"
-            )
-            duration = (
-                "unknown"
-                if health.last_command_duration_seconds is None
-                else f"{health.last_command_duration_seconds:.2f}s"
-            )
+            if health.last_success_at is None:
+                success_age = translate_text("unknown", language)
+            else:
+                elapsed = max(0.0, health_now - health.last_success_at)
+                success_age = f"{elapsed:.0f} s" if language == "cs" else f"{elapsed:.0f}s"
+            if health.last_command_duration_seconds is None:
+                duration = translate_text("unknown", language)
+            elif language == "cs":
+                duration = f"{health.last_command_duration_seconds:.2f}".replace(".", ",") + " s"
+            else:
+                duration = f"{health.last_command_duration_seconds:.2f}s"
             health_notes.append(
-                f"[HEALTH] {health.session_identifier}: {health.state}; "
-                f"confirmed error streak={health.error_streak}; reconnects={health.reconnect_count}; "
-                f"last healthy observation={success_age}; latest list command={duration}"
+                translate_text(
+                    "[HEALTH] {identifier}: {state}; confirmed error streak={streak}; "
+                    "reconnects={reconnects}; last healthy observation age={success_age}; "
+                    "latest list command={duration}",
+                    language,
+                ).format(
+                    identifier=health.session_identifier,
+                    state=health.state,
+                    streak=health.error_streak,
+                    reconnects=health.reconnect_count,
+                    success_age=success_age,
+                    duration=duration,
+                )
             )
             if health.incident_id:
-                health_notes.append(f"  Incident: {health.incident_id}")
-            for transition in health.transitions[-5:]:
-                previous_state = transition.from_state or "initial"
                 health_notes.append(
-                    f"  Transition: {previous_state} → {transition.to_state} "
-                    f"({transition.observed_at.isoformat(timespec='seconds')})"
+                    "  "
+                    + translate_text("Incident: {identifier}", language).format(
+                        identifier=health.incident_id
+                    )
+                )
+            for transition in health.transitions[-5:]:
+                previous_state = (
+                    translate_text("initial", language)
+                    if transition.from_state is None
+                    else transition.from_state
+                )
+                health_notes.append(
+                    "  "
+                    + translate_text(
+                        "Transition: {from_state} → {to_state} ({observed_at})", language
+                    ).format(
+                        from_state=previous_state,
+                        to_state=transition.to_state,
+                        observed_at=transition.observed_at.isoformat(timespec="seconds"),
+                    )
                 )
             if health.environment_event:
-                environment_label = "Environment grace"
-                environment_event: str = health.environment_event
-                if language == "cs":
-                    environment_label = "Ochranná lhůta"
-                    environment_event = {
-                        "sleep": "uspávání zařízení",
-                        "wake": "probuzení zařízení",
-                        "network_change": "změna sítě",
-                    }.get(environment_event, environment_event)
-                health_notes.append(f"  {environment_label}: {environment_event}")
+                environment_events = {
+                    "sleep": "Device sleep",
+                    "wake": "Device wake",
+                    "network_change": "Network change",
+                }
+                environment_event = translate_text(
+                    environment_events.get(health.environment_event, health.environment_event),
+                    language,
+                )
+                health_notes.append(
+                    "  "
+                    + translate_text("Environment grace: {event}", language).format(
+                        event=environment_event
+                    )
+                )
             if health.recommend_manual_action:
                 health_notes.append(
-                    "  Assisted recommendation is ready; no recovery action was executed."
+                    "  "
+                    + translate_text(
+                        "Assisted recommendation is ready; no recovery action was executed.",
+                        language,
+                    )
                 )
         if self.health_tracker.policy.mode == "auto_safe":
             eligible = [
@@ -938,11 +1152,19 @@ class DiagnosticsMixin:
             if eligible:
                 if getattr(self, "pending_poll", False):
                     health_notes.append(
-                        f"  [AUTO-SAFE] Status refresh coalesced with active poll for {len(eligible)} session(s)"
+                        "  "
+                        + translate_text(
+                            "[AUTO-SAFE] Status refresh coalesced with active poll for {count} session(s)",
+                            language,
+                        ).format(count=len(eligible))
                     )
                 elif getattr(self, "pending_action", False):
                     health_notes.append(
-                        f"  [AUTO-SAFE] Status refresh deferred: user action pending for {len(eligible)} session(s)"
+                        "  "
+                        + translate_text(
+                            "[AUTO-SAFE] Status refresh deferred: user action pending for {count} session(s)",
+                            language,
+                        ).format(count=len(eligible))
                     )
                 else:
                     self._pending_autosafe_sessions = tuple(
@@ -954,7 +1176,11 @@ class DiagnosticsMixin:
                         for identifier in eligible
                     )
                     health_notes.append(
-                        f"  [AUTO-SAFE] Scoped status refresh requested for {len(eligible)} session(s)"
+                        "  "
+                        + translate_text(
+                            "[AUTO-SAFE] Scoped status refresh requested for {count} session(s)",
+                            language,
+                        ).format(count=len(eligible))
                     )
                     self.refresh(force=True)
         if (
@@ -964,8 +1190,9 @@ class DiagnosticsMixin:
         ):
             self._active_troubleshooter.update_diagnosis(sessions, report)
         notes.append(
-            "Per-session finding counts: "
-            + (", ".join(f"{name}={count}" for name, count in affected.items()) or "none")
+            f"{translate_text('Per-session finding counts', language)}: "
+            + (", ".join(f"{name}={count}" for name, count in affected.items())
+               or translate_text("none", language))
         )
         snapshot_heading = html_escape(translate_text("Snapshot details", language))
         sections = [*findings, f"<h4>{snapshot_heading}</h4>", "<br>".join(map(html_escape, notes))]
@@ -1091,48 +1318,87 @@ class DiagnosticsMixin:
             )
 
     def run_local_self_check(self: Any) -> None:
-        try:
-            mutagen_version = self.client.get_version()
-        except Exception:
-            mutagen_version = "unavailable"
-        result = local_self_check(
-            app_path=Path(sys.executable if getattr(sys, "frozen", False) else __file__),
-            settings_path=settings_path(),
-            history=self.history,
-            qt_version=qVersion(),
-            mutagen_version=mutagen_version,
+        if getattr(self, "_local_self_check_pending", False):
+            return
+        self._local_self_check_pending = True
+        checking_message = (
+            "Probíhá místní kontrola aplikace…"
+            if active_language().casefold().startswith("cs")
+            else "Checking the local application…"
         )
-        checks = result["checks"]
-        czech = active_language().casefold().startswith("cs")
-        labels = {
-            "application_path": "Cesta aplikace" if czech else "Application path",
-            "settings_path": "Cesta nastavení" if czech else "Settings path",
-            "history_database": "Databáze historie" if czech else "History database",
-            "python": "Python",
-            "qt": "Qt",
-            "mutagen_cli": "Mutagen CLI",
-        }
-        statuses = {
-            "ok": "v pořádku" if czech else "ok",
-            "warning": "upozornění" if czech else "warning",
-            "error": "chyba" if czech else "error",
-        }
-        detail_translation = {
-            "found": "nalezeno",
-            "missing": "nenalezeno",
-            "directory writable": "adresář je zapisovatelný",
-            "directory unavailable or read-only": "adresář není dostupný nebo je jen pro čtení",
-            "unavailable": "nedostupné",
-        }
-        lines = []
-        for name, check in checks.items():
-            detail = check["detail"]
-            if czech:
-                detail = detail_translation.get(detail, detail)
-            lines.append(f"{labels[name]}: {statuses[check['status']]} ({detail})")
-        lines.append("Vzdálené zápisy: ne" if czech else "Remote writes: no")
-        title = "Místní kontrola aplikace" if czech else "Local application self-check"
-        QMessageBox.information(self, title, "\n".join(lines))
+        self.statusBar().showMessage(checking_message)
+        app_path = (
+            Path(sys.executable)
+            if getattr(sys, "frozen", False)
+            else Path(sys.argv[0] or (Path(__file__).parents[4] / "app.py"))
+        ).resolve()
+        selected_settings_path = settings_path()
+        history_path = self.history.path
+        client = self.client
+        qt_version = qVersion()
+
+        def inspect_local_state() -> dict[str, Any]:
+            try:
+                mutagen_version = client.get_version()
+            except Exception:
+                mutagen_version = "unavailable"
+            return local_self_check(
+                app_path=app_path,
+                settings_path=selected_settings_path,
+                history_path=history_path,
+                qt_version=qt_version,
+                mutagen_version=mutagen_version,
+            )
+
+        def show_result(result: dict[str, Any]) -> None:
+            checks = result["checks"]
+            czech = active_language().casefold().startswith("cs")
+            labels = {
+                "application_path": "Cesta aplikace" if czech else "Application path",
+                "settings_path": "Cesta nastavení" if czech else "Settings path",
+                "history_database": "Databáze historie" if czech else "History database",
+                "python": "Python",
+                "qt": "Qt",
+                "mutagen_cli": "Mutagen CLI",
+            }
+            statuses = {
+                "ok": "v pořádku" if czech else "ok",
+                "warning": "upozornění" if czech else "warning",
+                "error": "chyba" if czech else "error",
+            }
+            detail_translation = {
+                "found": "nalezeno",
+                "missing": "nenalezeno",
+                "directory writable": "adresář je zapisovatelný",
+                "directory unavailable or read-only": "adresář není dostupný nebo je jen pro čtení",
+                "in-memory database not checked": "databáze v paměti nebyla kontrolována",
+                "unavailable": "nedostupné",
+            }
+            lines = []
+            for name, check in checks.items():
+                detail = check["detail"]
+                if czech:
+                    detail = detail_translation.get(detail, detail)
+                lines.append(f"{labels[name]}: {statuses[check['status']]} ({detail})")
+            lines.append("Vzdálené zápisy: ne" if czech else "Remote writes: no")
+            title = "Místní kontrola aplikace" if czech else "Local application self-check"
+            QMessageBox.information(self, title, "\n".join(lines))
+
+        def finished() -> None:
+            self._local_self_check_pending = False
+            if self.statusBar().currentMessage() == checking_message:
+                self.statusBar().clearMessage()
+
+        try:
+            self.submit(
+                inspect_local_state,
+                show_result,
+                on_error=self.report_error,
+                on_done=finished,
+            )
+        except Exception as exc:
+            finished()
+            self.report_error(str(exc))
 
     def _full_snapshot_payload(self: Any) -> dict[str, Any]:
         return {
@@ -1164,20 +1430,6 @@ class DiagnosticsMixin:
             translate_text("JSON (*.json)", active_language()),
         )
         if not path:
-            return
-        if (include_event_messages or include_monitored_log_lines) and (
-            QMessageBox.question(
-                self,
-                translate_text("Sensitive Log Details", active_language()),
-                translate_text(
-                    "Selected log text may contain local paths, hostnames, usernames, or credentials. Save only to a local file you control. Continue?",
-                    active_language(),
-                ),
-                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                QMessageBox.StandardButton.No,
-            )
-            != QMessageBox.StandardButton.Yes
-        ):
             return
         try:
             events = self.history.events(limit=501)
@@ -1278,46 +1530,8 @@ class DiagnosticsMixin:
         )
         self.add_log("Full raw diagnostics copied (with operator consent)")
 
-    def export_safe_diagnostics(self: Any) -> None:
-        """Export sanitized diagnostic report allowlist as JSON."""
-        path, _ = QFileDialog.getSaveFileName(
-            self,
-            translate_text("Export Safe Diagnostics", active_language()),
-            "mutagen-safe-diagnostics.json",
-            translate_text("JSON (*.json)", active_language()),
-        )
-        if not path:
-            return
-        report = safe_diagnostic_report(
-            self.snapshot,
-            application_version=getattr(self, "application_version", APP_VERSION),
-        )
-        try:
-            Path(path).write_text(
-                json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
-            )
-            self.add_log("Safe diagnostics export complete")
-        except OSError as exc:
-            self.report_error(str(exc))
-
     def export_snapshot(self: Any, *, snapshot_payload: dict[str, Any] | None = None) -> None:
         language = active_language()
-        consent = QMessageBox(
-            QMessageBox.Icon.Question,
-            translate_text("Sensitive Snapshot", language),
-            translate_text(
-                "This full snapshot can contain local paths, SSH hosts, usernames, and session names. Only save or share it with people you trust. Continue?",
-                language,
-            ),
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            self,
-        )
-        consent.button(QMessageBox.StandardButton.Yes).setText(translate_text("Yes", language))
-        consent.button(QMessageBox.StandardButton.No).setText(translate_text("No", language))
-        consent.setDefaultButton(QMessageBox.StandardButton.No)
-        consent.setEscapeButton(QMessageBox.StandardButton.No)
-        if consent.exec() != QMessageBox.StandardButton.Yes:
-            return
         path, _ = QFileDialog.getSaveFileName(
             self,
             translate_text("Export diagnostiky", language),

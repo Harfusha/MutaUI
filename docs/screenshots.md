@@ -59,4 +59,4 @@ uv run --locked python scripts/gui_capture.py ui-preview/en-dark --theme dark --
 
 Change theme/language to capture the other combinations. Files `page-00.png` through `page-10.png` correspond to the route order in `src/mutaui/ui/page_shell.py`. `--session-states` adds `overview-forwarding.png` and selected-row views `page-01-selected.png` and `page-02-selected.png`. The gallery uses the English/light selected Sync view and Czech/dark selected Forwarding view.
 
-The adopted images were visually inspected for the expected page, theme, language, and basic layout. They are a documentation gallery, not the full 20-case [visual QA matrix](ui-visual-qa.md), and do not establish native desktop, keyboard, screen-reader, or release-package acceptance. Long pages intentionally show the initial viewport; more controls are available by scrolling.
+Images show the page, theme, and language at capture time. Long pages show the initial viewport; scroll to see more controls.

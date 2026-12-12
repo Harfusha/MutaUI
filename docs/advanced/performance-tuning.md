@@ -12,13 +12,13 @@ Guidance is qualitative and follows the official [watching](https://mutagen.io/d
 
 Adding suggestions fills only the existing local replacement draft. Saving that draft does not affect the current session. Applying changes to an existing session requires the separate reviewed replacement flow, which recreates the session.
 
-See [settings reference](../settings-reference.md), [session health](../session-health.md), [UI visual QA](../ui-visual-qa.md), and the [roadmap](../roadmap.md) for current measurement evidence and open budgets.
+See [settings reference](../settings-reference.md), [session health](../session-health.md), and the [roadmap](../roadmap.md).
 
 ## Česky
 
 Obnovování aplikace a sledování souborů Mutagenem jsou oddělené. Adaptivní obnovování MutaUI mění četnost aktualizace pozorovaného stavu GUI; nemění rychlost synchronizace ani režim watch Mutagenu. Vzorkování CPU/RAM a vykreslování tabulky relací mají vlastní nastavení a měření. Rozpočty benchmarků považujte za cíle, dokud nejsou změřené na příslušném referenčním hardwaru. Vzdálené CPU/RAM neodhadujte, pokud je endpoint neposkytuje.
 
-Viz [přehled nastavení](../settings-reference.md), [zdraví relace](../session-health.md), [vizuální QA](../ui-visual-qa.md) a [roadmapu](../roadmap.md) s aktuálními měřeními a otevřenými cíli.
+Viz [přehled nastavení](../settings-reference.md), [zdraví relace](../session-health.md) a [roadmapu](../roadmap.md).
 
 ### Asistent ladění výkonu
 

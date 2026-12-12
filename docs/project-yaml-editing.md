@@ -74,8 +74,8 @@ kontrola potvrdí očekávaný stav. Případná chyba ověření se zobrazí u 
 Hooks and custom commands can execute arbitrary shell code with the user's
 permissions. Inspect them before confirming an action. Project-owned sessions
 stay associated with their native project; they cannot use detached-session
-replacement. See [projects and hooks](advanced/projects-and-hooks.md),
-[action planning](action-planner.md), and [runtime testing](TESTING.md).
+replacement. See [projects and hooks](advanced/projects-and-hooks.md) and
+[action planning](action-planner.md).
 
 ## Approved source and native project ownership
 

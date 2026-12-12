@@ -13,6 +13,7 @@ import re
 import sqlite3
 import time
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 from mutaui.adapters.mutagen_client import classify, conflict_count, problem_count
@@ -22,7 +23,7 @@ def local_self_check(
     *,
     app_path: str | os.PathLike[str],
     settings_path: str | os.PathLike[str],
-    history: Any,
+    history_path: str | os.PathLike[str],
     qt_version: str,
     mutagen_version: str,
 ) -> dict[str, Any]:
@@ -34,12 +35,27 @@ def local_self_check(
     settings_parent_writable = settings_parent_exists and os.access(
         os.path.dirname(settings_file), os.W_OK
     )
-    try:
-        integrity = history.db.execute("PRAGMA integrity_check").fetchone()[0]
-        database_ok = integrity == "ok"
-    except (AttributeError, sqlite3.Error, TypeError) as exc:
-        integrity = type(exc).__name__
-        database_ok = False
+    if os.fspath(history_path) == ":memory:":
+        integrity = "in-memory database not checked"
+        database_status = "warning"
+    else:
+        try:
+            database_file = Path(history_path).resolve()
+            if not database_file.is_file():
+                raise FileNotFoundError
+            database = sqlite3.connect(
+                f"{database_file.as_uri()}?mode=ro",
+                uri=True,
+                timeout=5,
+            )
+            try:
+                integrity = database.execute("PRAGMA integrity_check").fetchone()[0]
+            finally:
+                database.close()
+            database_status = "ok" if integrity == "ok" else "error"
+        except (OSError, sqlite3.Error, TypeError, ValueError) as exc:
+            integrity = "missing" if isinstance(exc, FileNotFoundError) else type(exc).__name__
+            database_status = "error"
     return {
         "schema": "mutagen-control-self-check-v1",
         "checks": {
@@ -54,7 +70,7 @@ def local_self_check(
                 else "directory unavailable or read-only",
             },
             "history_database": {
-                "status": "ok" if database_ok else "error",
+                "status": database_status,
                 "detail": str(integrity),
             },
             "python": {"status": "ok", "detail": platform.python_version()},

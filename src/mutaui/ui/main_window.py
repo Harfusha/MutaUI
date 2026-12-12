@@ -644,8 +644,9 @@ class MainWindow(
                 title = nav_button.property("mutauiLabel")
                 nav_button.setText("" if narrow else title)
                 nav_button.setAccessibleName(nav_button.property("mutauiLabel"))
-            for section_label in self.nav_section_labels.values():
-                section_label.setVisible(not narrow)
+            if hasattr(self, "preferences_controller") and hasattr(self, "pages"):
+                current_route = PAGE_ROUTES[self.pages.currentIndex()].route_id
+                self.preferences_controller.update_navigation(current_route)
             self.page_header.setDirection(
                 QBoxLayout.Direction.TopToBottom if compact else QBoxLayout.Direction.LeftToRight
             )

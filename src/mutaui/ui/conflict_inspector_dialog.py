@@ -61,6 +61,9 @@ from mutaui.services.conflict_recovery_journal import (
 from mutaui.services.conflict_resolver import (
     MANUAL_RESOLUTION_DISABLED_REASON,
     MANUAL_RESOLUTION_ENABLED,
+    MANUAL_RESOLUTION_NOTICE,
+    manual_resolution_winners,
+    pending_manual_recovery_directories,
 )
 from mutaui.services.diff_integration import (
     DiffIntegrationError,
@@ -189,6 +192,9 @@ class ConflictInspectorDialog(QDialog):
         self._recovery_task: _RecoveryTask | None = None
         self._recovery_inspection = RecoveryJournalInspection({}, (), ())
         self._recovery_path = Path(recovery_path) if recovery_path is not None else None
+        self._manual_recovery_directories = (
+            pending_manual_recovery_directories() if MANUAL_RESOLUTION_ENABLED else ()
+        )
         self._recovery_connection: QMetaObject.Connection | None = None
         self._recovery_records: dict[str, dict[str, str]] = {}
 
@@ -199,6 +205,16 @@ class ConflictInspectorDialog(QDialog):
         layout = QVBoxLayout(content)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(8)
+        self.manual_write_notice = label(
+            _text(
+                MANUAL_RESOLUTION_NOTICE
+                if MANUAL_RESOLUTION_ENABLED
+                else MANUAL_RESOLUTION_DISABLED_REASON
+            ),
+            muted=True,
+        )
+        self.manual_write_notice.setWordWrap(True)
+        layout.addWidget(self.manual_write_notice)
         self.recovery_status = QLabel()
         self.recovery_status.setTextFormat(Qt.TextFormat.PlainText)
         self.recovery_status.setWordWrap(True)
@@ -317,6 +333,12 @@ class ConflictInspectorDialog(QDialog):
         self.open_beta = button("Open BETA")
         self.inspect_alpha = button("Fetch ALPHA…")
         self.inspect_beta = button("Fetch BETA…")
+        inspect_tip = _text(
+            "Read one remote file over SFTP with a chosen private key and trusted host key. "
+            "No remote writes; 2 MiB limit; temporary copy is deleted when this window closes."
+        )
+        self.inspect_alpha.setToolTip(inspect_tip)
+        self.inspect_beta.setToolTip(inspect_tip)
         self.open_remote_copy = button("Open copy")
         self.compare_remote_local = button("Compare…")
         self.compare_remote_local.setAccessibleName(_text("Compare with local copy…"))
@@ -326,7 +348,7 @@ class ConflictInspectorDialog(QDialog):
             MANUAL_RESOLUTION_ENABLED and self._on_manual_resolution is not None
         )
         self.resolve_selected.setToolTip(
-            _text("Review the winning copy and backups before applying any changes.")
+            _text("Choose the winner; MutaUI replaces only the other local copy.")
             if MANUAL_RESOLUTION_ENABLED
             else _text(MANUAL_RESOLUTION_DISABLED_REASON)
         )
@@ -417,12 +439,15 @@ class ConflictInspectorDialog(QDialog):
                 + str(self._recovery_path)
             )
             self.recovery_status.show()
+            self.recovery_button.setVisible(bool(self._manual_recovery_directories))
             return
         self._recovery_inspection = records
         self._recovery_records = records.records
-        if records.records or records.issues or records.pending:
+        if records.records or records.issues or records.pending or self._manual_recovery_directories:
             self.recovery_status.setText(
-                _text("Interrupted operations need review before affected sessions resume.")
+                _text(
+                    "Interrupted conflict operations need review. Keep affected sync sessions paused."
+                )
             )
             self.recovery_status.show()
             self.recovery_button.show()
@@ -430,9 +455,8 @@ class ConflictInspectorDialog(QDialog):
     def _show_recovery_records(self) -> None:
         lines = [
             _text(
-                "Automatic recovery is not available in the app. Do not move, delete, or overwrite "
-                "any of these files or recovery records; keep affected sessions paused while reviewing "
-                "them. Ask a qualified administrator for help before making changes."
+                "Automatic recovery is not available here. Keep affected sessions paused while you "
+                "review these paths and files."
             )
         ]
         for issue in self._recovery_inspection.issues:
@@ -457,6 +481,26 @@ class ConflictInspectorDialog(QDialog):
                     )
                 )
             )
+        for item in self._manual_recovery_directories:
+            lines.append("\n" + _text("Interrupted manual conflict resolution"))
+            lines.append(f"{_text('Temporary recovery folder')}: {item.directory}")
+            if item.session_identifier:
+                lines.append(f"{_text('Session')}: {item.session_identifier}")
+            if item.relative_path:
+                lines.append(f"{_text('Conflict path')}: {item.relative_path}")
+            if item.winner:
+                lines.append(f"{_text('Winning copy')}: {item.winner.upper()}")
+            if not (item.session_identifier and item.relative_path and item.winner):
+                lines.append(
+                    _text("Details are incomplete; compare the current files before restoring.")
+                )
+            else:
+                lines.append(
+                    _text(
+                        "Keep the session paused. Compare current endpoint files with alpha.backup "
+                        "and beta.backup before restoring."
+                    )
+                )
         dialog = QDialog(self)
         dialog.setWindowTitle(_text("Interrupted operations"))
         dialog.resize(700, 450)
@@ -562,14 +606,36 @@ class ConflictInspectorDialog(QDialog):
             return self._visible_records[row]
         return None
 
+    def _supports_manual_resolution(self, record: ConflictRecord | None) -> bool:
+        if (
+            not MANUAL_RESOLUTION_ENABLED
+            or record is None
+            or record.relative_path == "(path unavailable)"
+            or self._on_manual_resolution is None
+        ):
+            return False
+        snapshot = self._snapshots.get(record.session_identifier)
+        if snapshot is None or snapshot.identity.kind != "sync" or snapshot.stale_reason:
+            return False
+        alpha, beta = snapshot.alpha_or_source, snapshot.beta_or_destination
+        return bool(
+            alpha
+            and beta
+            and alpha.kind == "local"
+            and beta.kind == "local"
+            and alpha.path
+            and beta.path
+            and manual_resolution_winners(snapshot.native_config)
+        )
+
     def _resolve_selected(self) -> None:
         record = self._selected()
+        callback = self._on_manual_resolution
         if (
-            MANUAL_RESOLUTION_ENABLED
+            self._supports_manual_resolution(record)
+            and callback is not None
             and record is not None
-            and record.relative_path != "(path unavailable)"
-            and self._on_manual_resolution is not None
-            and self._on_manual_resolution(record)
+            and callback(record)
         ):
             self.accept()
 
@@ -661,12 +727,23 @@ class ConflictInspectorDialog(QDialog):
         self._update_compare_enabled(record)
         self.preview_status.setText(_text("Fetching SSH preview…"))
         self.preview_status.setVisible(self._inspection_task is not None)
-        self.resolve_selected.setEnabled(
-            record is not None
-            and record.relative_path != "(path unavailable)"
-            and MANUAL_RESOLUTION_ENABLED
-            and self._on_manual_resolution is not None
-        )
+        manual_resolution_supported = self._supports_manual_resolution(record)
+        self.resolve_selected.setEnabled(manual_resolution_supported)
+        if manual_resolution_supported and record is not None:
+            snapshot = self._snapshots[record.session_identifier]
+            winners = manual_resolution_winners(snapshot.native_config)
+            tooltip = (
+                _text("This session uses one-way-safe mode; ALPHA is the only supported winner.")
+                if winners == ("alpha",)
+                else _text("Choose the winner; MutaUI replaces only the other local copy.")
+            )
+        else:
+            tooltip = _text(
+                MANUAL_RESOLUTION_DISABLED_REASON
+                if not MANUAL_RESOLUTION_ENABLED
+                else "Manual resolution needs a current local/local conflict and a supported Mutagen sync mode."
+            )
+        self.resolve_selected.setToolTip(tooltip)
 
     def _selected_artifact(self, record: ConflictRecord | None) -> RemoteInspectionArtifact | None:
         if record is None or self._remote_artifact_target != (
@@ -722,21 +799,6 @@ class ConflictInspectorDialog(QDialog):
             "Private keys (*);;All files (*)",
         )
         if not key_path:
-            return
-        target = f"{hostname}:{endpoint_root}/{record.relative_path}"
-        answer = QMessageBox.question(
-            self,
-            _text("Inspect remote conflict copy"),
-            _text(
-                "Read this single conflict file over SSH/SFTP?\n\n{target}\n\n"
-                "The host key must already be trusted in ~/.ssh/known_hosts. "
-                "The copy is limited to 2 MiB and kept in a temporary folder until this window closes. "
-                "No remote file is changed."
-            ).format(target=target),
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No,
-        )
-        if answer != QMessageBox.StandardButton.Yes:
             return
         request = RemoteInspectionRequest(
             hostname=hostname,

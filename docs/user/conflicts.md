@@ -4,7 +4,7 @@
 
 The conflict inspector displays locally available Mutagen conflict metadata. Remote inspection is separate and runs only after an explicit request. Compare copies before deciding what to recover. Do not use reset, replace, or terminate as a shortcut to recover data.
 
-Manual conflict writes are disabled on every platform. Another Mutagen client can replace the inspected file or resume the paused session during resolution, and safe replacement and interruption recovery are not verified. Resolve conflicts outside MutaUI for now. Inspection and comparison are read-only.
+Manual resolution supports local/local conflicts on macOS, Windows, and Linux. In `two-way-safe`, choose ALPHA or BETA; in `one-way-safe`, ALPHA is the only winner. MutaUI rechecks the exact conflict, briefly pauses the exact session, replaces only the losing copy, resumes it, then verifies both local copies after a Mutagen sync. Close other Mutagen clients first: MutaUI cannot lock independent clients globally. Temporary recovery data is removed after success and retained if recovery is needed. Remote conflicts and unknown modes remain read-only.
 
 A record of interrupted preparation that does not identify the proposed file remains visible for review and cannot authorize restoration. Preserve the record and all current files.
 
@@ -14,7 +14,7 @@ Follow the [conflict inspector](../conflict-inspector.md), [copy comparison](../
 
 Inspektor konfliktů zobrazuje lokálně dostupná metadata konfliktů Mutagenu. Vzdálená inspekce je oddělená a spouští se jen na výslovnou žádost. Než rozhodnete, co obnovit, porovnejte kopie. Reset, nahrazení ani ukončení relace nepoužívejte jako rychlou obnovu dat.
 
-Ruční zápis při řešení konfliktů je vypnutý na všech platformách. Jiný klient Mutagenu může během řešení nahradit kontrolovaný soubor nebo obnovit pozastavenou relaci a bezpečné nahrazení ani obnova po přerušení nejsou ověřené. Konflikt zatím vyřešte mimo MutaUI. Inspekce a porovnání slouží pouze ke čtení.
+Ruční řešení podporuje místní/místní konflikty v macOS, Windows a Linuxu. V režimu `two-way-safe` vyberte ALPHA nebo BETA; v režimu `one-way-safe` může vyhrát pouze ALPHA. MutaUI znovu ověří přesný konflikt, přesnou relaci krátce pozastaví, nahradí pouze prohrávající kopii, obnoví relaci a po synchronizaci ověří oba místní soubory. Nejdřív zavřete ostatní klienty Mutagenu: MutaUI nedokáže globálně uzamknout nezávislé klienty. Dočasná data pro obnovu po úspěchu odstraní a při potřebě obnovy ponechá. Vzdálené konflikty a neznámé režimy zůstávají pouze pro čtení.
 
 Záznam přerušené přípravy, který neurčuje totožnost navrženého souboru, zůstává viditelný ke kontrole a neopravňuje k obnově. Uchovejte záznam i všechny současné soubory.
 

@@ -23,4 +23,4 @@ MutaUI is a PySide6 desktop client for the locally installed Mutagen CLI. Mutage
 - Preferences, connection profiles, ignore presets, project references, creation provenance, and SQLite history are MutaUI data. Native YAML and Mutagen daemon state have separate ownership.
 - GUI status polling and performance sampling are independent of Mutagen's file watching and sync cadence. Qt workers and the asynchronous history writer keep this work outside the main event loop.
 
-The repository-root `ARCHITECTURE.md` maps these boundaries to source modules. See [architecture decisions](developer/architecture-decisions.md), [capabilities](capability-matrix.md), [local data](privacy.md), and [runtime testing](TESTING.md) for further detail.
+The repository-root `ARCHITECTURE.md` maps these boundaries to source modules. See [architecture decisions](developer/architecture-decisions.md), [capabilities](capability-matrix.md), and [local data](privacy.md) for further detail.

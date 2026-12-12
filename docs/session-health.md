@@ -34,6 +34,5 @@ Recovery Policy**: failure count, elapsed duration, cooldown, attempt limit and
 window, and sleep/network grace. Switch to Advanced or use **Ctrl+9** to open
 Alerts, then choose **Save Health Policy** to persist changes.
 
-Health-policy tests use injected monotonic times and no sleeps. They do not
-replace physical sleep/resume or OS network-backend checks; see the current
-[acceptance evidence](acceptance-traceability.md).
+Sleep/resume and network changes depend on the operating system and its network
+backend.
