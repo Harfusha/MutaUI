@@ -81,6 +81,7 @@ class SettingsBundleMixin:
             translate_text("Export Portable Bundle", active_language()),
             str(Path.home() / "mutaui-portable.json"),
             translate_text("JSON (*.json)", active_language()),
+            options=QFileDialog.Option.DontConfirmOverwrite,
         )
         if not destination:
             return
@@ -144,16 +145,6 @@ class SettingsBundleMixin:
             )
             return
         target = Path(destination)
-        if target.exists():
-            overwrite = QMessageBox.question(
-                self,
-                translate_text("Replace Portable Bundle", active_language()),
-                f"Replace this file?\n\n{target}",
-                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
-                QMessageBox.StandardButton.Cancel,
-            )
-            if overwrite != QMessageBox.StandardButton.Yes:
-                return
         temporary: Path | None = None
         try:
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -280,12 +271,10 @@ class SettingsBundleMixin:
         ignore_choices = preview.ignore_choices()
         project_choices = preview.project_choices()
         project_paths = preview.project_paths()
-        recovered_settings = False
         try:
             if selected:
                 settings_load = _load_portable_settings(settings_path())
                 merged_settings = selected_preferences(settings_load.values, prefs, selected)
-                recovered_settings = bool(settings_load.warnings)
             else:
                 merged_settings = {}
         except PortableBundleError as exc:
@@ -305,27 +294,6 @@ class SettingsBundleMixin:
                 translate_text("Portable Import", active_language()),
                 translate_text("Nothing selected; no files changed.", active_language()),
             )
-            return
-        answer = QMessageBox.question(
-            self,
-            translate_text("Apply Portable Import", active_language()),
-            translate_text(
-                "Apply selected local profiles, ignore presets, project references, and preferences? Existing files get backups. Project file contents and hooks are not changed or executed.",
-                active_language(),
-            )
-            + (
-                "\n\n"
-                + translate_text(
-                    "Local settings were restored from the last valid backup. Review before continuing.",
-                    active_language(),
-                )
-                if recovered_settings
-                else ""
-            ),
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
-            QMessageBox.StandardButton.Cancel,
-        )
-        if answer != QMessageBox.StandardButton.Yes:
             return
         profile_path = store.path
         ignore_path = ignore_store.path

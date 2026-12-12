@@ -223,7 +223,7 @@ class PortableImportPreviewDialog(QDialog):
         controls.addStretch(1)
         cancel = button("Cancel", self.reject)
         controls.addWidget(cancel)
-        apply = button("Apply selected…", self.accept, kind="primary")
+        apply = button("Apply selected", self.accept, kind="primary")
         apply.setEnabled(tabs.count() > 0)
         controls.addWidget(apply)
         layout.addLayout(controls)
