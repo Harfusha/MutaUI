@@ -1584,3 +1584,24 @@ heading, exactly one polite `QAccessibleAnnouncementEvent` for a changed
 visible heading, and no duplicate on repeated refresh. This verifies Qt event
 dispatch at the widget boundary; spoken output with Narrator or another screen
 reader on the fresh installed candidate remains unverified.
+
+## Installed Windows 9.8.0 user verification (2026-12-11)
+
+The owner-approved setup SHA-256
+`BA1C0FCD63B84DB968BD67DF6B24173498D75DEEB134C64BDA8FE699B1A273BC`
+completed a per-user install with exit code 0, without optional shortcuts or
+restart. Windows registered version 9.8.0 under the current user. The installed
+`MutagenControl.exe` SHA-256 is
+`BE96BB6FACEF3B1BB9F9A1FD2CBD930DD81C1066EAD6398F2E0F80318AC56344`; on
+2026-12-12 it still reports product/file version 9.8.0 with that exact hash.
+The installed executable passed
+`scripts/run_self_test.py --require-project-hooks --timeout 60` with exit code
+0. Retained ignored logs:
+`test-results/package-24e5935/root-install-20261211.log` and
+`test-results/package-24e5935/root-installed-self-test-20261211.log`; the
+self-test log reports rendered UI pages/server groups and verified project-hook
+consent.
+
+This proves the approved installer and self-test for that exact candidate. It
+does not prove native hook execution through the installed UI, acceptance of
+the newer `e5e132b` setup, or completion of the eight-hour soak.
