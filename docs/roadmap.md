@@ -1509,3 +1509,29 @@ ignored `test-results/mutaui-portable-narrator-e5e132b/`. Manifest SHA-256:
 `19e4909d3820c9bb4298db6bc8171a60ba94fa0534fd1f8abb800be4856f21d1`.
 This verifies the English portable sync path. Installed accessibility for
 the current installer, other desktop targets and the soak remain open.
+
+## Native project hooks with isolated Mutagen (2026-12-12)
+
+On local `master` source `bf897b991a95e3e31bdf988c7910393113e18fbb`, the
+working integration test (SHA-256
+`14ed4f195f2d48db6ca7f600255697307912f235305e11a2a4da8e2e95c1120e`)
+exercises `beforeCreate` and `afterTerminate` against isolated Mutagen 0.18.1
+daemons. Missing per-action hook consent rejects both actions before the hook
+runs, writes an audit row, or changes the exact session set. With consent, the
+test verifies one project session is added and removed while an unrelated
+session remains, a fixture file synchronizes, the project YAML stays byte-for-
+byte unchanged, and each prepared audit event pairs with its verified
+completion event and exact hook name.
+
+Windows Python 3.12.10 passed the focused project dialog, action authority,
+project action and native integration set: 95 passed, zero failures or skips
+(JUnit under ignored `test-results/mutaui-native-project-hooks-bf897b9/`).
+Ubuntu Docker/Xvfb independently verified the exact source commit, test-file
+hash, lockfile and Mutagen CLI hash
+`0a8115a5b0d6462340eb33ccfe2e18a5ff0edf28142ff25e10985bd866f39a10`:
+1 passed in 5.24s; container exited 0 without OOM. Both runs use temporary
+profiles, endpoints and daemon data. These tests establish the exercised
+project-hook consent and exact-session behavior only; they do not prove
+external SSH/hooks, native Linux or macOS desktop acceptance, a daemon-wide
+conflict fence, manual conflict-write safety, or the interrupted eight-hour
+soak. Those acceptance gates remain open.

@@ -27,7 +27,7 @@ from mutaui.projects.project_actions import (
     plan_project_action,
     prepare_action_plan,
 )
-from mutaui.services.action_planner import ActionPlanner, ActionRequest
+from mutaui.services.action_planner import ActionPlanner, ActionPlanningError, ActionRequest
 from mutaui.services.conflict_inspector import conflicts_for_snapshot
 from mutaui.services.conflict_resolver import (
     MANUAL_RESOLUTION_ENABLED,
@@ -2034,21 +2034,23 @@ def test_native_project_start_and_terminate_against_isolated_mutagen(
     project_file = tmp_path / "mutagen.yml"
     hook_script = tmp_path / "project-hook.py"
     hook_script.write_text(
+        "import sys\n"
         "from pathlib import Path\n"
-        "Path(__file__).with_name('hook-ran.txt').write_text('ran', encoding='utf-8')\n",
+        "Path(__file__).with_name(sys.argv[1]).write_text('ran', encoding='utf-8')\n",
         encoding="utf-8",
     )
-    hook_command = (
-        subprocess.list2cmdline([sys.executable, str(hook_script)])
-        if os.name == "nt"
-        else shlex.join([sys.executable, str(hook_script)])
-    )
+    quote_command = subprocess.list2cmdline if os.name == "nt" else shlex.join
+    start_marker = tmp_path / "before-create.txt"
+    terminate_marker = tmp_path / "after-terminate.txt"
+    start_command = quote_command([sys.executable, str(hook_script), start_marker.name])
+    terminate_command = quote_command([sys.executable, str(hook_script), terminate_marker.name])
     project_file.write_text(
         "sync:\n  integration:\n    alpha: ./alpha\n    beta: ./beta\n"
-        f"beforeCreate:\n  - {json.dumps(hook_command)}\n",
+        f"beforeCreate:\n  - {json.dumps(start_command)}\n"
+        f"afterTerminate:\n  - {json.dumps(terminate_command)}\n",
         encoding="utf-8",
     )
-    hook_marker = tmp_path / "hook-ran.txt"
+    original_project = project_file.read_bytes()
     audit_path = tmp_path / "project-audit.jsonl"
     monkeypatch.setenv("MUTAGEN_DATA_DIRECTORY", str(daemon_data))
     monkeypatch.setenv("MUTAGEN_DISABLE_AUTOSTART", "0")
@@ -2065,55 +2067,81 @@ def test_native_project_start_and_terminate_against_isolated_mutagen(
             current_preflight_fingerprint=project_plan.project_sha256,
             typed_confirmation=action_plan.typed_confirmation,
         )
-        return execute_project_action(
-            project_plan,
-            executor,
-            consent=True,
-            shell_consent=shell_consent,
-            audit_path=audit_path,
-            action_planner=planner,
-            action_plan=action_plan,
-        )
-
-    try:
-        _start_daemon_ready(client)
-        project_plan = plan_project_action(load_native_project(project_file), "start")
-        action_plan = prepare_action_plan(project_plan, planner)
-        action_plan = planner.consent(
-            action_plan.plan_id,
-            consent=True,
-            current_preflight_fingerprint=project_plan.project_sha256,
-            typed_confirmation=action_plan.typed_confirmation,
-        )
-        with pytest.raises(ProjectActionError, match="project hooks or shell commands"):
-            execute_project_action(
+        try:
+            return execute_project_action(
                 project_plan,
                 executor,
                 consent=True,
-                shell_consent=False,
+                shell_consent=shell_consent,
                 audit_path=audit_path,
                 action_planner=planner,
                 action_plan=action_plan,
             )
-        planner.cancel(action_plan.plan_id)
-        assert not hook_marker.exists()
+        except ProjectActionError:
+            with suppress(ActionPlanningError):
+                planner.cancel(action_plan.plan_id)
+            raise
+
+    def session_ids():
+        listing = client.command(
+            ["sync", "list", "--template", "{{ json . }}"], timeout=10, readonly=True
+        )
+        return {row["identifier"] for row in json.loads(listing)}
+
+    try:
+        _start_daemon_ready(client)
+        unrelated_alpha = tmp_path / "unrelated-alpha"
+        unrelated_beta = tmp_path / "unrelated-beta"
+        unrelated_alpha.mkdir()
+        unrelated_beta.mkdir()
+        client.command(
+            ["sync", "create", "--name", "unrelated", str(unrelated_alpha), str(unrelated_beta)],
+            timeout=30,
+        )
+        unrelated_sessions = session_ids()
+        assert len(unrelated_sessions) == 1
+        with pytest.raises(ProjectActionError, match="project hooks or shell commands"):
+            run_project_action("start")
+        assert not start_marker.exists()
+        assert not terminate_marker.exists()
+        assert session_ids() == unrelated_sessions
+        assert not audit_path.exists()
 
         start_receipt = run_project_action("start", shell_consent=True)
         assert start_receipt.verified, start_receipt.postcheck_error
-        assert hook_marker.read_text(encoding="utf-8") == "ran"
+        assert start_marker.read_text(encoding="utf-8") == "ran"
+        assert not terminate_marker.exists()
+        started_sessions = session_ids()
+        assert unrelated_sessions < started_sessions
+        assert len(started_sessions - unrelated_sessions) == 1
         deadline = time.monotonic() + 20
         while not (beta / "project-check.txt").is_file() and time.monotonic() < deadline:
             time.sleep(0.2)
         assert (beta / "project-check.txt").read_text(encoding="utf-8") == "project integration\n"
 
-        terminate_receipt = run_project_action("terminate")
+        with pytest.raises(ProjectActionError, match="project hooks or shell commands"):
+            run_project_action("terminate")
+        assert not terminate_marker.exists()
+        assert session_ids() == started_sessions
+
+        terminate_receipt = run_project_action("terminate", shell_consent=True)
         assert terminate_receipt.verified, terminate_receipt.postcheck_error
-        assert '"phase":"completed"' in audit_path.read_text(encoding="utf-8")
+        assert terminate_marker.read_text(encoding="utf-8") == "ran"
+        assert session_ids() == unrelated_sessions
+        assert project_file.read_bytes() == original_project
+        audit = [json.loads(line) for line in audit_path.read_text(encoding="utf-8").splitlines()]
+        prepared = [entry for entry in audit if entry["phase"] == "prepared"]
+        completed = [entry for entry in audit if entry["phase"] == "completed"]
+        assert [(entry["action"], entry["hook_names"]) for entry in prepared] == [
+            ("start", ["beforeCreate"]),
+            ("terminate", ["afterTerminate"]),
+        ]
+        assert all(entry["shell_consent"] for entry in prepared)
+        assert [entry["event_id"] for entry in completed] == [
+            entry["event_id"] for entry in prepared
+        ]
+        assert all(entry["postcheck_verified"] for entry in completed)
     finally:
-        with suppress(Exception):
-            client.command(
-                ["project", "terminate", "--project-file", str(project_file)], timeout=30
-            )
         with suppress(Exception):
             client.command(["daemon", "stop"], timeout=20)
 
