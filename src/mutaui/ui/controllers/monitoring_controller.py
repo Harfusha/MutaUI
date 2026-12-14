@@ -619,8 +619,10 @@ class MonitoringMixin:
     def monitoring_page(self: Any) -> QScrollArea:
         page = QScrollArea()
         page.setWidgetResizable(True)
+        page.setAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
         page.setFrameShape(QFrame.Shape.NoFrame)
         body = QWidget()
+        body.setMaximumWidth(1800)
         body.setObjectName("scrollbody")
         layout = QVBoxLayout(body)
         layout.setContentsMargins(0, 3, 3, 18)

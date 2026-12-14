@@ -9,6 +9,7 @@ See the [command and data flow](docs/architecture.md), [developer guide](docs/de
 | Area | Implementation | Responsibility |
 | --- | --- | --- |
 | Entry point | `app.py`, `services/command_line.py`, `services/instance_lifecycle.py` | Launch arguments, profile migration, demo/self-test modes, and local single-instance routing |
+| Agent interface | `scripts/mcp_server.py`, `mutaui/mcp_server.py`, `adapters/mutagen_client.py` | Optional stdio MCP server; exact-ID session reads and elicitation-approved actions |
 | Main window | `ui/main_window.py`, `ui/controllers/`, `ui/page_shell.py` | Window composition, lazy pages, session interactions, and Qt worker coordination |
 | Native CLI | `adapters/mutagen_client.py`, `adapters/bounded_process.py`, `adapters/session_validation.py`, `adapters/mutagen_snapshot.py` | Executable discovery, bounded CLI calls, validated session snapshots, and native actions |
 | Action lifecycle | `services/action_planner.py`, `services/reconfiguration.py`, `services/replacement.py`, `services/replacement_journal.py`, `projects/project_execution.py` | Shared preflight identity, previews, consent, durable recovery evidence, replacement, and outcome verification |

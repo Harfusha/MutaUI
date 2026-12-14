@@ -35,7 +35,9 @@ def card(*, layout: QLayout | None = None) -> tuple[QFrame, QVBoxLayout]:
 def scroll_page(body: QWidget) -> QScrollArea:
     page = QScrollArea()
     page.setWidgetResizable(True)
+    page.setAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
     page.setFrameShape(QFrame.Shape.NoFrame)
+    body.setMaximumWidth(1800)
     page.setWidget(body)
     return page
 

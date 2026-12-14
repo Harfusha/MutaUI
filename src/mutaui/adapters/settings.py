@@ -439,6 +439,10 @@ class SettingsValidationError(OSError):
     """Raised when a settings write would persist invalid or future data."""
 
 
+class ConcurrentSettingsChange(RuntimeError):
+    """Settings changed after an operator reviewed an update preview."""
+
+
 @dataclass(frozen=True)
 class SettingsMigrationResult:
     migrated: bool
@@ -723,6 +727,24 @@ def load_settings(path: str | Path) -> SettingsLoad:
 def write_settings(path: str | Path, data: dict[str, Any]) -> None:
     path = Path(path)
     with profile_lock(path.parent):
+        _write_settings_locked(path, data)
+
+
+def write_settings_if_unchanged(
+    path: str | Path,
+    data: dict[str, Any],
+    *,
+    expected_sha256: str | None,
+) -> None:
+    """Apply an approved update only if settings still match the reviewed revision."""
+    path = Path(path)
+    with profile_lock(path.parent):
+        current = read_private_bytes(path, limit=MAX_SETTINGS_BYTES)
+        current_sha256 = hashlib.sha256(current).hexdigest() if current is not None else None
+        if current_sha256 != expected_sha256:
+            raise ConcurrentSettingsChange(
+                "Settings changed after review; reload them and prepare a new update."
+            )
         _write_settings_locked(path, data)
 
 

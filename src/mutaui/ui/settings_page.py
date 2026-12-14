@@ -84,12 +84,15 @@ class _SettingsScrollArea(QScrollArea):
 
     def _layout_footer(self) -> None:
         viewport = self.viewport().geometry()
-        width = max(0, viewport.width() - 8)
+        width = max(0, min(viewport.width() - 8, 1800))
         height = self._footer.heightForWidth(width)
         if self.viewportMargins().bottom() != height + 8:
             self.setViewportMargins(0, 0, 0, height + 8)
         self._footer.setGeometry(
-            viewport.left(), self.contentsRect().bottom() - height + 1, width, height
+            viewport.left() + max(0, (viewport.width() - width) // 2),
+            self.contentsRect().bottom() - height + 1,
+            width,
+            height,
         )
 
 
@@ -105,12 +108,14 @@ def _settings_form() -> QFormLayout:
 
 def build_settings_page(window: Any) -> QScrollArea:
     root = QWidget()
+    root.setMaximumWidth(1800)
     root.setObjectName("scrollbody")
     layout = QVBoxLayout(root)
     layout.setContentsMargins(0, 3, 8, 8)
     layout.setSpacing(16)
     layout.setSizeConstraint(QLayout.SizeConstraint.SetMinimumSize)
     page = _SettingsScrollArea(root, window.save_settings)
+    page.setAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
     sections: dict[str, tuple[QFrame, QLabel]] = {}
 
     def demo_control(text: str, callback: Any, name: str, *, kind: str = "") -> QWidget:

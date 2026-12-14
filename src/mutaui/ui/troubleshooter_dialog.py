@@ -55,7 +55,10 @@ class TroubleshooterDialog(QDialog):
         self._czech = active_language().casefold().startswith("cs")
 
         self.setWindowTitle("Řešení potíží s relacemi" if self._czech else "Session Troubleshooter")
-        self.resize(720, 560)
+        available = self.screen().availableGeometry()
+        width = max(460, min(1100, int(available.width() * 0.8), available.width() - 32))
+        height = max(420, min(900, int(available.height() * 0.84), available.height() - 48))
+        self.resize(width, height)
         self.setMinimumSize(460, 420)
 
         main_layout = QVBoxLayout(self)
@@ -380,7 +383,8 @@ class TroubleshooterDialog(QDialog):
             detail_box.setPlainText(detail.strip())
             detail_box.setAccessibleName(detail_title)
             detail_box.setTabChangesFocus(True)
-            detail_box.setFixedHeight(72)
+            detail_box.setMinimumHeight(140)
+            detail_box.setMaximumHeight(220)
             detail_box.setStyleSheet("font-family: Consolas, monospace;")
             layout.addWidget(detail_box)
 

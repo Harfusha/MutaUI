@@ -7,6 +7,7 @@ MutaUI is a PySide6 desktop client for the locally installed Mutagen CLI. Mutage
 | User activity | Implementation path | Effect |
 | --- | --- | --- |
 | Inspect sessions | Qt controllers → `MutagenClient` → local Mutagen CLI/daemon | Read session snapshots; no separate GUI transport to those endpoints |
+| Agent inspection and approved session actions | MCP stdio server → `MutagenClient` → local Mutagen CLI/daemon | Exact-ID reads; one-session actions require MCP user elicitation and fresh preflight; no network listener |
 | Create or change a session | Validated draft/action plan → command preview → consent → CLI → refreshed session state | Mutagen creates, replaces, pauses, resumes, or terminates the selected sessions |
 | Edit global/project YAML | YAML reader → validated diff → changed-source check → file write | Changes the selected configuration file; existing sessions are not silently rewritten |
 | Run native project actions | Project preflight and hook preview → consent → Mutagen project CLI | Executes the selected project action, including displayed hooks/custom commands |
@@ -20,6 +21,7 @@ MutaUI is a PySide6 desktop client for the locally installed Mutagen CLI. Mutage
 - Normal inventory and host grouping do not open a separate SSH connection. The explicit OpenSSH and SFTP operations above are distinct features.
 - Native commands use argument lists with shell parsing disabled. Mutagen project hooks and custom commands can execute shell code after their own preview and consent.
 - Session actions use exact target IDs, applicable risk confirmation, stale-state checks, and outcome verification. Configuration proposals remain local until the reviewed replacement flow runs.
+- MCP is a separate Mutagen client. Its changing actions require user elicitation, exact IDs, stale-state checks, and native post-checks; independent clients are not globally locked.
 - Preferences, connection profiles, ignore presets, project references, creation provenance, and SQLite history are MutaUI data. Native YAML and Mutagen daemon state have separate ownership.
 - GUI status polling and performance sampling are independent of Mutagen's file watching and sync cadence. Qt workers and the asynchronous history writer keep this work outside the main event loop.
 

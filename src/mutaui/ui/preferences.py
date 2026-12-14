@@ -1415,6 +1415,21 @@ _TEXT_CATALOG = {
     "Conflicts, Errors, and Issues": "Konflikty, chyby a problémy",
     "Copy Summary": "Kopírovat souhrn",
     "Copy Safe Summary": "Kopírovat bezpečný souhrn",
+    "Copy visible findings": "Kopírovat zobrazené nálezy",
+    "Copy visible": "Kopírovat zobrazené",
+    "Copy details": "Kopírovat podrobnosti",
+    "Copies conflict paths and session details; review before sharing.": (
+        "Zkopíruje cesty konfliktu a podrobnosti relace; před sdílením je zkontrolujte."
+    ),
+    "Copies the visible finding summaries. Session names may be included.": (
+        "Zkopíruje zobrazené souhrny nálezů. Mohou obsahovat názvy relací."
+    ),
+    "Copies displayed event entries. They may include paths or error details; review before sharing.": (
+        "Zkopíruje zobrazené události. Mohou obsahovat cesty nebo chybové podrobnosti; před sdílením je zkontrolujte."
+    ),
+    "Copies displayed log lines. They may include paths or error details; review before sharing.": (
+        "Zkopíruje zobrazené řádky protokolu. Mohou obsahovat cesty nebo chybové podrobnosti; před sdílením je zkontrolujte."
+    ),
     "=== MutaUI Safe Diagnostic Summary (Sanitized) ===": "=== Bezpečný diagnostický souhrn MutaUI ===",
     "Application version: {version}": "Verze aplikace: {version}",
     "Mutagen version: redacted (binary path redacted)": "Verze Mutagenu: skryta (cesta ke spustitelnému souboru je skrytá)",

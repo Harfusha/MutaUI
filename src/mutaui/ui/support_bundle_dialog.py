@@ -103,7 +103,7 @@ class SupportBundleDialog(QDialog):
         self.preview.setReadOnly(True)
         self.preview.setAccessibleName(review_title)
         self.preview.setTabChangesFocus(True)
-        self.preview.setMinimumHeight(98)
+        self.preview.setMinimumHeight(180)
         review_layout.addWidget(self.preview, 1)
         layout.addWidget(review, 1)
 

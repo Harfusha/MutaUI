@@ -86,7 +86,8 @@ class SSHProfileManagerDialog(QDialog):
         layout.addLayout(config_row)
         self.config_notices = QPlainTextEdit()
         self.config_notices.setReadOnly(True)
-        self.config_notices.setMaximumHeight(76)
+        self.config_notices.setMinimumHeight(120)
+        self.config_notices.setMaximumHeight(220)
         set_localized_accessible_name(self.config_notices, "SSH configuration notices")
         layout.addWidget(self.config_notices)
 

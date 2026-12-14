@@ -9,6 +9,7 @@ MutaUI is a desktop interface for the native Mutagen CLI. Mutagen owns synchroni
 | Install or upgrade | [Installation](installation.md), [Windows](getting-started/windows.md), [macOS](getting-started/macos.md), [Linux](getting-started/linux.md) |
 | Create a first session | [First sync](getting-started/first-sync.md), [Basic and Advanced](getting-started/basic-vs-advanced.md) |
 | Use sessions, profiles, and projects | [User guide](user/index.md) |
+| Connect a coding agent | [MCP agent control](user/mcp-agent-control.md) |
 | Configure native Mutagen behavior | [Advanced configuration](advanced/index.md), [settings reference](settings-reference.md) |
 | Investigate a failure | [Session Doctor](user/session-doctor.md), [troubleshooting](troubleshooting.md), [backup and recovery](troubleshooting/backup-and-recovery.md) |
 | Understand supported behavior | [Capabilities](capability-matrix.md), [compatibility](reference/compatibility-matrix.md), [privacy](privacy.md) |

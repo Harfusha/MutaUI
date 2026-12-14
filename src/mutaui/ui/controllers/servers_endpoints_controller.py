@@ -53,8 +53,10 @@ class ServersEndpointsMixin:
         """Both endpoints as reported by the local Mutagen daemon."""
         page = QScrollArea()
         page.setWidgetResizable(True)
+        page.setAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
         page.setFrameShape(QFrame.Shape.NoFrame)
         body = QWidget()
+        body.setMaximumWidth(1800)
         body.setObjectName("scrollbody")
         layout = QVBoxLayout(body)
         layout.setContentsMargins(0, 3, 3, 15)
@@ -431,8 +433,10 @@ class ServersEndpointsMixin:
         """Server grouping is based exclusively on endpoint URLs in local Mutagen data."""
         page = QScrollArea()
         page.setWidgetResizable(True)
+        page.setAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
         page.setFrameShape(QFrame.Shape.NoFrame)
         root = QWidget()
+        root.setMaximumWidth(1800)
         root.setObjectName("scrollbody")
         layout = QVBoxLayout(root)
         layout.setSpacing(15)

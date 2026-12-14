@@ -22,6 +22,7 @@ from PySide6.QtCore import (
 )
 from PySide6.QtGui import QCloseEvent, QDesktopServices
 from PySide6.QtWidgets import (
+    QApplication,
     QComboBox,
     QDialog,
     QFileDialog,
@@ -156,7 +157,9 @@ class ConflictInspectorDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle(_text("Conflict Inspector"))
         available = self.screen().availableGeometry()
-        self.resize(min(980, available.width() - 48), min(650, available.height() - 72))
+        width = max(320, min(1500, int(available.width() * 0.88), available.width() - 32))
+        height = max(320, min(900, int(available.height() * 0.88), available.height() - 48))
+        self.resize(width, height)
         self._snapshots = {item.identity.identifier: item for item in snapshots}
         self._records = tuple(
             record for snapshot in snapshots for record in conflicts_for_snapshot(snapshot)
@@ -321,12 +324,21 @@ class ConflictInspectorDialog(QDialog):
         self.table.setMinimumHeight(92)
         layout.addWidget(self.table, 2)
 
+        details_row = QHBoxLayout()
         details_heading = label("Conflict details", bold=True)
-        layout.addWidget(details_heading)
+        details_row.addWidget(details_heading)
+        details_row.addStretch(1)
+        self.copy_details_button = button("Copy details", self._copy_details)
+        self.copy_details_button.setEnabled(False)
+        self.copy_details_button.setToolTip(
+            _text("Copies conflict paths and session details; review before sharing.")
+        )
+        details_row.addWidget(self.copy_details_button)
+        layout.addLayout(details_row)
         self.details = QPlainTextEdit()
         self.details.setReadOnly(True)
         self.details.setAccessibleName(_text("Conflict details"))
-        self.details.setMinimumHeight(110)
+        self.details.setMinimumHeight(200)
         layout.addWidget(self.details, 1)
 
         self.open_alpha = button("Open ALPHA")
@@ -642,6 +654,7 @@ class ConflictInspectorDialog(QDialog):
     def _show_details(self) -> None:
         record = self._selected()
         self._update_detail_actions(record)
+        self.copy_details_button.setEnabled(record is not None)
         if record is None:
             self.details.clear()
             self.details.setPlaceholderText(
@@ -703,6 +716,11 @@ class ConflictInspectorDialog(QDialog):
                 _text("Temporary path: {path}").format(path=artifact.local_path),
             )
         self.details.setPlainText("\n".join(details))
+
+    def _copy_details(self) -> None:
+        text = self.details.toPlainText().strip()
+        if text:
+            QApplication.clipboard().setText(text)
 
     def _update_detail_actions(self, record: ConflictRecord | None) -> None:
         for side, local, preview in (

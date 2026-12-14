@@ -12,6 +12,7 @@ from PySide6.QtCore import QPoint, QSignalBlocker, Qt, QTime, QTimer
 from PySide6.QtGui import QKeySequence, QShortcut, QTextCursor
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QApplication,
     QBoxLayout,
     QComboBox,
     QDialog,
@@ -82,8 +83,10 @@ class PagesMixin:
     def dashboard_page(self: Any) -> QScrollArea:
         page = QScrollArea()
         page.setWidgetResizable(True)
+        page.setAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
         page.setFrameShape(QFrame.Shape.NoFrame)
         body = QWidget()
+        body.setMaximumWidth(1800)
         body.setObjectName("scrollbody")
         l = QVBoxLayout(body)
         l.setContentsMargins(0, 3, 2, 12)
@@ -445,8 +448,10 @@ class PagesMixin:
     def sessions_page(self: Any, kind: str) -> QScrollArea:
         page = QScrollArea()
         page.setWidgetResizable(True)
+        page.setAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
         page.setFrameShape(QFrame.Shape.NoFrame)
         root = QWidget()
+        root.setMaximumWidth(1800)
         root.setObjectName("scrollbody")
         layout = QVBoxLayout(root)
         layout.setContentsMargins(0, 3, 6, 12)
@@ -840,6 +845,12 @@ class PagesMixin:
             "Exports the original event text. It may include paths or error details; review before sharing.",
         )
         row.addWidget(export_logs_btn)
+        copy_logs_btn = button("Copy visible", self.copy_visible_events)
+        set_localized_tooltip(
+            copy_logs_btn,
+            "Copies displayed event entries. They may include paths or error details; review before sharing.",
+        )
+        row.addWidget(copy_logs_btn)
         clear_logs_btn = button("Clear View", self.clear_logs)
         set_localized_tooltip(
             clear_logs_btn, "Clears the current log view. Saved history remains unchanged."
@@ -868,7 +879,7 @@ class PagesMixin:
         c.addLayout(event_find)
         self.log_view = QPlainTextEdit()
         self.log_view.setReadOnly(True)
-        self.log_view.setMinimumHeight(155)
+        self.log_view.setMinimumHeight(260)
         self.log_view.setMaximumBlockCount(1000)
         self.render_log_view()
         set_themed_style(
@@ -891,6 +902,12 @@ class PagesMixin:
         export_btn = button("Export", self.export_tail_file)
         set_localized_tooltip(export_btn, "Save the currently displayed live log lines")
         row.addWidget(export_btn)
+        copy_tail_btn = button("Copy visible", self.copy_visible_tail)
+        set_localized_tooltip(
+            copy_tail_btn,
+            "Copies displayed log lines. They may include paths or error details; review before sharing.",
+        )
+        row.addWidget(copy_tail_btn)
         contents.addLayout(row)
         self.tail_info = label("No log file selected.", muted=True, size=11)
         self.tail_info.setWordWrap(True)
@@ -921,7 +938,7 @@ class PagesMixin:
         contents.addLayout(filterline)
         self.tail_view = QPlainTextEdit()
         self.tail_view.setReadOnly(True)
-        self.tail_view.setMinimumHeight(155)
+        self.tail_view.setMinimumHeight(260)
         self.tail_view.setMaximumBlockCount(1200)
         set_themed_style(
             self.tail_view,
@@ -946,6 +963,16 @@ class PagesMixin:
             self.statusBar().showMessage(
                 translate_text("No matching event", self.ui_language), 2500
             )
+
+    def copy_visible_events(self: Any) -> None:
+        text = self.log_view.toPlainText()
+        if text:
+            QApplication.clipboard().setText(text)
+
+    def copy_visible_tail(self: Any) -> None:
+        text = self.tail_view.toPlainText()
+        if text:
+            QApplication.clipboard().setText(text)
 
     def choose_tail_file(self: Any) -> None:
         filename, _ = QFileDialog.getOpenFileName(
@@ -1213,8 +1240,10 @@ class PagesMixin:
     def alerts_page(self: Any) -> QScrollArea:
         page = QScrollArea()
         page.setWidgetResizable(True)
+        page.setAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
         page.setFrameShape(QFrame.Shape.NoFrame)
         body = QWidget()
+        body.setMaximumWidth(1800)
         body.setObjectName("scrollbody")
         outer = QVBoxLayout(body)
         outer.setContentsMargins(0, 3, 3, 15)

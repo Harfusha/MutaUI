@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QApplication,
     QDialog,
     QFileDialog,
+    QFrame,
     QHBoxLayout,
     QInputDialog,
     QMessageBox,
@@ -74,7 +75,6 @@ from mutaui.ui.widgets.basic import (
     card,
     label,
     localized_label,
-    scroll_page,
     set_themed_style,
 )
 from mutaui.ui.widgets.flow_layout import FlowLayout
@@ -210,7 +210,13 @@ class DiagnosticsMixin:
 
     def diagnostics_page(self: Any) -> QScrollArea:
         root = QWidget()
+        root.setMaximumWidth(1800)
         root.setObjectName("main")
+        page = QScrollArea()
+        page.setWidgetResizable(True)
+        page.setAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
+        page.setFrameShape(QFrame.Shape.NoFrame)
+        page.setWidget(root)
         layout = QVBoxLayout(root)
         layout.setContentsMargins(0, 3, 0, 0)
         layout.setSpacing(16)
@@ -223,7 +229,7 @@ class DiagnosticsMixin:
 
         self.diagnostics_summary_view = QTextBrowser()
         self.diagnostics_summary_view.setOpenExternalLinks(True)
-        self.diagnostics_summary_view.setMaximumHeight(180)
+        self.diagnostics_summary_view.setMaximumHeight(420)
         self.diagnostics_summary_view.hide()
         set_localized_accessible_name(self.diagnostics_summary_view, "Diagnostic summary")
         set_themed_style(
@@ -244,6 +250,13 @@ class DiagnosticsMixin:
         set_localized_tooltip(conflicts_btn, "Inspect file conflicts between endpoints")
         investigation.addWidget(conflicts_btn)
 
+        copy_findings_btn = button("Copy visible findings", self.copy_visible_findings)
+        set_localized_tooltip(
+            copy_findings_btn,
+            "Copies the visible finding summaries. Session names may be included.",
+        )
+        investigation.addWidget(copy_findings_btn)
+
         self.diagnostics_technical_button = button("Show technical details")
         self.diagnostics_technical_button.setCheckable(True)
         set_localized_tooltip(
@@ -262,7 +275,7 @@ class DiagnosticsMixin:
         set_localized_accessible_name(self.diagnostics_view, "Technical diagnostic details")
         set_themed_style(
             self.diagnostics_view,
-            f"background:{BG};color:{TEXT};border:1px solid {BORDER};border-radius:8px;min-height:320px;",
+            f"background:{BG};color:{TEXT};border:1px solid {BORDER};border-radius:8px;min-height:420px;",
         )
         findings.addWidget(self.diagnostics_view, 1)
 
@@ -280,7 +293,7 @@ class DiagnosticsMixin:
         self.replacement_recovery_status.setWordWrap(True)
         recovery.addWidget(self.replacement_recovery_status, 1)
         findings.addLayout(recovery)
-        layout.addWidget(problems, 1)
+        layout.addWidget(problems)
 
         support, support_layout = card()
         support_layout.addWidget(label("Reports and Support", size=16, bold=True))
@@ -325,7 +338,8 @@ class DiagnosticsMixin:
 
         system_layout.addLayout(hub_row)
         layout.addWidget(system)
-        return scroll_page(root)
+        layout.addStretch(1)
+        return page
 
     def open_conflict_inspector(self: Any) -> None:
         sessions = []
@@ -698,7 +712,7 @@ class DiagnosticsMixin:
             QMessageBox.warning(
                 self,
                 translate_text("Conflict resolution incomplete", active_language()),
-                f"{receipt.message}\n\n{_manual_resolution_recovery_message(receipt)}"
+                f"{receipt.message}\n\n{self._manual_resolution_recovery_message(receipt)}"
                 + (f"\n\n{resume_note}" if resume_note else ""),
             )
             return False
@@ -1208,7 +1222,9 @@ class DiagnosticsMixin:
                 if language != "cs"
                 else "<p><b>Stav snímku není známý nebo je zastaralý.</b> Obnovte aktuální stav.</p>"
             )
-        self.diagnostics_summary_view.setMaximumHeight(180 if summary_findings else 70)
+        summary_minimum = min(420, 230 + len(summary_findings) * 28) if summary_findings else 70
+        self.diagnostics_summary_view.setMinimumHeight(summary_minimum)
+        self.diagnostics_summary_view.setMaximumHeight(420 if summary_findings else 70)
         self.diagnostics_summary_view.setHtml(summary_html)
         self.diagnostics_summary_view.setVisible(bool(summary_html))
         scroll = self.diagnostics_view.verticalScrollBar()
@@ -1507,6 +1523,12 @@ class DiagnosticsMixin:
             self.add_log("Safe diagnostics summary copied (paths and identities excluded)")
         else:
             self.copy_full_diagnostics()
+
+    def copy_visible_findings(self: Any) -> None:
+        """Copy visible finding summaries without technical identifiers or raw diagnostics."""
+        text = self.diagnostics_summary_view.toPlainText().strip()
+        if text:
+            QApplication.clipboard().setText(text)
 
     def copy_full_diagnostics(self: Any) -> None:
         """Copy full unredacted diagnostics to clipboard after explicit user confirmation."""

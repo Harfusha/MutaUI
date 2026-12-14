@@ -291,7 +291,8 @@ class SessionDialog(QDialog):
 
         self.mode.currentTextChanged.connect(update_mode_help)
         self.ignore = QPlainTextEdit()
-        self.ignore.setFixedHeight(75)
+        self.ignore.setMinimumHeight(140)
+        self.ignore.setMaximumHeight(260)
         set_localized_placeholder(self.ignore, "One ignore pattern per line, e.g. node_modules")
         set_localized_tooltip(
             self.ignore,

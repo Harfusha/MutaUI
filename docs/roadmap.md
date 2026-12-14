@@ -12,6 +12,18 @@ sessions, atomically replaces one copy, and verifies Mutagen convergence. Indepe
 Mutagen clients are not globally locked; close clients that can touch the paths
 before use. Unknown modes and remote endpoints remain read only.
 
+## Agent access
+
+The optional MCP server now covers diagnostics, settings, configuration, projects,
+profiles, event history, bounded approved log reads, portable bundle import/export,
+ignore conversion and explanation, local and SSH conflict inspection, and replacement
+and project-action recovery. Keep each write behind user elicitation and the same
+exact-target/freshness checks as the corresponding MutaUI workflow. A dedicated
+console release transport is available through `build_mcp.cmd`. Remaining limits:
+automatic conflict-recovery journal replay still needs operator review of affected
+files. `get_resource_history` reads persisted GUI CPU/RAM samples; it cannot report
+an instantaneous live process sample from the separate MCP process.
+
 ## Run
 
 Use `uv run python app.py --demo` for synthetic sessions or `uv run python app.py`

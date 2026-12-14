@@ -27,6 +27,11 @@ existing Python environment and write output under ignored `dist*` folders:
 | `build_portable_folder.cmd` | Same portable folder |
 | `build_exe.cmd` | Single executable in `dist/` |
 | `build_debug.cmd` | Diagnostic folder in `dist-debug/` |
+| `build_mcp.cmd` | Console MCP executable in `dist-mcp/MutaUIMCP.exe` |
+
+Build the MCP executable after `uv sync --group mcp --group build`. Configure
+the MCP host to launch `MutaUIMCP.exe`; do not launch the windowed GUI executable
+for stdio transport.
 
 
 ## Česky
@@ -57,4 +62,9 @@ použijí stávající Python prostředí a ukládají výstup do ignorovaných 
 | `build_portable_folder.cmd` | Stejná přenosná složka |
 | `build_exe.cmd` | Samostatný program v `dist/` |
 | `build_debug.cmd` | Diagnostická složka v `dist-debug/` |
+| `build_mcp.cmd` | Konzolový MCP program v `dist-mcp/MutaUIMCP.exe` |
+
+Před sestavením MCP programu spusť `uv sync --group mcp --group build`. V MCP
+hostiteli nastav `MutaUIMCP.exe`; GUI program v režimu okna stdio transport
+neposkytuje.
 
