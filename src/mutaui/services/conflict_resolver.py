@@ -11,7 +11,6 @@ import tempfile
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal, cast
 from uuid import uuid4
@@ -26,10 +25,10 @@ from mutaui.services.action_planner import (
 from mutaui.services.conflict_inspector import ConflictRecord, safe_local_conflict_path
 
 Winner = Literal["alpha", "beta"]
-MANUAL_RESOLUTION_ENABLED = sys.platform in {"darwin", "linux", "win32"}
+MANUAL_RESOLUTION_ENABLED = sys.platform in {"linux", "win32"}
 MANUAL_RESOLUTION_DISABLED_REASON = (
     "Manual conflict resolution is available only for two local endpoints "
-    "on macOS, Windows, or Linux."
+    "on Windows or Linux. On macOS, conflicts are read-only."
 )
 MANUAL_RESOLUTION_NOTICE = (
     "MutaUI briefly pauses the exact session, replaces only the losing local copy, then resumes "
@@ -200,10 +199,10 @@ def temporary_recovery_parent(alpha_root: str | Path, beta_root: str | Path) -> 
 def _temporary_recovery_roots() -> tuple[Path, ...]:
     candidates = [Path(tempfile.gettempdir())]
     if sys.platform == "win32":
-        system_root = os.environ.get("SystemRoot")
+        system_root = os.environ.get("SYSTEMROOT")
         if system_root:
             candidates.append(Path(system_root) / "Temp")
-        program_data = os.environ.get("ProgramData")
+        program_data = os.environ.get("PROGRAMDATA")
         if program_data:
             candidates.append(Path(program_data) / "Temp")
     else:
@@ -231,7 +230,8 @@ def pending_manual_recovery_directories() -> tuple[PendingManualRecovery, ...]:
                     or not entry.is_dir()
                 ):
                     continue
-                session_identifier = relative_path = winner = None
+                session_identifier = relative_path = None
+                winner: Literal["alpha", "beta"] | None = None
                 manifest = entry / "manifest.json"
                 try:
                     if not manifest.is_symlink() and manifest.is_file() and manifest.stat().st_size <= 4096:
@@ -242,7 +242,10 @@ def pending_manual_recovery_directories() -> tuple[PendingManualRecovery, ...]:
                             side = payload.get("winner")
                             session_identifier = session if isinstance(session, str) else None
                             relative_path = path if isinstance(path, str) else None
-                            winner = side if isinstance(side, str) and side in {"alpha", "beta"} else None
+                            if side == "alpha":
+                                winner = "alpha"
+                            elif side == "beta":
+                                winner = "beta"
                 except (OSError, UnicodeError, ValueError, RecursionError):
                     pass
                 results.append(

@@ -68,6 +68,22 @@ class LoggingMixin:
         if hasattr(self, "log_count_label"):
             set_localized_text(self.log_count_label, "0 entries")
 
+    def confirm_delete_history(self: Any) -> None:
+        if self.demo or getattr(self, "_history_purge_pending", False):
+            return
+        czech = active_language().startswith("cs")
+        answer = QMessageBox.question(
+            self,
+            "Smazat historii?" if czech else "Delete history?",
+            "Trvale smazat uložené události? Relace Mutagenu zůstanou beze změny."
+            if czech
+            else "Permanently delete saved events? Mutagen sessions will stay unchanged.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer == QMessageBox.StandardButton.Yes:
+            self.purge_database_history()
+
     def purge_database_history(self: Any) -> None:
         """Delete stored event history; this does not change native Mutagen sessions."""
         if getattr(self, "demo", False) or getattr(self, "_history_purge_pending", False):

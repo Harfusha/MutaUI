@@ -101,8 +101,8 @@ def test_r3_requires_matching_backup_and_typed_exact_target_confirmation():
     planner = ActionPlanner(now=FakeClock())
     plan = planner.prepare(
         _request(
-            "sync_replica",
-            argv=("sync", "create", "--sync-mode=one-way-replica"),
+            "resolve_conflict",
+            argv=("resolve", "sync_exact_001"),
             backup_choice="backup",
         )
     )
@@ -185,7 +185,7 @@ def test_prepare_rejects_empty_duplicate_targets_and_missing_command_or_backup()
         replace(_request(), target_ids=("same", "same")),
         replace(_request(), argv=("sync", "pause", "--all=true")),
         replace(_request(), argv=()),
-        _request("sync_replica", backup_choice=None),
+        _request("resolve_conflict", backup_choice=None),
     ]
     messages = [
         "cannot be empty",

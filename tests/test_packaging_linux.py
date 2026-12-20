@@ -97,7 +97,8 @@ def test_appimage_runtime_manifest_fails_closed(tmp_path: Path, field: str, valu
 
 def test_appimage_bundles_installed_xcb_sonames_with_notices_and_glibc_audit() -> None:
     script = Path("packaging/linux/build-packages.sh").read_text(encoding="utf-8")
-    appimage_copy = script.index('cp -a "$APP_BUNDLE/." "$APPDIR/usr/bin/mutagen-control/"')
+    assert 'cp -a "$APP_BUNDLE/." "$destination/"' in script
+    appimage_copy = script.index('copy_bundle "$APPDIR/usr/bin/mutagen-control"')
     deb_start = script.index('DEB="$STAGING/deb"')
     expected = (
         ("libxcb-icccm4", "libxcb-icccm.so.4"),

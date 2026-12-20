@@ -28,6 +28,7 @@ from mutaui.services.snapshot_status import (
     LocalizedPair,
     compute_daemon_controls,
     compute_overview_scope,
+    daemon_connection_failed,
     format_daemon_status,
     format_footer_status,
     format_hero_status,
@@ -439,6 +440,22 @@ class SnapshotLifecycleMixin:
             snap, demo=bool(self.demo), pending_action=bool(self.pending_action)
         )
         self.start_button.setEnabled(policy.enable_start)
+        if hasattr(self, "overview_recovery"):
+            recovery = self.overview_recovery
+            state = snap.daemon_state
+            recovery.setVisible(
+                not self.demo and state in ("stopped", "unconfigured", "unavailable")
+            )
+            if state == "unconfigured":
+                set_localized_text(recovery, "Open Settings", czech="Otevřít nastavení")
+            elif state == "unavailable" and not daemon_connection_failed(snap):
+                set_localized_text(recovery, "Open Diagnostics", czech="Otevřít diagnostiku")
+            else:
+                set_localized_text(recovery, "Start Mutagen daemon")
+            recovery.setEnabled(
+                policy.enable_start
+                or (not self.pending_action and state in ("unconfigured", "unavailable"))
+            )
         self.stop_button.setEnabled(policy.enable_stop)
         if hasattr(self, "daemon_action_hint"):
             set_localized_text(

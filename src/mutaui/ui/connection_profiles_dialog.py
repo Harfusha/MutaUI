@@ -438,6 +438,21 @@ class ConnectionProfilesDialog(QDialog):
         profile = self.selected_profile()
         if profile is None:
             return
+        czech = active_language().startswith("cs")
+        message = (
+            "Smazat profil připojení {name}? Stávající relace zůstanou beze změny."
+            if czech
+            else "Delete connection profile {name}? Existing sessions will stay unchanged."
+        )
+        answer = QMessageBox.question(
+            self,
+            "Potvrdit odstranění" if czech else "Confirm deletion",
+            message.format(name=profile.name),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Cancel,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
         try:
             self.store.delete(profile.id)
         except (ProfileStoreError, OSError, KeyError) as exc:

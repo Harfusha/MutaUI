@@ -1,14 +1,17 @@
 from __future__ import annotations
 
 import itertools
+import threading
 import weakref
 from collections.abc import Callable
 from contextlib import suppress
 from typing import Any
 
 from PySide6.QtCore import QObject, QRunnable, QTimer, Signal
+from shiboken6 import isValid
 
 _WORKER_TASK_IDS = itertools.count(1)
+_DISPATCHER_LOCK = threading.RLock()
 
 
 class WorkerSignals(QObject):
@@ -21,6 +24,9 @@ class WorkerDispatcher(QObject):
     """Single GUI-thread signal bridge shared by background tasks of one window."""
 
     completed = Signal(int, bool, object)
+    def __init__(self) -> None:
+        super().__init__()
+        self.closed = False
 
 
 class Worker(QRunnable):
@@ -59,9 +65,10 @@ def _run_background_task(
     finally:
         work = None  # type: ignore[assignment]
     dispatcher = dispatcher_ref()
-    if dispatcher is not None:
-        with suppress(RuntimeError):
-            dispatcher.completed.emit(task_id, is_error, payload)
+    with _DISPATCHER_LOCK:
+        if dispatcher is not None and isValid(dispatcher) and not dispatcher.closed:
+            with suppress(RuntimeError):
+                dispatcher.completed.emit(task_id, is_error, payload)
 
 
 def _host_resolver(host: Any) -> tuple[Callable[[], Any], bool]:
@@ -148,8 +155,11 @@ def cleanup_worker_dispatcher(host: Any) -> None:
     dispatcher = getattr(host, "_worker_dispatcher", None)
     host._worker_dispatcher = None
     if dispatcher is not None:
-        with suppress(RuntimeError):
-            dispatcher.deleteLater()
+        with _DISPATCHER_LOCK:
+            dispatcher.closed = True
+            if isValid(dispatcher):
+                with suppress(RuntimeError):
+                    dispatcher.deleteLater()
     callbacks = getattr(host, "_worker_callbacks", None)
     if isinstance(callbacks, dict):
         callbacks.clear()

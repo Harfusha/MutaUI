@@ -118,9 +118,9 @@ def test_global_yaml_metadata_is_tab_accessible_and_clears_when_path_changes(
         "File details…" if language == "en" else "Podrobnosti o souboru…"
     )
     expected_action_hint = (
-        "Show the current YAML file or backup path and SHA-256."
+        "Show the YAML file path and SHA-256."
         if language == "en"
-        else "Zobrazí cestu k aktuálnímu souboru YAML nebo záloze a kontrolní součet SHA-256."
+        else "Zobrazí cestu k souboru YAML a kontrolní součet SHA-256."
     )
     assert details_button.toolTip() == expected_action_hint
     assert details_button.accessibleDescription() == expected_action_hint

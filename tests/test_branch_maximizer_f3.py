@@ -49,6 +49,7 @@ def _get_app() -> QApplication:
 def test_settings_path_darwin_and_linux_branches(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.delenv("MUTAGEN_CONTROL_CONFIG_DIR", raising=False)
     # 1. darwin primary exists
     monkeypatch.setattr(sys, "platform", "darwin")
     home = tmp_path / "home_darwin"
@@ -467,6 +468,7 @@ def test_diagnostics_controller_export_and_coalescing_branches(
 
             super().__init__()
             self.snapshot = Snapshot()
+            self.history = SimpleNamespace(events=lambda **_: [], statistics=lambda **_: {})
             self.logs: list[str] = []
             self.pending_action = True
             self._active_troubleshooter = None
@@ -480,23 +482,23 @@ def test_diagnostics_controller_export_and_coalescing_branches(
 
     win = DummyWindow()
 
-    # 1. export_safe_diagnostics cancelled (path empty)
+    # 1. export_safe_report cancelled (path empty)
     monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *args: ("", ""))
-    win.export_safe_diagnostics()
+    win.export_safe_report()
     assert win.logs == []
 
-    # 2. export_safe_diagnostics success
+    # 2. export_safe_report success
     export_target = tmp_path / "safe.json"
     monkeypatch.setattr(
         QFileDialog, "getSaveFileName", lambda *args: (str(export_target), "JSON (*.json)")
     )
-    win.export_safe_diagnostics()
+    win.export_safe_report()
     assert export_target.is_file()
-    assert "Safe diagnostics export complete" in win.logs[-1]
+    assert "Safe diagnostics report saved" in win.logs[-1]
 
-    # 3. export_safe_diagnostics write error
+    # 3. export_safe_report write error
     monkeypatch.setattr(Path, "write_text", MagicMock(side_effect=OSError("Disk full")))
-    win.export_safe_diagnostics()
+    win.export_safe_report()
     assert "Disk full" in win.errors[-1]
 
     # 4. export_snapshot cancelled (path empty)
@@ -912,16 +914,15 @@ def test_session_dialog_forward_and_risky_modes(monkeypatch: pytest.MonkeyPatch)
         assert not mock_accept.called
 
     sync_diag.mode.setCurrentText("one-way-replica")
-    sync_diag.replica_backup.setChecked(False)
     with (
         patch.object(
-            QMessageBox, "warning", side_effect=[QMessageBox.StandardButton.Yes, None]
+            QMessageBox, "warning", return_value=QMessageBox.StandardButton.No
         ) as mock_warn,
         patch.object(sync_diag, "accept") as mock_accept,
     ):
         sync_diag.validate()
         assert not mock_accept.called
-        assert mock_warn.call_count == 2
+        assert mock_warn.call_count == 1
 
     fwd_public = SessionDialog(kind="forward", ui_mode="basic")
     fwd_public.a.setText("tcp:0.0.0.0:8080")

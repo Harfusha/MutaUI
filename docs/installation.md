@@ -10,7 +10,7 @@ MutaUI (Mutagen Control) manages an independently installed **Mutagen CLI**. Dow
 | macOS Apple Silicon / Intel | Separate `arm64` / `x86_64` DMGs | [macOS guide](getting-started/macos.md) |
 | Linux x86-64 | AppImage or amd64 Debian package; glibc 2.39 minimum | [Linux guide](getting-started/linux.md) |
 
-Release packages are unsigned; macOS packages are also unnotarized. You can install them without checksum or publisher-verification steps.
+Release packages are unsigned and ship without provenance attestations. macOS packages are also unnotarized.
 
 ## Upgrade and first launch
 
@@ -48,7 +48,7 @@ MutaUI (Mutagen Control) spravuje samostatně nainstalované **Mutagen CLI**. Z 
 - [macOS](getting-started/macos.md): samostatné DMG pro Apple Silicon a Intel.
 - [Linux x86-64](getting-started/linux.md): AppImage nebo amd64 balíček Debian, minimum glibc 2.39.
 
-Release balíčky nejsou podepsány a macOS balíčky nejsou notarizovány. macOS může před spuštěním zobrazit vlastní bezpečnostní upozornění.
+Balíčky nejsou podepsané a neobsahují ověření původu sestavení. Balíčky pro macOS nejsou notarizované. macOS může před spuštěním zobrazit vlastní bezpečnostní upozornění.
 
 Windows instalátor aktualizuje uživatelskou instalaci v `%LOCALAPPDATA%\Programs\Mutagen Control` a odinstalace zachová nastavení i historii. Přenosné vydání rozbalte do nové složky a ponechte celý její obsah pohromadě. Na macOS/Linuxu použijte stejný způsob instalace jako dosud. Migrace podporovaných starších místních dat proběhnou při startu. Pro čistý začátek můžete použít nový profil; [návod k obnově](troubleshooting/backup-and-recovery.md) je volitelný.
 

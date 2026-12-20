@@ -9,9 +9,9 @@ from mutaui.services import manual_resolution_windows as candidate
 from mutaui.services.conflict_recovery_windows import _deduplicate_preparation_records
 
 
-def test_windows_candidate_rejects_disabled_writes_before_touching_the_plan(tmp_path):
-    assert resolver.MANUAL_RESOLUTION_ENABLED is False
-    with pytest.raises(resolver.ConflictResolutionError, match="disabled"):
+def test_windows_candidate_rejects_disabled_writes_before_touching_the_plan(tmp_path, monkeypatch):
+    monkeypatch.setattr(resolver, "MANUAL_RESOLUTION_ENABLED", False)
+    with pytest.raises(resolver.ConflictResolutionError, match="only for two local endpoints"):
         candidate.install_paused_windows_plan(
             None,
             None,

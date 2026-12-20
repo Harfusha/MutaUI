@@ -14,7 +14,7 @@ Requires a separately installed Mutagen CLI. MutaUI is an independent community 
 - **Find the session you need.** Switch between sync and forwarding on the Overview and open a session directly. Its status, endpoints, and everyday controls are together in the detail view.
 - **See what needs attention.** Diagnostics puts findings first, with a quick copy action for visible summaries, troubleshooting, technical details, and a safe support summary. Event and live logs also let you copy the displayed lines.
 - **Keep your workflow.** Reuse connection and project settings, and use desktop integrations such as the system tray and quick navigator.
-- **Inspect conflicts carefully.** Compare local copies and, with explicit consent, inspect remote files over SSH/SFTP. Manual conflict writes remain disabled.
+- **Inspect conflicts carefully.** Compare local copies and, with explicit consent, inspect remote files over SSH/SFTP. You can [resolve supported local conflicts](docs/manual-conflict-resolution.md) on Windows and Linux. Remote endpoints and macOS remain read-only.
 - **Connect a coding agent from a Python source checkout.** The local MCP server exposes diagnostics and saved resource history, settings and configuration, projects and profiles, SSH/conflict inspection, and user-approved exact-ID session and daemon actions. [MCP setup and current limits](docs/user/mcp-agent-control.md)
 
 ## Get started

@@ -134,6 +134,23 @@ _ROUTE_CATALOG = {
 }
 
 _TEXT_CATALOG = {
+    "Inspect remote conflict copy": "Zkontrolovat vzdálenou kopii konfliktu",
+    (
+        "Read this single conflict file over SSH/SFTP?\n\n{target}\n\n"
+        "The host key must already be trusted in ~/.ssh/known_hosts. "
+        "The copy is limited to 2 MiB and kept in a temporary folder until this window closes. "
+        "No remote file is changed."
+    ): (
+        "Číst tento jediný soubor konfliktu přes SSH/SFTP?\n\n"
+        "{target}\n\n"
+        "Klíč hostitele už musí být důvěryhodný v ~/.ssh/known_hosts. "
+        "Kopie má omezení 2 MiB a zůstane v dočasné složce, dokud toto okno nezavřete. "
+        "Vzdálený soubor se nezmění."
+    ),
+    "Remove project reference": "Odebrat referenci projektu",
+    "Remove the local reference for {name}? The native project file is unchanged.": (
+        "Odstranit místní referenci pro {name}? Soubor nativního projektu zůstane beze změny."
+    ),
     "File details…": "Podrobnosti o souboru…",
     "Details unavailable": "Podrobnosti nejsou dostupné",
     "Item": "Položka",
@@ -321,8 +338,6 @@ _TEXT_CATALOG = {
         "Vyberte vítěznou kopii; MutaUI nahradí pouze druhou místní kopii."
     ),
     "Open the temporary read-only SSH preview.": "Otevřete dočasný náhled z SSH pouze ke čtení.",
-    "Fetch ALPHA…": "Načíst ALPHA…",
-    "Fetch BETA…": "Načíst BETA…",
     "Read one remote file over SFTP with a chosen private key and trusted host key. No remote writes; 2 MiB limit; temporary copy is deleted when this window closes.": (
         "Přečte jeden vzdálený soubor přes SFTP s vybraným soukromým klíčem a ověřeným "
         "hostitelským klíčem. Vzdálený soubor nezmění; limit 2 MiB; dočasná kopie se "
@@ -488,9 +503,9 @@ _TEXT_CATALOG = {
     "Save project YAML": "Uložit YAML projektu",
     "Preview diff (optional)": "Volitelný náhled změn",
     "YAML loaded. Save writes this file without changing running sessions.": "YAML načten. Uložení změní tento soubor, nikoli běžící relace.",
-    "Loaded {path} · source retained for external-change checks.": "Načten {path} · zdroj pro kontrolu externích změn zůstává zachován.",
+    "Loaded {path} · SHA-256 {sha256} · source retained for external-change checks.": "Načten {path} · SHA-256 {sha256} · zdroj pro kontrolu externích změn zůstává zachován.",
     "Saved changes to {path}.": "Změny uloženy do {path}.",
-    "Show the loaded YAML source path and its current status.": "Zobrazí cestu k načtenému YAML a jeho aktuální stav.",
+    "Show the YAML file path and SHA-256.": "Zobrazí cestu k souboru YAML a kontrolní součet SHA-256.",
     "Native Mutagen project YAML": "YAML nativního projektu Mutagenu",
     "Preview changes to see the YAML diff.": "Zobrazte náhled změn YAML.",
     "Exact argv (JSON):": "Přesné argumenty příkazu (JSON):",
@@ -659,9 +674,9 @@ _TEXT_CATALOG = {
         "Zavřete ostatní klienty Mutagenu, které mohou tyto cesty měnit. Dočasná data pro "
         "obnovu se po úspěšném ověření odstraní."
     ),
-    "Manual conflict resolution is available only for two local endpoints on macOS, Windows, or Linux.": (
+    "Manual conflict resolution is available only for two local endpoints on Windows or Linux. On macOS, conflicts are read-only.": (
         "Ruční řešení konfliktu je dostupné pouze pro dva místní koncové body "
-        "v macOS, Windows nebo Linuxu."
+        "ve Windows nebo Linuxu. V macOS jsou konflikty pouze pro čtení."
     ),
     "Manual resolution needs a current local/local conflict and a supported Mutagen sync mode.": (
         "Ruční řešení vyžaduje aktuální konflikt mezi dvěma místními koncovými body a podporovaný "
@@ -899,9 +914,6 @@ _TEXT_CATALOG = {
     ),
     "Forwarded Data": "Přenesená data",
     "Session Status": "Stav relací",
-    "Monitor only": "Pouze sledování",
-    "Assisted — manual recommendations": "Asistovaný — ruční doporučení",
-    "Auto-safe — status checks only": "Auto-safe — pouze kontrola stavu",
     "Local Mutagen process usage (may exceed 100%)": "Vytížení místních procesů Mutagenu (může přesáhnout 100 %)",
     "Resident memory of local processes": "Rezidentní paměť místních procesů",
     "Active (green) · issues (red)": "Aktivní (zeleně) · problémy (červeně)",
@@ -926,7 +938,9 @@ _TEXT_CATALOG = {
     "Sync Now": "Synchronizovat nyní",
     "Enable Start at Sign-In": "Zapnout spouštění při přihlášení",
     "Disable Start at Sign-In (Pause)": "Vypnout spouštění při přihlášení (pozastavit)",
-    "Some settings were invalid. Safe defaults are active; the original will be backed up when settings are saved.": "Některá nastavení nebyla platná. Používají se bezpečné výchozí hodnoty; původní soubor se při uložení zazálohuje.",
+    "Some settings were invalid. Safe defaults are active. Saving replaces the file without a backup.": "Některá nastavení nejsou platná. Používají se bezpečné výchozí hodnoty. Uložení přepíše soubor bez zálohy.",
+    "Open Settings": "Otevřít nastavení",
+    "Open Diagnostics": "Otevřít diagnostiku",
     "Mutagen Control — Limit": "Mutagen Control — limit",
     "Mutagen Control — Issue": "Mutagen Control — problém",
     "Active / Working": "Aktivní / pracuje",
@@ -954,7 +968,6 @@ _TEXT_CATALOG = {
     "Failure duration": "Doba trvání chyby",
     "File Change Detection": "Detekce změn souborů",
     "Forward": "Přesměrování",
-    "Forwarding": "Přesměrování",
     "Idle After": "Nečinnost po",
     "Ignore": "Ignorovat",
     "Ignore preset": "Předvolba ignorování",
@@ -1000,7 +1013,6 @@ _TEXT_CATALOG = {
     "Session Refresh": "Obnovování relací",
     "Skip": "Přeskočit",
     "Sleep/network grace": "Tolerance spánku/sítě",
-    "Sync": "Synchronizace",
     "Tags (comma-separated)": "Štítky (oddělené čárkami)",
     "Threshold Duration": "Doba trvání prahu",
     "Type": "Typ",
@@ -1631,20 +1643,30 @@ _TEXT_CATALOG = {
     "External version compared. Draft retained; merge manually, review the new diff, then save.": "Porovnána externí verze. Koncept zachován; proveďte ruční sloučení, zkontrolujte nový rozdíl a uložte.",
     "Mutagen daemon started successfully.": "Démon Mutagen byl úspěšně spuštěn.",
     "Previously selected group is no longer available · Choose another group or All Sessions": "Dříve vybraná skupina již není dostupná · Zvolte jinou skupinu nebo Všechny relace",
-    "Delete saved history": "Smazat uloženou historii",
+    "Delete saved history…": "Smazat uloženou historii…",
     "Demo events are kept only in this window.": "Ukázkové události jsou jen v tomto okně.",
     "Scope · checking sync and forwarding freshness…": "Rozsah · ověřování čerstvosti synchronizace a přesměrování…",
     "Search pages, sessions, and commands": "Hledat stránky, relace a příkazy",
     "Search pages, sessions, and commands · ↑/↓ to navigate · Enter to choose · Escape to close": "Hledat stránky, relace a příkazy · ↑/↓ pro navigaci · Enter pro výběr · Escape pro zavření",
     "Search results": "Výsledky hledání",
     "Select or install the Mutagen CLI before starting the daemon.": "Před spuštěním démona vyberte nebo nainstalujte Mutagen CLI.",
-    "Start Mutagen daemon": "Spustit démona Mutagen",
+    "Start Mutagen daemon": "Spustit službu Mutagen",
     "Starting Mutagen daemon…": "Spouštění démona Mutagen…",
 }
 
 _TOOLTIP_CATALOG = {
+    key: _TEXT_CATALOG[key]
+    for key in (
+        "Copies displayed event entries. They may include paths or error details; review before sharing.",
+        "Copies displayed log lines. They may include paths or error details; review before sharing.",
+        "Copies the visible finding summaries. Session names may be included.",
+        "Delete this local ignore preset.",
+        "Delete this local connection profile. Existing Mutagen sessions stay unchanged.",
+        "Recovery updates project bookkeeping without rerunning hooks or changing sessions.",
+    )
+} | {
     "Cached CLI version": "Verze CLI z mezipaměti",
-    "Show the loaded YAML source path and its current status.": "Zobrazí cestu k načtenému YAML a jeho aktuální stav.",
+    "Show the YAML file path and SHA-256.": "Zobrazí cestu k souboru YAML a kontrolní součet SHA-256.",
     "Remove only the local project reference. The native project file stays unchanged.": "Odebere jen místní odkaz na projekt. Soubor nativního projektu zůstane beze změny.",
     "Show diagnostic codes, identifiers, snapshot details, and session health history": "Zobrazí diagnostické kódy, identifikátory, podrobnosti snímku a historii stavu relací",
     "Browse ALPHA folder": "Vybrat složku ALPHA",
@@ -1756,6 +1778,7 @@ _TOOLTIP_CATALOG = {
 }
 
 _PLACEHOLDER_CATALOG = {
+    "Preview changes to see the YAML diff.": "Otevřete náhled změn pro porovnání YAML.",
     "Choose a directory and mutagen.yml filename": "Vyberte adresář a název souboru mutagen.yml",
     "Native Mutagen project YAML": "YAML nativního projektu Mutagenu",
     "Select an SSH alias, then choose Resolve with ssh -G.": "Vyberte alias SSH a zvolte Vyhodnotit pomocí ssh -G.",
@@ -1808,6 +1831,13 @@ _TITLE_CATALOG = {
 }
 
 _DIALOG_CATALOG = {
+    "Risky Mode": "Rizikový režim",
+    "This mode resolves conflicts automatically with ALPHA as the winner. Unmerged changes on BETA can be lost. Continue?": (
+        "Tento režim automaticky řeší konflikty ve prospěch ALPHA. Nesloučené změny na BETA mohou být ztraceny. Pokračovat?"
+    ),
+    "This mode makes BETA an exact copy of ALPHA and can overwrite or delete files on BETA that are not on ALPHA. Continue?": (
+        "Tento režim vytvoří na BETA přesnou kopii ALPHA a může přepsat nebo smazat soubory, které na ALPHA nejsou. Pokračovat?"
+    ),
     "Saved safely.": "YAML byl bezpečně uložen.",
     "Saving Mutagen global YAML…": "Ukládá se globální YAML Mutagenu…",
     "Loading Mutagen global YAML…": "Načítá se globální YAML Mutagenu…",

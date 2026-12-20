@@ -670,6 +670,8 @@ class MainWindow(
                 12 if narrow else 21, 14, 12 if narrow else 21, 14
             )
             self.overview_charts.setDirection(vertical if narrow or wide_overview else horizontal)
+            for header in (self.sync_session_header, self.forward_session_header):
+                header.setDirection(vertical if compact else horizontal)
             for workspace in (self.sync_workspace, self.forward_workspace):
                 workspace.setDirection(horizontal if wide_overview else vertical)
 

@@ -23,11 +23,12 @@ from mutaui.services.conflict_session_guard import PausedConflictError
 pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="Windows NTFS candidate")
 
 
-def test_candidate_rejects_disabled_manual_writes(tmp_path):
+def test_candidate_rejects_disabled_manual_writes(tmp_path, monkeypatch):
+    monkeypatch.setattr("mutaui.services.conflict_resolver.MANUAL_RESOLUTION_ENABLED", False)
     from mutaui.services.conflict_resolver import ConflictResolutionError
     from mutaui.services.manual_resolution_windows import install_paused_windows_plan
 
-    with pytest.raises(ConflictResolutionError, match="disabled"):
+    with pytest.raises(ConflictResolutionError, match="only for two local endpoints"):
         install_paused_windows_plan(
             None,
             None,

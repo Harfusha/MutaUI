@@ -41,6 +41,8 @@ from mutaui.ui.widgets.basic import add_localized_item, button, card, label, set
 from mutaui.ui.widgets.flow_layout import FlowLayout
 
 _ENDPOINT_SEARCH_ROLE = int(Qt.ItemDataRole.UserRole) + 1
+_SYNC_ENDPOINT_TITLES = {"left": "Endpoint A (ALPHA)", "right": "Endpoint B (BETA)"}
+_FORWARD_ENDPOINT_TITLES = {"left": "Listening address", "right": "Destination address"}
 
 
 class EndpointCompleter(QCompleter):
@@ -62,22 +64,9 @@ class ServersEndpointsMixin:
         layout.setContentsMargins(0, 3, 3, 15)
         layout.setSpacing(17)
         intro, il = card()
-        heading = FlowLayout()
         title = label("Endpoint Comparison", size=18, bold=True)
         title.setWordWrap(True)
-        heading.addWidget(title)
-        ep_refresh_btn = button(
-            "Refresh status" if getattr(self, "demo", False) else "↻ Refresh from Mutagen",
-            lambda: self.refresh(force=True),
-        )
-        set_localized_tooltip(
-            ep_refresh_btn,
-            "Demo mode — simulated data"
-            if getattr(self, "demo", False)
-            else "Immediately refreshes status from the local Mutagen daemon.",
-        )
-        heading.addWidget(ep_refresh_btn)
-        il.addLayout(heading)
+        il.addWidget(title)
         chooser = QHBoxLayout()
         session_caption = label("Session:", muted=True, bold=True)
         chooser.addWidget(session_caption)
@@ -118,8 +107,9 @@ class ServersEndpointsMixin:
         panes.setColumnStretch(0, 1)
         panes.setColumnStretch(1, 1)
         self.endpoint_cards: dict[str, dict[str, Any]] = {}
-        for column, (side, name) in enumerate((("left", "ALPHA"), ("right", "BETA"))):
+        for column, (side, name) in enumerate(_SYNC_ENDPOINT_TITLES.items()):
             title = label(name, size=15, bold=True)
+            title.setWordWrap(True)
             address = label("—")
             address.setWordWrap(True)
             address.setTextFormat(Qt.TextFormat.PlainText)
@@ -303,7 +293,7 @@ class ServersEndpointsMixin:
             set_localized_text(self.endpoint_status, status)
             set_localized_text(self.endpoint_session_info, "—")
             for side, view in self.endpoint_cards.items():
-                set_localized_text(view["title"], "ALPHA" if side == "left" else "BETA")
+                set_localized_text(view["title"], _SYNC_ENDPOINT_TITLES[side])
                 set_localized_text(view["address"], "—")
                 view["address"].setToolTip("")
                 set_localized_text(view["conn"], "Unavailable")
@@ -329,9 +319,10 @@ class ServersEndpointsMixin:
             f"{translate_text(endpoint_source, 'cs')}"
         )
         set_localized_text(self.endpoint_status, endpoint_status, czech=endpoint_status_cs)
+        titles = _SYNC_ENDPOINT_TITLES if kind == "sync" else _FORWARD_ENDPOINT_TITLES
         for side, endpoint in (("left", data["left"]), ("right", data["right"])):
             widgets = self.endpoint_cards[side]
-            set_localized_text(widgets["title"], endpoint.side)
+            set_localized_text(widgets["title"], titles[side])
             set_localized_text(widgets["address"], endpoint.address, czech=endpoint.address)
             widgets["address"].setToolTip(endpoint.address)
             connection_style = "font-size:17px;font-weight:700"

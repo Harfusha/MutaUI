@@ -17,6 +17,24 @@ def qt_app() -> QCoreApplication:
     return QApplication.instance() or QApplication([])
 
 
+def test_late_process_signals_after_qt_destruction_release_state_once(qt_app, monkeypatch):
+    from PySide6.QtCore import QProcess
+    from shiboken6 import delete
+
+    manager = ProjectWatchProcess()
+    monkeypatch.setattr(QProcess, "start", lambda *_args: None)
+    failures = []
+    manager.failed.connect(failures.append)
+    manager._start(0, Path.cwd() / "mutagen.yml")
+    (process,) = manager._processes
+    delete(process)
+    manager._error(process, QProcess.ProcessError.Crashed)
+    manager._process_finished(process)
+    manager.close()
+    assert not manager._processes
+    assert failures == [0]
+
+
 def wait_signal(signal, qt_app: QCoreApplication, timeout_ms: int = 5000) -> object:
     loop = QEventLoop()
     values: list[object] = []

@@ -388,8 +388,8 @@ def test_search_clear_buttons_and_shortcuts(tmp_path: Any, monkeypatch: Any) -> 
 
     # Test clear_logs
     window.clear_logs()
-    assert len(window.logs) == 1
-    assert "UI history cleared" in window.logs[0]
+    assert not window.logs
+    window.add_log("After clear")
 
     # Test export_logs
     export_file = tmp_path / "exported_logs.txt"
@@ -399,7 +399,7 @@ def test_search_clear_buttons_and_shortcuts(tmp_path: Any, monkeypatch: Any) -> 
     )
     window.export_logs()
     assert export_file.exists()
-    assert "UI history cleared" in export_file.read_text(encoding="utf-8")
+    assert "After clear" in export_file.read_text(encoding="utf-8")
 
     # Cancel export_logs
     monkeypatch.setattr(
@@ -857,8 +857,7 @@ def test_troubleshooter_export_report_edge_cases(tmp_path: Any, monkeypatch: Any
     raw = {
         "identifier": "sync-edge",
         "name": "EdgeSync",
-        "status": 0,
-        "lastError": "err",
+        "status": "watching",
         "alpha": {"path": "C:\\a"},
         "beta": {"path": "/b"},
     }

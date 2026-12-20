@@ -14,18 +14,18 @@ from mutaui.services import audit_retention, connection_profiles, ignore_presets
 
 
 @pytest.mark.parametrize("missing", ["current", "backup", "invalid_current"])
-def test_settings_rollback_requires_both_valid_generations(tmp_path, missing):
+def test_settings_load_never_promotes_old_generations(tmp_path, missing):
     current = tmp_path / "settings.json"
     backup = tmp_path / "settings.json.pre-migration.saved.bak"
-    payload = json.dumps(settings.DEFAULT_SETTINGS).encode()
+    payload = json.dumps({**settings.DEFAULT_SETTINGS, "theme": "dark"}).encode()
     if missing != "current":
         current.write_bytes(payload if missing != "invalid_current" else b'{"schema_version":99}')
     if missing != "backup":
         backup.write_bytes(payload)
     before = {p.name: p.read_bytes() for p in (current, backup) if p.exists()}
 
-    with pytest.raises(settings.SettingsValidationError, match="missing|invalid|unreadable"):
-        settings.rollback_settings_migration(current, backup)
+    current_settings = settings.load_settings(current)
+    assert current_settings.values["theme"] == ("dark" if missing == "backup" else "system")
 
     assert {p.name: p.read_bytes() for p in (current, backup) if p.exists()} == before
     assert not list(tmp_path.glob("*.pre-rollback.*"))

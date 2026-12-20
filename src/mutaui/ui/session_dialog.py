@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
     QFormLayout,
     QHBoxLayout,
     QInputDialog,
+    QLabel,
     QLineEdit,
     QMessageBox,
     QPlainTextEdit,
@@ -86,9 +87,10 @@ class SessionDialog(QDialog):
         self.default_sync_mode = "two-way-safe"
         title = "New Sync" if kind == "sync" else "New Forward"
         set_localized_title(self, title)
-        self.setMinimumSize(520, 360)
+        self.setMinimumSize(360, 360)
         available = self.screen().availableGeometry()
-        self.resize(min(740, available.width() - 48), min(720, available.height() - 72))
+        window_width = parent.window().width() if parent is not None else 740
+        self.resize(min(740, window_width, available.width() - 48), min(720, available.height() - 72))
         outer = titled_dialog_layout(self, title)
         body = QWidget()
         body.setObjectName("scrollbody")
@@ -100,7 +102,9 @@ class SessionDialog(QDialog):
 
         def add_section(title: str) -> QVBoxLayout:
             frame, section = card()
-            section.addWidget(label(title, size=15, bold=True))
+            heading = label(title, size=15, bold=True)
+            heading.setWordWrap(True)
+            section.addWidget(heading)
             box.addWidget(frame)
             return section
 
@@ -191,6 +195,7 @@ class SessionDialog(QDialog):
         options = add_section("Sync options" if kind == "sync" else "Forwarding options")
         form = add_form(options)
         self.pause = localized_checkbox("Start paused")
+        set_localized_text(self.pause, "Start paused", czech="Začít pozastaveně")
         set_localized_tooltip(self.pause, "Start the session manually with Resume.")
         if kind == "forward":
             form.addRow(self.pause)
@@ -298,7 +303,8 @@ class SessionDialog(QDialog):
             self.ignore,
             "File/directory patterns to ignore (glob, one per line).\nExamples: node_modules, *.log, .DS_Store, build/",
         )
-        self.ignore_vcs = localized_checkbox("Ignore .git, .svn, and other VCS directories")
+        self.ignore_vcs = localized_checkbox("Ignore VCS folders")
+        set_localized_text(self.ignore_vcs, "Ignore VCS folders", czech="Vynechat Git/SVN")
         self.ignore_vcs.setTristate(True)
         self.ignore_vcs.setCheckState(Qt.CheckState.PartiallyChecked)
         set_localized_tooltip(
@@ -346,27 +352,26 @@ class SessionDialog(QDialog):
             self.ignore_preset.activated.connect(self.apply_ignore_preset)
             preset_row = FlowLayout()
             preset_row.addWidget(self.ignore_preset)
-            preset_row.addWidget(
-                button("Import .gitignore/.dockerignore…", self.import_ignore_file)
-            )
+            import_button = button("Import rules…", self.import_ignore_file)
+            set_localized_text(import_button, "Import rules…", czech="Import pravidel…")
+            set_localized_tooltip(import_button, "Import .gitignore/.dockerignore…")
+            preset_row.addWidget(import_button)
             preset_row.addWidget(button("Explain path…", self.explain_ignore))
             add_localized_row(ignore_form, "Ignore preset", preset_row)
             add_localized_row(ignore_form, "Ignore", self.ignore)
             ignore_form.addRow(self.ignore_vcs)
         review = add_section("Review and create")
-        review.addWidget(
-            button(
-                "Preview Effective New-Session Configuration…",
-                self.preview_effective_session_configuration,
-            ),
-            alignment=Qt.AlignmentFlag.AlignLeft,
-        )
+        preview_button = button("Preview setup…", self.preview_effective_session_configuration)
+        set_localized_text(preview_button, "Preview setup…", czech="Náhled nastavení…")
+        review.addWidget(preview_button, alignment=Qt.AlignmentFlag.AlignLeft)
         preview_caption = "Exact CLI argument preview (JSON array; no shell parsing)"
         self.command_preview = QPlainTextEdit()
         self.command_preview.setReadOnly(True)
         self.command_preview.setFixedHeight(156)
         set_localized_accessible_name(self.command_preview, preview_caption)
-        review.addWidget(label(preview_caption, muted=True))
+        caption = label(preview_caption, muted=True)
+        caption.setWordWrap(True)
+        review.addWidget(caption)
         review.addWidget(self.command_preview)
         self.name.textChanged.connect(self.update_command_preview)
         self.a.textChanged.connect(self.update_command_preview)
@@ -417,6 +422,11 @@ class SessionDialog(QDialog):
         controls.accepted.connect(self.validate)
         controls.rejected.connect(self.reject)
         outer.addWidget(controls)
+        for field_label in body.findChildren(QLabel):
+            field_label.setWordWrap(True)
+        for combo in body.findChildren(QComboBox):
+            combo.setMinimumContentsLength(12)
+            combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         (self.b if initial_path else self.a).setFocus()
 
     def browse_alpha(self) -> None:
@@ -847,6 +857,25 @@ class SessionDialog(QDialog):
                         scope=classification.scope,
                         desc=translate_text(classification.description, active_language()),
                     ),
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                    QMessageBox.StandardButton.No,
+                )
+                if response != QMessageBox.StandardButton.Yes:
+                    return
+        if self.kind == "sync":
+            mode = self.mode.currentText()
+            if mode in {"two-way-resolved", "one-way-replica"}:
+                warning = (
+                    "This mode resolves conflicts automatically with ALPHA as the winner. "
+                    "Unmerged changes on BETA can be lost. Continue?"
+                    if mode == "two-way-resolved"
+                    else "This mode makes BETA an exact copy of ALPHA and can overwrite or delete "
+                    "files on BETA that are not on ALPHA. Continue?"
+                )
+                response = QMessageBox.warning(
+                    self,
+                    translate_text("Risky Mode", active_language()),
+                    translate_text(warning, active_language()),
                     QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                     QMessageBox.StandardButton.No,
                 )

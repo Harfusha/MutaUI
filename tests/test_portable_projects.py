@@ -13,7 +13,7 @@ from mutaui.projects.native_project import ProjectReferenceStore, ProjectStoreEr
 from mutaui.services.connection_profiles import ConnectionProfileStore
 from mutaui.services.ignore_presets import IgnorePresetStore, preset_to_record
 from mutaui.services.portable_bundle import _canonical, build_bundle, load_bundle
-from mutaui.services.portable_import import recover_portable_import, staged_portable_import
+from mutaui.services.portable_import import staged_portable_import
 from mutaui.services.portable_projects import (
     REDACTED_PROJECT_PATH,
     apply_project_import,
@@ -243,14 +243,14 @@ def test_gui_import_applies_selected_project_bookmark_in_same_transaction(tmp_pa
     controller.SettingsBundleMixin.import_portable_bundle(host)
     assert host.conf["theme"] == "dark"
     assert load_settings(settings).values["theme"] == "dark"
-    assert (
-        settings.read_bytes() == settings.with_name(settings.name + ".last-valid.bak").read_bytes()
-    )
+    assert not list(profile.glob("*.bak"))
     assert ProjectReferenceStore(profile / "mutagen-projects.json").references == [reference]
     assert Path(reference.path).read_text().startswith("beforeCreate: [do-not-run]")
 
 
-def test_project_reference_import_is_rolled_back_after_process_interruption(tmp_path, monkeypatch):
+def test_project_reference_import_remains_published_after_process_interruption(
+    tmp_path, monkeypatch
+):
     from mutaui.services import portable_import
 
     reference = _reference(tmp_path)
@@ -272,9 +272,10 @@ def test_project_reference_import_is_rolled_back_after_process_interruption(tmp_
             {reference.id: "create"},
         )
     assert (profile / "mutagen-projects.json").exists()
-    monkeypatch.setattr(portable_import, "atomic_private_write", real_write)
-    assert recover_portable_import(settings)
-    assert not (profile / "mutagen-projects.json").exists()
+    with staged_portable_import(settings) as stage:
+        assert (stage / "mutagen-projects.json").read_bytes() == (
+            profile / "mutagen-projects.json"
+        ).read_bytes()
 
 
 @pytest.mark.parametrize("include_paths", [False, True])
@@ -287,7 +288,7 @@ def test_gui_export_includes_project_bookmarks_with_explicit_path_consent(
     ProjectReferenceStore(tmp_path / "mutagen-projects.json")._save([reference])
     destination = tmp_path / "portable.json"
     monkeypatch.setattr(controller, "settings_path", lambda: settings)
-    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *_: (str(destination), "JSON"))
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *_, **_kwargs: (str(destination), "JSON"))
     monkeypatch.setattr(
         QMessageBox,
         "question",
@@ -316,7 +317,7 @@ def test_gui_export_stops_on_incomplete_settings_instead_of_exporting_defaults(
     destination = tmp_path / "portable.json"
     warnings = []
     monkeypatch.setattr(controller, "settings_path", lambda: settings)
-    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *_: (str(destination), "JSON"))
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *_, **_kwargs: (str(destination), "JSON"))
     monkeypatch.setattr(QMessageBox, "question", lambda *_: QMessageBox.StandardButton.No)
     monkeypatch.setattr(QMessageBox, "warning", lambda *args: warnings.append(args[2]))
 
@@ -328,7 +329,7 @@ def test_gui_export_stops_on_incomplete_settings_instead_of_exporting_defaults(
     assert settings.read_bytes() == b"not valid json"
 
 
-def test_gui_export_uses_valid_recovery_backup_and_discloses_recovery(tmp_path, monkeypatch):
+def test_gui_export_refuses_invalid_settings_despite_old_backup(tmp_path, monkeypatch):
     settings = tmp_path / "settings.json"
     write_settings(settings, {"theme": "dark"})
     recovery = settings.with_name(settings.name + ".last-valid.bak")
@@ -337,18 +338,16 @@ def test_gui_export_uses_valid_recovery_backup_and_discloses_recovery(tmp_path, 
     destination = tmp_path / "portable.json"
     messages = []
     monkeypatch.setattr(controller, "settings_path", lambda: settings)
-    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *_: (str(destination), "JSON"))
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *_, **_kwargs: (str(destination), "JSON"))
     monkeypatch.setattr(QMessageBox, "question", lambda *_: QMessageBox.StandardButton.No)
     monkeypatch.setattr(QMessageBox, "information", lambda *args: messages.append(args[2]))
-    monkeypatch.setattr(QMessageBox, "warning", lambda *args: pytest.fail(args[2]))
+    monkeypatch.setattr(QMessageBox, "warning", lambda *args: messages.append(args[2]))
 
     controller.SettingsBundleMixin.export_portable_bundle(SimpleNamespace())
 
-    bundle = load_bundle(destination.read_bytes())
-    assert bundle.valid
-    assert bundle.data["items"]["preferences"]["theme"] == "dark"
-    assert "Settings restored from the last valid settings backup." in messages[0]
-    assert settings.read_bytes() == recovery.read_bytes()
+    assert messages
+    assert not destination.exists()
+    assert settings.read_bytes() == b"not valid json"
 
 
 def test_gui_import_stops_on_incomplete_settings_before_confirm_or_write(tmp_path, monkeypatch):
@@ -390,7 +389,7 @@ def test_gui_import_stops_on_incomplete_settings_before_confirm_or_write(tmp_pat
     assert host.conf == {"theme": "light"}
 
 
-def test_gui_import_allows_and_discloses_successful_settings_recovery(tmp_path, monkeypatch):
+def test_gui_import_refuses_invalid_settings_despite_old_backup(tmp_path, monkeypatch):
     profile = tmp_path / "profile"
     profile.mkdir()
     settings = profile / "settings.json"
@@ -409,7 +408,7 @@ def test_gui_import_allows_and_discloses_successful_settings_recovery(tmp_path, 
         lambda *args: prompts.append(args[2]) or QMessageBox.StandardButton.Yes,
     )
     monkeypatch.setattr(QMessageBox, "information", lambda *_: None)
-    monkeypatch.setattr(QMessageBox, "warning", lambda *args: pytest.fail(args[2]))
+    monkeypatch.setattr(QMessageBox, "warning", lambda *args: prompts.append(args[2]))
     monkeypatch.setattr(
         controller,
         "PortableImportPreviewDialog",
@@ -426,8 +425,8 @@ def test_gui_import_allows_and_discloses_successful_settings_recovery(tmp_path, 
 
     controller.SettingsBundleMixin.import_portable_bundle(host)
 
-    assert "Local settings were restored from the last valid backup." in prompts[0]
-    assert load_settings(settings).values["theme"] == "dark"
+    assert prompts
+    assert settings.read_bytes() == b"not valid json"
 
 
 def test_gui_import_without_preferences_can_proceed_with_incomplete_settings(tmp_path, monkeypatch):
@@ -531,7 +530,7 @@ def test_gui_project_change_after_preview_keeps_external_write_and_preferences(
         controller,
         "PortableImportPreviewDialog",
         lambda *_: SimpleNamespace(
-            exec=lambda: QDialog.DialogCode.Accepted,
+            exec=lambda: edit_before_accepting(),
             selected_preferences=lambda: {"theme"},
             profile_choices=lambda: {},
             ignore_choices=lambda: {},
@@ -540,11 +539,11 @@ def test_gui_project_change_after_preview_keeps_external_write_and_preferences(
         ),
     )
 
-    def confirm(*_):
+    def edit_before_accepting():
         projects.add(tmp_path / "external.yml", "External writer")
-        return QMessageBox.StandardButton.Yes
+        return QDialog.DialogCode.Accepted
 
-    monkeypatch.setattr(QMessageBox, "question", confirm)
+    monkeypatch.setattr(QMessageBox, "question", lambda *_: QMessageBox.StandardButton.Yes)
     host = SimpleNamespace(conf={"theme": "light"}, _sync_imported_preferences=lambda *_: None)
     controller.SettingsBundleMixin.import_portable_bundle(host)
     assert any("changed after preview" in message for message in warnings)

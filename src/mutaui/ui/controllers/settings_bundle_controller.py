@@ -80,7 +80,8 @@ class SettingsBundleMixin:
             translate_text("Export Portable Bundle", active_language()),
             str(Path.home() / "mutaui-portable.json"),
             translate_text("JSON (*.json)", active_language()),
-            options=QFileDialog.Option.DontConfirmOverwrite,
+            "",
+            QFileDialog.Option.DontConfirmOverwrite,
         )
         if not destination:
             return
@@ -146,6 +147,22 @@ class SettingsBundleMixin:
         target = Path(destination)
         temporary: Path | None = None
         try:
+            if target.exists() or target.is_symlink():
+                czech = active_language().startswith("cs")
+                answer = QMessageBox.question(
+                    self,
+                    "Nahradit soubor?" if czech else "Replace file?",
+                    (
+                        "Export přepíše existující soubor bez zálohy. Pokračovat?"
+                        if czech else "Export will replace the existing file without a backup. Continue?"
+                    )
+                    + "\n\n"
+                    + str(target),
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+                    QMessageBox.StandardButton.Cancel,
+                )
+                if answer != QMessageBox.StandardButton.Yes:
+                    return
             target.parent.mkdir(parents=True, exist_ok=True)
             with tempfile.NamedTemporaryFile(
                 mode="w",

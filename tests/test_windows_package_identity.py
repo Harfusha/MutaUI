@@ -181,7 +181,7 @@ def test_candidate_launch_or_timeout_failure_cannot_be_reported_as_verified(
     assert "[verify_windows_version]" in capsys.readouterr().err
 
 
-def test_ci_and_release_verify_installed_pe_identity_without_launching_legacy_cli():
+def test_ci_verifies_installed_pe_identity_and_release_embeds_version_in_both_binaries():
     ci = yaml.safe_load(Path(".github/workflows/ci.yml").read_text())["jobs"]["checks"]["steps"]
     builds = [step for step in ci if "-m PyInstaller" in step.get("run", "")]
     assert len(builds) == 2
@@ -204,14 +204,17 @@ def test_ci_and_release_verify_installed_pe_identity_without_launching_legacy_cl
     release = yaml.safe_load(Path(".github/workflows/release.yml").read_text())["jobs"]["build"][
         "steps"
     ]
-    install = next(
-        step["run"] for step in release if step.get("name", "").startswith("Verify Windows install")
-    )
-    identity = [line for line in install.splitlines() if "verify-windows-version.ps1" in line]
-    assert len(identity) == 3
-    assert ["-RequireCli" in line for line in identity] == [False, True, True]
-    assert "BASELINE_RELEASE_TAG" in identity[0]
-    assert install.count("./scripts/run-self-test.ps1") == 3
+    windows = [
+        step["run"] for step in release
+        if step.get("if") == "runner.os == 'Windows'" and "-m PyInstaller" in step.get("run", "")
+    ]
+    assert len(windows) == 2
+    assert all("--version-file assets/version_info.txt" in run for run in windows)
+    assert any("--onefile" in run for run in windows)
+    assert any("--onedir" in run for run in windows)
+    installer = next(step for step in release if step.get("name") == "Build Windows installer")
+    assert '/DMyAppVersion=$version' in installer["run"]
+    assert "$env:VERSION.TrimStart('v')" in installer["run"]
 
 
 def test_powershell_collector_reads_all_fields_from_the_actual_installed_pe():

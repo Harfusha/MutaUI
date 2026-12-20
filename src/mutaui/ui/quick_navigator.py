@@ -47,7 +47,8 @@ class QuickNavigator(QDialog):
     ) -> None:
         super().__init__(parent)
         set_localized_title(self, "Quick Navigation  ·  Ctrl+K")
-        self.setMinimumSize(520, 420)
+        self.setMinimumSize(320, 320)
+        self.resize(min(520, parent.width()) if parent is not None else 520, 420)
         self.target: int | None = None
         self.command: tuple[Any, ...] | None = None
         self.commands = tuple(commands)
@@ -59,10 +60,11 @@ class QuickNavigator(QDialog):
             "Search pages, sessions, and commands · ↑/↓ to navigate · Enter to choose · Escape to close",
             muted=True,
         )
+        hint.setWordWrap(True)
         layout.addWidget(hint)
         self.search = QLineEdit()
         self.search.setClearButtonEnabled(True)
-        set_localized_placeholder(self.search, "Search page…")
+        set_localized_placeholder(self.search, "Search pages, sessions, and commands")
         set_localized_accessible_name(self.search, "Search pages, sessions, and commands")
         self.search.installEventFilter(self)
         layout.addWidget(self.search)

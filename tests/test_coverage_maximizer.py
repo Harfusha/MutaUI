@@ -203,7 +203,8 @@ def test_global_config_editor_branches(monkeypatch: pytest.MonkeyPatch, tmp_path
 
     monkeypatch.setattr("mutaui.ui.global_config_editor.QMessageBox", FakeMsgBoxApply)
 
-    def fail_apply(*_a: Any) -> Any:
+    def fail_apply(*_a: Any, keep_backup: bool) -> Any:
+        assert not keep_backup
         raise OSError("Permission denied saving config")
 
     monkeypatch.setattr("mutaui.ui.global_config_editor.apply_yaml_edit", fail_apply)
@@ -212,10 +213,10 @@ def test_global_config_editor_branches(monkeypatch: pytest.MonkeyPatch, tmp_path
     assert window.global_config_status.text() == "Could not save Mutagen config"
 
     # 2.7 preview_global_config apply success
-    def succeed_apply(*_a: Any) -> Any:
+    def succeed_apply(*_a: Any, keep_backup: bool) -> Any:
+        assert not keep_backup
         return SimpleNamespace(
             path=str(tmp_path / "global.yml"),
-            backup_path=str(tmp_path / "global.yml.bak"),
             new_sha256="abc12345",
         )
 
@@ -226,8 +227,8 @@ def test_global_config_editor_branches(monkeypatch: pytest.MonkeyPatch, tmp_path
     )
     preview_global_config(window)
     assert "Saved safely" in window.global_config_status.text()
-    assert "global.yml.bak" in window.global_config_status.toolTip()
-    assert "abc12345" in window.global_config_status.toolTip()
+    assert "global.yml" in window.global_config_status.toolTip()
+    assert ".bak" not in window.global_config_status.toolTip()
     assert (
         window.global_config_status.accessibleDescription() == window.global_config_status.toolTip()
     )
@@ -348,11 +349,15 @@ def test_diagnostics_controller_branches(monkeypatch: pytest.MonkeyPatch, tmp_pa
 
     set_active_language("en")
     window.run_local_self_check()
+    assert window.pool.waitForDone(5000)
+    _get_app().processEvents()
     assert len(informed) >= 1
     assert "Application path:" in informed[-1]
 
     set_active_language("cs")
     window.run_local_self_check()
+    assert window.pool.waitForDone(5000)
+    _get_app().processEvents()
     assert "Cesta aplikace:" in informed[-1]
 
     # 4.2 copy_diagnostics

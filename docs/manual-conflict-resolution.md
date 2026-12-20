@@ -3,9 +3,9 @@
 ## English
 
 Manual resolution is available for conflicts whose ALPHA and BETA endpoints are
-both local on macOS, Windows, or Linux. In `two-way-safe`, either side can win. In
+both local on Windows or Linux. In `two-way-safe`, either side can win. In
 `one-way-safe`, only ALPHA can win. Unknown or auto-resolved modes are refused.
-Remote endpoints remain read only.
+On macOS and for remote endpoints, inspection is read-only.
 
 Choose the winning copy and confirm the exact session and path once. MutaUI
 requires the session to be unpaused, rechecks the current native conflict and
@@ -27,10 +27,9 @@ verified, MutaUI reports an incomplete result and keeps recovery data.
 ## Česky
 
 Ruční řešení je dostupné pro konflikty, jejichž koncové body ALPHA i BETA jsou
-místní a aplikace běží v macOS, Windows nebo Linuxu. V režimu `two-way-safe` může
+místní a aplikace běží ve Windows nebo Linuxu. V režimu `two-way-safe` může
 vyhrát kterákoli strana; v režimu `one-way-safe` pouze ALPHA. Neznámé a
-automaticky řešené režimy aplikace odmítne. Vzdálené koncové body zůstávají
-pouze pro čtení.
+automaticky řešené režimy aplikace odmítne. Na macOS a u vzdálených koncových bodů je dostupná jen kontrola bez zápisu.
 
 Vyberte vítěznou kopii a jednou potvrďte přesnou relaci a cestu. MutaUI vyžaduje
 nepozastavenou relaci, ověří aktuální nativní konflikt i oba místní soubory,

@@ -119,26 +119,22 @@ class FakeExecutor:
 def test_native_project_creation_validates_and_never_overwrites(tmp_path):
     path = tmp_path / "mutagen.yml"
     audit = tmp_path / "project-actions.jsonl"
-    created = create_native_project_file(path, PROJECT_TEXT, audit_path=audit)
+    created = create_native_project_file(path, PROJECT_TEXT)
     assert created.valid
     assert path.read_text(encoding="utf-8") == PROJECT_TEXT
     with pytest.raises(ProjectStoreError, match="never overwritten"):
-        create_native_project_file(path, PROJECT_TEXT.replace("./src", "./other"), audit_path=audit)
+        create_native_project_file(path, PROJECT_TEXT.replace("./src", "./other"))
     assert "alpha: ./src" in path.read_text(encoding="utf-8")
-    assert '"phase":"created"' in audit.read_text(encoding="utf-8")
+    assert not audit.exists()
 
 
 def test_native_project_creation_rejects_invalid_or_unsafe_shape(tmp_path):
     assert not validate_native_project_text("sync: [not, mapping]\n")[0]
     assert not validate_native_project_text("sync:\n  app:\n    alpha: ./src\n")[0]
     with pytest.raises(ProjectStoreError, match="invalid native project"):
-        create_native_project_file(
-            tmp_path / "mutagen.yml", "sync: [bad]\n", audit_path=tmp_path / "audit.jsonl"
-        )
+        create_native_project_file(tmp_path / "mutagen.yml", "sync: [bad]\n")
     with pytest.raises(ProjectStoreError, match="named mutagen.yml"):
-        create_native_project_file(
-            tmp_path / "project.yml", PROJECT_TEXT, audit_path=tmp_path / "audit.jsonl"
-        )
+        create_native_project_file(tmp_path / "project.yml", PROJECT_TEXT)
 
 
 def test_project_action_preview_contains_exact_file_and_shell_hooks(tmp_path):

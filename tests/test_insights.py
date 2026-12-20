@@ -23,7 +23,7 @@ def test_local_self_check_checks_paths_database_and_runtime_without_writes(tmp_p
         report = local_self_check(
             app_path=app_file,
             settings_path=tmp_path / "settings.json",
-            history=history,
+            history_path=tmp_path / "history.sqlite3",
             qt_version="6.8.3",
             mutagen_version="Mutagen 0.18.1",
         )
@@ -35,12 +35,11 @@ def test_local_self_check_checks_paths_database_and_runtime_without_writes(tmp_p
 
 
 def test_local_self_check_reports_missing_cli_and_broken_database(tmp_path):
-    history = HistoryStore()
-    history.close()
+    (tmp_path / "broken.db").write_bytes(b"not sqlite")
     report = local_self_check(
         app_path=tmp_path / "missing.py",
         settings_path=tmp_path / "missing" / "settings.json",
-        history=history,
+        history_path=tmp_path / "broken.db",
         qt_version="",
         mutagen_version="",
     )

@@ -785,15 +785,12 @@ def test_create_requires_reviewed_plan_and_verifies_new_native_id():
     )
 
 
-def test_replica_create_requires_backup_and_exact_typed_confirmation():
+def test_replica_create_requires_exact_typed_confirmation():
     client = MutagenClient("")
     options = ["--mode=one-way-replica", "/alpha", "/beta"]
 
-    with pytest.raises(ActionPlanningError, match="backup strategy"):
-        client.prepare_create_plan("sync", options)
-
-    backup_choice = "operator-confirmed-recoverable-beta-backup"
-    plan = client.prepare_create_plan("sync", options, backup_choice=backup_choice)
+    plan = client.prepare_create_plan("sync", options)
+    assert not plan.backup_required
     assert plan.risk == "R3"
     assert plan.requires_typed_confirmation
 
@@ -802,7 +799,6 @@ def test_replica_create_requires_backup_and_exact_typed_confirmation():
             plan,
             consent=True,
             typed_confirmation="APPLY wrong-target",
-            backup_choice=backup_choice,
         )
     assert client.action_planner.audit[-1].decision == "cancelled"
 

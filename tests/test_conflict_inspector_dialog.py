@@ -84,9 +84,9 @@ def test_remote_inspection_consent_copy_keeps_target_and_scope_in_czech(monkeypa
         "No remote file is changed."
     )
 
-    assert template.format(target="example:/srv/src/main.py") == (
+    assert template.format(target="alice@example:2222/srv/src/main.py") == (
         "Číst tento jediný soubor konfliktu přes SSH/SFTP?\n\n"
-        "example:/srv/src/main.py\n\n"
+        "alice@example:2222/srv/src/main.py\n\n"
         "Klíč hostitele už musí být důvěryhodný v ~/.ssh/known_hosts. "
         "Kopie má omezení 2 MiB a zůstane v dočasné složce, dokud toto okno nezavřete. "
         "Vzdálený soubor se nezmění."
@@ -138,11 +138,8 @@ def test_interrupted_recovery_is_visible_with_paths(tmp_path, monkeypatch):
     assert "/tmp/target" in messages[0]
     assert "/tmp/held" in messages[0]
     assert "/tmp/backup" in messages[0]
-    assert (
-        "Automatic recovery is not available in the app. Do not move, delete, or overwrite "
-        "any of these files or recovery records; keep affected sessions paused while reviewing "
-        "them. Ask a qualified administrator for help before making changes."
-    ) in messages[0]
+    assert "Keep affected sessions paused" in messages[0]
+    assert "Automatic recovery is not available" in messages[0]
     assert "Preparation interrupted before the proposed file was identified." in messages[0]
     assert actions == [["Close"]]
 
@@ -355,7 +352,11 @@ def test_manual_resolution_button_passes_exact_selection_when_platform_gate_is_e
 ):
     _app()
     monkeypatch.setattr(dialog_module, "MANUAL_RESOLUTION_ENABLED", True)
-    snapshot = _snapshot(tmp_path)
+    snapshot = _snapshot(
+        tmp_path,
+        beta=Endpoint("local", "beta", path=str(tmp_path / "beta")),
+        config={"configuration": {"synchronizationMode": "two-way-safe"}},
+    )
     selected = []
     dialog = ConflictInspectorDialog(
         (snapshot,), on_manual_resolution=lambda record: selected.append(record) or True
@@ -381,10 +382,7 @@ def test_manual_resolution_button_explains_safety_gate(tmp_path, monkeypatch):
     assert dialog.resolve_selected.isHidden()
     assert not dialog.resolve_selected.isEnabled()
     dialog._show_details()
-    assert "Manual file writes are disabled" in dialog.details.toPlainText()
-    assert "inspected file" in dialog.details.toPlainText()
-    assert "recovery" in dialog.details.toPlainText()
-    assert dialog.details.toPlainText().startswith("Manual file writes are disabled")
+    assert dialog.details.toPlainText().startswith(dialog_module.MANUAL_RESOLUTION_DISABLED_REASON)
     dialog._resolve_selected()
     assert selected == []
 

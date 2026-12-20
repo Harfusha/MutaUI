@@ -226,9 +226,9 @@ def _show_loaded_snapshot(window: Any, path: str, snapshot: Any) -> None:
             window,
             "YAML loaded. Save writes this file without changing running sessions.",
             translate_text(
-                "Loaded {path} · source retained for external-change checks.",
+                "Loaded {path} · SHA-256 {sha256} · source retained for external-change checks.",
                 active_language(),
-            ).format(path=path),
+            ).format(path=path, sha256=snapshot.sha256),
         )
     elif snapshot.text is None:
         _set_yaml_status(
@@ -376,7 +376,28 @@ def preview_global_config(window: Any) -> None:
             _finish_yaml_request(window, request)
             return
         _finish_yaml_request(window, request)
-        _save_yaml_preview(window, request, path, draft, preview)
+        review = QMessageBox(window)
+        set_localized_title(review, "Review Mutagen YAML changes")
+        review.setTextFormat(Qt.TextFormat.PlainText)
+        review.setText(path)
+        review.setInformativeText(
+            "Zkontrolujte rozdíly v podrobnostech. Uložení přepíše soubor bez zálohy."
+            if active_language().startswith("cs")
+            else "Check the changes in Details. Saving replaces the file without a backup."
+        )
+        review.setDetailedText(preview.diff)
+        save = review.addButton(
+            translate_text("Save reviewed changes", active_language()),
+            QMessageBox.ButtonRole.AcceptRole,
+        )
+        cancel = review.addButton(
+            translate_text("Cancel", active_language()), QMessageBox.ButtonRole.RejectRole
+        )
+        review.setDefaultButton(cancel)
+        review.setEscapeButton(cancel)
+        review.exec()
+        if review.clickedButton() is save:
+            _save_yaml_preview(window, request, path, draft, preview)
 
     def preview_failed(error: str) -> None:
         if not _yaml_request_is_current(window, request, path, draft):
@@ -392,9 +413,7 @@ def preview_global_config(window: Any) -> None:
     )
 
 
-def _save_yaml_preview(
-    window: Any, request: int, path: str, draft: str, preview: Any
-) -> None:
+def _save_yaml_preview(window: Any, request: int, path: str, draft: str, preview: Any) -> None:
     if not _yaml_request_is_current(window, request, path, draft):
         return
     window._global_yaml_busy = True

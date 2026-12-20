@@ -184,7 +184,7 @@ def test_bundle_disappearing_after_chooser_stops_before_preview(portable_ui, mon
     assert not ui.published and not ui.notices
 
 
-def test_failed_staging_recovery_sidecar_never_publishes_profiles_or_preferences(
+def test_import_does_not_depend_on_or_touch_legacy_recovery_sidecar(
     portable_ui, tmp_path, monkeypatch
 ):
     ui = portable_ui
@@ -200,7 +200,8 @@ def test_failed_staging_recovery_sidecar_never_publishes_profiles_or_preferences
     ui.choices["presets"] = {preset.id: "create"}
     before = ui.settings.read_bytes()
     sidecar = ui.settings.with_name(ui.settings.name + ".last-valid.bak")
-    old_sidecar = sidecar.read_bytes()
+    old_sidecar = b"legacy"
+    sidecar.write_bytes(old_sidecar)
     real_atomic = settings._atomic_write_bytes
 
     def unavailable_sidecar(path, data):
@@ -210,13 +211,13 @@ def test_failed_staging_recovery_sidecar_never_publishes_profiles_or_preferences
 
     monkeypatch.setattr(settings, "_atomic_write_bytes", unavailable_sidecar)
     controller.SettingsBundleMixin.import_portable_bundle(ui.host)
-    assert any("stage the settings recovery backup" in warning for warning in ui.warnings)
-    assert ui.settings.read_bytes() == before
+    assert not ui.warnings
+    assert ui.settings.read_bytes() != before
     assert sidecar.read_bytes() == old_sidecar
-    assert not (ui.profile / "ignore-presets.json").exists()
+    assert IgnorePresetStore(ui.profile / "ignore-presets.json").presets == [preset]
     assert not (ui.profile / ".portable-import-transaction.json").exists()
-    assert ui.host.conf["theme"] == "light"
-    assert not ui.published and not ui.notices
+    assert ui.host.conf["theme"] == "dark"
+    assert ui.published and ui.notices
 
 
 def test_presets_only_import_keeps_settings_and_in_memory_preferences_unchanged(
@@ -232,12 +233,12 @@ def test_presets_only_import_keeps_settings_and_in_memory_preferences_unchanged(
     before = ui.settings.read_bytes()
     old_conf = json.dumps(ui.host.conf, sort_keys=True)
     sidecar = ui.settings.with_name(ui.settings.name + ".last-valid.bak")
-    old_sidecar = sidecar.read_bytes()
+    assert not sidecar.exists()
     controller.SettingsBundleMixin.import_portable_bundle(ui.host)
     assert not ui.warnings
     assert ui.notices and "No application preferences changed" in ui.notices[-1]
     assert IgnorePresetStore(ui.profile / "ignore-presets.json").presets == [preset]
-    assert ui.settings.read_bytes() == before and sidecar.read_bytes() == old_sidecar
+    assert ui.settings.read_bytes() == before and not sidecar.exists()
     assert json.dumps(ui.host.conf, sort_keys=True) == old_conf and not ui.published
 
 

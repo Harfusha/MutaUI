@@ -398,7 +398,7 @@ def test_profile_store_reports_read_errors_and_missing_store(tmp_path, monkeypat
     assert not result.valid and "PermissionError" in result.warnings[0]
 
 
-def test_profile_store_guards_identity_operations_and_rotates_backup(tmp_path):
+def test_profile_store_guards_identity_operations_without_backup(tmp_path):
     store = ConnectionProfileStore(tmp_path / "profiles.json")
     profile = store.create("A", "./a", "host:/a", kind="sync")
     with pytest.raises(ProfileStoreError, match="already exists"):
@@ -411,5 +411,5 @@ def test_profile_store_guards_identity_operations_and_rotates_backup(tmp_path):
     store.create("B", "./b", "host:/b", kind="sync")
     store.create("C", "./c", "host:/c", kind="sync")
     backups = list(tmp_path.glob("profiles.json.*.bak"))
-    assert (tmp_path / "profiles.json.bak").exists()
-    assert backups
+    assert not (tmp_path / "profiles.json.bak").exists()
+    assert not backups

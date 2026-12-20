@@ -102,7 +102,7 @@ def test_settings_reject_future_schema_already_on_disk_even_with_current_input(t
     assert not path.with_name(path.name + ".last-valid.bak").exists()
 
 
-def test_settings_and_profile_backups_are_no_more_public_than_private_sources(tmp_path):
+def test_settings_and_profile_replacements_remain_private_without_backups(tmp_path):
     settings_file = tmp_path / "settings.json"
     settings_file.write_bytes(b"invalid")
     if os.name != "nt":
@@ -114,13 +114,11 @@ def test_settings_and_profile_backups_are_no_more_public_than_private_sources(tm
     store.delete(first.id)
     paths = [
         settings_file,
-        settings_file.with_name("settings.json.invalid.bak"),
         profile_path,
-        profile_path.with_suffix(".json.bak"),
     ]
     if os.name != "nt":
         assert all(path.stat().st_mode & 0o077 == 0 for path in paths)
-    assert settings_file.with_name("settings.json.invalid.bak").read_bytes() == b"invalid"
+    assert not list(tmp_path.glob("*.bak"))
 
 
 def test_yaml_rechecks_source_after_backup_io_and_preserves_external_edit(tmp_path, monkeypatch):
@@ -226,17 +224,14 @@ sys.exit(1)
         assert child.returncode == 0, child.stderr.decode()
 
 
-def test_migration_validation_failure_restores_both_settings_generations(tmp_path, monkeypatch):
+def test_migration_rejects_invalid_values_without_changing_files(tmp_path):
     path = tmp_path / "settings.json"
     sidecar = tmp_path / "settings.json.last-valid.bak"
-    original = b'{"schema_version":0,"theme":"dark"}'
+    original = b'{"schema_version":0,"theme":"unsupported"}'
     prior_sidecar = b"previous recovery bytes"
     path.write_bytes(original)
     sidecar.write_bytes(prior_sidecar)
-    monkeypatch.setattr(
-        settings, "load_settings", lambda _: settings.SettingsLoad({}, ("invalid readback",))
-    )
-    with pytest.raises(settings.SettingsValidationError, match="read-back validation"):
+    with pytest.raises(settings.SettingsValidationError, match="validation failed"):
         settings.migrate_settings_file(path)
     assert path.read_bytes() == original
     assert sidecar.read_bytes() == prior_sidecar
@@ -252,11 +247,10 @@ def test_failed_migration_never_restores_over_external_writes(tmp_path, monkeypa
         raise OSError("save failed")
 
     monkeypatch.setattr(settings, "write_settings", external_write_then_fail)
-    with pytest.raises(settings.SettingsValidationError, match="newer bytes"):
+    with pytest.raises(OSError, match="save failed"):
         settings.migrate_settings_file(path)
     assert path.read_bytes() == b"newer external settings"
-    (backup,) = tmp_path.glob("settings.json.pre-migration.*.bak")
-    assert backup.read_bytes() == original
+    assert not list(tmp_path.glob("*.bak"))
 
 
 @pytest.mark.parametrize("replacement", [b"long enough to exceed the limit", b"edit"])

@@ -66,6 +66,19 @@ def parse_mutagen_version_output(
     return first, "fresh", detail
 
 
+def daemon_connection_failed(snap: Any) -> bool:
+    """Mutagen 0.18 reports this for a missing daemon and an unresponsive one."""
+    return (
+        getattr(snap, "daemon_state", "") == "unavailable"
+        and not getattr(snap, "daemon", False)
+        and all(
+            getattr(snap, key, "").strip().casefold().removeprefix("error: ")
+            == "unable to connect to daemon: connection timed out (is the daemon running?)"
+            for key in ("sync_error", "forward_error")
+        )
+    )
+
+
 def compute_daemon_controls(snap: Any, *, demo: bool, pending_action: bool) -> DaemonControlPolicy:
     """Separate Start/Stop availability and explain disabled states clearly."""
     if demo:
@@ -125,6 +138,16 @@ def compute_daemon_controls(snap: Any, *, demo: bool, pending_action: bool) -> D
                 "Stop is disabled because the daemon is already stopped.",
                 "Zastavení je vypnuté, protože služba Mutagen je již zastavena.",
             ),
+        )
+    if daemon_connection_failed(snap):
+        return DaemonControlPolicy(
+            enable_start=True,
+            enable_stop=False,
+            hint=LocalizedPair(
+                "The daemon may be stopped or unresponsive. Try starting it or open Diagnostics.",
+                "Služba může být zastavená nebo neodpovídá. Zkuste ji spustit nebo otevřete Diagnostiku.",
+            ),
+            suggest_diagnostics=True,
         )
     detail = (getattr(snap, "error", "") or "status unverified")[:120]
     return DaemonControlPolicy(
@@ -244,6 +267,11 @@ def format_footer_status(snap: Any, *, demo: bool) -> LocalizedPair:
         return LocalizedPair(
             f"Selected CLI: {binary} · Daemon stopped",
             f"Vybrané CLI: {binary} · Služba zastavena",
+        )
+    if daemon_connection_failed(snap):
+        return LocalizedPair(
+            "Daemon connection timed out. Start the service from Overview.",
+            "Připojení ke službě vypršelo. Službu můžete spustit z Přehledu.",
         )
     detail = (getattr(snap, "error", "") or "status unverified")[:80]
     if last_ts:
@@ -368,12 +396,20 @@ def format_hero_status(snap: Any) -> tuple[LocalizedPair, LocalizedPair]:
         return (
             LocalizedPair("Daemon is stopped", "Služba Mutagen je zastavena"),
             LocalizedPair(
-                f"Go to the Daemon page to start the service.{suffix_en}",
-                f"Službu můžete spustit na stránce Služba Mutagen.{suffix_cs}",
+                f"Start the service to reconnect to your sessions.{suffix_en}",
+                f"Spuštěním služby obnovíte spojení s relacemi.{suffix_cs}",
             ),
         )
     suffix_en = f" Last contact at {last_ts}." if last_ts else ""
     suffix_cs = f" Poslední kontakt v {last_ts}." if last_ts else ""
+    if daemon_connection_failed(snap):
+        return (
+            LocalizedPair("Daemon is not responding", "Služba Mutagen neodpovídá"),
+            LocalizedPair(
+                f"The service may be stopped. Try starting it or open Diagnostics.{suffix_en}",
+                f"Služba může být zastavená. Zkuste ji spustit nebo otevřete Diagnostiku.{suffix_cs}",
+            ),
+        )
     return (
         LocalizedPair("Daemon status is unverified", "Stav služby Mutagen je neověřený"),
         LocalizedPair(
@@ -435,6 +471,12 @@ def format_side_status(
                 (getattr(snap, "error", "") or "Not running yet")[:120],
                 (getattr(snap, "error", "") or "Zatím není spuštěna")[:120],
             ),
+            "amber",
+        )
+    if daemon_connection_failed(snap):
+        return (
+            LocalizedPair("●  No response", "●  Služba neodpovídá"),
+            LocalizedPair("Try Start on Overview", "Zkuste spuštění z Přehledu"),
             "amber",
         )
     return (

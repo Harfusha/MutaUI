@@ -90,7 +90,7 @@ def test_invalid_native_project_is_reported_without_rewriting(tmp_path):
     assert path.read_bytes() == raw
 
 
-def test_project_reference_store_is_local_backed_up_and_stale_safe(tmp_path):
+def test_project_reference_store_is_local_and_stale_safe(tmp_path):
     path = tmp_path / "mutagen-projects.json"
     project = tmp_path / "work" / "mutagen.yml"
     first = ProjectReferenceStore(path)
@@ -101,7 +101,7 @@ def test_project_reference_store_is_local_backed_up_and_stale_safe(tmp_path):
 
     second = ProjectReferenceStore(path)
     second.add(tmp_path / "other" / "mutagen.yml")
-    assert path.with_suffix(".json.bak").exists()
+    assert not path.with_suffix(".json.bak").exists()
     try:
         stale.add(tmp_path / "stale" / "mutagen.yml")
     except ValueError as exc:
@@ -181,43 +181,40 @@ def test_project_diff_rejects_different_paths_and_handles_non_utf8(tmp_path):
 
 
 @pytest.mark.parametrize(
-    ("name", "text", "audit_same", "directory_exists", "expected"),
+    ("name", "text", "directory_exists", "expected"),
     [
-        ("other.yml", "sync: {}\n", False, True, "named mutagen.yml"),
-        ("mutagen.yml", "invalid: [\n", False, True, "invalid native project"),
-        ("mutagen.yml", "sync: {}\n", True, True, "separate local file"),
-        ("mutagen.yml", "sync: {}\n", False, False, "directory must already exist"),
+        ("other.yml", "sync: {}\n", True, "named mutagen.yml"),
+        ("mutagen.yml", "invalid: [\n", True, "invalid native project"),
+        ("mutagen.yml", "", True, "invalid native project"),
+        ("mutagen.yml", "sync: {}\n", False, "directory must already exist"),
     ],
 )
-def test_native_project_create_validates_path_text_and_audit_scope(
-    tmp_path, name, text, audit_same, directory_exists, expected
+def test_native_project_create_validates_path_and_text(
+    tmp_path, name, text, directory_exists, expected
 ):
     directory = tmp_path / "existing"
     if directory_exists:
         directory.mkdir()
     target = directory / name
-    audit = target if audit_same else tmp_path / "audit.jsonl"
 
     with pytest.raises(ProjectStoreError, match=expected):
-        create_native_project_file(target, text, audit_path=audit)
+        create_native_project_file(target, text)
 
     assert not target.exists()
 
 
-def test_native_project_create_audits_and_never_overwrites_existing_file(tmp_path):
+def test_native_project_create_never_overwrites_existing_file(tmp_path):
     target = tmp_path / "mutagen.yml"
     audit = tmp_path / "audit.jsonl"
     text = "sync:\n  local:\n    alpha: ./src\n    beta: ./copy\n"
 
-    created = create_native_project_file(target, text, audit_path=audit)
+    created = create_native_project_file(target, text)
 
     assert created.valid
     assert target.read_text(encoding="utf-8") == text
-    events = [json.loads(line) for line in audit.read_text(encoding="utf-8").splitlines()]
-    assert [event["phase"] for event in events] == ["prepared", "created"]
-    assert all(event["action"] == "create_project_file" for event in events)
+    assert not audit.exists()
     with pytest.raises(ProjectStoreError, match="never overwritten"):
-        create_native_project_file(target, text, audit_path=audit)
+        create_native_project_file(target, text)
     assert target.read_text(encoding="utf-8") == text
 
 
@@ -280,7 +277,7 @@ def test_project_reference_loader_fails_closed_on_corrupt_store(tmp_path, raw):
     assert path.read_bytes() == raw
 
 
-def test_project_reference_store_remove_requires_existing_id_and_preserves_backup(tmp_path):
+def test_reference_removal_requires_existing_id_and_leaves_no_copy(tmp_path):
     path = tmp_path / "projects.json"
     store = ProjectReferenceStore(path)
     reference = store.add(tmp_path / "work" / "mutagen.yml", name="  Demo  ")
@@ -291,7 +288,7 @@ def test_project_reference_store_remove_requires_existing_id_and_preserves_backu
     store.remove(reference.id)
 
     assert ProjectReferenceStore(path).references == []
-    assert path.with_suffix(".json.bak").exists()
+    assert not path.with_suffix(".json.bak").exists()
 
 
 def test_native_project_import_warns_for_non_text_names_and_missing_endpoints(tmp_path):
@@ -359,40 +356,27 @@ def test_native_project_create_records_failed_link_without_replacing_file(tmp_pa
         create_native_project_file(
             target,
             "sync:\n  local:\n    alpha: ./src\n    beta: ./copy\n",
-            audit_path=audit,
         )
 
-    events = [json.loads(line) for line in audit.read_text(encoding="utf-8").splitlines()]
-    assert [event["phase"] for event in events] == ["prepared", "failed"]
+    assert not audit.exists()
     assert not target.exists()
     assert list(tmp_path.glob(".mutagen-project-*.tmp")) == []
 
 
-def test_native_project_create_reports_completion_audit_failure(tmp_path, monkeypatch):
-    import mutaui.projects.native_project as native_project
+def test_native_project_create_race_preserves_competing_file(tmp_path, monkeypatch):
+    from mutaui.projects import native_project
 
     target = tmp_path / "mutagen.yml"
-    audit = tmp_path / "audit.jsonl"
-    append = native_project._append_project_audit
-    calls = 0
 
-    def fail_completion(path, event):
-        nonlocal calls
-        calls += 1
-        if calls == 2:
-            raise OSError("audit unavailable")
-        append(path, event)
+    def competing_create(source, destination):
+        target.write_bytes(b"other writer")
+        raise FileExistsError(destination)
 
-    monkeypatch.setattr(native_project, "_append_project_audit", fail_completion)
-    with pytest.raises(ProjectStoreError, match="audit completion failed"):
-        create_native_project_file(
-            target,
-            "sync:\n  local:\n    alpha: ./src\n    beta: ./copy\n",
-            audit_path=audit,
-        )
-
-    assert target.exists()
-    assert json.loads(audit.read_text(encoding="utf-8").splitlines()[0])["phase"] == "prepared"
+    monkeypatch.setattr(native_project.os, "link", competing_create)
+    with pytest.raises(FileExistsError):
+        create_native_project_file(target, "sync: {}\n")
+    assert target.read_bytes() == b"other writer"
+    assert list(tmp_path.iterdir()) == [target]
 
 
 def test_project_reference_loader_enforces_size_limit(tmp_path, monkeypatch):
@@ -428,7 +412,7 @@ def test_project_reference_store_normalizes_blank_name_and_keeps_existing_backup
     reloaded.add(tmp_path / "other" / "mutagen.yml")
 
     assert backup.read_text(encoding="utf-8") == "preserve existing backup"
-    assert len(list(tmp_path.glob("projects.json.*.bak"))) == 1
+    assert not list(tmp_path.glob("projects.json.*.bak"))
 
 
 def test_project_reference_paths_follow_platform_case_rules(tmp_path):
@@ -441,7 +425,7 @@ def test_project_reference_paths_follow_platform_case_rules(tmp_path):
     assert len(ProjectReferenceStore(store.path).references) == (1 if os.name == "nt" else 2)
 
 
-def test_project_reference_backup_is_private(tmp_path):
+def test_project_reference_store_is_private(tmp_path):
     import os
 
     store = ProjectReferenceStore(tmp_path / "projects.json")
@@ -449,6 +433,7 @@ def test_project_reference_backup_is_private(tmp_path):
     original = store.path.read_bytes()
     store.add(tmp_path / "two" / "mutagen.yml")
     backup = store.path.with_suffix(".json.bak")
-    assert backup.read_bytes() == original
+    assert not backup.exists()
+    assert store.path.read_bytes() != original
     if os.name != "nt":
-        assert backup.stat().st_mode & 0o077 == 0
+        assert store.path.stat().st_mode & 0o077 == 0

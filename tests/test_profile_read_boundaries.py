@@ -135,16 +135,16 @@ def test_store_cannot_write_a_generation_that_its_bounded_reader_cannot_reopen(
     assert not list(tmp_path.glob("*.bak"))
 
 
-def test_oversized_settings_write_preserves_main_and_last_valid_generation(tmp_path, monkeypatch):
+def test_oversized_settings_write_preserves_main_without_copy(tmp_path, monkeypatch):
     path = tmp_path / "settings.json"
     settings.write_settings(path, settings.DEFAULT_SETTINGS)
     sidecar = path.with_name(path.name + ".last-valid.bak")
-    before, saved = path.read_bytes(), sidecar.read_bytes()
+    before = path.read_bytes()
     monkeypatch.setattr(settings, "MAX_SETTINGS_BYTES", len(before) + 5)
     candidate = {**settings.DEFAULT_SETTINGS, "favorites": {"sync": ["session-id"], "forward": []}}
     with pytest.raises(settings.SettingsValidationError, match="size limit"):
         settings.write_settings(path, candidate)
-    assert path.read_bytes() == before and sidecar.read_bytes() == saved
+    assert path.read_bytes() == before and not sidecar.exists()
 
 
 @pytest.mark.parametrize("reader", READERS)
@@ -232,43 +232,27 @@ def test_unsafe_last_valid_sidecar_cannot_be_promoted_to_current_settings(tmp_pa
     assert not path.exists() and backup.read_bytes() == original
 
 
-@pytest.mark.parametrize("change_at", ["before_backup", "after_backup"])
-def test_settings_recovery_preserves_newer_main_file_instead_of_restoring_old_backup(
-    tmp_path, monkeypatch, change_at
-):
+@pytest.mark.parametrize("change_at", ["before_load", "after_load"])
+def test_settings_load_preserves_external_write_without_promoting_old_backup(tmp_path, change_at):
     path = tmp_path / "settings.json"
     path.write_bytes(b"corrupt original")
     backup = path.with_name(path.name + ".last-valid.bak")
     backup.write_bytes(json.dumps({**settings.DEFAULT_SETTINGS, "theme": "light"}).encode())
     external = json.dumps({**settings.DEFAULT_SETTINGS, "theme": "dark"}).encode()
-    if change_at == "before_backup":
-        actual_load = settings._load_last_valid_settings
-
-        def change_then_load(item):
-            path.write_bytes(external)
-            return actual_load(item)
-
-        monkeypatch.setattr(settings, "_load_last_valid_settings", change_then_load)
-    else:
-        actual_backup = settings._exclusive_backup
-
-        def backup_then_change(item, label, payload):
-            result = actual_backup(item, label, payload)
-            path.write_bytes(external)
-            return result
-
-        monkeypatch.setattr(settings, "_exclusive_backup", backup_then_change)
-
+    if change_at == "before_load":
+        path.write_bytes(external)
     loaded = settings.load_settings(path)
+    assert loaded.values["theme"] == ("dark" if change_at == "before_load" else "system")
+    if change_at == "after_load":
+        assert loaded.warnings
+        path.write_bytes(external)
+    assert settings.load_settings(path).values["theme"] == "dark"
     assert path.read_bytes() == external
-    assert loaded.warnings
-    assert "restored" not in " ".join(loaded.warnings).lower()
+    assert json.loads(backup.read_bytes())["theme"] == "light"
 
 
 @pytest.mark.parametrize("changed_file", ["current", "backup"])
-def test_settings_rollback_refuses_generation_changed_during_backup_io(
-    tmp_path, monkeypatch, changed_file
-):
+def test_migration_uses_current_generation_only(tmp_path, changed_file):
     path = tmp_path / "settings.json"
     settings.write_settings(path, {**settings.DEFAULT_SETTINGS, "theme": "dark"})
     original_current = path.read_bytes()
@@ -276,20 +260,11 @@ def test_settings_rollback_refuses_generation_changed_during_backup_io(
     original_backup = b'{"theme":"light"}'
     backup.write_bytes(original_backup)
     external = json.dumps({**settings.DEFAULT_SETTINGS, "theme": "system"}).encode()
-    actual_backup = settings._exclusive_backup
-
-    def concurrently_edited(item, label, payload):
-        result = actual_backup(item, label, payload)
-        (path if changed_file == "current" else backup).write_bytes(external)
-        return result
-
-    monkeypatch.setattr(settings, "_exclusive_backup", concurrently_edited)
-    with pytest.raises(settings.SettingsValidationError, match="changed during rollback"):
-        settings.rollback_settings_migration(path, backup)
+    (path if changed_file == "current" else backup).write_bytes(external)
+    assert not settings.migrate_settings_file(path).migrated
     assert path.read_bytes() == (external if changed_file == "current" else original_current)
     assert backup.read_bytes() == (external if changed_file == "backup" else original_backup)
-    (retained,) = tmp_path.glob("*.pre-rollback.*.bak")
-    assert retained.read_bytes() == original_current
+    assert not list(tmp_path.glob("*.pre-rollback.*.bak"))
 
 
 def test_settings_migration_rejects_link_metadata_before_backup_or_normalization(

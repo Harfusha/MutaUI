@@ -1439,6 +1439,19 @@ class DiagnosticsMixin:
         include_event_messages: bool = False,
         include_monitored_log_lines: bool = False,
     ) -> None:
+        if include_event_messages or include_monitored_log_lines:
+            czech = active_language().startswith("cs")
+            answer = QMessageBox.question(
+                self,
+                "Citlivé údaje v protokolu" if czech else "Sensitive Log Details",
+                "Vybrané zprávy mohou obsahovat cesty, uživatelská jména nebo další soukromé údaje. Uložit?"
+                if czech
+                else "Selected messages may contain paths, usernames or other private data. Save them?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                return
         path, _ = QFileDialog.getSaveFileName(
             self,
             translate_text("Session Log Snapshot", active_language()),
@@ -1554,6 +1567,24 @@ class DiagnosticsMixin:
 
     def export_snapshot(self: Any, *, snapshot_payload: dict[str, Any] | None = None) -> None:
         language = active_language()
+        # SupportBundleDialog already showed the exact payload before acceptance.
+        if snapshot_payload is None:
+            czech = language.startswith("cs")
+            review = QMessageBox(self)
+            review.setWindowTitle("Úplný snímek" if czech else "Full snapshot")
+            review.setText(
+                "Tento úplný snímek může obsahovat místní cesty, SSH hostitele, uživatelská jména a názvy relací. Uložte jej nebo sdílejte pouze s důvěryhodnými osobami. Pokračovat?"
+                if czech
+                else "This snapshot may include local paths, SSH hosts, usernames and session names. Only share it with trusted people. Continue?"
+            )
+            yes, no = QMessageBox.StandardButton.Yes, QMessageBox.StandardButton.No
+            review.setStandardButtons(yes | no)
+            review.button(yes).setText("Ano" if czech else "Yes")
+            review.button(no).setText("Ne" if czech else "No")
+            review.setDefaultButton(no)
+            review.setEscapeButton(no)
+            if review.exec() != yes:
+                return
         path, _ = QFileDialog.getSaveFileName(
             self,
             translate_text("Export diagnostiky", language),

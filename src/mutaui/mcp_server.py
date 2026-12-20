@@ -252,7 +252,7 @@ def _collect_diagnostics(mutagen: MutagenClient, language: str) -> dict[str, Any
         sessions_stale=snapshot.sessions_stale,
     )
     doctor = diagnose_sessions(context)
-    issues = []
+    issues: list[dict[str, Any]] = []
     for issue in doctor.issues:
         remedy = get_diagnostic_remedy(issue.code, language)
         issues.append(
@@ -451,9 +451,11 @@ def create_server(client: MutagenClient | None = None) -> MCPServer:
         loaded = load_profile_store(path)
         if not loaded.valid:
             return {"status": "unavailable", "warnings": list(loaded.warnings)}
+        def redact(value: str) -> str:
+            return re.sub(r"(://[^:/@\s]+):[^@/\s]+@", r"\1:[redacted]@", value)
+
         rows = []
         for item in loaded.profiles[:1000]:
-            redact = lambda value: re.sub(r"(://[^:/@\s]+):[^@/\s]+@", r"\1:[redacted]@", value)
             rows.append({
                 "id": item.id,
                 "name": item.name,
@@ -505,16 +507,20 @@ def create_server(client: MutagenClient | None = None) -> MCPServer:
         prompt = "Approve this local profile change? " + details
         if phrase:
             prompt += f" Type {phrase!r}."
-        schema = _DestructiveActionConsent if phrase else _ActionConsent
-        answer = await ctx.elicit(prompt, schema=schema)
+        answer = (
+            await ctx.elicit(prompt, schema=_DestructiveActionConsent)
+            if phrase else await ctx.elicit(prompt, schema=_ActionConsent)
+        )
         if answer.action != "accept" or not answer.data.approve:
             return {"status": "cancelled", "message": "User declined profile change."}
-        if phrase and answer.data.typed_confirmation != phrase:
+        if phrase and getattr(answer.data, "typed_confirmation", None) != phrase:
             return {"status": "cancelled", "message": "Typed profile confirmation did not match."}
         try:
             if action == "create":
                 item = store.create(name, endpoint_a, endpoint_b, kind=target_kind, tags=tuple(tags or ()), favorite=target_favorite, defaults=defaults)
                 result_id = item.id
+            elif current is None:
+                return {"status": "rejected", "message": "Profile not found."}
             elif action == "update":
                 item = replace(
                     current,
@@ -589,10 +595,13 @@ def create_server(client: MutagenClient | None = None) -> MCPServer:
         required = ClientCapabilities(elicitation=ElicitationCapability())
         if not ctx.session.check_client_capability(required):
             return {"status": "rejected", "message": "This MCP client cannot request user approval."}
-        answer = await ctx.elicit(prompt, schema=_DestructiveActionConsent if phrase else _ActionConsent)
+        answer = (
+            await ctx.elicit(prompt, schema=_DestructiveActionConsent)
+            if phrase else await ctx.elicit(prompt, schema=_ActionConsent)
+        )
         if answer.action != "accept" or not answer.data.approve:
             return {"status": "cancelled", "message": "User declined ignore preset change."}
-        if phrase and answer.data.typed_confirmation != phrase:
+        if phrase and getattr(answer.data, "typed_confirmation", None) != phrase:
             return {"status": "cancelled", "message": "Typed preset confirmation did not match."}
         try:
             if action == "create":
@@ -791,10 +800,13 @@ def create_server(client: MutagenClient | None = None) -> MCPServer:
         )
         if phrase:
             prompt += f" Type {phrase!r}."
-        answer = await ctx.elicit(prompt, schema=_RecoveryConsent if phrase else _ActionConsent)
+        answer = (
+            await ctx.elicit(prompt, schema=_RecoveryConsent)
+            if phrase else await ctx.elicit(prompt, schema=_ActionConsent)
+        )
         if answer.action != "accept" or not answer.data.approve:
             return {"status": "cancelled", "message": "User declined portable export."}
-        if phrase and answer.data.typed_confirmation != phrase:
+        if phrase and getattr(answer.data, "typed_confirmation", None) != phrase:
             return {"status": "cancelled", "message": "Typed path disclosure confirmation did not match."}
         try:
             final_sources = tuple(
@@ -932,17 +944,17 @@ def create_server(client: MutagenClient | None = None) -> MCPServer:
             return {"status": "rejected", "message": "Selected preferences are absent from this bundle."}
         if any(value not in {"create", "merge", "skip"} for value in [*profile_choices.values(), *ignore_choices.values(), *project_choices.values()]):
             return {"status": "rejected", "message": "Import choice must be create, merge, or skip."}
-        for preview, choices, identifier in (
-            (profile_preview, profile_choices, lambda row: row.profile.id),
-            (ignore_preview, ignore_choices, lambda row: row.preset.id),
-            (project_preview, project_choices, lambda row: row.reference.id),
+        for preview, choices in (
+            ([(row.profile.id, row.action) for row in profile_preview], profile_choices),
+            ([(row.preset.id, row.action) for row in ignore_preview], ignore_choices),
+            ([(row.reference.id, row.action) for row in project_preview], project_choices),
         ):
-            for row in preview:
-                choice = choices[identifier(row)]
-                if choice == "merge" and row.action != "conflict":
-                    return {"status": "rejected", "message": f"Merge is not valid for {identifier(row)}."}
-                if choice in {"create", "merge"} and row.action == "unavailable":
-                    return {"status": "rejected", "message": f"Choose a local project path before importing {identifier(row)}."}
+            for item_id, action in preview:
+                choice = choices[item_id]
+                if choice == "merge" and action != "conflict":
+                    return {"status": "rejected", "message": f"Merge is not valid for {item_id}."}
+                if choice in {"create", "merge"} and action == "unavailable":
+                    return {"status": "rejected", "message": f"Choose a local project path before importing {item_id}."}
         changed = bool(preferences) or any(value != "skip" for value in [*profile_choices.values(), *ignore_choices.values(), *project_choices.values()])
         if not changed:
             return {"status": "no_changes", "message": "All records are skipped; no files changed."}
@@ -1303,11 +1315,11 @@ def create_server(client: MutagenClient | None = None) -> MCPServer:
                         "native_state": {"original": old_exists, "replacement": new_exists, "restored": restored_exists},
                     }
                 recovery_mode = "original_session_unchanged"
-            elif new_exists:
+            elif new_exists and record.new_identifier is not None:
                 if not await asyncio.to_thread(backend.verify, record.new_identifier, record.new_configuration):
                     return {"status": "manual_review_required", "message": "Known replacement does not match reviewed configuration."}
                 recovery_mode = "verify_known_replacement"
-            elif restored_exists:
+            elif restored_exists and record.restored_identifier is not None:
                 if not await asyncio.to_thread(backend.verify, record.restored_identifier, record.old_configuration):
                     return {"status": "manual_review_required", "message": "Known restored session does not match original configuration."}
                 recovery_mode = "verify_known_restore"
@@ -1694,7 +1706,7 @@ def create_server(client: MutagenClient | None = None) -> MCPServer:
             and local_endpoint.kind == "local"
             and local_endpoint.path
         )
-        if include_local_copy:
+        if include_local_copy and local_endpoint is not None:
             prompt += (
                 f" The same approval also reads the local counterpart under "
                 f"{local_endpoint.path!r}, capped at {max_bytes} bytes, for agent-side comparison."
@@ -1822,6 +1834,7 @@ def create_server(client: MutagenClient | None = None) -> MCPServer:
                 or not alpha.path or not beta.path
             ):
                 return {"status": "unsupported", "message": "Manual resolution supports local/local endpoints only."}
+            alpha_root, beta_root = Path(alpha.path), Path(beta.path)
             backup_parent = await asyncio.to_thread(temporary_recovery_parent, alpha.path, beta.path)
             fingerprint = await asyncio.to_thread(
                 manual_resolution_fingerprint,
@@ -1844,11 +1857,11 @@ def create_server(client: MutagenClient | None = None) -> MCPServer:
                 ensure_conflict_observer_isolation(
                     current_snapshots,
                     identifier,
-                    Path(alpha.path) / relative_path,
-                    Path(beta.path) / relative_path,
+                    alpha_root / relative_path,
+                    beta_root / relative_path,
                     backup_parent,
-                    Path(alpha.path),
-                    Path(beta.path),
+                    alpha_root,
+                    beta_root,
                 )
 
             ensure_scope(listing)
@@ -2007,11 +2020,11 @@ def create_server(client: MutagenClient | None = None) -> MCPServer:
             digest = snapshot.sha256
             error = snapshot.error
         else:
-            snapshot = load_yaml_file(source)
-            text = snapshot.text
-            valid = snapshot.valid
-            digest = snapshot.sha256
-            error = snapshot.error
+            yaml_source = load_yaml_file(source)
+            text = yaml_source.text
+            valid = yaml_source.valid
+            digest = yaml_source.sha256
+            error = yaml_source.error
         if text is not None and len(text) > 20000:
             return {
                 "status": "too_large",
@@ -2080,12 +2093,14 @@ def create_server(client: MutagenClient | None = None) -> MCPServer:
                 checked = load_native_project(source)
                 expected_sha256 = project_preview.proposed_sha256
                 actual_sha256 = checked.sha256
+                valid = checked.valid
             else:
                 await asyncio.to_thread(apply_yaml_edit, preview, keep_backup=False)
-                checked = load_yaml_file(source)
+                yaml_checked = load_yaml_file(source)
                 expected_sha256 = hashlib.sha256(preview.yaml_bytes).hexdigest()
-                actual_sha256 = checked.sha256
-            if not checked.valid or actual_sha256 != expected_sha256:
+                actual_sha256 = yaml_checked.sha256
+                valid = yaml_checked.valid
+            if not valid or actual_sha256 != expected_sha256:
                 return {
                     "status": "saved_but_changed_after_write",
                     "path": str(source),
@@ -2364,8 +2379,8 @@ def create_server(client: MutagenClient | None = None) -> MCPServer:
                     "message": "User did not confirm the exact action and identifier.",
                 }
         else:
-            answer = await ctx.elicit(message, schema=_ActionConsent)
-            if answer.action != "accept" or not answer.data.approve:
+            simple_answer = await ctx.elicit(message, schema=_ActionConsent)
+            if simple_answer.action != "accept" or not simple_answer.data.approve:
                 return {"status": "cancelled", "message": "User declined the action."}
 
         current = await asyncio.to_thread(mutagen.list_sessions, kind)

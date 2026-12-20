@@ -534,29 +534,37 @@ def test_remote_cancellation_closes_transport_during_setup(tmp_path, stage):
 
 
 def test_total_deadline_returns_even_when_connection_ignores_close(tmp_path):
-    released, finished = threading.Event(), threading.Event()
+    connected = threading.Event()
+    released = threading.Event()
+    aborted = threading.Event()
+    finished = threading.Event()
 
     class UnresponsiveClient(FakeClient):
-        closes = 0
+        connection_thread: threading.Thread | None = None
 
         def connect(self, hostname, **kwargs):
             super().connect(hostname, **kwargs)
+            self.connection_thread = threading.current_thread()
+            connected.set()
             assert released.wait(3)
 
         def close(self):
             super().close()
-            self.closes += 1
-            if self.closes >= 2:
+            if threading.current_thread() is self.connection_thread:
                 finished.set()
+            else:
+                aborted.set()
 
     client = UnresponsiveClient()
+    request = _request(tmp_path, timeout_seconds=1)
     started = time.monotonic()
     try:
         with pytest.raises(RemoteInspectionTimeout, match="total time limit"):
-            ParamikoRemoteInspector(lambda: client).inspect(
-                _request(tmp_path, timeout_seconds=1), consent=True
-            )
+            ParamikoRemoteInspector(lambda: client).inspect(request, consent=True)
         assert time.monotonic() - started < 1.8
+        assert connected.is_set()
+        assert aborted.wait(1)
+        assert not finished.is_set()
         assert not released.is_set()
         assert not client.sftp.opened
     finally:

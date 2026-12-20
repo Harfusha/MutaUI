@@ -6,11 +6,11 @@ has no approval or verification gates.
 ## Current product boundary
 
 Manual conflict resolution currently supports local/local conflicts in
-`two-way-safe` (either winner) and `one-way-safe` (ALPHA only) on macOS,
-Windows, and Linux. It rechecks the exact conflict, rejects known overlapping
+`two-way-safe` (either winner) and `one-way-safe` (ALPHA only) on Windows
+and Linux. It rechecks the exact conflict, rejects known overlapping
 sessions, atomically replaces one copy, and verifies Mutagen convergence. Independent
 Mutagen clients are not globally locked; close clients that can touch the paths
-before use. Unknown modes and remote endpoints remain read only.
+before use. On macOS, for unknown modes and for remote endpoints, conflicts remain read-only.
 
 ## Agent access
 

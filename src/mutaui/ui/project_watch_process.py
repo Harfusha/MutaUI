@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import cast
 
 from PySide6.QtCore import QObject, QProcess, QProcessEnvironment, QTimer, Signal
+from shiboken6 import isValid
 
 _MAX_REQUEST = 4096
 _MAX_LINE = 4096
@@ -248,7 +249,7 @@ class ProjectWatchProcess(QObject):
 
     def _started(self, process: QProcess, path: Path) -> None:
         state = self._processes.get(process)
-        if state is None or state.sent:
+        if state is None or state.sent or not isValid(process):
             return
         if os.name == "nt":
             job = _assign_kill_job_on_close(int(process.processId()))
@@ -278,7 +279,7 @@ class ProjectWatchProcess(QObject):
 
     def _read_stdout(self, process: QProcess) -> None:
         state = self._processes.get(process)
-        if state is None:
+        if state is None or not isValid(process):
             return
         buffer = state.buffer
         buffer.extend(bytes(process.readAllStandardOutput()))
@@ -300,7 +301,7 @@ class ProjectWatchProcess(QObject):
 
     def _read_stderr(self, process: QProcess) -> None:
         state = self._processes.get(process)
-        if state is None:
+        if state is None or not isValid(process):
             return
         remaining = _MAX_STDERR - state.stderr_size
         data = bytes(process.readAllStandardError())
@@ -347,6 +348,9 @@ class ProjectWatchProcess(QObject):
         state = self._processes.get(process)
         if state is None:
             return
+        if not isValid(process) or not isValid(self):
+            self._process_finished(process)
+            return
         generation = state.generation
         if not state.failed:
             state.failed = True
@@ -356,7 +360,7 @@ class ProjectWatchProcess(QObject):
         self._stop(process)
 
     def _stop(self, process: QProcess) -> None:
-        if process.state() == QProcess.ProcessState.NotRunning:
+        if not isValid(process) or process.state() == QProcess.ProcessState.NotRunning:
             self._process_finished(process)
             return
         state = self._processes.get(process)
@@ -370,6 +374,7 @@ class ProjectWatchProcess(QObject):
         def escalate() -> None:
             if (
                 self._processes.get(process) is not state
+                or not isValid(process)
                 or process.state() == QProcess.ProcessState.NotRunning
             ):
                 return
@@ -393,16 +398,21 @@ class ProjectWatchProcess(QObject):
         state = self._processes.pop(process, None)
         if state is None:
             return
-        if not self._closed and not state.failed:
-            state.failed = True
-            generation = state.generation
-            if generation == self._generation:
-                self.failed.emit(generation)
-        state.timer.stop()
-        if state.kill_timer is not None:
+        # Qt can deliver error/finished while a parent destroys its children.
+        # Release native ownership before any signal can re-enter close().
+        if isValid(state.timer):
+            state.timer.stop()
+        if state.kill_timer is not None and isValid(state.kill_timer):
             state.kill_timer.stop()
         _close_job_handle(state.job)
-        process.deleteLater()
+        if isValid(process):
+            process.deleteLater()
+        if not isValid(self):
+            return
+        if not self._closed and not state.failed and state.generation == self._generation:
+            self.failed.emit(state.generation)
+            if not isValid(self) or self._closed:
+                return
         if self._closed and not self._processes:
             self.finished.emit()
         elif not self._closed:
@@ -414,8 +424,6 @@ class ProjectWatchProcess(QObject):
             return
         self._closed = True
         self._pending = None
-        for process in tuple(self._processes):
-            process.closeWriteChannel()
         if not self._processes:
             self.finished.emit()
             return

@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from mutaui.adapters.settings import migrate_settings_file, rollback_settings_migration
+from mutaui.adapters.settings import migrate_settings_file
 from mutaui.services.connection_profiles import ConnectionProfileStore
 from mutaui.services.ignore_presets import IgnorePresetStore, preset_to_record
 from mutaui.services.portable_bundle import (
@@ -188,7 +188,7 @@ def test_import_apply_is_explicit_and_backs_up_existing_profile_store(tmp_path):
     apply_profile_import(store, bundle, {incoming.id: "create"})
 
     assert {profile.id for profile in store.profiles} == {incoming.id, seed.id}
-    assert path.with_suffix(".json.bak").exists()
+    assert not path.with_suffix(".json.bak").exists()
     assert preview[0].action == "create"
 
 
@@ -225,7 +225,7 @@ def test_selected_preferences_preserve_local_ids_notes_and_machine_binary():
     assert merged["session_prefs"]["local-id"]["notifications"] is False
 
 
-def test_legacy_settings_migration_has_exact_backup_and_rollback(tmp_path):
+def test_legacy_settings_migration_preserves_preferences_without_backups(tmp_path):
     path = tmp_path / "settings.json"
     original = b'{"theme":"dark","language":"cs","favorites":{"sync":["s1"],"forward":[]},"session_prefs":{"s1":{"note":"keep","notifications":false}}}\n'
     path.write_bytes(original)
@@ -233,15 +233,11 @@ def test_legacy_settings_migration_has_exact_backup_and_rollback(tmp_path):
     result = migrate_settings_file(path)
 
     assert result.migrated
-    assert result.backup_path is not None
-    assert result.backup_path.read_bytes() == original
+    assert not list(tmp_path.glob("*.bak"))
     migrated = json.loads(path.read_text(encoding="utf-8"))
     assert migrated["theme"] == "dark"
     assert migrated["favorites"]["sync"] == ["s1"]
     assert migrated["session_prefs"]["s1"]["note"] == "keep"
-
-    rollback_settings_migration(path, result.backup_path)
-    assert path.read_bytes() == original
 
 
 def test_invalid_or_future_settings_are_not_migrated(tmp_path):
@@ -254,7 +250,7 @@ def test_invalid_or_future_settings_are_not_migrated(tmp_path):
     assert path.read_bytes() == original
 
 
-def test_failed_settings_migration_restores_exact_original(tmp_path, monkeypatch):
+def test_migration_reports_failure_after_publishing(tmp_path, monkeypatch):
     from mutaui.adapters import settings as settings_module
 
     path = tmp_path / "settings.json"
@@ -270,7 +266,9 @@ def test_failed_settings_migration_restores_exact_original(tmp_path, monkeypatch
     monkeypatch.setattr(settings_module, "write_settings", fail_after_write)
     with pytest.raises(OSError, match="simulated failed migration"):
         migrate_settings_file(path)
-    assert path.read_bytes() == original
+    assert json.loads(path.read_bytes())["theme"] == "dark"
+    assert path.read_bytes() != original
+    assert not list(tmp_path.glob("*.bak"))
 
 
 def test_bundle_sanitizer_removes_sensitive_metadata_but_project_schema_is_strict():

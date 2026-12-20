@@ -11,7 +11,6 @@ import pytest
 import app
 from mutaui.adapters.settings import CURRENT_SCHEMA_VERSION, DEFAULT_SETTINGS, write_settings
 from mutaui.services.command_line import LaunchCommand
-from mutaui.services.portable_import import JOURNAL_NAME, _journal_bytes
 
 
 def _mock_qapplication(monkeypatch):
@@ -135,34 +134,17 @@ def test_explicit_self_test_history_failure_is_not_reported_as_acceptance_succes
         app._prepare_profile_data()
 
 
-def test_startup_recovers_import_before_settings_migration(tmp_path, monkeypatch):
-    import base64
-
+def test_startup_ignores_obsolete_recovery_copy(tmp_path, monkeypatch):
     monkeypatch.setenv("MUTAGEN_CONTROL_CONFIG_DIR", str(tmp_path))
     settings = tmp_path / "settings.json"
     write_settings(settings, {"theme": "dark"})
     original = settings.read_bytes()
-    replacement = b"interrupted new settings"
-    settings.write_bytes(replacement)
-    (tmp_path / JOURNAL_NAME).write_bytes(
-        _journal_bytes(
-            {
-                "schema_version": 1,
-                "state": "prepared",
-                "files": {
-                    settings.name: {
-                        "before": base64.b64encode(original).decode(),
-                        "after": base64.b64encode(replacement).decode(),
-                    }
-                },
-            }
-        )
-    )
+    obsolete = tmp_path / "settings.json.last-valid.bak"
+    obsolete.write_bytes(b"unrelated data")
     loaded = app._prepare_profile_data()
-    assert loaded is not None
     assert loaded.values["theme"] == "dark"
     assert settings.read_bytes() == original
-    assert not (tmp_path / JOURNAL_NAME).exists()
+    assert obsolete.read_bytes() == b"unrelated data"
 
 
 def test_primary_gui_shows_localized_broker_error_and_keeps_stderr_and_exit_code(

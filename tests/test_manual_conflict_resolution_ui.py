@@ -17,6 +17,7 @@ def _row(tmp_path, *, labels=None, beta=None, conflicts=None):
     beta_root.mkdir()
     return {
         "identifier": "sync-exact-123",
+        "configuration": {"synchronizationMode": "two-way-safe"},
         "name": "Build tree",
         **({"labels": labels} if labels is not None else {}),
         "alpha": {"protocol": 0, "path": str(alpha), "connected": True},
@@ -32,7 +33,10 @@ def _record(row):
 
 
 def _host():
-    return SimpleNamespace(client=SimpleNamespace(binary="mutagen", action_planner=object()))
+    return SimpleNamespace(
+        client=SimpleNamespace(binary="mutagen", action_planner=object()),
+        _manual_resolution_recovery_message=lambda receipt: receipt.recovery_instructions,
+    )
 
 
 def test_manual_resolution_rechecks_file_changed_while_user_confirms(tmp_path, monkeypatch):
@@ -255,7 +259,10 @@ def test_manual_resolution_ui_uses_fresh_exact_session_and_flushes_only_it(tmp_p
     monkeypatch.setattr(
         controller,
         "prepare_manual_resolution",
-        lambda planner, fresh, **kwargs: calls.append((planner, fresh, kwargs)) or "plan",
+        lambda planner, fresh, **kwargs: (
+            calls.append((planner, fresh, kwargs))
+            or SimpleNamespace(typed_confirmation="APPLY sync-exact-123")
+        ),
     )
 
     def apply(plan, **kwargs):
@@ -286,7 +293,16 @@ def test_manual_resolution_ui_uses_fresh_exact_session_and_flushes_only_it(tmp_p
         ):
             FakeClient.listing_mode = mode
             outcome = kwargs["flush_and_verify"]("sync-exact-123")
-            assert outcome.accepted
+            assert outcome.accepted == (
+                mode
+                not in {
+                    "incomplete",
+                    "flush_missing",
+                    "flush_duplicate",
+                    "flush_overlap",
+                    "flush_paused",
+                }
+            )
             assert not outcome.convergence_verified
         FakeClient.listing_mode = "flush_other_conflict"
         outcome = kwargs["flush_and_verify"]("sync-exact-123")
@@ -300,6 +316,7 @@ def test_manual_resolution_ui_uses_fresh_exact_session_and_flushes_only_it(tmp_p
         FakeClient.listing_mode = "flush_omitted_conflicts"
         assert kwargs["flush_and_verify"]("sync-exact-123").convergence_verified
         return SimpleNamespace(
+            backup_directory=None,
             verified=next(verified_results),
             message="Conflict result.",
             recovery_instructions="Preserve both files and inspect the backups.",
@@ -326,9 +343,10 @@ def test_manual_resolution_ui_uses_fresh_exact_session_and_flushes_only_it(tmp_p
     host = _host()
     host.refresh = lambda: refreshes.append(True)
 
-    assert controller.DiagnosticsMixin.resolve_manual_conflict(host, record)
+    assert controller.DiagnosticsMixin.resolve_manual_conflict(host, record), warnings
     assert calls[0][2]["winner"] == "beta"
-    assert calls[0][2]["typed_confirmation"] == "APPLY sync-exact-123"
+    assert calls[0][2]["operator_consent"] is True
+    assert calls[1][1]["typed_confirmation"] == "APPLY sync-exact-123"
     assert refreshes == [True]
     assert information[-1][1] == "Konflikt vyřešen"
     del host.refresh
@@ -355,6 +373,8 @@ def test_manual_resolution_ui_uses_fresh_exact_session_and_flushes_only_it(tmp_p
         ("project", "Project-managed sessions cannot use manual resolution."),
         ("changed_conflict", "The exact native conflict changed; refresh first."),
         ("remote", "Manual resolution supports local/local sessions only."),
+        ("unknown", "This conflict has an unknown or unsupported Mutagen sync mode."),
+        ("missing_mode", "This conflict has an unknown or unsupported Mutagen sync mode."),
     ],
 )
 def test_manual_resolution_rejects_stale_or_unsupported_scope(tmp_path, monkeypatch, mode, message):
@@ -367,6 +387,10 @@ def test_manual_resolution_rejects_stale_or_unsupported_scope(tmp_path, monkeypa
         row["labels"] = {"io.mutagen.project": "project-1"}
     elif mode == "changed_conflict":
         row["conflicts"] = [{"root": "src/changed.py"}]
+    elif mode == "unknown":
+        row["configuration"] = {"synchronizationMode": 99}
+    elif mode == "missing_mode":
+        row.pop("configuration")
     elif mode == "remote":
         row["beta"] = {"protocol": 1, "host": "example", "user": "root", "path": "/repo"}
 
@@ -435,7 +459,7 @@ def test_support_bundle_routes_only_the_selected_export(monkeypatch, mode):
     assert calls == expected[mode]
 
 
-@pytest.mark.parametrize("cancel_at", ["winner", "backup", "review", "typed"])
+@pytest.mark.parametrize("cancel_at", ["winner", "review"])
 def test_manual_resolution_user_cancellation_keeps_files_untouched(
     tmp_path, monkeypatch, cancel_at
 ):
@@ -470,11 +494,6 @@ def test_manual_resolution_user_cancellation_keeps_files_untouched(
         lambda *_a, **_k: observe("winner", ("ALPHA", cancel_at != "winner")),
     )
     monkeypatch.setattr(
-        QFileDialog,
-        "getExistingDirectory",
-        lambda *_a, **_k: observe("backup", "" if cancel_at == "backup" else str(tmp_path)),
-    )
-    monkeypatch.setattr(
         QMessageBox,
         "question",
         lambda *_a, **_k: observe(
@@ -484,15 +503,8 @@ def test_manual_resolution_user_cancellation_keeps_files_untouched(
             else QMessageBox.StandardButton.Yes,
         ),
     )
-    monkeypatch.setattr(
-        QInputDialog,
-        "getText",
-        lambda *_a, **_k: observe(
-            "typed", ("", False) if cancel_at == "typed" else ("APPLY sync-exact-123", True)
-        ),
-    )
 
     assert not controller.DiagnosticsMixin.resolve_manual_conflict(_host(), record)
     assert applied == []
-    steps = ["winner", "backup", "review", "typed"]
+    steps = ["winner", "review"]
     assert prompts == steps[: steps.index(cancel_at) + 1]

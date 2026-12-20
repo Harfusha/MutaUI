@@ -344,11 +344,11 @@ def build_settings_page(window: Any) -> QScrollArea:
     window.global_yaml_details_button.setVisible(False)
     set_localized_tooltip(
         window.global_yaml_details_button,
-        "Show the loaded YAML source path and its current status.",
+        "Show the YAML file path and SHA-256.",
     )
     set_localized_accessible_description(
         window.global_yaml_details_button,
-        "Show the loaded YAML source path and its current status.",
+        "Show the YAML file path and SHA-256.",
     )
     status_row.addWidget(window.global_yaml_details_button)
     global_layout.addLayout(status_row)

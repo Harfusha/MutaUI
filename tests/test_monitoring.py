@@ -158,7 +158,7 @@ def test_history_migrates_tray_and_cli_metrics_without_backfilling(tmp_path):
     assert rows[1]["cli_launches"] == "2"
 
 
-def test_settings_and_history_recover_after_process_crash(tmp_path):
+def test_corrupt_settings_and_history_after_process_crash(tmp_path):
     from mutaui.adapters.settings import load_settings
 
     repo_root = Path(__file__).resolve().parents[1]
@@ -196,11 +196,10 @@ os._exit(23)
     assert result.returncode == 23, result.stderr
     assert (tmp_path / "crashed").read_text(encoding="ascii") == "ready"
     settings = load_settings(tmp_path / "settings.json")
-    assert settings.values["theme"] == "dark"
-    assert any("last valid settings backup" in warning.lower() for warning in settings.warnings)
-    corrupt_backups = list(tmp_path.glob("settings.json.corrupt.*.bak"))
-    assert len(corrupt_backups) == 1
-    assert corrupt_backups[0].read_bytes() == b"{"
+    assert settings.values["theme"] == "system"
+    assert settings.warnings
+    assert not list(tmp_path.glob("settings.json.*.bak"))
+    assert (tmp_path / "settings.json").read_bytes() == b"{"
 
     store = HistoryStore(tmp_path / "metrics.sqlite3")
     assert store.db.execute("PRAGMA integrity_check").fetchone() == ("ok",)

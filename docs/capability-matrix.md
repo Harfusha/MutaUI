@@ -31,7 +31,7 @@ See the [package compatibility reference](reference/compatibility-matrix.md) for
 | Project hooks/commands | Shows exact native action and project commands before consent | Hooks and custom commands can execute shell code |
 | SSH Profiles | Reads local OpenSSH configuration; explicit option resolution and connection test | Does not edit SSH config or `known_hosts` |
 | Remote conflict inspection | Explicit bounded Paramiko SFTP read into a temporary local copy | Existing host-key trust and a selected key are required; no remote write or two-remote-copy diff |
-| Manual conflict resolution | Exact local/local conflicts in `two-way-safe` (either winner) and `one-way-safe` (ALPHA only) on macOS/Windows/Linux; atomic replacement and Mutagen convergence check | Other Mutagen clients are not globally locked; unknown modes and remote endpoints remain read-only. See [manual conflict resolution](manual-conflict-resolution.md). |
+| Manual conflict resolution | Exact local/local conflicts in `two-way-safe` (either winner) and `one-way-safe` (ALPHA only) on Windows/Linux; atomic replacement and Mutagen convergence check | Other Mutagen clients are not globally locked; macOS, unknown modes and remote endpoints remain read-only. See [manual conflict resolution](manual-conflict-resolution.md). |
 | Recovery | Monitor-only default, assisted recommendations, and budgeted Auto-safe status refreshes; explicit recovery of interrupted replacements/project actions | Auto-safe reads status only. Recovery uses exact IDs; unknown creation outcomes need operator review |
 | Portable data | Imports/exports profiles, ignore presets, and selected preferences | Does not back up Mutagen state/history; the UI does not apply the schema's project-reference field |
 

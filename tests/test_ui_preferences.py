@@ -39,21 +39,11 @@ def test_ui_preferences_default_to_system_theme_and_english():
 
 def test_interpolated_status_and_confirmation_messages_have_czech_templates():
     cases = {
-        "Loaded {path} · SHA-256 {sha256} · source retained for collision checks.": (
-            "Načteno /tmp/mutagen.yml · SHA-256 abc123 · zdroj je zachován pro kontrolu kolizí."
+        "Loaded {path} · SHA-256 {sha256} · source retained for external-change checks.": (
+            "Načten /tmp/mutagen.yml · SHA-256 abc123 · zdroj pro kontrolu externích změn zůstává zachován."
         ),
         "Invalid source retained unchanged: {error}": "Neplatný zdroj zůstává beze změny: parse error",
-        "Saved safely. Backup: {backup} · new SHA-256 {sha256}": (
-            "Bezpečně uloženo. Záloha: /tmp/settings.bak · nový SHA-256 abc123"
-        ),
-        "Legacy settings migrated; exact source backup created.": (
-            "Starší nastavení byla migrována; byla vytvořena přesná záloha zdroje."
-        ),
-        "Exact backup: {path}": "Přesná záloha: /tmp/mutagen.yml",
-        "Restore the exact settings bytes from this backup? A backup of current settings will also be kept.\n\n{backup}": (
-            "Obnovit z této zálohy přesné bajty nastavení? Zároveň se uchová záloha současného nastavení.\n\n/tmp/settings.bak"
-        ),
-        "Exact migration backup restored: {path}": "Přesná záloha migrace obnovena: /tmp/mutagen.yml",
+        "Host key SHA-256: {digest}": "SHA-256 klíče hostitele: abc123",
         "Connect to {alias} now? OpenSSH may run local commands configured for this alias, such as Match exec or ProxyCommand. The test uses BatchMode and StrictHostKeyChecking=yes. It will not add or replace host keys.": (
             "Připojit se nyní k devbox? OpenSSH může spustit místní příkazy nastavené pro tento alias, například Match exec nebo ProxyCommand. Test používá BatchMode a StrictHostKeyChecking=yes. Nepřidá ani nenahradí hostitelské klíče."
         ),
@@ -62,7 +52,7 @@ def test_interpolated_status_and_confirmation_messages_have_czech_templates():
         "path": "/tmp/mutagen.yml",
         "sha256": "abc123",
         "error": "parse error",
-        "backup": "/tmp/settings.bak",
+        "digest": "abc123",
         "alias": "devbox",
     }
 
@@ -74,12 +64,9 @@ def test_interpolated_status_and_confirmation_messages_have_czech_templates():
 def test_manual_resolution_disabled_reason_explains_czech_safety_blocker():
     translated = translate_text(MANUAL_RESOLUTION_DISABLED_REASON, "cs").casefold()
 
-    assert "nedokáže uzamknout všechny klienty mutagenu" in translated
-    assert "kontrolovaný soubor" in translated
-    assert "obnovit pozastavenou relaci" in translated
-    assert "výhradní zámek" in translated
-    assert "bezpečnou obnovu" in translated
-    assert "mimo mutaui" in translated
+    assert "dva místní koncové body" in translated
+    assert "windows nebo linuxu" in translated
+    assert "macos" in translated and "pouze pro čtení" in translated
 
 
 def test_ui_preferences_validate_supported_theme_and_language():

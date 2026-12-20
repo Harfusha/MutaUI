@@ -115,7 +115,9 @@ class ProjectYamlEditorDialog(QDialog):
         self.apply_button.setEnabled(self._has_changes())
 
     def _has_changes(self) -> bool:
-        return self.editor.toPlainText() != (self.snapshot.raw_text or "")
+        # QPlainTextEdit normalizes Windows paragraph delimiters on load.
+        original = (self.snapshot.raw_text or "").replace("\r\n", "\n").replace("\r", "\n")
+        return self.editor.toPlainText() != original
 
     def stage_edit(self) -> None:
         if self._active_worker is not None:

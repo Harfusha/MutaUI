@@ -138,6 +138,7 @@ class NativeProjectCreationDialog(QDialog):
 
     def invalidate_preview(self) -> None:
         self._preview_input = None
+        self._preview_blocked = False
         self._update_create_enabled()
         set_localized_text(
             self.status,
@@ -219,12 +220,13 @@ class NativeProjectCreationDialog(QDialog):
         ):
             return
         valid, errors = result
+        self._preview_blocked = not valid
+        self._update_create_enabled()
         if valid:
             set_localized_text(
                 self.status,
                 "Preview valid. Creation writes a new file only; it does not execute hooks.",
             )
-            self._update_create_enabled()
             return
         set_localized_text(
             self.status,
@@ -256,13 +258,16 @@ class NativeProjectCreationDialog(QDialog):
         self._update_create_enabled()
 
     def _update_create_enabled(self, *_args: object) -> None:
-        self.create_button.setEnabled(self._worker is None and bool(self.path.text().strip()))
+        self.create_button.setEnabled(
+            self._worker is None and not self._preview_blocked and bool(self.path.text().strip())
+        )
 
     def create_file(self) -> None:
         current_input = (self.path.text().strip(), self.yaml.toPlainText())
         if (
             self._closed
             or self._worker is not None
+            or self._preview_blocked
             or not current_input[0]
         ):
             return
@@ -789,6 +794,24 @@ class NativeProjectActionDialog(QDialog):
         if self._closed or self._running:
             return
         tr = partial(translate_text, language=active_language())
+        reviewed = self.snapshot
+        answer = QMessageBox.question(
+            self,
+            tr("Recover interrupted project action"),
+            tr("Recovery updates project bookkeeping without rerunning hooks or changing sessions.")
+            + "\n\n"
+            + str(reviewed.path),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Cancel,
+        )
+        if (
+            answer != QMessageBox.StandardButton.Yes
+            or not isValid(self)
+            or self._closed
+            or self._running
+            or self.snapshot is not reviewed
+        ):
+            return
         self._running = True
         self.recovery_button.setEnabled(False)
         self.action.setEnabled(False)
@@ -1458,9 +1481,7 @@ class NativeProjectViewerDialog(QDialog):
             self.executor is not None and self.audit_path is not None and snapshot.valid
         )
         if not snapshot.valid:
-            self.summary.setPlainText(
-                f"{tr('Invalid native project file')}\n\n{snapshot.error}"
-            )
+            self.summary.setPlainText(f"{tr('Invalid native project file')}\n\n{snapshot.error}")
         else:
             none_declared = tr("None declared")
             missing_endpoint = tr("endpoint missing")
@@ -1586,11 +1607,7 @@ class NativeProjectViewerDialog(QDialog):
         )
 
     def edit_yaml(self) -> None:
-        if (
-            self.current is None
-            or self._loading
-            or not self.current.valid
-        ):
+        if self.current is None or self._loading or not self.current.valid:
             return
         edited_snapshot = self.current
         dialog = ProjectYamlEditorDialog(edited_snapshot)
@@ -1801,6 +1818,19 @@ class NativeProjectManagerDialog(QDialog):
     def remove_selected(self) -> None:
         reference = self.selected_reference()
         if reference is None:
+            return
+        lang = active_language()
+        answer = QMessageBox.question(
+            self,
+            translate_text("Remove project reference", lang),
+            translate_text(
+                "Remove the local reference for {name}? The native project file is unchanged.",
+                lang,
+            ).format(name=reference.name),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Cancel,
+        )
+        if answer != QMessageBox.StandardButton.Yes or not isValid(self):
             return
         try:
             self.reference_store.remove(reference.id)

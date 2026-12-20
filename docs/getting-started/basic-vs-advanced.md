@@ -20,9 +20,10 @@ sidebar. If you switch back to Basic while an Advanced-only page is open, the
 view returns to Overview.
 
 Review endpoint direction and the exact command before creating a session.
-Resolved mode prefers ALPHA during conflicts; replica mode can delete BETA-only
-content and requires a recoverable destination backup acknowledgment plus typed
-confirmation. Profiles apply to new sessions. Existing sessions need the
+Resolved mode prefers ALPHA during conflicts. Replica mode can delete BETA-only
+content. Both modes show a warning with **No** selected. Replica also requires
+the exact confirmation phrase. Check that you can restore BETA before proceeding.
+MutaUI does not back up the destination. Profiles apply to new sessions. Existing sessions need the
 separate [replacement workflow](../controlled-replacement.md).
 
 ## Česky
@@ -44,7 +45,9 @@ související nástroje otevřou i stránky skryté v základní nabídce. Přep
 základní režim při otevřené stránce pouze pro pokročilé vrátí zobrazení na Přehled.
 
 Před vytvořením zkontrolujte směr endpointů a přesný příkaz. Režim resolved při
-konfliktu upřednostňuje ALPHA. Replica může smazat obsah pouze na BETA a vyžaduje
-potvrzení dostupné obnovitelné zálohy cíle i textovou potvrzovací frázi. Profily
+konfliktu upřednostňuje ALPHA. Replica může smazat soubory, které jsou jen na BETA.
+Oba režimy zobrazí varování s předvolenou odpovědí **Ne**. Replica navíc vyžaduje
+přesnou potvrzovací frázi. Nejdřív ověřte, že dokážete obsah BETA obnovit.
+MutaUI zálohu cíle nevytváří. Profily
 platí pro nové relace; existující relace vyžaduje samostatné
 [řízené nahrazení](../controlled-replacement.md).

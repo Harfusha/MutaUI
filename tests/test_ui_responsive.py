@@ -43,7 +43,15 @@ def demo_window(monkeypatch, tmp_path):
         yield app, window
     finally:
         window._allow_exit = True
-        assert window.close(), "The responsive test window did not close"
+        if not window.close():
+            from PySide6.QtTest import QTest
+
+            for _ in range(500):
+                app.processEvents()
+                if not window.isVisible():
+                    break
+                QTest.qWait(10)
+            assert not window.isVisible(), "The responsive test window did not close"
         window.history.close()
         # Closing hides the Qt window but leaves it and its widgets alive.
         window.deleteLater()
@@ -169,23 +177,34 @@ def test_basic_navigation_keeps_only_the_current_advanced_route(demo_window):
 
 
 @pytest.mark.parametrize("kind", ["sync", "forward"])
-def test_session_filter_reports_no_matches_and_can_be_cleared(demo_window, kind):
+def test_session_filter_reports_no_matches_and_can_be_cleared(demo_window, kind, monkeypatch):
     app, window = demo_window
     window.set_page(1 if kind == "sync" else 2)
     search = getattr(window, f"{kind}_search")
     table = getattr(window, f"{kind}_table")
+    announcements = []
+    monkeypatch.setattr(
+        "mutaui.ui.controllers.session_table_controller.announce_accessible_message",
+        lambda _widget, text: announcements.append(text),
+    )
     search.setText("nonexistent-session")
     window.statusBar().clearMessage()
     app.processEvents()
     feedback = window.findChild(QLabel, f"{kind}FilterFeedback")
     clear = window.findChild(QPushButton, f"{kind}ClearFilters")
     assert feedback.isVisible()
-    assert feedback.text() == "Filtrům neodpovídá žádná relace."
+    assert feedback.text() == "Žádné relace neodpovídají. Upravte hledání nebo zrušte filtry."
     assert table.isHidden()
+    assert announcements == [feedback.text()]
+    search.setText("still-nonexistent")
+    app.processEvents()
+    assert announcements == [feedback.text()]
 
-    clear.click()
+    clear.setFocus()
+    QTest.keyClick(clear, Qt.Key.Key_Space)
     app.processEvents()
     assert search.text() == ""
+    assert search.hasFocus()
     assert feedback.isHidden()
     assert table.isVisible()
 
@@ -241,9 +260,9 @@ def test_live_session_status_is_spoken_in_czech(demo_window, kind, page, status,
     window.set_page(page)
     table = getattr(window, f"{kind}_table")
     table.setCurrentIndex(table.model().index(0, 0))
-    assert table.model().index(0, 1).data(Qt.ItemDataRole.AccessibleTextRole) == label
+    assert table.model().index(0, 1).data(Qt.ItemDataRole.AccessibleTextRole) == label.capitalize()
     detail = QAccessible.queryAccessibleInterface(getattr(window, f"{kind}_details"))
-    assert label in detail.text(QAccessible.Text.Name)
+    assert label.capitalize() in detail.text(QAccessible.Text.Name)
 
 
 @pytest.mark.parametrize(("kind", "page_index"), [("sync", 1), ("forward", 2)])
@@ -427,6 +446,38 @@ def test_primary_scroll_pages_keep_actions_in_viewport(demo_window, width):
         page = window.pages.currentWidget()
         assert isinstance(page, QScrollArea)
         assert page.horizontalScrollBar().maximum() == 0, PAGE_ROUTES[index].route_id
+
+
+@pytest.mark.parametrize(("width", "compact"), [(760, True), (960, True), (1380, False)])
+@pytest.mark.parametrize("language", ["en", "cs"])
+@pytest.mark.parametrize(("kind", "page_index"), [("sync", 1), ("forward", 2)])
+def test_session_create_action_fits_with_and_without_selection(
+    demo_window, width, compact, language, kind, page_index
+):
+    app, window = demo_window
+    window.resize(width, 675)
+    window.apply_ui_language(language)
+    window.set_page(page_index)
+    app.processEvents()
+    page = window.pages.currentWidget()
+    table = getattr(window, f"{kind}_table")
+    header = getattr(window, f"{kind}_session_header")
+    for index in (QModelIndex(), table.model().index(0, 0)):
+        table.setCurrentIndex(index)
+        window.refresh_detail(kind)
+        app.processEvents()
+        title = header.itemAt(0).layout().itemAt(0).widget()
+        create_button = header.itemAt(1).widget()
+        assert page.horizontalScrollBar().maximum() == 0
+        assert table.verticalScrollBar().maximum() == 0
+        assert create_button.isVisible() and create_button.isEnabled()
+        assert create_button.width() >= create_button.sizeHint().width()
+        button_right = create_button.mapTo(page.viewport(), QPoint()).x() + create_button.width()
+        assert button_right <= page.viewport().width()
+        if compact:
+            assert create_button.y() > title.geometry().bottom()
+        else:
+            assert create_button.x() > title.geometry().right()
 
 
 @pytest.mark.parametrize("kind", ["sync", "forward"])
@@ -772,13 +823,13 @@ def test_troubleshooter_summary_includes_details_and_optional_remedy_commands(
     dialog.session_combo.addItem("Important sync", "session-1")
     issues = [
         SimpleNamespace(
-            severity="error",
+            severity="error", certainty="confirmed",
             code="inotify_limit",
             explanation="Watch limit reached",
             technical_detail="  backend detail  ",
         ),
         SimpleNamespace(
-            severity="warning",
+            severity="warning", certainty="possible",
             code="unknown_code",
             explanation="Other issue",
             technical_detail="",
@@ -945,6 +996,31 @@ def test_demo_endpoint_status_discloses_simulated_source(demo_window, language, 
     window.update_endpoint_details()
     app.processEvents()
     assert expected in window.endpoint_status.text()
+
+
+@pytest.mark.parametrize("language", ["en", "cs"])
+@pytest.mark.parametrize("kind", ["sync", "forward"])
+def test_narrow_endpoint_comparison_names_both_sides_without_horizontal_scroll(demo_window, language, kind):
+    app, window = demo_window
+    window.resize(760, 675)
+    window.apply_ui_language(language)
+    window.set_page(9)
+    combo = window.endpoint_combo
+    combo.setCurrentIndex(next(i for i in range(combo.count()) if combo.itemData(i)[0] == kind))
+    window.update_endpoint_details()
+    app.processEvents()
+    expected = {
+        ("en", "sync"): ("Endpoint A (ALPHA)", "Endpoint B (BETA)"),
+        ("cs", "sync"): ("Koncový bod A (ALPHA)", "Koncový bod B (BETA)"),
+        ("en", "forward"): ("Listening address", "Destination address"),
+        ("cs", "forward"): ("Adresa naslouchání", "Cílová adresa"),
+    }[language, kind]
+    assert tuple(window.endpoint_cards[side]["title"].text() for side in ("left", "right")) == expected
+    assert window.pages.currentWidget().horizontalScrollBar().maximum() == 0
+    refresh_labels = {"Refresh status", "Obnovit stav", "\u21bb Refresh from Mutagen", "\u21bb Obnovit z Mutagenu"}
+    refresh_actions = [item for item in window.findChildren(QPushButton)
+                       if item.isVisible() and item.text() in refresh_labels]
+    assert refresh_actions == [window.refresh_btn]
 
 
 @pytest.mark.parametrize(

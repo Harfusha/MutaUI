@@ -83,9 +83,8 @@ def test_m23_clear_logs_leaves_database_intact(tmp_path: Path, monkeypatch: pyte
     host = FakeLoggingHost()
     host.clear_logs()
 
-    assert len(host.logs) == 1
-    assert "UI history cleared" in host.logs[0]
-    assert host.log_count_label.text == "1 entry"
+    assert not host.logs
+    assert host.log_count_label.text == "0 entries"
     assert recorder.wait_idle()
     assert recorder.close()
 
@@ -130,7 +129,8 @@ def test_m23_purge_database_history_deletes_when_confirmed(
             self.logs.append(str(msg))
 
     host = FakeHost()
-    host.purge_database_history()
+    host.demo = False
+    host.confirm_delete_history()
     # Still present after Cancel
     assert len(host.history.events()) == 1
 
@@ -138,7 +138,7 @@ def test_m23_purge_database_history_deletes_when_confirmed(
     monkeypatch.setattr(
         QMessageBox, "question", lambda *args, **kwargs: QMessageBox.StandardButton.Yes
     )
-    host.purge_database_history()
+    host.confirm_delete_history()
     assert len(host.history.events()) == 0
     assert host.log_count_label.text == "0 entries"
     host.history.close()
@@ -198,13 +198,10 @@ def test_purge_keeps_history_visible_until_pending_delete_finishes(monkeypatch):
     assert view.clear_count == 0
     assert len(callbacks) == 1
     callbacks.pop()()
-    assert list(host.logs) == [
-        "ERROR: new incident after purge request",
-        "Database event history permanently purged",
-    ]
+    assert list(host.logs) == ["ERROR: new incident after purge request"]
     assert view.clear_count == 0
     assert "ERROR: new incident after purge request" in view.text
-    assert host.log_count_label.text == "2 entries"
+    assert host.log_count_label.text == "1 entry"
 
 
 def test_failed_pending_purge_keeps_cached_history(monkeypatch):
@@ -309,7 +306,7 @@ def test_pending_purge_updates_when_optional_log_widgets_are_absent(monkeypatch)
 
     LoggingMixin.purge_database_history(host)
     callbacks.pop()()
-    assert host.logs == ["Database event history permanently purged"]
+    assert host.logs == []
 
 
 def test_disconnected_session_retains_recovery_until_fresh_healthy_snapshot(monkeypatch):
@@ -687,10 +684,9 @@ def test_m30_save_settings_leaves_in_memory_conf_unchanged_on_disk_failure(
 # =========================================================================
 
 
-def test_m31_backup_file_preserves_confirmed_state_on_main_write_failure(
+def test_failed_settings_write_preserves_confirmed_state(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    """M31: .last-valid.bak is only updated after the main file is confirmed written."""
     from mutaui.adapters import settings
 
     settings_file = tmp_path / "settings.json"
@@ -700,8 +696,7 @@ def test_m31_backup_file_preserves_confirmed_state_on_main_write_failure(
     initial_data = {"schema_version": 1, "theme": "light"}
     write_settings(settings_file, initial_data)
     assert settings_file.exists()
-    assert backup_file.exists()
-    assert json.loads(backup_file.read_text(encoding="utf-8"))["theme"] == "light"
+    assert not backup_file.exists()
 
     # Step 2: Simulate failure while writing the main file
     orig_atomic = settings._atomic_write_bytes
@@ -716,8 +711,8 @@ def test_m31_backup_file_preserves_confirmed_state_on_main_write_failure(
     with pytest.raises(OSError, match="Injected disk failure on main file"):
         write_settings(settings_file, {"schema_version": 1, "theme": "dark"})
 
-    # Backup MUST still contain "light", not the unconfirmed "dark" state!
-    assert json.loads(backup_file.read_text(encoding="utf-8"))["theme"] == "light"
+    assert json.loads(settings_file.read_text(encoding="utf-8"))["theme"] == "light"
+    assert not backup_file.exists()
 
 
 # =========================================================================

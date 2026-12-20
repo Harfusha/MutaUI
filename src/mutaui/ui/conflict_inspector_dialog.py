@@ -324,10 +324,10 @@ class ConflictInspectorDialog(QDialog):
         self.table.setMinimumHeight(92)
         layout.addWidget(self.table, 2)
 
-        details_row = QHBoxLayout()
+        details_row = FlowLayout()
         details_heading = label("Conflict details", bold=True)
+        details_heading.setWordWrap(True)
         details_row.addWidget(details_heading)
-        details_row.addStretch(1)
         self.copy_details_button = button("Copy details", self._copy_details)
         self.copy_details_button.setEnabled(False)
         self.copy_details_button.setToolTip(
@@ -455,7 +455,12 @@ class ConflictInspectorDialog(QDialog):
             return
         self._recovery_inspection = records
         self._recovery_records = records.records
-        if records.records or records.issues or records.pending or self._manual_recovery_directories:
+        if (
+            records.records
+            or records.issues
+            or records.pending
+            or self._manual_recovery_directories
+        ):
             self.recovery_status.setText(
                 _text(
                     "Interrupted conflict operations need review. Keep affected sync sessions paused."
@@ -817,6 +822,26 @@ class ConflictInspectorDialog(QDialog):
             "Private keys (*);;All files (*)",
         )
         if not key_path:
+            return
+        target = f"{username}@{hostname}:{endpoint.port or 22}{endpoint_root.rstrip('/')}/{record.relative_path}"
+        answer = QMessageBox.question(
+            self,
+            _text("Inspect remote conflict copy"),
+            _text(
+                "Read this single conflict file over SSH/SFTP?\n\n{target}\n\n"
+                "The host key must already be trusted in ~/.ssh/known_hosts. "
+                "The copy is limited to 2 MiB and kept in a temporary folder until this window closes. "
+                "No remote file is changed."
+            ).format(target=target),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if (
+            answer != QMessageBox.StandardButton.Yes
+            or self._close_pending
+            or self._inspection_task is not None
+            or self._selected() != record
+        ):
             return
         request = RemoteInspectionRequest(
             hostname=hostname,

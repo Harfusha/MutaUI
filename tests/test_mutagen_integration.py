@@ -2241,7 +2241,15 @@ def test_real_native_conflict_resolution_flushes_and_verifies_exact_session(
             match = next((item for item in records if item.relative_path == relative_path), None)
             return match.native_digest if match else None
 
+        def pause_and_verify(session_identifier):
+            assert session_identifier == identifier
+            planned_action("pause")
+            raw, _ = current_record()
+            return raw.get("paused") is True
+
         def flush_and_verify(session_identifier):
+            assert session_identifier == identifier
+            planned_action("resume")
             planned_action("flush")
             deadline = time.monotonic() + 30
             while time.monotonic() < deadline:
@@ -2260,7 +2268,8 @@ def test_real_native_conflict_resolution_flushes_and_verifies_exact_session(
             resolution,
             consent=True,
             typed_confirmation=resolution.typed_confirmation,
-            audit_path=tmp_path / "audit.jsonl",
+            pause_session=pause_and_verify,
+            pause_for_restore=pause_and_verify,
             current_native_digest=live_digest,
             flush_and_verify=flush_and_verify,
         )

@@ -1,5 +1,4 @@
 import hashlib
-import json
 from dataclasses import replace
 from pathlib import Path
 from threading import Event
@@ -80,27 +79,20 @@ def test_project_edit_requires_valid_semantics_and_fresh_source(tmp_path):
         preview_project_yaml_edit(snapshot, PROPOSAL)
 
 
-def test_project_edit_consent_backup_audit_and_stale_write_guards(tmp_path):
+def test_project_edit_no_recovery_copy_and_stale_write_guards(tmp_path):
     path = tmp_path / "mutagen.yml"
     path.write_text(PROJECT, encoding="utf-8")
     preview = preview_project_yaml_edit(load_native_project(path), PROPOSAL)
     audit = tmp_path / "project-edit.jsonl"
 
-    with pytest.raises(ProjectEditError, match="Explicit consent"):
-        apply_project_yaml_edit(preview, consent=False, audit_path=audit)
+    result = apply_project_yaml_edit(preview)
+
+    assert result.write.backup_path is None
+    assert path.read_text(encoding="utf-8") == PROPOSAL
     assert not audit.exists()
 
-    result = apply_project_yaml_edit(preview, consent=True, audit_path=audit)
-
-    assert result.audit_complete
-    assert result.write.backup_path.read_text(encoding="utf-8") == PROJECT
-    assert path.read_text(encoding="utf-8") == PROPOSAL
-    events = [json.loads(line) for line in audit.read_text(encoding="utf-8").splitlines()]
-    assert [event["phase"] for event in events] == ["prepared", "applied"]
-    assert events[1]["new_sha256"] == result.write.new_sha256
-
     with pytest.raises(ProjectEditError, match="changed after preview"):
-        apply_project_yaml_edit(preview, consent=True, audit_path=audit)
+        apply_project_yaml_edit(preview)
 
 
 def test_project_edit_accepts_yaml_without_terminal_newline(tmp_path):
@@ -110,10 +102,10 @@ def test_project_edit_accepts_yaml_without_terminal_newline(tmp_path):
     path.write_text(original, encoding="utf-8")
     preview = preview_project_yaml_edit(load_native_project(path), proposed)
 
-    result = apply_project_yaml_edit(preview, consent=True, audit_path=tmp_path / "audit.jsonl")
+    result = apply_project_yaml_edit(preview)
 
     assert path.read_bytes() == preview.yaml_preview.yaml_bytes
-    assert result.write.backup_path.read_text(encoding="utf-8") == original
+    assert result.write.backup_path is None
 
 
 def test_project_apply_rejects_changed_bytes_even_with_updated_proposed_hash(tmp_path):
@@ -132,7 +124,7 @@ def test_project_apply_rejects_changed_bytes_even_with_updated_proposed_hash(tmp
     audit = tmp_path / "audit.jsonl"
 
     with pytest.raises(ProjectEditError, match="changed after review"):
-        apply_project_yaml_edit(tampered, consent=True, audit_path=audit)
+        apply_project_yaml_edit(tampered)
 
     assert path.read_text(encoding="utf-8") == PROJECT
     assert not audit.exists()
@@ -152,24 +144,22 @@ def test_project_apply_revalidates_native_semantics_before_audit(tmp_path):
     audit = tmp_path / "audit.jsonl"
 
     with pytest.raises(ProjectEditError, match="Invalid proposed Mutagen project"):
-        apply_project_yaml_edit(preview, consent=True, audit_path=audit)
+        apply_project_yaml_edit(preview)
 
     assert path.read_text(encoding="utf-8") == PROJECT
     assert not audit.exists()
 
 
-def test_project_yaml_editor_stages_diff_and_requires_consent(tmp_path):
+def test_project_yaml_editor_stages_diff_without_writing(tmp_path):
     app = QApplication.instance() or QApplication([])
     path = tmp_path / "mutagen.yml"
     path.write_text(PROJECT, encoding="utf-8")
-    dialog = ProjectYamlEditorDialog(load_native_project(path), tmp_path / "audit.jsonl")
+    dialog = ProjectYamlEditorDialog(load_native_project(path))
     dialog.editor.setPlainText(PROPOSAL)
     dialog.stage_edit()
     _wait_for_editor_worker()
 
     assert "one-way-safe" in dialog.diff.toPlainText()
-    assert not dialog.apply_button.isEnabled()
-    dialog.consent.setChecked(True)
     assert dialog.apply_button.isEnabled()
     assert path.read_text(encoding="utf-8") == PROJECT
     assert app is not None
@@ -186,31 +176,20 @@ def test_project_preview_rejects_wrong_name_and_invalid_snapshot(tmp_path):
         preview_project_yaml_edit(replace(snapshot, valid=False), PROPOSAL)
 
 
-def test_project_edit_rejects_audit_alias_and_missing_directory(tmp_path):
+def test_project_edit_refuses_deleted_source(tmp_path):
     path = tmp_path / "mutagen.yml"
     path.write_text(PROJECT, encoding="utf-8")
     preview = preview_project_yaml_edit(load_native_project(path), PROPOSAL)
-
-    with pytest.raises(ProjectEditError, match="outside the native project"):
-        apply_project_yaml_edit(preview, consent=True, audit_path=path)
-    with pytest.raises(ProjectEditError, match="directory must already exist"):
-        apply_project_yaml_edit(
-            preview, consent=True, audit_path=tmp_path / "missing" / "audit.jsonl"
-        )
+    path.unlink()
+    with pytest.raises((ProjectEditError, FileNotFoundError)):
+        apply_project_yaml_edit(preview)
+    assert not path.exists()
 
 
-def test_project_edit_rejects_hardlink_audit_alias_and_new_symlink(tmp_path):
+def test_project_edit_rejects_new_symlink(tmp_path):
     path = tmp_path / "mutagen.yml"
     path.write_text(PROJECT, encoding="utf-8")
     preview = preview_project_yaml_edit(load_native_project(path), PROPOSAL)
-    hardlink = tmp_path / "audit-alias.jsonl"
-    try:
-        hardlink.hardlink_to(path)
-    except OSError:
-        pytest.skip("hard links unavailable on this filesystem")
-    with pytest.raises(ProjectEditError, match="must not alias"):
-        apply_project_yaml_edit(preview, consent=True, audit_path=hardlink)
-
     alias_target = tmp_path / "original.yml"
     path.replace(alias_target)
     try:
@@ -218,7 +197,7 @@ def test_project_edit_rejects_hardlink_audit_alias_and_new_symlink(tmp_path):
     except OSError:
         return
     with pytest.raises(ProjectEditError, match="became a symbolic link"):
-        apply_project_yaml_edit(preview, consent=True, audit_path=tmp_path / "fresh-audit.jsonl")
+        apply_project_yaml_edit(preview)
 
 
 def test_project_edit_rechecks_symlink_before_write(tmp_path, monkeypatch):
@@ -233,12 +212,10 @@ def test_project_edit_rechecks_symlink_before_write(tmp_path, monkeypatch):
     )
 
     with pytest.raises(ProjectEditError, match="became a symbolic link"):
-        apply_project_yaml_edit(preview, consent=True, audit_path=tmp_path / "fresh-audit.jsonl")
+        apply_project_yaml_edit(preview)
 
 
-def test_project_edit_records_failed_write_and_reports_incomplete_final_audit(
-    tmp_path, monkeypatch
-):
+def test_project_write_failure_preserves_original_and_allows_retry(tmp_path, monkeypatch):
     path = tmp_path / "mutagen.yml"
     path.write_text(PROJECT, encoding="utf-8")
     audit = tmp_path / "audit.jsonl"
@@ -251,40 +228,39 @@ def test_project_edit_records_failed_write_and_reports_incomplete_final_audit(
     )
 
     with pytest.raises(OSError, match="write failed"):
-        apply_project_yaml_edit(preview, consent=True, audit_path=audit)
-    assert [json.loads(line)["phase"] for line in audit.read_text().splitlines()] == [
-        "prepared",
-        "failed",
-    ]
-
-    path.write_text(PROJECT, encoding="utf-8")
-    preview = preview_project_yaml_edit(load_native_project(path), PROPOSAL)
+        apply_project_yaml_edit(preview)
+    assert path.read_text(encoding="utf-8") == PROJECT
+    assert not audit.exists()
     monkeypatch.setattr(project_editor, "apply_yaml_edit", write_yaml_edit)
-    append = project_editor._append_audit
-    calls = 0
-
-    def fail_applied_audit(audit_path, record):
-        nonlocal calls
-        calls += 1
-        if calls == 2:
-            raise ProjectEditError("audit unavailable")
-        append(audit_path, record)
-
-    monkeypatch.setattr(project_editor, "_append_audit", fail_applied_audit)
-    receipt = apply_project_yaml_edit(preview, consent=True, audit_path=audit)
-
-    assert not receipt.audit_complete
+    apply_project_yaml_edit(preview)
     assert path.read_text(encoding="utf-8") == PROPOSAL
 
 
-def test_project_yaml_dialog_requires_staged_consent_and_confirmed_apply(tmp_path, monkeypatch):
+@pytest.mark.parametrize("line_break", ["\n", "\r\n"])
+def test_opening_unchanged_project_never_starts_a_save(tmp_path, line_break, monkeypatch):
+    app = QApplication.instance() or QApplication([])
+    path = tmp_path / "mutagen.yml"
+    original = PROJECT.replace("\n", line_break).encode("utf-8")
+    path.write_bytes(original)
+    dialog = ProjectYamlEditorDialog(load_native_project(path))
+    monkeypatch.setattr(dialog, "_start_worker", lambda *args: pytest.fail("unexpected save"))
+    try:
+        assert not dialog.apply_button.isEnabled()
+        dialog.apply_edit()
+        assert path.read_bytes() == original
+        assert dialog.receipt is None
+    finally:
+        dialog.reject()
+        dialog.deleteLater()
+        app.processEvents()
+
+
+def test_project_yaml_dialog_validates_before_save(tmp_path, monkeypatch):
     QApplication.instance() or QApplication([])
     monkeypatch.setattr(project_yaml_editor_dialog, "active_language", lambda: "cs")
     path = tmp_path / "mutagen.yml"
     path.write_text(PROJECT, encoding="utf-8")
-    dialog = ProjectYamlEditorDialog(load_native_project(path), tmp_path / "audit.jsonl")
-    dialog.apply_edit()
-    dialog.consent.setChecked(True)
+    dialog = ProjectYamlEditorDialog(load_native_project(path))
     dialog.apply_edit()
     assert not dialog.apply_button.isEnabled()
 
@@ -298,55 +274,32 @@ def test_project_yaml_dialog_requires_staged_consent_and_confirmed_apply(tmp_pat
     dialog.editor.setPlainText("sync: [broken\n")
     dialog.stage_edit()
     _wait_for_editor_worker()
+    assert dialog._active_worker is None
     assert dialog.preview is None
-    assert not dialog.apply_button.isEnabled()
+    assert dialog.apply_button.isEnabled()
     assert warnings
     assert warning_titles[-1] == "Nativní projekt Mutagenu"
 
     dialog.editor.setPlainText(PROPOSAL)
     dialog.stage_edit()
     _wait_for_editor_worker()
-    dialog.consent.setChecked(True)
     assert dialog.apply_button.isEnabled()
-    questions = []
-    decisions = iter((QMessageBox.StandardButton.No, QMessageBox.StandardButton.Yes))
-    monkeypatch.setattr(
-        QMessageBox,
-        "question",
-        lambda *args: questions.append(args) or next(decisions),
-    )
-    dialog.apply_edit()
-    _wait_for_editor_worker()
-    assert dialog.receipt is None
     assert path.read_text(encoding="utf-8") == PROJECT
-
-    infos = []
-    monkeypatch.setattr(QMessageBox, "information", lambda *args: infos.append(args))
     dialog.apply_edit()
     _wait_for_editor_worker()
     assert dialog.receipt is not None
+    assert dialog.result() == QDialog.DialogCode.Accepted
     assert path.read_text(encoding="utf-8") == PROPOSAL
-    assert questions[-1][1:3] == (
-        "Použít konfiguraci projektu",
-        "Zapsat tento zkontrolovaný rozdíl do přesného souboru projektu a ponechat zálohu?",
-    )
-    assert infos[0][1] == "Nativní projekt Mutagenu"
-    assert infos[0][2].startswith("YAML projektu byl uložen. Záloha:")
-    assert f"Záloha: {dialog.receipt.write.backup_path}." in infos[0][2]
-    assert infos[0][2].endswith(
-        "Samostatný náhled akcí projektu použijte k provedení změn spravovaných projektem."
-    )
 
 
 def test_project_yaml_editor_dialog_shows_warning_when_apply_fails(tmp_path, monkeypatch):
     _app = QApplication.instance() or QApplication([])
     path = tmp_path / "mutagen.yml"
     path.write_text(PROJECT, encoding="utf-8")
-    dialog = ProjectYamlEditorDialog(load_native_project(path), audit_path=tmp_path / "audit.jsonl")
+    dialog = ProjectYamlEditorDialog(load_native_project(path))
     dialog.editor.setPlainText(PROPOSAL)
     dialog.stage_edit()
     _wait_for_editor_worker()
-    dialog.consent.setChecked(True)
 
     warnings = []
     monkeypatch.setattr(QMessageBox, "question", lambda *_args: QMessageBox.StandardButton.Yes)
@@ -364,28 +317,15 @@ def test_project_yaml_editor_dialog_shows_warning_when_apply_fails(tmp_path, mon
     assert dialog.receipt is None
 
 
-def test_project_audit_append_refuses_symbolic_links_and_nonfiles(tmp_path, monkeypatch):
-    import os
-    import stat
-
-    audit = tmp_path / "audit.jsonl"
-    original_lstat = type(audit).lstat
-    monkeypatch.setattr(
-        type(audit),
-        "lstat",
-        lambda candidate: (
-            os.stat_result((stat.S_IFLNK | 0o777, 1, 1, 1, 0, 0, 0, 0, 0, 0))
-            if candidate == audit
-            else original_lstat(candidate)
-        ),
-    )
-    with pytest.raises(ProjectEditError, match="without links"):
-        project_editor._append_audit(audit, {"phase": "prepared"})
-
-    monkeypatch.setattr(type(audit), "lstat", original_lstat)
-    audit.mkdir()
-    with pytest.raises(ProjectEditError, match="regular file"):
-        project_editor._append_audit(audit, {"phase": "prepared"})
+def test_project_edit_refuses_directory_at_write(tmp_path):
+    path = tmp_path / "mutagen.yml"
+    path.write_text(PROJECT, encoding="utf-8")
+    preview = preview_project_yaml_edit(load_native_project(path), PROPOSAL)
+    path.unlink()
+    path.mkdir()
+    with pytest.raises((ProjectEditError, OSError)):
+        apply_project_yaml_edit(preview)
+    assert path.is_dir()
 
 
 def test_project_yaml_preview_worker_start_failure_restores_editor_without_write(
@@ -404,7 +344,7 @@ def test_project_yaml_preview_worker_start_failure_restores_editor_without_write
             raise RuntimeError("worker submission rejected")
 
     monkeypatch.setattr(QThreadPool, "globalInstance", lambda: FailedPool())
-    dialog = ProjectYamlEditorDialog(load_native_project(path), tmp_path / "audit.jsonl")
+    dialog = ProjectYamlEditorDialog(load_native_project(path))
     dialog.editor.setPlainText(PROPOSAL)
     dialog.stage_edit()
 
@@ -412,7 +352,7 @@ def test_project_yaml_preview_worker_start_failure_restores_editor_without_write
     assert dialog.preview is None
     assert dialog.editor.isEnabled()
     assert dialog.stage_button.isEnabled()
-    assert not dialog.apply_button.isEnabled()
+    assert dialog.apply_button.isEnabled()
     assert warnings == ["worker submission rejected"]
     assert path.read_text(encoding="utf-8") == PROJECT
 
@@ -466,7 +406,6 @@ def test_project_yaml_exec_survives_viewer_destruction_during_save(tmp_path, mon
         dialog.editor.setPlainText(PROPOSAL)
         dialog.stage_edit()
         _wait_for_editor_worker()
-        dialog.consent.setChecked(True)
         created.append(dialog)
         deadline = monotonic() + 3
 
@@ -568,7 +507,6 @@ def test_project_yaml_exec_survives_viewer_close_during_save(tmp_path, monkeypat
         dialog.editor.setPlainText(PROPOSAL)
         dialog.stage_edit()
         _wait_for_editor_worker()
-        dialog.consent.setChecked(True)
         created.append(dialog)
         deadline = monotonic() + 3
 
@@ -623,11 +561,10 @@ def test_project_yaml_exec_keeps_live_parent_and_editor_after_save_failure(tmp_p
     path.write_text(PROJECT, encoding="utf-8")
     parent = QWidget()
     parent.show()
-    dialog = ProjectYamlEditorDialog(load_native_project(path), tmp_path / "audit.jsonl")
+    dialog = ProjectYamlEditorDialog(load_native_project(path))
     dialog.editor.setPlainText(PROPOSAL)
     dialog.stage_edit()
     _wait_for_editor_worker()
-    dialog.consent.setChecked(True)
     dialog.editor.setFocus()
 
     warnings = []
@@ -667,7 +604,6 @@ def test_project_yaml_exec_keeps_live_parent_and_editor_after_save_failure(tmp_p
                     dialog.editor.focusPolicy() != Qt.FocusPolicy.NoFocus,
                 )
             )
-            dialog.consent.setChecked(True)
             assert dialog.apply_button.isEnabled()
             dialog.reject()
 

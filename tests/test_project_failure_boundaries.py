@@ -461,23 +461,24 @@ def test_forward_project_start_verifies_unix_endpoints_in_original_directory(tmp
     assert read_project_identifier(path) == PROJECT_ID
 
 
-def test_reference_edit_race_after_backup_preserves_external_edit_and_memory(tmp_path, monkeypatch):
+def test_reference_edit_race_preserves_external_edit_and_memory(tmp_path, monkeypatch):
     store = ProjectReferenceStore(tmp_path / "projects.json")
     first = store.add(tmp_path / "one" / "mutagen.yml")
     original = store.path.read_bytes()
     external = original.replace(b'"one"', b'"external edit"')
-    write_backup = native_module.exclusive_private_write
+    read = native_module.read_private_bytes
 
-    def edit_during_backup(path, payload):
-        write_backup(path, payload)
+    def race(path, **kwargs):
+        data = read(path, **kwargs)
         store.path.write_bytes(external)
+        return data
 
-    monkeypatch.setattr(native_module, "exclusive_private_write", edit_during_backup)
+    monkeypatch.setattr(native_module, "read_private_bytes", race)
     with pytest.raises(ProjectStoreError, match="changed on disk"):
         store.add(tmp_path / "two" / "mutagen.yml")
     assert store.references == [first]
     assert store.path.read_bytes() == external
-    assert store.path.with_suffix(".json.bak").read_bytes() == original
+    assert not store.path.with_suffix(".json.bak").exists()
 
 
 def test_oversized_reference_candidate_never_replaces_existing_store(tmp_path, monkeypatch):

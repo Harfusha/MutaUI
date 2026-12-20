@@ -43,15 +43,15 @@ def settings_warning_message(warnings: tuple[str, ...]) -> str | None:
             "Settings changed during recovery. Safe defaults are active; reload the current settings before saving.",
             get_active_language(),
         )
-    recovered = any(
-        "restored from the last valid settings backup" in warning.casefold() for warning in warnings
+    if any("restored from the last valid settings backup" in w.casefold() for w in warnings):
+        return translate_text(
+            "Settings were restored from the last valid backup. Review Settings.",
+            get_active_language(),
+        )
+    return translate_text(
+        "Some settings were invalid. Safe defaults are active. Saving replaces the file without a backup.",
+        get_active_language(),
     )
-    message = (
-        "Settings were restored from the last valid backup. Review Settings."
-        if recovered
-        else "Some settings were invalid. Safe defaults are active; the original will be backed up when settings are saved."
-    )
-    return translate_text(message, get_active_language())
 
 
 def write_settings(data: dict[str, Any]) -> None:

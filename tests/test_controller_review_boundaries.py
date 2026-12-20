@@ -244,7 +244,9 @@ def test_reviewed_group_action_targets_only_eligible_exact_ids(window, monkeypat
         "question",
         lambda *_args: prompts.append(_args[2]) or QMessageBox.StandardButton.Yes,
     )
-    monkeypatch.setattr(QInputDialog, "getText", lambda *_args: ("RESET", True))
+    monkeypatch.setattr(
+        QInputDialog, "getText", lambda *args: (prompts.append(args[2]) or "RESET", True)
+    )
     monkeypatch.setattr(window, "refresh", lambda **_kwargs: refreshed.append(True))
 
     class Client:

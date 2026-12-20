@@ -80,6 +80,17 @@ from mutaui.ui.widgets.stroke_icons import set_stroke_icon
 class PagesMixin:
     tail_file: FileTail | None = None
 
+    def recover_daemon(self: Any) -> None:
+        if self.demo:
+            return
+        state = self.snapshot.daemon_state
+        if state == "unconfigured":
+            self.set_page(5)
+        elif self.start_button.isEnabled() and not self.pending_action:
+            self.daemon_action("start")
+        elif state == "unavailable" and not self.pending_action:
+            self.set_page(7)
+
     def dashboard_page(self: Any) -> QScrollArea:
         page = QScrollArea()
         page.setWidgetResizable(True)
@@ -123,6 +134,9 @@ class PagesMixin:
             set_localized_tooltip(create_forward, "Actions are disabled in demo mode.")
         daemon_btn = button("Manage Daemon  →", partial(self.set_page, 4), kind="quiet")
         set_localized_tooltip(daemon_btn, "Go to the Daemon page to start, stop, or register it")
+        self.overview_recovery = button("Start Mutagen daemon", self.recover_daemon, kind="primary")
+        self.overview_recovery.hide()
+        quick_actions.addWidget(self.overview_recovery)
         quick_actions.addWidget(create_sync)
         quick_actions.addWidget(create_forward)
         quick_actions.addWidget(daemon_btn)
@@ -327,7 +341,9 @@ class PagesMixin:
             kind, {"all": 0, "running": 3, "paused": 4, "errors": 5}[metric_key]
         )
 
-    def reset_session_filters(self: Any, kind: str, state_index: int = 0) -> None:
+    def reset_session_filters(
+        self: Any, kind: str, state_index: int = 0, *, focus_search: bool = False
+    ) -> None:
         filters = self.sync_state_filter if kind == "sync" else self.forward_state_filter
         search = self.sync_search if kind == "sync" else self.forward_search
         favorites = self.sync_favorites_only if kind == "sync" else self.forward_favorites_only
@@ -339,6 +355,8 @@ class PagesMixin:
             favorites.setChecked(False)
             filters.setCurrentIndex(state_index)
         self.filter_table(kind)
+        if focus_search:
+            search.setFocus()
 
     def session_state_filter_changed(self: Any, kind: str) -> None:
         self.filter_table(kind)
@@ -458,7 +476,8 @@ class PagesMixin:
         layout.setSpacing(16)
         layout.setSizeConstraint(QLayout.SizeConstraint.SetMinimumSize)
         table_frame, table_l = card()
-        row = QHBoxLayout()
+        row = QBoxLayout(QBoxLayout.Direction.LeftToRight)
+        setattr(self, f"{kind}_session_header", row)
         summary_box = QVBoxLayout()
         summary_box.setSpacing(3)
         summary_box.addWidget(
@@ -476,7 +495,7 @@ class PagesMixin:
         )
         set_stroke_icon(new_btn, "plus")
         set_localized_tooltip(new_btn, "Ctrl+N — Create a session with the wizard")
-        row.addWidget(new_btn)
+        row.addWidget(new_btn, alignment=Qt.AlignmentFlag.AlignLeft)
         table_l.addLayout(row)
         bulk_row = FlowLayout()
         if kind == "sync":
@@ -574,7 +593,7 @@ class PagesMixin:
         filter_feedback.hide()
         filter_feedback_row.addWidget(filter_feedback)
         clear_filters = button(
-            "Clear filters", partial(self.reset_session_filters, kind), kind="quiet"
+            "Clear filters", partial(self.reset_session_filters, kind, focus_search=True), kind="quiet"
         )
         clear_filters.setObjectName(f"{kind}ClearFilters")
         clear_filters.hide()
@@ -856,7 +875,7 @@ class PagesMixin:
             clear_logs_btn, "Clears the current log view. Saved history remains unchanged."
         )
         row.addWidget(clear_logs_btn)
-        purge_logs_btn = button("Delete saved history", self.purge_database_history, kind="danger")
+        purge_logs_btn = button("Delete saved history…", self.confirm_delete_history, kind="danger")
         purge_logs_btn.setEnabled(not self.demo)
         set_localized_tooltip(
             purge_logs_btn, "Permanently delete event history from the SQLite database"
@@ -954,15 +973,22 @@ class PagesMixin:
         if not query:
             return
         queries = tuple(dict.fromkeys((query, translate_text(query, self.ui_language))))
-        if any(self.log_view.find(term) for term in queries):
-            return
-        previous = self.log_view.textCursor()
-        self.log_view.moveCursor(QTextCursor.MoveOperation.Start)
-        if not any(self.log_view.find(term) for term in queries):
-            self.log_view.setTextCursor(previous)
-            self.statusBar().showMessage(
-                translate_text("No matching event", self.ui_language), 2500
+        position = self.log_view.textCursor().selectionEnd()
+        document = self.log_view.document()
+        for start in ((position, 0) if position else (0,)):
+            matches = [document.find(term, start) for term in queries]
+            nearest = min(
+                (match for match in matches if not match.isNull()),
+                key=QTextCursor.selectionStart,
+                default=None,
             )
+            if nearest is not None:
+                self.log_view.setTextCursor(nearest)
+                self.log_view.ensureCursorVisible()
+                return
+        self.statusBar().showMessage(
+            translate_text("No matching event", self.ui_language), 2500
+        )
 
     def copy_visible_events(self: Any) -> None:
         text = self.log_view.toPlainText()

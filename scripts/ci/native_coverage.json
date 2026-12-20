@@ -8,8 +8,8 @@
       "platforms": [
         "win32"
       ],
-      "ast_sha256": "5b6a831460e97880caaca7fb5fbce75fb16fb63ec32c4017a31e29e41f50b341",
-      "reason": "Calls ReplaceFileW with pinned ctypes signatures; the separate unsupported-platform fallback is unchanged."
+      "ast_sha256": "fe219cb001c09f02320a944da3cdf89db079951ead5efebcf1e198177bb9a394",
+      "reason": "Calls ReplaceFileW with pinned ctypes signatures and a null backup name when no recovery copy is requested."
     },
     {
       "id": "win32.conflict_resolver.windows_last_error",

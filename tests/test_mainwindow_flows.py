@@ -169,6 +169,48 @@ def window(tmp_path, monkeypatch, qapp):
     qapp.processEvents()
 
 
+def test_overview_daemon_recovery_follows_current_state(window, monkeypatch):
+    actions = []
+    monkeypatch.setattr(window, "run_command", lambda *args: actions.append(args))
+    monkeypatch.setattr(window, "set_page", lambda page: actions.append(page))
+    recovery = window.overview_recovery
+    stopped = replace(window.snapshot, binary="mutagen", daemon=False, daemon_state="stopped")
+    window.apply_snapshot(stopped)
+    assert recovery.isHidden()
+    window.demo = False
+    try:
+        window.apply_snapshot(stopped)
+        assert not recovery.isHidden() and recovery.isEnabled()
+        recovery.click()
+        window.pending_action = True
+        recovery.click()
+        window.apply_snapshot(stopped)
+        assert not recovery.isEnabled()
+        window.pending_action = False
+        for state in ("checking", "running"):
+            observation = replace(stopped, daemon=state == "running")
+            observation.daemon_state = state
+            window.apply_snapshot(observation)
+            assert recovery.isHidden()
+            recovery.click()
+        window.apply_snapshot(replace(stopped, daemon_state="unconfigured", binary=""))
+        recovery.click()
+        window.apply_snapshot(replace(stopped, daemon_state="unavailable"))
+        recovery.click()
+        timeout = "Error: unable to connect to daemon: connection timed out (is the daemon running?)"
+        failed = replace(stopped, daemon_state="unavailable", sync_error=timeout)
+        window.apply_snapshot(failed)
+        assert not window.start_button.isEnabled()
+        window.apply_snapshot(replace(failed, forward_error=timeout))
+        assert window.start_button.isEnabled()
+        assert not window.stop_button.isEnabled()
+        recovery.click()
+        assert actions == [("daemon", "start"), 5, 7, ("daemon", "start")]
+    finally:
+        window.demo = True
+        window.pending_action = False
+
+
 def test_quick_navigator_filters_words_and_selects_page(window):
     navigator = QuickNavigator(window)
 
@@ -1436,7 +1478,7 @@ def test_ssh_profile_manager_resolves_alias_safely(window, monkeypatch, tmp_path
     details = manager.details.toPlainText()
     assert "Alias: deploy" in details
     assert "hostname: example.org" in details
-    assert "key file exists: False (contents not read)" in details
+    assert "Key file exists: No (contents not read)" in details
     assert "Unexpanded directives in config listing: Match exec" in details
     assert "disables strict host-key checking" in details
 
@@ -2068,14 +2110,14 @@ def test_health_description_localizes_and_describes_auto_safe_as_informational(w
         tooltip = _app_setting_tooltip("health_mode", "cs")
         assert "read-only" not in tooltip
         assert "přesného session" not in tooltip
-        assert "nespouští příkazy" in tooltip
+        assert "nespouští příkazy" in tooltip.casefold()
     finally:
         if page is not None:
             page.close()
         _app_set_active_language(previous_language)
 
 
-def test_portable_bundle_actions_export_import_and_rollback_settings(window, tmp_path, monkeypatch):
+def test_portable_bundle_actions_export_and_import_settings(window, tmp_path, monkeypatch):
     from mutaui.adapters.settings import load_settings, write_settings
     from mutaui.services.connection_profiles import ConnectionProfileStore, load_profile_store
     from mutaui.services.portable_bundle import build_bundle, load_bundle
@@ -2166,7 +2208,7 @@ def test_portable_bundle_actions_export_import_and_rollback_settings(window, tmp
     assert current["session_prefs"]["local-id"]["note"] == "local note"
 
 
-def test_portable_import_rolls_back_partial_profile_write(window, tmp_path, monkeypatch):
+def test_portable_import_staging_failure_leaves_profile_unchanged(window, tmp_path, monkeypatch):
     from mutaui.adapters.settings import write_settings
     from mutaui.services.connection_profiles import ConnectionProfileStore
     from mutaui.services.portable_bundle import apply_profile_import, build_bundle
@@ -2244,10 +2286,7 @@ def test_portable_import_rolls_back_partial_profile_write(window, tmp_path, monk
     assert window.conf["alerts"] is True
     assert window.alert_input.isChecked() is True
     assert window.favorites == kept_favorites
-    assert (
-        settings_file.with_name(settings_file.name + ".last-valid.bak").read_bytes()
-        == settings_before
-    )
+    assert not settings_file.with_name(settings_file.name + ".last-valid.bak").exists()
 
 
 def test_settings_tooltips_use_registry_metadata(window):
@@ -2583,7 +2622,7 @@ def test_global_yaml_cancel_after_preview_does_not_write_and_unlocks_editor(
     window.global_config_editor.setPlainText("sync:\n  defaults:\n    watch: true\n")
     applied = []
     monkeypatch.setattr(
-        global_config_editor, "apply_yaml_edit", lambda preview: applied.append(preview)
+        global_config_editor, "apply_yaml_edit", lambda preview, **kwargs: applied.append(preview)
     )
     monkeypatch.setattr(_app_QMessageBox, "exec", lambda _dialog: 0)
     monkeypatch.setattr(
@@ -2648,8 +2687,7 @@ def test_global_yaml_preview_and_save_callbacks_run_in_gui_thread(
     assert callback_threads == [gui_thread_id, gui_thread_id]
     assert "Saved safely" in window.global_config_status.text()
     backups = list(config.parent.glob("mutagen.yml.*.bak"))
-    assert len(backups) == 1
-    assert backups[0].read_text(encoding="utf-8") == "sync: {}\n"
+    assert not backups
     assert "watch: true" in config.read_text(encoding="utf-8")
 
 
@@ -3041,8 +3079,8 @@ def test_global_yaml_keeps_draft_when_file_changes_between_save_and_reload(
     def defer(_host, work, on_result, on_error):
         submitted.append((work, on_result, on_error))
 
-    def save_then_external_change(preview):
-        result = real_apply(preview)
+    def save_then_external_change(preview, *, keep_backup):
+        result = real_apply(preview, keep_backup=keep_backup)
         config.write_bytes(external)
         return result
 
@@ -4073,7 +4111,6 @@ def test_session_dialog_validation_blocks_missing_and_risky_inputs(window, monke
     assert dialog.result() == 0
 
     dialog.mode.setCurrentText("one-way-replica")
-    assert not dialog.replica_backup.isHidden()
     assert dialog.backup_choice is None
     dialog.validate()
     assert warnings[-1] == "Risky Mode"
@@ -4086,11 +4123,8 @@ def test_session_dialog_validation_blocks_missing_and_risky_inputs(window, monke
         lambda *args: QMessageBox.StandardButton.Yes,
     )
     dialog.validate()
-    assert dialog.result() == 0
-    dialog.replica_backup.setChecked(True)
-    dialog.validate()
     assert dialog.result() == QDialog.DialogCode.Accepted
-    assert dialog.backup_choice == "operator-confirmed-recoverable-beta-backup"
+    assert dialog.backup_choice is None
     dialog.close()
 
 
@@ -6412,7 +6446,7 @@ def test_create_action_uses_action_plan_and_explicit_preview(window, monkeypatch
     assert window.pending_action is False
 
 
-def test_replica_create_requires_backup_choice_and_typed_plan_phrase(window, monkeypatch):
+def test_replica_create_shows_risk_and_typed_phrase_in_same_prompt(window, monkeypatch):
     from types import SimpleNamespace
 
     window.demo = False
@@ -6474,7 +6508,8 @@ def test_replica_create_requires_backup_choice_and_typed_plan_phrase(window, mon
 
     window.run_command("sync", "create", options=options, backup_choice=backup_choice)
 
-    assert "R3" in prompts[0]
+    assert not prompts
+    assert "R3" in typed_prompts[0]
     assert expected in typed_prompts[0]
     assert consents == [
         {
@@ -6486,15 +6521,10 @@ def test_replica_create_requires_backup_choice_and_typed_plan_phrase(window, mon
 
 
 @pytest.mark.parametrize(
-    ("confirmation", "expect_typed_prompt"),
-    [
-        (QMessageBox.StandardButton.No, False),
-        (QMessageBox.StandardButton.Yes, True),
-    ],
+    ("typed_text", "accepted"),
+    [("", False), ("APPLY wrong-id", True)],
 )
-def test_replica_create_cancellation_never_executes(
-    window, monkeypatch, confirmation, expect_typed_prompt
-):
+def test_replica_create_cancellation_never_executes(window, monkeypatch, typed_text, accepted):
     from types import SimpleNamespace
 
     window.demo = False
@@ -6530,12 +6560,11 @@ def test_replica_create_cancellation_never_executes(
 
     monkeypatch.setattr(command_controller_module, "MutagenClient", FakeClient)
     monkeypatch.setattr(window.action_planner, "prepare", lambda _request: plan)
-    monkeypatch.setattr(QMessageBox, "question", lambda *_args: confirmation)
     typed_prompts = []
     monkeypatch.setattr(
         _app_QInputDialog,
         "getText",
-        lambda *_args: typed_prompts.append(True) or ("", False),
+        lambda *_args: typed_prompts.append(True) or (typed_text, accepted),
     )
     submissions = []
 
@@ -6552,7 +6581,7 @@ def test_replica_create_cancellation_never_executes(
     assert len(submissions) == 1
     assert cancelled_plans == [plan.plan_id]
     assert not window.pending_action
-    assert typed_prompts == ([True] if expect_typed_prompt else [])
+    assert typed_prompts == [True]
 
 
 @pytest.mark.parametrize(
@@ -6674,8 +6703,8 @@ def test_full_snapshot_export_requires_privacy_confirmation(window, monkeypatch,
     assert "sync" in target.read_text(encoding="utf-8")
 
     window.clear_logs()
-    assert len(window.logs) == 1
-    assert "UI history cleared" in window.logs[0]
+    assert not window.logs
+    assert not window.log_view.toPlainText()
 
 
 @pytest.mark.parametrize(
@@ -6772,7 +6801,7 @@ def test_settings_recovery_warning_is_czech_when_czech_is_active(window, monkeyp
     assert warning == "Nastavení byla obnovena z poslední platné zálohy. Zkontrolujte Nastavení."
 
 
-def test_mainwindow_reports_recovered_settings_on_startup(tmp_path, monkeypatch, qapp):
+def test_mainwindow_warns_about_corrupt_settings_on_startup(tmp_path, monkeypatch, qapp):
     from mutaui.adapters.settings import DEFAULT_SETTINGS, write_settings
 
     monkeypatch.setattr(_app_QTimer, "singleShot", lambda *_args: None)
@@ -6784,8 +6813,9 @@ def test_mainwindow_reports_recovered_settings_on_startup(tmp_path, monkeypatch,
     recovered_window = app_module.MainWindow(demo=True)
     try:
         message = recovered_window.statusBar().currentMessage()
-        assert "restored from the last valid backup" in message.lower()
-        assert "safe defaults are active" not in message.lower()
+        assert "without a backup" in message.lower()
+        assert "safe defaults are active" in message.lower()
+        assert path.read_bytes() == b"{"
     finally:
         recovered_window.timer.stop()
         recovered_window.metric_timer.stop()
@@ -7726,7 +7756,7 @@ def test_update_diagnostics_marks_authoritative_empty_snapshot_as_healthy(window
 
     window.update_diagnostics(snapshot)
 
-    assert "Authoritative snapshot: yes" in window.diagnostics_view.toPlainText()
+    assert "Complete current snapshot: yes" in window.diagnostics_view.toPlainText()
     assert "Trend: baseline" in window.diagnostics_view.toPlainText()
     assert "no findings in recent snapshot" in window.diag_problem_count.text()
     assert window.diagnostics_summary_view.isHidden()
@@ -7775,7 +7805,7 @@ def test_update_diagnostics_compares_successive_authoritative_issue_counts(windo
         )
     )
 
-    assert "Trend: increased (1 → 2 findings)" in window.diagnostics_view.toPlainText()
+    assert "Trend: increased (1 → 2)" in window.diagnostics_view.toPlainText()
     assert "1 affected session" in window.diag_problem_count.text()
 
 
@@ -7870,7 +7900,7 @@ def test_support_bundle_dialog_localizes_czech_copy(qapp, monkeypatch):
         monitored_line_count=0,
     )
 
-    assert "Balíček podpory" in dialog.windowTitle()
+    assert "Nástroje podpory" in dialog.windowTitle()
     assert "Bezpečný diagnostický report" in dialog.mode.itemText(0)
     dialog.mode.setCurrentIndex(dialog.mode.findData("logs"))
     assert "Místní export" in dialog.preview.toPlainText()
@@ -9215,7 +9245,11 @@ def test_portable_import_stops_if_profiles_change_after_preview(
         concurrent.append(profile_path.read_bytes())
         return QMessageBox.StandardButton.Yes
 
-    monkeypatch.setattr(QMessageBox, "question", change_profiles_then_confirm)
+    def accept_with_concurrent_change(_preview):
+        change_profiles_then_confirm()
+        return _app_QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(Preview, "exec", accept_with_concurrent_change)
     monkeypatch.setattr(QMessageBox, "warning", lambda *args: warnings.append(args[2]))
 
     window.import_portable_bundle()
@@ -9274,7 +9308,11 @@ def test_portable_import_preserves_ignore_presets_changed_after_preview(
         concurrent.append(ignore_path.read_bytes())
         return QMessageBox.StandardButton.Yes
 
-    monkeypatch.setattr(QMessageBox, "question", change_presets_then_confirm)
+    def accept_with_concurrent_change(_preview):
+        change_presets_then_confirm()
+        return _app_QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(Preview, "exec", accept_with_concurrent_change)
     monkeypatch.setattr(QMessageBox, "warning", lambda *args: warnings.append(args[2]))
     window.import_portable_bundle()
 
@@ -9597,9 +9635,9 @@ def test_diagnostics_render_fresh_session_health_transitions(
     assert observation.scan_in_progress is True
     rendered = window.diagnostics_view.toPlainText()
     assert "Incident: incident-1" in rendered
-    assert "Transition: initial → healthy" in rendered
+    assert ("Změna stavu: počáteční → healthy" if language == "cs" else "Transition: initial → healthy") in rendered
     assert expected_environment in rendered
-    assert "Assisted recommendation is ready" in rendered
+    assert ("Doporučení asistovaného režimu je připravené" if language == "cs" else "Assisted recommendation is ready") in rendered
     assert "✓" in window.diag_problem_count.text()
 
 
@@ -9687,14 +9725,15 @@ def test_portable_import_confirmation_cancel_keeps_preferences_unchanged(
 ):
     source = tmp_path / "bundle.json"
     source.write_text("bundle", encoding="utf-8")
-    question_answers = []
+    previews = []
 
     class Preview:
         def __init__(self, *_args):
             pass
 
         def exec(self):
-            return _app_QDialog.DialogCode.Accepted
+            previews.append(True)
+            return _app_QDialog.DialogCode.Rejected
 
         def selected_preferences(self):
             return {"theme"}
@@ -9733,7 +9772,7 @@ def test_portable_import_confirmation_cancel_keeps_preferences_unchanged(
     monkeypatch.setattr(
         QMessageBox,
         "question",
-        lambda *_args: question_answers.append(True) or QMessageBox.StandardButton.Cancel,
+        lambda *_args: pytest.fail("A cancelled preview must stop import"),
     )
 
     settings_file = _app_settings_path()
@@ -9741,7 +9780,7 @@ def test_portable_import_confirmation_cancel_keeps_preferences_unchanged(
     window.import_portable_bundle()
 
     after = settings_file.read_bytes() if settings_file.exists() else None
-    assert question_answers == [True]
+    assert previews == [True]
     assert after == before
     assert not _app_settings_path().with_name("connection-profiles.json").exists()
     assert not _app_settings_path().with_name("ignore-presets.json").exists()
@@ -10058,8 +10097,8 @@ def test_bulk_destructive_action_requires_exact_second_confirmation(
     window.bulk_action("sync", action)
 
     expected = "RESET" if action == "reset" else "TERMINATE"
-    assert len(prompts) == 1
-    assert f"mutagen sync {action} session-exact-1" in prompts[0]
+    assert not prompts
+    assert f"mutagen sync {action} session-exact-1" in second_prompts[0]
     assert len(second_prompts) == 1
     assert expected in second_prompts[0]
     assert window.pending_action is False

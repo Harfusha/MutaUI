@@ -110,7 +110,6 @@ class SSHProfileManagerDialog(QDialog):
         )
         layout.addWidget(self.details, 1)
 
-        footer = QHBoxLayout()
         controls = FlowLayout()
         self.resolve_button = button(
             "Resolve with ssh -G",
@@ -123,9 +122,8 @@ class SSHProfileManagerDialog(QDialog):
         )
         controls.addWidget(self.resolve_button)
         controls.addWidget(self.test_button)
-        footer.addLayout(controls, 1)
-        footer.addWidget(button("Done", self.accept), alignment=Qt.AlignmentFlag.AlignBottom)
-        layout.addLayout(footer)
+        controls.addWidget(button("Done", self.accept))
+        layout.addLayout(controls)
         self.alias_input.currentTextChanged.connect(self._selection_changed)
         self.reload_config()
 
@@ -391,6 +389,12 @@ class SSHProfileManagerDialog(QDialog):
             self.details.appendPlainText(detail)
             self.details.ensureCursorVisible()
             announce_accessible_message(self, message)
+            notify = (
+                QMessageBox.information
+                if getattr(result, "success", False)
+                else QMessageBox.warning
+            )
+            notify(self, translate_text("Test SSH connection", active_language()), detail[:1200])
 
         def on_error(err_str: str) -> None:
             self._running = False
@@ -401,5 +405,8 @@ class SSHProfileManagerDialog(QDialog):
             self.details.appendPlainText(detail)
             self.details.ensureCursorVisible()
             announce_accessible_message(self, detail)
+            QMessageBox.warning(
+                self, translate_text("Test SSH connection", active_language()), detail
+            )
 
         self._start_operation(do_test, on_success, on_error)

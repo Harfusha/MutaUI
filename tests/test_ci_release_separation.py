@@ -116,13 +116,27 @@ def test_release_workflow_publishes_without_signing_or_provenance() -> None:
     assert "Upload release package" in release
 
 
-def test_release_workflow_uploads_sha_bound_test_evidence() -> None:
-    release = Path(".github/workflows/release.yml").read_text(encoding="utf-8")
-    assert "Run isolated test suite" in release
-    assert "Generate exact-commit release test evidence" in release
-    assert "mutaui-native-evidence-${{ matrix.coverage-target }}" in release
-    assert "test-results/evidence.json" in release
-    assert "test-results/acceptance.md" in release
+def test_release_build_and_publish_are_bound_to_the_same_tag_commit() -> None:
+    import yaml
+
+    jobs = yaml.safe_load(Path(".github/workflows/release.yml").read_text())["jobs"]
+    assert jobs["resolve"]["outputs"]["sha"] == "${{ steps.release_source.outputs.sha }}"
+    assert jobs["build"]["needs"] == "resolve"
+    assert set(jobs["publish"]["needs"]) == {"resolve", "build"}
+    for name in ("build", "publish"):
+        checkout = next(
+            s for s in jobs[name]["steps"] if s.get("uses", "").startswith("actions/checkout@")
+        )
+        assert checkout["with"]["ref"] == "${{ needs.resolve.outputs.sha }}"
+    steps = jobs["publish"]["steps"]
+    verify = next(
+        s for s in steps if s.get("name") == "Verify release tag still targets the packaged commit"
+    )
+    assert verify["env"]["SOURCE_SHA"] == "${{ needs.resolve.outputs.sha }}"
+    assert '^{commit}")" = "$SOURCE_SHA"' in verify["run"]
+    publish = next(s for s in steps if "gh release create" in s.get("run", ""))
+    assert steps.index(verify) < steps.index(publish)
+    assert "--verify-tag" in publish["run"]
 
 
 def test_each_powershell_crash_recovery_process_stops_on_failure() -> None:
@@ -134,45 +148,39 @@ def test_each_powershell_crash_recovery_process_stops_on_failure() -> None:
                 assert lines[index + 1].strip() == guard
 
 
-def test_native_workflows_upload_raw_arcs_and_bind_aggregation_to_run_and_target() -> None:
+def test_ci_uploads_raw_arcs_and_binds_aggregation_to_run_and_target() -> None:
     import yaml
 
-    for workflow in ("ci.yml", "release.yml"):
-        document = yaml.safe_load(Path(".github/workflows", workflow).read_text())
-        jobs = document["jobs"]
-        native = jobs["checks" if workflow == "ci.yml" else "build"]
-        assert {row["coverage-target"] for row in native["strategy"]["matrix"]["include"]} == {
-            "windows-x64",
-            "linux-x64",
-            "macos-arm64",
-            "macos-x64",
-        }
-        assert native["env"]["MUTAUI_COVERAGE_TARGET"] == "${{ matrix.coverage-target }}"
-        uploads = [
-            step
-            for step in native["steps"]
-            if "evidence.json" in str(step.get("with", {}).get("path", ""))
-        ]
-        assert len(uploads) == 1
-        uploaded = uploads[0]["with"]
-        assert "test-results/coverage-data.sqlite" in uploaded["path"]
-        assert "test-results/coverage.raw.xml" in uploaded["path"]
-        assert "test-results/coverage.platform.toml" in uploaded["path"]
-        assert "${{ github.run_attempt }}" in uploaded["name"]
-        assert "${{ matrix.coverage-target }}" in uploaded["name"]
-        aggregate = jobs["coverage-union"]
-        download = next(
-            step
-            for step in aggregate["steps"]
-            if step.get("uses", "").startswith("actions/download-artifact@")
-        )
-        assert download["with"]["path"] == "test-results/native-inputs"
-        assert download["with"]["merge-multiple"] is False
-        assert download["with"]["pattern"] == "mutaui-native-evidence-*-attempt-*"
-        assert any("aggregate_coverage.py" in step.get("run", "") for step in aggregate["steps"])
-        if workflow == "release.yml":
-            assert "coverage-union" in jobs["publish"]["needs"]
-            assert (
-                aggregate["env"]["MUTAUI_EXPECTED_SOURCE_SHA"]
-                == "${{ needs.security.outputs.source_sha }}"
-            )
+    document = yaml.safe_load(Path(".github/workflows/ci.yml").read_text())
+    jobs = document["jobs"]
+    native = jobs["checks"]
+    assert {row["coverage-target"] for row in native["strategy"]["matrix"]["include"]} == {
+        "windows-x64",
+        "linux-x64",
+        "macos-arm64",
+        "macos-x64",
+    }
+    assert native["env"]["MUTAUI_COVERAGE_TARGET"] == "${{ matrix.coverage-target }}"
+    uploads = [
+        step
+        for step in native["steps"]
+        if "evidence.json" in str(step.get("with", {}).get("path", ""))
+    ]
+    assert len(uploads) == 1
+    uploaded = uploads[0]["with"]
+    assert "test-results/coverage-data.sqlite" in uploaded["path"]
+    assert "test-results/coverage.raw.xml" in uploaded["path"]
+    assert "test-results/coverage.platform.toml" in uploaded["path"]
+    assert "${{ github.run_attempt }}" in uploaded["name"]
+    assert "${{ matrix.coverage-target }}" in uploaded["name"]
+    aggregate = jobs["coverage-union"]
+    download = next(
+        step
+        for step in aggregate["steps"]
+        if step.get("uses", "").startswith("actions/download-artifact@")
+    )
+    assert download["with"]["path"] == "test-results/native-inputs"
+    assert download["with"]["merge-multiple"] is False
+    assert download["with"]["pattern"] == "mutaui-native-evidence-*-attempt-*"
+    assert any("aggregate_coverage.py" in step.get("run", "") for step in aggregate["steps"])
+    assert aggregate["needs"] == "checks"

@@ -97,20 +97,18 @@ class _LanguageWindow(QWidget):
 def test_project_creation_preview_localizes_blocked_and_valid_states(tmp_path):
     _app()
     set_active_language("cs")
-    dialog = NativeProjectCreationDialog(tmp_path / "audit.jsonl")
+    dialog = NativeProjectCreationDialog()
     try:
         dialog.preview()
         _wait_project_creation(dialog)
         assert (
             dialog.status.text() == "Náhled zablokován:\nVyberte cestu k novému souboru projektu."
         )
-        assert dialog.consent.text() == "Souhlasím s vytvořením tohoto nového souboru projektu"
+        assert not dialog.create_button.isEnabled()
 
         dialog.path.setText(str(tmp_path / "mutagen.yml"))
         dialog.preview()
         _wait_project_creation(dialog)
-        assert not dialog.create_button.isEnabled()
-        dialog.consent.setChecked(True)
         assert dialog.create_button.isEnabled()
         assert dialog.status.text() == (
             "Náhled je platný. Vytvoří se pouze nový soubor; hooky se nespustí."
@@ -122,7 +120,7 @@ def test_project_creation_preview_localizes_blocked_and_valid_states(tmp_path):
 
 def test_project_creation_preview_rejects_unsafe_paths_without_overwriting(tmp_path):
     _app()
-    dialog = NativeProjectCreationDialog(tmp_path / "audit.jsonl")
+    dialog = NativeProjectCreationDialog()
     existing = tmp_path / "mutagen.yml"
     existing.write_text("sync: {}\n", encoding="utf-8")
     cases = (
@@ -145,7 +143,7 @@ def test_project_creation_preview_rejects_unsafe_paths_without_overwriting(tmp_p
 
 def test_project_creation_preview_validation_callback_runs_on_test_thread(tmp_path, monkeypatch):
     _app()
-    dialog = NativeProjectCreationDialog(tmp_path / "audit.jsonl")
+    dialog = NativeProjectCreationDialog()
     existing = tmp_path / "mutagen.yml"
     existing.write_text("sync: {}\n", encoding="utf-8")
     cases = (
@@ -169,12 +167,12 @@ def test_project_creation_preview_validation_callback_runs_on_test_thread(tmp_pa
             work, on_result, on_error = pending.pop()
             on_result(work())
             dialog._worker_finished()
-            assert not dialog.create_button.isEnabled()
+            assert dialog.create_button.isEnabled() == (error is None)
             if error is None:
-                assert dialog._preview_valid
+                assert not dialog._preview_blocked
                 assert dialog.status.text().startswith("Preview valid.")
             else:
-                assert not dialog._preview_valid
+                assert dialog._preview_blocked
                 assert error in dialog.status.text()
         assert existing.read_text(encoding="utf-8") == "sync: {}\n"
     finally:
@@ -185,7 +183,7 @@ def test_project_creation_current_status_tracks_language_switch(tmp_path):
     _app()
     set_active_language("en")
     window = _LanguageWindow()
-    dialog = NativeProjectCreationDialog(tmp_path / "audit.jsonl", window)
+    dialog = NativeProjectCreationDialog(window)
     try:
         dialog.preview()
         _wait_project_creation(dialog)
@@ -214,7 +212,7 @@ def test_project_creation_chooser_and_worker_failure_localize(tmp_path, monkeypa
     _app()
     set_active_language("cs")
     path = tmp_path / "mutagen.yml"
-    dialog = NativeProjectCreationDialog(path)
+    dialog = NativeProjectCreationDialog()
     chooser_args = []
     monkeypatch.setattr(
         QFileDialog,
@@ -225,11 +223,9 @@ def test_project_creation_chooser_and_worker_failure_localize(tmp_path, monkeypa
     assert chooser_args[0][1] == "Vytvořit nativní projekt Mutagenu"
     assert chooser_args[0][3] == "Projekt Mutagenu (mutagen.yml *.yaml)"
 
-    dialog.audit_path = tmp_path / "audit.jsonl"
     dialog.path.setText(str(path))
     dialog.preview()
     _wait_project_creation(dialog)
-    dialog.consent.setChecked(True)
 
     def fail_creation(*_args, **_kwargs):
         raise project_viewer_module.ProjectStoreError(

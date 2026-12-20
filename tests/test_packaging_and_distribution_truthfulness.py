@@ -244,7 +244,8 @@ def test_packaging_scripts_and_workflows_consistency() -> None:
     # Must not contain bare github.ref_name for Linux package version or SBOM
     assert "MUTAUI_VERSION: ${{ github.ref_name }}" not in release_yml
     assert "dist/MutagenControl-${{ github.ref_name }}-linux" not in release_yml
-    assert "path: ${{ runner.temp }}/mutaui-appimage-sbom/squashfs-root" in release_yml
+    assert "bash packaging/linux/build-packages.sh dist-platform/MutagenControl dist" in release_yml
+    assert "mutaui-release-package-${{ matrix.os }}" in release_yml
     # Releases stay unsigned while retaining reproducible Windows packaging.
     assert "Sign inner Windows executables" not in release_yml
     assert "Sign Windows installer package" not in release_yml

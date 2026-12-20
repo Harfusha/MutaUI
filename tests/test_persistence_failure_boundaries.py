@@ -35,12 +35,11 @@ def test_migration_uses_windows_lock_when_legacy_profile_routing_selects_linux(
 
     result = settings.migrate_settings_file(target)
 
-    assert result.migrated and result.backup_path is not None
-    assert result.backup_path.read_bytes() == original
+    assert result.migrated
     loaded = settings.load_settings(target)
     assert not loaded.warnings and loaded.values["theme"] == "dark"
     assert loaded.values["schema_version"] == settings.CURRENT_SCHEMA_VERSION
-    assert target.with_name(target.name + ".last-valid.bak").read_bytes() == target.read_bytes()
+    assert not list(tmp_path.glob("*.bak"))
     assert calls == [(2, 1)]  # The nested settings write reuses the acquired migration lock.
     assert (tmp_path / ".mutaui-profile.lock").read_bytes() == b"\0"
 
@@ -302,7 +301,7 @@ def test_hot_journal_is_recovered_from_private_copy_without_changing_source(tmp_
         assert migrated.execute("SELECT value FROM retained").fetchall() == [("committed row",)]
 
 
-def test_settings_migration_rechecks_after_backup_and_preserves_external_generation(
+def test_settings_migration_rechecks_source_and_preserves_external_generation(
     tmp_path, monkeypatch
 ):
     target = tmp_path / "settings.json"
@@ -311,43 +310,36 @@ def test_settings_migration_rechecks_after_backup_and_preserves_external_generat
     target.write_bytes(original)
     sidecar = target.with_name(target.name + ".last-valid.bak")
     sidecar.write_bytes(b"prior recovery generation")
-    real_backup = settings._exclusive_backup
+    read = settings.read_private_bytes
 
-    def backup_then_external_edit(path, label, data):
-        backup = real_backup(path, label, data)
-        target.write_bytes(external)
-        return backup
+    def race(path):
+        data = read(path)
+        if data == original:
+            target.write_bytes(external)
+        return data
 
-    monkeypatch.setattr(settings, "_exclusive_backup", backup_then_external_edit)
+    monkeypatch.setattr(settings, "read_private_bytes", race)
     with pytest.raises(settings.SettingsValidationError, match="migration preparation"):
         settings.migrate_settings_file(target)
     assert target.read_bytes() == external
     assert sidecar.read_bytes() == b"prior recovery generation"
-    (backup,) = tmp_path.glob("settings.json.pre-migration.*.bak")
-    assert backup.read_bytes() == original
+    assert not list(tmp_path.glob("settings.json.pre-migration.*.bak"))
 
 
-def test_settings_rollback_rejects_link_reported_after_its_backup(tmp_path, monkeypatch):
+def test_settings_migration_rejects_source_removed_before_write(tmp_path, monkeypatch):
     target = tmp_path / "settings.json"
-    settings.write_settings(target, {"theme": "dark"})
-    original = target.read_bytes()
-    backup = tmp_path / "settings.json.pre-migration.fixture.bak"
-    backup.write_bytes(b'{"schema_version": 0, "theme": "light"}')
-    real_backup, real_is_symlink = settings._exclusive_backup, Path.is_symlink
+    target.write_bytes(b'{"theme":"dark"}')
+    read = settings.read_private_bytes
 
-    def backup_then_report_link(path, label, data):
-        result = real_backup(path, label, data)
-        monkeypatch.setattr(
-            Path, "is_symlink", lambda candidate: candidate == target or real_is_symlink(candidate)
-        )
-        return result
+    def race(path):
+        data = read(path)
+        target.unlink(missing_ok=True)
+        return data
 
-    monkeypatch.setattr(settings, "_exclusive_backup", backup_then_report_link)
-    with pytest.raises(settings.SettingsValidationError, match="symbolic link"):
-        settings.rollback_settings_migration(target, backup)
-    assert target.read_bytes() == original
-    (recovery,) = tmp_path.glob("settings.json.pre-rollback.*.bak")
-    assert recovery.read_bytes() == original
+    monkeypatch.setattr(settings, "read_private_bytes", race)
+    with pytest.raises(settings.SettingsValidationError, match="migration preparation"):
+        settings.migrate_settings_file(target)
+    assert not target.exists()
 
 
 def test_unreadable_settings_load_warns_without_replacing_source(tmp_path, monkeypatch):
@@ -370,7 +362,7 @@ def test_unreadable_settings_load_warns_without_replacing_source(tmp_path, monke
 
 
 @pytest.mark.parametrize("store_kind", ["profiles", "presets"])
-def test_store_rechecks_after_backup_without_publishing_memory_or_erasing_external_edit(
+def test_store_rechecks_after_staging_without_erasing_external_edit(
     tmp_path, monkeypatch, store_kind
 ):
     target = tmp_path / f"{store_kind}.json"
@@ -387,18 +379,18 @@ def test_store_rechecks_after_backup_without_publishing_memory_or_erasing_extern
     create("Original")
     original = target.read_bytes()
     original_items = list(store.profiles if store_kind == "profiles" else store.presets)
-    real_backup = module.exclusive_private_write
-    external = b"external writer replaced this file during backup"
+    fsync = module.os.fsync
+    external = b"external writer replaced this file during staging"
 
-    def backup_then_external_edit(path, payload):
-        real_backup(path, payload)
+    def race(fd):
+        fsync(fd)
         target.write_bytes(external)
 
-    monkeypatch.setattr(module, "exclusive_private_write", backup_then_external_edit)
+    monkeypatch.setattr(module.os, "fsync", race)
     with pytest.raises(error, match="changed during save"):
         create("Not committed")
     assert target.read_bytes() == external
-    assert target.with_suffix(".json.bak").read_bytes() == original
+    assert not target.with_suffix(".json.bak").exists()
     assert (store.profiles if store_kind == "profiles" else store.presets) == original_items
     assert store._source_bytes == original
     assert not list(tmp_path.glob("*.tmp"))

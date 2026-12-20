@@ -34,7 +34,7 @@ def enable_platform_independent_resolver_unit_tests(monkeypatch, request):
 
 
 def test_manual_resolution_gate_matches_safe_platform_support():
-    assert conflict_resolver.MANUAL_RESOLUTION_ENABLED is False
+    assert (conflict_resolver.sys.platform in {"linux", "win32"}) == conflict_resolver.MANUAL_RESOLUTION_ENABLED
 
 
 def _observer(identifier, alpha, beta, *, stale=None):
@@ -1666,18 +1666,19 @@ def _prepare_again(plan, *, planner=None, **overrides):
     )
 
 
-def test_manual_resolution_production_gate_keeps_writes_disabled(tmp_path):
+def test_manual_resolution_production_gate_keeps_writes_disabled(tmp_path, monkeypatch):
     alpha, beta, backups, plan = _case(tmp_path)
-    assert conflict_resolver.MANUAL_RESOLUTION_ENABLED is False
+    monkeypatch.setattr(conflict_resolver, "MANUAL_RESOLUTION_ENABLED", False)
     audit_path = tmp_path / "audit.jsonl"
     calls = []
 
-    with pytest.raises(ConflictResolutionError, match="disabled"):
+    with pytest.raises(ConflictResolutionError, match="read-only"):
         apply_manual_resolution(
             plan,
             consent=True,
             typed_confirmation=plan.typed_confirmation,
-            audit_path=audit_path,
+            pause_session=lambda session: session == "sync-exact-123",
+            pause_for_restore=lambda session: session == "sync-exact-123",
             current_native_digest=lambda *_: calls.append("digest") or "native-conflict-1",
             flush_and_verify=lambda *_: calls.append("flush") or ManualFlushOutcome(True, True),
         )
@@ -1702,7 +1703,8 @@ def test_one_file_resolution_backups_both_sides_and_verifies_convergence(tmp_pat
         plan,
         consent=True,
         typed_confirmation=plan.typed_confirmation,
-        audit_path=audit,
+        pause_session=lambda session: session == "sync-exact-123",
+        pause_for_restore=lambda session: session == "sync-exact-123",
         current_native_digest=lambda *_: "native-conflict-1",
         flush_and_verify=lambda session: ManualFlushOutcome(
             accepted=session == "sync-exact-123", convergence_verified=True
@@ -1720,7 +1722,7 @@ def test_one_file_resolution_backups_both_sides_and_verifies_convergence(tmp_pat
     assert (receipt.backup_directory / "beta.backup").read_bytes() == b"BETA!"
     manifest = json.loads((receipt.backup_directory / "manifest.json").read_text())
     assert manifest["native_digest"] == "native-conflict-1"
-    assert json.loads(audit.read_text().splitlines()[-1])["phase"] == "verified"
+    assert not audit.exists()
 
 
 def test_accepted_flush_without_convergence_is_reported_separately(tmp_path):
@@ -1730,7 +1732,8 @@ def test_accepted_flush_without_convergence_is_reported_separately(tmp_path):
         plan,
         consent=True,
         typed_confirmation=plan.typed_confirmation,
-        audit_path=tmp_path / "audit.jsonl",
+        pause_session=lambda session: session == "sync-exact-123",
+        pause_for_restore=lambda session: session == "sync-exact-123",
         current_native_digest=lambda *_: "native-conflict-1",
         flush_and_verify=lambda *_: ManualFlushOutcome(True, False),
     )
@@ -1761,7 +1764,8 @@ def test_flush_rejection_and_unknown_acceptance_are_not_conflated(tmp_path, outc
         plan,
         consent=True,
         typed_confirmation=plan.typed_confirmation,
-        audit_path=tmp_path / "audit.jsonl",
+        pause_session=lambda session: session == "sync-exact-123",
+        pause_for_restore=lambda session: session == "sync-exact-123",
         current_native_digest=lambda *_: "native-conflict-1",
         flush_and_verify=flush_and_verify,
     )
@@ -1785,7 +1789,8 @@ def test_flush_claim_cannot_replace_both_endpoint_digest_check(tmp_path):
         plan,
         consent=True,
         typed_confirmation=plan.typed_confirmation,
-        audit_path=tmp_path / "audit.jsonl",
+        pause_session=lambda session: session == "sync-exact-123",
+        pause_for_restore=lambda session: session == "sync-exact-123",
         current_native_digest=lambda *_: "native-conflict-1",
         flush_and_verify=flush_and_verify,
     )
@@ -1805,7 +1810,8 @@ def test_changed_native_conflict_blocks_before_backup_or_file_write(tmp_path):
             plan,
             consent=True,
             typed_confirmation=plan.typed_confirmation,
-            audit_path=tmp_path / "audit.jsonl",
+            pause_session=lambda session: session == "sync-exact-123",
+            pause_for_restore=lambda session: session == "sync-exact-123",
             current_native_digest=lambda *_: "changed",
             flush_and_verify=lambda *_: ManualFlushOutcome(True, True),
         )
@@ -1825,7 +1831,8 @@ def test_changed_file_after_preview_blocks_before_backup_or_file_write(tmp_path)
             plan,
             consent=True,
             typed_confirmation=plan.typed_confirmation,
-            audit_path=tmp_path / "audit.jsonl",
+            pause_session=lambda session: session == "sync-exact-123",
+            pause_for_restore=lambda session: session == "sync-exact-123",
             current_native_digest=lambda *_: "native-conflict-1",
             flush_and_verify=lambda *_: ManualFlushOutcome(True, True),
         )
@@ -1842,7 +1849,8 @@ def test_failed_native_verification_restores_original_losing_copy(tmp_path):
         plan,
         consent=True,
         typed_confirmation=plan.typed_confirmation,
-        audit_path=tmp_path / "audit.jsonl",
+        pause_session=lambda session: session == "sync-exact-123",
+        pause_for_restore=lambda session: session == "sync-exact-123",
         current_native_digest=lambda *_: "native-conflict-1",
         flush_and_verify=lambda *_: ManualFlushOutcome(True, False),
     )
@@ -1864,7 +1872,8 @@ def test_native_conflict_change_after_backup_retains_backups_without_replacement
         plan,
         consent=True,
         typed_confirmation=plan.typed_confirmation,
-        audit_path=tmp_path / "audit.jsonl",
+        pause_session=lambda session: session == "sync-exact-123",
+        pause_for_restore=lambda session: session == "sync-exact-123",
         current_native_digest=lambda *_: next(digests),
         flush_and_verify=lambda *_: ManualFlushOutcome(True, True),
     )
@@ -1889,7 +1898,8 @@ def test_replace_failure_before_commit_keeps_sources_and_both_backups(tmp_path, 
         plan,
         consent=True,
         typed_confirmation=plan.typed_confirmation,
-        audit_path=tmp_path / "audit.jsonl",
+        pause_session=lambda session: session == "sync-exact-123",
+        pause_for_restore=lambda session: session == "sync-exact-123",
         current_native_digest=lambda *_: "native-conflict-1",
         flush_and_verify=lambda *_: ManualFlushOutcome(True, True),
     )
@@ -1925,7 +1935,8 @@ def test_backup_fsync_failure_reports_partial_backup_without_touching_sources(
         plan,
         consent=True,
         typed_confirmation=plan.typed_confirmation,
-        audit_path=tmp_path / "audit.jsonl",
+        pause_session=lambda session: session == "sync-exact-123",
+        pause_for_restore=lambda session: session == "sync-exact-123",
         current_native_digest=lambda *_: "native-conflict-1",
         flush_and_verify=lambda *_: ManualFlushOutcome(True, True),
     )
@@ -1939,7 +1950,7 @@ def test_backup_fsync_failure_reports_partial_backup_without_touching_sources(
     assert (alpha / "same.txt").read_bytes() == b"ALPHA"
     assert (beta / "same.txt").read_bytes() == b"BETA!"
     assert receipt.backup_directory is not None
-    assert sorted(path.name for path in receipt.backup_directory.iterdir()) == ["alpha.backup"]
+    assert sorted(path.name for path in receipt.backup_directory.iterdir()) == ["alpha.backup", "manifest.json"]
     assert (receipt.backup_directory / "alpha.backup").read_bytes() == b"ALPHA"
     assert receipt.backup_directory.parent == backups
 
@@ -1978,7 +1989,8 @@ def test_atomic_replace_failure_cleans_temporary_file_and_keeps_sources(
         plan,
         consent=True,
         typed_confirmation=plan.typed_confirmation,
-        audit_path=tmp_path / "audit.jsonl",
+        pause_session=lambda session: session == "sync-exact-123",
+        pause_for_restore=lambda session: session == "sync-exact-123",
         current_native_digest=lambda *_: "native-conflict-1",
         flush_and_verify=lambda *_: ManualFlushOutcome(True, True),
     )
@@ -2014,7 +2026,8 @@ def test_failed_restore_keeps_backups_and_marks_recovery_uncertain(tmp_path, mon
         plan,
         consent=True,
         typed_confirmation=plan.typed_confirmation,
-        audit_path=tmp_path / "audit.jsonl",
+        pause_session=lambda session: session == "sync-exact-123",
+        pause_for_restore=lambda session: session == "sync-exact-123",
         current_native_digest=lambda *_: "native-conflict-1",
         flush_and_verify=lambda *_: ManualFlushOutcome(True, False),
     )
@@ -2029,32 +2042,27 @@ def test_failed_restore_keeps_backups_and_marks_recovery_uncertain(tmp_path, mon
     assert (receipt.backup_directory / "beta.backup").read_bytes() == b"BETA!"
 
 
-def test_verified_result_reports_when_final_audit_write_fails(tmp_path, monkeypatch):
+def test_conflict_file_changed_by_another_client_while_pausing(tmp_path):
     alpha, beta, _backups, plan = _case(tmp_path)
-    audit = tmp_path / "audit.jsonl"
-    original_append = conflict_resolver._append_audit
 
-    def fail_final_audit(path, record):
-        if record.get("phase") == "verified":
-            raise OSError("injected audit failure")
-        original_append(path, record)
+    def pause(session):
+        assert session == plan.session_identifier
+        (beta / "same.txt").write_bytes(b"concurrent")
+        return True
 
-    monkeypatch.setattr(conflict_resolver, "_append_audit", fail_final_audit)
     receipt = apply_manual_resolution(
         plan,
         consent=True,
         typed_confirmation=plan.typed_confirmation,
-        audit_path=audit,
-        current_native_digest=lambda *_: "native-conflict-1",
-        flush_and_verify=lambda *_: ManualFlushOutcome(True, True),
+        pause_session=pause,
+        pause_for_restore=lambda _: pytest.fail("Nothing to restore"),
+        current_native_digest=lambda *_: plan.native_digest,
+        flush_and_verify=lambda _: pytest.fail("Nothing to flush"),
     )
-
-    assert receipt.verified
-    assert not receipt.audit_complete
+    assert not receipt.verified
+    assert "changed while pausing" in receipt.message
     assert (alpha / "same.txt").read_bytes() == b"ALPHA"
-    assert (beta / "same.txt").read_bytes() == b"ALPHA"
-    assert json.loads(audit.read_text().splitlines()[-1])["phase"] == "prepared"
-    assert plan.planner.audit[-1].decision == "finished"
+    assert (beta / "same.txt").read_bytes() == b"concurrent"
 
 
 @pytest.mark.parametrize(
@@ -2467,7 +2475,7 @@ def test_prepare_wrong_confirmation_cancels_planner_lease(tmp_path):
     _alpha, _beta, _backups, plan = _case(tmp_path)
     planner = ActionPlanner(now=lambda: 1.0)
 
-    with pytest.raises(ConflictResolutionError, match="exact session-ID confirmation"):
+    with pytest.raises(ConflictResolutionError, match="confirmation no longer matches"):
         _prepare_again(plan, planner=planner, typed_confirmation="APPLY another-session")
 
     assert planner.audit[-1].decision == "cancelled"
@@ -2590,7 +2598,6 @@ def test_file_evidence_rejects_file_changed_during_inspection(tmp_path, monkeypa
     [
         (False, "APPLY sync-exact-123", "audit.jsonl", "consented R3 ActionPlan"),
         (True, "wrong", "audit.jsonl", "Typed confirmation does not match"),
-        (True, "APPLY sync-exact-123", "missing/audit.jsonl", "safe local audit destination"),
     ],
 )
 def test_apply_rejects_missing_consent_confirmation_or_audit_target(
@@ -2603,7 +2610,8 @@ def test_apply_rejects_missing_consent_confirmation_or_audit_target(
             plan,
             consent=consent,
             typed_confirmation=typed_confirmation,
-            audit_path=tmp_path / audit_path,
+            pause_session=lambda session: session == "sync-exact-123",
+            pause_for_restore=lambda session: session == "sync-exact-123",
             current_native_digest=lambda *_: "native-conflict-1",
             flush_and_verify=lambda *_: ManualFlushOutcome(True, True),
         )
@@ -2612,68 +2620,34 @@ def test_apply_rejects_missing_consent_confirmation_or_audit_target(
     assert (beta / "same.txt").read_bytes() == b"BETA!"
 
 
-def test_initial_audit_failure_stops_before_backup_or_file_changes(tmp_path, monkeypatch):
-    alpha, beta, backups, plan = _case(tmp_path)
+@pytest.mark.parametrize("failure", ["manifest", "pause_error", "pause_unverified"])
+def test_failed_preconditions_never_replace_files(tmp_path, monkeypatch, failure):
+    alpha, beta, _backups, plan = _case(tmp_path)
+    pauses = []
 
-    def fail_audit(*_args, **_kwargs):
-        raise OSError("audit unavailable")
+    def pause(session):
+        pauses.append(session)
+        if failure == "pause_error":
+            raise OSError("session unavailable")
+        return False
 
-    monkeypatch.setattr(conflict_resolver, "_append_audit", fail_audit)
-    with pytest.raises(ConflictResolutionError, match="audit could not be persisted"):
-        apply_manual_resolution(
-            plan,
-            consent=True,
-            typed_confirmation=plan.typed_confirmation,
-            audit_path=tmp_path / "audit.jsonl",
-            current_native_digest=lambda *_: "native-conflict-1",
-            flush_and_verify=lambda *_: ManualFlushOutcome(True, True),
-        )
+    def fail_sync(_fd):
+        raise OSError("manifest not persisted")
 
-    assert not tuple(backups.iterdir())
-    assert (alpha / "same.txt").read_bytes() == b"ALPHA"
-    assert (beta / "same.txt").read_bytes() == b"BETA!"
-
-
-def test_short_audit_write_stops_before_backup_or_file_changes(tmp_path, monkeypatch):
-    alpha, beta, backups, plan = _case(tmp_path)
-    write = os.write
-
-    def short_write(descriptor, payload):
-        return write(descriptor, payload[:1])
-
-    monkeypatch.setattr(os, "write", short_write)
-    with pytest.raises(ConflictResolutionError, match="audit could not be persisted"):
-        apply_manual_resolution(
-            plan,
-            consent=True,
-            typed_confirmation=plan.typed_confirmation,
-            audit_path=tmp_path / "audit.jsonl",
-            current_native_digest=lambda *_: "native-conflict-1",
-            flush_and_verify=lambda *_: ManualFlushOutcome(True, True),
-        )
-
-    assert not tuple(backups.iterdir())
-    assert (alpha / "same.txt").read_bytes() == b"ALPHA"
-    assert (beta / "same.txt").read_bytes() == b"BETA!"
-
-
-def test_incomplete_audit_stops_before_backup_or_file_changes(tmp_path):
-    alpha, beta, backups, plan = _case(tmp_path)
-    audit = tmp_path / "audit.jsonl"
-    audit.write_bytes(b'{"event":"interrupted"')
-
-    with pytest.raises(ConflictResolutionError, match="audit could not be persisted"):
-        apply_manual_resolution(
-            plan,
-            consent=True,
-            typed_confirmation=plan.typed_confirmation,
-            audit_path=audit,
-            current_native_digest=lambda *_: "native-conflict-1",
-            flush_and_verify=lambda *_: ManualFlushOutcome(True, True),
-        )
-
-    assert audit.read_bytes() == b'{"event":"interrupted"'
-    assert not tuple(backups.iterdir())
+    if failure == "manifest":
+        monkeypatch.setattr(os, "fsync", fail_sync)
+    receipt = apply_manual_resolution(
+        plan,
+        consent=True,
+        typed_confirmation=plan.typed_confirmation,
+        pause_session=pause,
+        pause_for_restore=lambda _: pytest.fail("Nothing to restore"),
+        current_native_digest=lambda *_: plan.native_digest,
+        flush_and_verify=lambda _: pytest.fail("Nothing to flush"),
+    )
+    assert pauses == ([] if failure == "manifest" else [plan.session_identifier])
+    assert not receipt.verified
+    assert not receipt.local_update_applied
     assert (alpha / "same.txt").read_bytes() == b"ALPHA"
     assert (beta / "same.txt").read_bytes() == b"BETA!"
 
@@ -2687,7 +2661,8 @@ def test_alpha_change_after_preview_blocks_before_backup(tmp_path):
             plan,
             consent=True,
             typed_confirmation=plan.typed_confirmation,
-            audit_path=tmp_path / "audit.jsonl",
+            pause_session=lambda session: session == "sync-exact-123",
+            pause_for_restore=lambda session: session == "sync-exact-123",
             current_native_digest=lambda *_: "native-conflict-1",
             flush_and_verify=lambda *_: ManualFlushOutcome(True, True),
         )
@@ -2709,7 +2684,8 @@ def test_identical_replacement_after_preview_blocks_before_backup(tmp_path, side
             plan,
             consent=True,
             typed_confirmation=plan.typed_confirmation,
-            audit_path=tmp_path / "audit.jsonl",
+            pause_session=lambda session: session == "sync-exact-123",
+            pause_for_restore=lambda session: session == "sync-exact-123",
             current_native_digest=lambda *_: "native-conflict-1",
             flush_and_verify=lambda *_: ManualFlushOutcome(True, True),
         )
@@ -2741,7 +2717,8 @@ def test_replaced_backup_directory_is_refused(tmp_path):
             plan,
             consent=True,
             typed_confirmation=plan.typed_confirmation,
-            audit_path=tmp_path / "audit.jsonl",
+            pause_session=lambda session: session == "sync-exact-123",
+            pause_for_restore=lambda session: session == "sync-exact-123",
             current_native_digest=lambda *_: "native-conflict-1",
             flush_and_verify=lambda *_: ManualFlushOutcome(True, True),
         )
@@ -2770,7 +2747,8 @@ def test_identical_file_swap_before_backup_is_refused(tmp_path, monkeypatch):
         plan,
         consent=True,
         typed_confirmation=plan.typed_confirmation,
-        audit_path=tmp_path / "audit.jsonl",
+        pause_session=lambda session: session == "sync-exact-123",
+        pause_for_restore=lambda session: session == "sync-exact-123",
         current_native_digest=lambda *_: "native-conflict-1",
         flush_and_verify=lambda *_: ManualFlushOutcome(True, True),
     )
@@ -2795,7 +2773,8 @@ def test_file_change_during_backup_stops_before_replacement(tmp_path, monkeypatc
         plan,
         consent=True,
         typed_confirmation=plan.typed_confirmation,
-        audit_path=tmp_path / "audit.jsonl",
+        pause_session=lambda session: session == "sync-exact-123",
+        pause_for_restore=lambda session: session == "sync-exact-123",
         current_native_digest=lambda *_: "native-conflict-1",
         flush_and_verify=lambda *_: ManualFlushOutcome(True, True),
     )
@@ -2808,7 +2787,7 @@ def test_file_change_during_backup_stops_before_replacement(tmp_path, monkeypatc
 
 def test_losing_side_changed_after_backup_stops_without_replacement(tmp_path, monkeypatch):
     alpha, beta, _backups, plan = _case(tmp_path)
-    audit = tmp_path / "audit.jsonl"
+    tmp_path / "audit.jsonl"
     original_read_bytes = Path.read_bytes
     beta_reads = 0
 
@@ -2825,7 +2804,8 @@ def test_losing_side_changed_after_backup_stops_without_replacement(tmp_path, mo
         plan,
         consent=True,
         typed_confirmation=plan.typed_confirmation,
-        audit_path=audit,
+        pause_session=lambda session: session == "sync-exact-123",
+        pause_for_restore=lambda session: session == "sync-exact-123",
         current_native_digest=lambda *_: "native-conflict-1",
         flush_and_verify=lambda *_: ManualFlushOutcome(True, True),
     )
@@ -2839,7 +2819,7 @@ def test_losing_side_changed_after_backup_stops_without_replacement(tmp_path, mo
 
 def test_convergence_failure_refuses_automatic_restore_after_target_changes(tmp_path, monkeypatch):
     alpha, beta, _backups, plan = _case(tmp_path)
-    audit = tmp_path / "audit.jsonl"
+    tmp_path / "audit.jsonl"
     original_atomic_replace = conflict_resolver._atomic_replace
 
     def corrupt_after_replace(
@@ -2866,7 +2846,8 @@ def test_convergence_failure_refuses_automatic_restore_after_target_changes(tmp_
         plan,
         consent=True,
         typed_confirmation=plan.typed_confirmation,
-        audit_path=audit,
+        pause_session=lambda session: session == "sync-exact-123",
+        pause_for_restore=lambda session: session == "sync-exact-123",
         current_native_digest=lambda *_: "native-conflict-1",
         flush_and_verify=lambda *_: ManualFlushOutcome(True, True),
     )
@@ -2884,12 +2865,13 @@ def test_apply_exception_does_not_cancel_action_that_is_not_consented(tmp_path, 
     monkeypatch.setattr(conflict_resolver, "MANUAL_RESOLUTION_ENABLED", False)
     plan = replace(plan, action_plan=replace(plan.action_plan, state="prepared"))
 
-    with pytest.raises(ConflictResolutionError, match="disabled"):
+    with pytest.raises(ConflictResolutionError, match="read-only"):
         apply_manual_resolution(
             plan,
             consent=True,
             typed_confirmation=plan.typed_confirmation,
-            audit_path=tmp_path / "audit.jsonl",
+            pause_session=lambda session: session == "sync-exact-123",
+            pause_for_restore=lambda session: session == "sync-exact-123",
             current_native_digest=lambda *_: "native-conflict-1",
             flush_and_verify=lambda *_: ManualFlushOutcome(True, True),
         )
@@ -2912,7 +2894,8 @@ def test_apply_unverified_receipt_does_not_cancel_action_that_is_not_consented(
         plan,
         consent=True,
         typed_confirmation=plan.typed_confirmation,
-        audit_path=tmp_path / "audit.jsonl",
+        pause_session=lambda session: session == "sync-exact-123",
+        pause_for_restore=lambda session: session == "sync-exact-123",
         current_native_digest=lambda *_: "native-conflict-1",
         flush_and_verify=lambda *_: ManualFlushOutcome(True, True),
     )
@@ -2929,7 +2912,8 @@ def test_beta_winner_updates_only_alpha_and_verifies(tmp_path):
         plan,
         consent=True,
         typed_confirmation=plan.typed_confirmation,
-        audit_path=tmp_path / "audit.jsonl",
+        pause_session=lambda session: session == "sync-exact-123",
+        pause_for_restore=lambda session: session == "sync-exact-123",
         current_native_digest=lambda *_: "native-conflict-1",
         flush_and_verify=lambda session: ManualFlushOutcome(
             session == "sync-exact-123", session == "sync-exact-123"

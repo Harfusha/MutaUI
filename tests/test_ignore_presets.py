@@ -24,7 +24,7 @@ def test_ignore_patterns_preserve_ordered_negation_and_reject_unsafe_paths():
             validate_ignore_pattern(pattern)
 
 
-def test_versioned_store_crud_and_backup_preserve_pattern_order(tmp_path):
+def test_versioned_store_crud_preserves_pattern_order_without_backups(tmp_path):
     path = tmp_path / "ignore-presets.json"
     store = IgnorePresetStore(path)
     preset = store.create("Python work", ("__pycache__/", "*.py[cod]", "!keep.py"))
@@ -33,7 +33,7 @@ def test_versioned_store_crud_and_backup_preserve_pattern_order(tmp_path):
     loaded = IgnorePresetStore(path)
     assert loaded.presets[0].name == "Python source"
     assert loaded.presets[0].patterns == ("build/", "!build/keep.txt")
-    assert path.with_suffix(".json.bak").exists()
+    assert not path.with_suffix(".json.bak").exists()
 
     loaded.delete(preset.id)
     assert tuple(IgnorePresetStore(path).presets) == ()

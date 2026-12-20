@@ -432,7 +432,7 @@ def test_replica_project_start_typed_confirmation_cancel_never_runs(tmp_path, mo
 
 def test_project_creation_preview_requires_valid_new_file_path(tmp_path, monkeypatch):
     _app()
-    dialog = NativeProjectCreationDialog(tmp_path / "audit.jsonl")
+    dialog = NativeProjectCreationDialog()
     _run_project_creation_work_inline(dialog, monkeypatch)
 
     dialog.preview()
@@ -449,30 +449,26 @@ def test_project_creation_preview_requires_valid_new_file_path(tmp_path, monkeyp
 
     dialog.path.setText(str(tmp_path / "mutagen.yml"))
     dialog.preview()
-    assert not dialog.create_button.isEnabled()
-    assert dialog.consent.isEnabled()
-    dialog.consent.setChecked(True)
     assert dialog.create_button.isEnabled()
     assert "Preview valid" in dialog.status.text()
 
     (tmp_path / "mutagen.yml").write_text("sync: {}\n", encoding="utf-8")
     dialog.preview()
-    assert not dialog.create_button.isEnabled()
+    assert (tmp_path / "mutagen.yml").read_text() == "sync: {}\n"
     assert "never overwrites" in dialog.status.text()
 
 
-def test_project_creation_preview_rejects_audit_path_collision(tmp_path, monkeypatch):
+def test_project_creation_preview_leaves_destination_untouched(tmp_path, monkeypatch):
     _app()
     audit_path = tmp_path / "mutagen.yml"
-    dialog = NativeProjectCreationDialog(audit_path)
+    dialog = NativeProjectCreationDialog()
     _run_project_creation_work_inline(dialog, monkeypatch)
     dialog.path.setText(str(audit_path))
 
     dialog.preview()
 
-    assert not dialog.create_button.isEnabled()
-    assert not dialog.consent.isEnabled()
-    assert "Project audit must be stored in a separate local file." in dialog.status.text()
+    assert dialog.create_button.isEnabled()
+    assert not audit_path.exists()
 
 
 def test_closed_project_dialogs_ignore_late_callbacks(tmp_path):
@@ -480,7 +476,7 @@ def test_closed_project_dialogs_ignore_late_callbacks(tmp_path):
     project = tmp_path / "mutagen.yml"
     project.write_text("sync: {}\n", encoding="utf-8")
 
-    creation = NativeProjectCreationDialog(tmp_path / "audit.jsonl")
+    creation = NativeProjectCreationDialog()
     creation._creation_finished(None)
     creation._writing = True
     close_event = QCloseEvent()
@@ -493,7 +489,7 @@ def test_closed_project_dialogs_ignore_late_callbacks(tmp_path):
     creation.create_file()
     creation._worker_failed("late failure")
     creation._creation_finished(None)
-    assert not creation._preview_valid
+    assert creation.created_path is None
 
     action = NativeProjectActionDialog(
         load_native_project(project), object(), tmp_path / "actions.jsonl"
@@ -554,7 +550,7 @@ def test_closed_project_dialogs_ignore_late_callbacks(tmp_path):
 
 def test_project_creation_chooser_cancel_and_create_success(tmp_path, monkeypatch):
     _app()
-    dialog = NativeProjectCreationDialog(tmp_path / "audit.jsonl")
+    dialog = NativeProjectCreationDialog()
     monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *_args: ("", ""))
     dialog.choose_path()
     assert dialog.path.text() == ""
@@ -564,8 +560,7 @@ def test_project_creation_chooser_cancel_and_create_success(tmp_path, monkeypatc
     dialog.choose_path()
     dialog.preview()
     _wait_project_creation(dialog)
-    assert not dialog.create_button.isEnabled()
-    dialog.consent.setChecked(True)
+    assert dialog.create_button.isEnabled()
     dialog.create_file()
     _wait_project_creation(dialog)
 
@@ -578,18 +573,17 @@ def test_project_creation_locks_dialog_until_worker_finishes(tmp_path, monkeypat
 
     _app()
     project = tmp_path / "mutagen.yml"
-    dialog = NativeProjectCreationDialog(tmp_path / "audit.jsonl")
+    dialog = NativeProjectCreationDialog()
     dialog.path.setText(str(project))
     dialog.preview()
     _wait_project_creation(dialog)
-    dialog.consent.setChecked(True)
     entered, release = Event(), Event()
     create = project_viewer_module.create_native_project_file
 
-    def delayed_create(path, text, *, audit_path):
+    def delayed_create(path, text):
         entered.set()
         assert release.wait(3)
-        return create(path, text, audit_path=audit_path)
+        return create(path, text)
 
     monkeypatch.setattr(project_viewer_module, "create_native_project_file", delayed_create)
     dialog.create_file()
@@ -606,20 +600,19 @@ def test_project_creation_locks_dialog_until_worker_finishes(tmp_path, monkeypat
     assert dialog.created_path == project
 
 
-def test_project_creation_reports_file_written_when_audit_completion_fails(tmp_path, monkeypatch):
+def test_project_creation_reports_failure_after_file_written(tmp_path, monkeypatch):
     _app()
     project = tmp_path / "mutagen.yml"
-    dialog = NativeProjectCreationDialog(tmp_path / "audit.jsonl")
+    dialog = NativeProjectCreationDialog()
     dialog.path.setText(str(project))
     dialog.preview()
     _wait_project_creation(dialog)
-    dialog.consent.setChecked(True)
     create = project_viewer_module.create_native_project_file
 
-    def create_then_fail(path, text, *, audit_path):
-        snapshot = create(path, text, audit_path=audit_path)
+    def create_then_fail(path, text):
+        snapshot = create(path, text)
         raise project_viewer_module.ProjectStoreError(
-            f"Project file was created at {snapshot.path}, but audit completion failed: simulated"
+            f"Project file was created at {snapshot.path}, but verification failed: simulated"
         )
 
     monkeypatch.setattr(project_viewer_module, "create_native_project_file", create_then_fail)
@@ -628,7 +621,7 @@ def test_project_creation_reports_file_written_when_audit_completion_fails(tmp_p
 
     assert project.is_file()
     assert dialog.created_path is None
-    assert "Project file was created, but audit completion failed" in dialog.status.text()
+    assert "verification failed" in dialog.status.text()
     assert "simulated" in dialog.status.text()
 
 
@@ -636,7 +629,7 @@ def test_project_creation_discards_preview_when_disabled_input_changes(tmp_path,
     from threading import Event
 
     _app()
-    dialog = NativeProjectCreationDialog(tmp_path / "audit.jsonl")
+    dialog = NativeProjectCreationDialog()
     dialog.path.setText(str(tmp_path / "mutagen.yml"))
     entered, release = Event(), Event()
     validate = project_viewer_module.validate_native_project_text
@@ -655,8 +648,8 @@ def test_project_creation_discards_preview_when_disabled_input_changes(tmp_path,
     _wait_project_creation(dialog)
 
     assert dialog._preview_input is None
-    assert not dialog._preview_valid
-    assert not dialog.create_button.isEnabled()
+    assert not dialog._preview_blocked
+    assert dialog.create_button.isEnabled()
 
 
 def test_project_creation_validation_and_write_run_off_gui_thread(tmp_path, monkeypatch):
@@ -672,20 +665,19 @@ def test_project_creation_validation_and_write_run_off_gui_thread(tmp_path, monk
         worker_threads["validate"] = get_ident()
         return validate(text)
 
-    def track_create(path, text, *, audit_path):
+    def track_create(path, text):
         worker_threads["create"] = get_ident()
-        return create(path, text, audit_path=audit_path)
+        return create(path, text)
 
     monkeypatch.setattr(project_viewer_module, "validate_native_project_text", track_validate)
     monkeypatch.setattr(project_viewer_module, "create_native_project_file", track_create)
     project = tmp_path / "mutagen.yml"
-    dialog = NativeProjectCreationDialog(tmp_path / "audit.jsonl")
+    dialog = NativeProjectCreationDialog()
     dialog.path.setText(str(project))
     dialog.preview()
     _wait_project_creation(dialog)
     assert worker_threads["validate"] != gui_thread
 
-    dialog.consent.setChecked(True)
     dialog.create_file()
     _wait_project_creation(dialog)
     assert worker_threads["create"] != gui_thread
@@ -695,11 +687,10 @@ def test_project_creation_validation_and_write_run_off_gui_thread(tmp_path, monk
 def test_project_creation_submit_failure_restores_ui_without_writing(tmp_path, monkeypatch):
     _app()
     project = tmp_path / "mutagen.yml"
-    dialog = NativeProjectCreationDialog(tmp_path / "audit.jsonl")
+    dialog = NativeProjectCreationDialog()
     dialog.path.setText(str(project))
     dialog.preview()
     _wait_project_creation(dialog)
-    dialog.consent.setChecked(True)
 
     class FailedPool:
         def start(self, _worker):
@@ -716,7 +707,7 @@ def test_project_creation_submit_failure_restores_ui_without_writing(tmp_path, m
     assert dialog.browse_button.isEnabled()
     assert dialog.preview_button.isEnabled()
     assert dialog.cancel_button.isEnabled()
-    assert not dialog.create_button.isEnabled()
+    assert dialog.create_button.isEnabled()
     assert "worker submission rejected" in dialog.status.text()
 
 
@@ -733,8 +724,7 @@ def test_project_viewer_controls_follow_validity_and_audit_requirements(tmp_path
     project = tmp_path / "mutagen.yml"
     project.write_text("sync: {}\n", encoding="utf-8")
     no_audit = _viewer(project)
-    assert not no_audit.edit_button.isEnabled()
-    assert "audit path" in no_audit.edit_button.toolTip()
+    assert no_audit.edit_button.isEnabled()
     assert "Select a Mutagen CLI" in no_audit.actions_button.toolTip()
 
     no_executor = _viewer(project, audit_path=tmp_path / "audit.jsonl")
@@ -836,7 +826,15 @@ def test_project_viewer_baseline_edit_and_action_dialog_gates(tmp_path, monkeypa
         == "Aktuální zdroj nastaven jako nová základna porovnání v paměti."
     )
 
-    viewer.edit_yaml()
+    # A local edit is available without an audit path. Cancel the actual editor
+    # instead of leaving a modal window open in an unattended test.
+    with monkeypatch.context() as cancelled:
+        cancelled.setattr(
+            project_viewer_module.ProjectYamlEditorDialog,
+            "exec",
+            lambda _dialog: QDialog.DialogCode.Rejected,
+        )
+        viewer.edit_yaml()
     assert viewer.current.path == project
     assert not audit.exists()
     viewer.open_actions()
@@ -857,7 +855,7 @@ def test_project_viewer_baseline_edit_and_action_dialog_gates(tmp_path, monkeypa
     _wait_viewer(editor_viewer)
     assert editor_viewer.current.path == project
     assert editor_viewer.diff.toPlainText() == (
-        "YAML projektu byl uložen se zálohou. Náhled a spuštění akcí projektu proveďte samostatně."
+        "YAML projektu byl uložen. Náhled a spuštění akcí projektu proveďte samostatně."
     )
 
     class Executor:
@@ -1344,7 +1342,7 @@ def test_project_viewer_yaml_edit_requires_acceptance_and_receipt(
 
     if writes_change:
         assert dialog.current.raw_text.replace("\r\n", "\n") == changed
-        assert "saved with a backup" in dialog.diff.toPlainText()
+        assert "Project YAML saved" in dialog.diff.toPlainText()
     else:
         assert project.read_text(encoding="utf-8").replace("\r\n", "\n") == original
         assert dialog.current.raw_text.replace("\r\n", "\n") == original
@@ -1664,7 +1662,7 @@ def test_yaml_editor_preview_runs_off_gui_thread_and_closed_dialog_discards_resu
         return object()
 
     monkeypatch.setattr(yaml_dialog_module, "preview_project_yaml_edit", preview)
-    dialog = ProjectYamlEditorDialog(snapshot, tmp_path / "audit.jsonl")
+    dialog = ProjectYamlEditorDialog(snapshot)
     dialog.stage_edit()
     assert entered.wait(1)
     assert not dialog.editor.isEnabled()
@@ -1675,7 +1673,7 @@ def test_yaml_editor_preview_runs_off_gui_thread_and_closed_dialog_discards_resu
     QApplication.processEvents()
     assert worker_threads and worker_threads[0] != caller_thread
     assert dialog.preview is None
-    assert dialog.consent.isEnabled() is False
+    assert dialog.receipt is None
 
 
 def test_yaml_editor_apply_blocks_close_until_worker_finishes(tmp_path, monkeypatch):
@@ -1687,26 +1685,20 @@ def test_yaml_editor_apply_blocks_close_until_worker_finishes(tmp_path, monkeypa
     project = tmp_path / "mutagen.yml"
     project.write_text("sync: {}\n", encoding="utf-8")
     snapshot = load_native_project(project)
-    dialog = ProjectYamlEditorDialog(snapshot, tmp_path / "audit.jsonl")
-    dialog.preview = yaml_dialog_module.preview_project_yaml_edit(snapshot, snapshot.raw_text)
-    dialog.consent.setEnabled(True)
-    dialog.consent.setChecked(True)
+    dialog = ProjectYamlEditorDialog(snapshot)
+    dialog.editor.setPlainText(snapshot.raw_text + "# saved\n")
+    dialog.preview = yaml_dialog_module.preview_project_yaml_edit(
+        snapshot, dialog.editor.toPlainText()
+    )
     entered, release = threading.Event(), threading.Event()
     apply_thread_ids = []
 
-    def apply(_preview, *, consent, audit_path):
+    def apply(_preview):
         apply_thread_ids.append(threading.get_ident())
-        assert consent is True
+        assert _preview is dialog.preview
         entered.set()
         assert release.wait(3)
-        return type(
-            "Receipt",
-            (),
-            {
-                "audit_complete": True,
-                "write": type("Write", (), {"backup_path": "backup.yml"})(),
-            },
-        )()
+        return object()
 
     monkeypatch.setattr(yaml_dialog_module, "apply_project_yaml_edit", apply)
     monkeypatch.setattr(QMessageBox, "question", lambda *_args: QMessageBox.StandardButton.Yes)
@@ -1719,7 +1711,7 @@ def test_yaml_editor_apply_blocks_close_until_worker_finishes(tmp_path, monkeypa
     dialog.apply_edit()
     assert entered.wait(1)
     assert not dialog.editor.isEnabled()
-    assert not dialog.consent.isEnabled()
+    assert not dialog.apply_button.isEnabled()
     close_event = QCloseEvent()
     dialog.closeEvent(close_event)
     assert not close_event.isAccepted()
@@ -1730,7 +1722,6 @@ def test_yaml_editor_apply_blocks_close_until_worker_finishes(tmp_path, monkeypa
     QApplication.processEvents()
     assert apply_thread_ids[0] != threading.get_ident()
     assert gui_callback_threads == [
-        threading.get_ident(),
         threading.get_ident(),
         threading.get_ident(),
     ]
@@ -2319,20 +2310,16 @@ def test_project_viewer_skips_refresh_and_baseline_without_loaded_project(tmp_pa
     assert dialog.baseline is None
 
 
-def test_new_project_consent_requires_current_valid_preview(tmp_path):
+def test_new_project_invalid_preview_blocks_creation_until_changed(tmp_path):
     _app()
-    dialog = NativeProjectCreationDialog(tmp_path / "audit.jsonl")
-    assert not dialog.consent.isEnabled()
+    dialog = NativeProjectCreationDialog()
     assert not dialog.create_button.isEnabled()
     dialog.path.setText(str(tmp_path / "mutagen.yml"))
-    assert not dialog.consent.isEnabled()
-    dialog._preview_input = (dialog.path.text().strip(), dialog.yaml.toPlainText())
-    dialog._preview_finished((True, ()))
-    assert dialog.consent.isEnabled()
-    dialog.consent.setChecked(True)
     assert dialog.create_button.isEnabled()
-    dialog.yaml.setPlainText("sync: {}")
-    assert not dialog.consent.isEnabled()
-    assert not dialog.consent.isChecked()
+    dialog._preview_input = (dialog.path.text().strip(), dialog.yaml.toPlainText())
+    dialog._preview_finished((False, ("Invalid",)))
     assert not dialog.create_button.isEnabled()
+    dialog.yaml.setPlainText("sync: {}")
+    assert dialog._preview_input is None
+    assert dialog.create_button.isEnabled()
     dialog.close()

@@ -165,6 +165,17 @@ class IgnorePresetManagerDialog(QDialog):
         if not 0 <= row < len(self.store.presets):
             return
         preset = self.store.presets[row]
+        czech = active_language().startswith("cs")
+        message = "Smazat předvolbu ignorování {name}?" if czech else "Delete ignore preset {name}?"
+        answer = QMessageBox.question(
+            self,
+            "Potvrdit odstranění" if czech else "Confirm deletion",
+            message.format(name=preset.name),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Cancel,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
         try:
             self.store.delete(preset.id)
             self._refresh(min(row, len(self.store.presets) - 1))

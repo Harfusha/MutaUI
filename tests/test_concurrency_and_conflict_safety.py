@@ -188,10 +188,9 @@ def test_manual_resolution_receipt_recovery_guide(tmp_path: Path) -> None:
     assert "mutaui-conflict-1234" in guide
     assert "alpha.backup" in guide
     assert "beta.backup" in guide
-    assert "manifest.json" in guide
+    assert "Keep the affected sync paused" in guide
     assert "may be incomplete" in guide
-    assert "Do not overwrite" in guide
-    assert "newer" in guide
+    assert "Compare current files" in guide
 
 
 def test_manual_resolution_receipt_recovery_guide_no_backups() -> None:
@@ -203,7 +202,7 @@ def test_manual_resolution_receipt_recovery_guide_no_backups() -> None:
         recovery_uncertain=False,
         message="Preflight cancelled",
     )
-    assert "No backups were created" in receipt.recovery_instructions
+    assert "original files were not changed" in receipt.recovery_instructions
 
 
 # ============================================================================
