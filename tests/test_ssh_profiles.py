@@ -415,6 +415,7 @@ def test_connection_test_keeps_strict_host_key_and_batch_mode(monkeypatch):
     assert result.host_key_error
     assert "StrictHostKeyChecking=yes" in calls[0][0]
     assert "BatchMode=yes" in calls[0][0]
+    assert calls[0][0][-1] == "exit 0"
     assert not any("StrictHostKeyChecking=no" in arg for arg in calls[0][0])
     assert calls[0][1]["stdin"] == subprocess.DEVNULL
     assert calls[0][1]["max_output_bytes"] == 1024 * 1024

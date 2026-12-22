@@ -303,7 +303,7 @@ def test_ssh_connection(
         "ConnectTimeout=5",
         "-T",
         alias,
-        "true",
+        "exit 0",
     ]
     try:
         completed = _run_ssh(argv, timeout=max(1, min(timeout, 15)))
