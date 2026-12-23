@@ -28,6 +28,38 @@ def _dialog(tmp_path):
     return dialog
 
 
+def test_missing_ssh_config_guides_user_until_reload(qapp, tmp_path, monkeypatch):
+    monkeypatch.setattr(module, "active_language", lambda: "en")
+    config = tmp_path / "ssh_config"
+    dialog = module.SSHProfileManagerDialog(config_path=config)
+    assert "not found" in dialog.config_status.text()
+    assert "Create an OpenSSH config" in dialog.details.toPlainText()
+    assert not dialog.test_button.isEnabled()
+    config.write_text("Host *\n  User deploy\n", encoding="utf-8")
+    dialog.reload_config()
+    assert "Add a Host alias" in dialog.details.toPlainText()
+    assert not dialog.resolve_button.isEnabled()
+    config.write_text("Host host\nHostName host.example\n", encoding="utf-8")
+    dialog.reload_config()
+    assert dialog.details.toPlainText() == ""
+    assert dialog.test_button.isEnabled()
+    assert dialog.resolve_button.isEnabled()
+    dialog.close()
+
+
+def test_invalid_ssh_config_shows_how_to_recover(qapp, tmp_path, monkeypatch):
+    monkeypatch.setattr(module, "active_language", lambda: "en")
+    config = tmp_path / "ssh_config"
+    config.write_bytes(b"Host host\n\xff")
+    dialog = module.SSHProfileManagerDialog(config_path=config)
+    assert "operations are disabled" in dialog.config_status.text()
+    assert "fix the file, and reload" in dialog.details.toPlainText()
+    assert not dialog.test_button.isEnabled()
+    assert not dialog.resolve_button.isEnabled()
+    assert dialog.reload_button.isEnabled()
+    dialog.close()
+
+
 def _blocked_connection(dialog, monkeypatch, outcome="success"):
     started, release = threading.Event(), threading.Event()
     messages = []

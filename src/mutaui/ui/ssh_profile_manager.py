@@ -56,6 +56,7 @@ class SSHProfileManagerDialog(QDialog):
         self.config_path = Path(config_path) if config_path else Path.home() / ".ssh" / "config"
         self._profiles: dict[str, SSHHostProfile] = {}
         self._config_valid = False
+        self._config_missing = False
         self._running = False
         self._closed = False
         self._active_worker: Worker | None = None
@@ -221,8 +222,13 @@ class SSHProfileManagerDialog(QDialog):
             if selected in self._profiles:
                 self.alias_input.setCurrentText(selected)
         language = active_language()
+        self._config_missing = any(
+            warning.startswith("SSH config not found:") for warning in result.warnings
+        )
         status = translate_text(
-            "Read-only"
+            "SSH configuration file not found."
+            if self._config_missing
+            else "Read-only"
             if result.valid
             else "Config could not be read safely. SSH operations are disabled.",
             language,
@@ -235,12 +241,17 @@ class SSHProfileManagerDialog(QDialog):
 
     def _selection_changed(self) -> None:
         self.details.clear()
-        if not self._profiles:
+        if self._config_missing:
+            message = "Create an OpenSSH config with a Host alias at the path above, then reload the config."
+        elif not self._config_valid:
+            message = "Review the configuration notices, fix the file, and reload before testing a connection."
+        elif not self._profiles:
+            message = "No concrete SSH aliases found. Add a Host alias to the config and reload. Wildcard and Match rules appear in configuration notices."
+        else:
+            message = ""
+        if message:
             self.details.setPlainText(
-                translate_text(
-                    "No concrete SSH aliases found. Wildcard and Match rules appear in configuration notices.",
-                    active_language(),
-                )
+                translate_text(message, active_language())
             )
         self._update_actions()
 
