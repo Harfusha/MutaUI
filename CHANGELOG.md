@@ -1,4 +1,29 @@
-# Mutagen Control v9.8.0 — Audit Hardening & Project Reliability
+# MutaUI changelog
+
+## Unreleased
+
+- SSH connection probes use `exit 0`, compatible with Windows and Unix shells.
+- Connection profile rows support Enter/Return for editing, without triggering unrelated dialog buttons.
+- The SSH profile inspector distinguishes missing, invalid, and alias-free configuration files and explains how to recover in English and Czech.
+
+## [10.2.0] - 2026-12-20
+
+- Refined session, project, recovery, logging, and profile workflows and their localized desktop controls.
+- Manual conflict resolution supports eligible local/local conflicts on Windows and Linux; macOS and remote conflicts remain read-only.
+- Simplified local settings, project and profile recovery behavior and synchronized the user guides.
+
+## [10.1.0] - 2026-12-14
+
+- Added optional MCP agent control and a dedicated console transport for diagnostics, settings, projects, profiles, and supported recovery and inspection workflows.
+
+## [10.0.0] - 2026-12-12
+
+- Reintroduced supported local/local manual conflict resolution with exact-target and convergence checks.
+- Simplified local development and distribution workflows and documented current platform limits.
+
+---
+
+# Mutagen Control v9.8.0 - Audit Hardening & Project Reliability
 
 ## [9.8.0] — 2026-12-03
 
