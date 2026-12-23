@@ -145,7 +145,11 @@ class ConnectionProfilesDialog(QDialog):
         title = label("Saved local connection profiles", size=20, bold=True)
         title.setWordWrap(True)
         heading.addWidget(title, 1)
-        heading.addWidget(button("New…", self.new_profile, kind="primary"))
+        self.new_button = button("New…", self.new_profile, kind="primary")
+        # Enter in the profile table should activate the selected row, not the
+        # unrelated primary action through QDialog's auto-default behavior.
+        self.new_button.setAutoDefault(False)
+        heading.addWidget(self.new_button)
         layout.addLayout(heading)
         filters = QHBoxLayout()
         self.search_input = QLineEdit()
@@ -213,12 +217,18 @@ class ConnectionProfilesDialog(QDialog):
             self.favorite_button,
             self.delete_button,
         ):
+            action.setAutoDefault(False)
             controls.addWidget(action)
         footer = QHBoxLayout()
         footer.addLayout(controls, 1)
-        footer.addWidget(button("Done", self.accept), alignment=Qt.AlignmentFlag.AlignBottom)
+        done_button = button("Done", self.accept)
+        done_button.setAutoDefault(False)
+        footer.addWidget(done_button, alignment=Qt.AlignmentFlag.AlignBottom)
         layout.addLayout(footer)
-        self.table.cellDoubleClicked.connect(lambda _r, _c: self.edit_selected())
+        # Use Qt's activation signal rather than double-click only: Enter/Return
+        # activates the selected row for keyboard users, while mouse double-click
+        # continues to work through the same single path.
+        self.table.itemActivated.connect(lambda _item: self.edit_selected())
         self.table.itemSelectionChanged.connect(self._selection_changed)
         self.search_input.textChanged.connect(self.refresh)
         self.kind_filter.currentIndexChanged.connect(self.refresh)

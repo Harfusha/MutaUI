@@ -1,6 +1,8 @@
 import json
 
 import pytest
+from PySide6.QtCore import Qt
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
@@ -104,6 +106,28 @@ def test_profile_manager_empty_selection_is_a_noop(tmp_path, monkeypatch):
     dialog.delete_selected()
 
     assert not dialog.store.profiles
+
+
+def test_profile_manager_enter_activates_selected_profile_for_editing(tmp_path, monkeypatch):
+    app = _app()
+    store = ConnectionProfileStore(tmp_path / "profiles.json")
+    store.create("Work", "./source", "dev@example:/srv", kind="sync")
+    dialog = _app_ConnectionProfilesDialog(None, store)
+    opened = []
+    monkeypatch.setattr(
+        dialog, "edit_selected", lambda: opened.append(dialog.selected_profile())
+    )
+    dialog.show()
+    dialog.table.setCurrentCell(0, 0)
+    dialog.table.setFocus()
+
+    QTest.keyClick(dialog.table, Qt.Key.Key_Enter)
+    app.processEvents()
+
+    assert len(opened) == 1
+    assert opened[0] is not None
+    assert opened[0].name == "Work"
+    dialog.close()
 
 
 def test_profile_manager_new_profile_cancel_and_invalid_defaults_are_safe(tmp_path, monkeypatch):
