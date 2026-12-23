@@ -215,6 +215,48 @@ def test_profile_editor_keeps_inputs_until_invalid_defaults_are_corrected(tmp_pa
     assert store.profiles[0].name == "Build"
 
 
+@pytest.mark.parametrize("editing", [False, True])
+def test_profile_editor_preserves_input_when_required_fields_are_invalid(tmp_path, monkeypatch, editing):
+    _app()
+    store = ConnectionProfileStore(tmp_path / "profiles.json")
+    if editing:
+        store.create("Old", "./old", "./target", kind="sync")
+    manager = _app_ConnectionProfilesDialog(None, store)
+    if editing:
+        manager.table.selectRow(0)
+
+    def edit_and_save(editor):
+        name, alpha, beta, tags = editor.findChildren(QLineEdit)
+        name.setText(" ")
+        alpha.setText("./source")
+        beta.setText(" ")
+        tags.setText("keep-me")
+        save = editor.findChild(QDialogButtonBox).button(QDialogButtonBox.StandardButton.Save)
+        editor.show()
+        save.click()
+        assert editor.isVisible()
+        assert any("120" in item.text() and item.isVisible() for item in editor.findChildren(QLabel))
+        name.setText("Build")
+        save.click()
+        assert editor.isVisible()
+        assert any("Endpoint B" in item.text() and "4096" in item.text() and item.isVisible()
+                   for item in editor.findChildren(QLabel))
+        assert tags.text() == "keep-me"
+        assert alpha.text() == "./source"
+        beta.setText("./target")
+        save.click()
+        return editor.result()
+
+    monkeypatch.setattr(QDialog, "exec", edit_and_save)
+    if editing:
+        manager.edit_selected()
+    else:
+        manager.new_profile()
+    assert len(store.profiles) == 1
+    assert store.profiles[0].name == "Build"
+    assert store.profiles[0].tags == ("keep-me",)
+
+
 def test_profile_manager_duplicates_selected_profile_with_new_identity(tmp_path):
     _app()
     store = ConnectionProfileStore(tmp_path / "profiles.json")

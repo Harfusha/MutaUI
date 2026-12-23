@@ -97,7 +97,10 @@ def _profile_defaults(text: str) -> dict[str, object]:
     return defaults
 
 
-def _add_editor_actions(dialog: QDialog, form: QFormLayout, defaults: QPlainTextEdit) -> None:
+def _add_editor_actions(
+    dialog: QDialog, form: QFormLayout, defaults: QPlainTextEdit,
+    name: QLineEdit, endpoint_a: QLineEdit, endpoint_b: QLineEdit,
+) -> None:
     error = label("")
     error.setWordWrap(True)
     set_themed_style(error, f"color: {RED};")
@@ -105,6 +108,19 @@ def _add_editor_actions(dialog: QDialog, form: QFormLayout, defaults: QPlainText
     error.hide()
 
     def validate() -> None:
+        for field, invalid, message in (
+            (name, not 1 <= len(name.text().strip()) <= 120,
+             "Enter a profile name of 1–120 characters."),
+            (endpoint_a, not endpoint_a.text().strip() or len(endpoint_a.text()) > 4096,
+             "Enter a valid Endpoint A (1–4096 characters)."),
+            (endpoint_b, not endpoint_b.text().strip() or len(endpoint_b.text()) > 4096,
+             "Enter a valid Endpoint B (1–4096 characters)."),
+        ):
+            if invalid:
+                set_localized_text(error, message)
+                error.show()
+                field.setFocus()
+                return
         try:
             _profile_defaults(defaults.toPlainText())
         except json.JSONDecodeError:
@@ -118,6 +134,8 @@ def _add_editor_actions(dialog: QDialog, form: QFormLayout, defaults: QPlainText
         defaults.setFocus()
 
     defaults.textChanged.connect(error.hide)
+    for field in (name, endpoint_a, endpoint_b):
+        field.textChanged.connect(error.hide)
     controls = QDialogButtonBox(
         QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel
     )
@@ -316,7 +334,7 @@ class ConnectionProfilesDialog(QDialog):
         add_localized_row(form, "Tags (comma-separated)", tags)
         add_localized_row(form, "Default settings (JSON)", defaults)
         form.addRow("", favorite)
-        _add_editor_actions(dialog, form, defaults)
+        _add_editor_actions(dialog, form, defaults, name, endpoint_a, endpoint_b)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         try:
@@ -383,7 +401,7 @@ class ConnectionProfilesDialog(QDialog):
             size=11,
         )
         form.addRow(note)
-        _add_editor_actions(dialog, form, defaults)
+        _add_editor_actions(dialog, form, defaults, name, endpoint_a, endpoint_b)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         try:
