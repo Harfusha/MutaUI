@@ -1,6 +1,6 @@
 # MutaUI changelog
 
-## Unreleased
+## [10.2.1] - 2026-12-23
 
 - SSH connection probes use `exit 0`, compatible with Windows and Unix shells.
 - Connection profile rows support Enter/Return for editing, without triggering unrelated dialog buttons.
