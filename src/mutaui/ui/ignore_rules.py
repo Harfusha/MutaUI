@@ -5,7 +5,7 @@ from __future__ import annotations
 from html import escape
 from pathlib import Path
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSignalBlocker, Qt
 from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
@@ -45,6 +45,9 @@ class IgnorePresetManagerDialog(QDialog):
     def __init__(self, path: str | Path, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.store = IgnorePresetStore(path)
+        self._active_preset_id: str | None = None
+        self._drafts: dict[str | None, tuple[str, str, str]] = {}
+        self._selection_initialized = False
         set_localized_title(self, "Ignore Presets")
         self.resize(760, 520)
         layout = QVBoxLayout(self)
@@ -103,19 +106,25 @@ class IgnorePresetManagerDialog(QDialog):
         rows = self.presets.selectedIndexes()
         return rows[0].row() if rows else -1
 
-    def _select(self, row: int) -> None:
+    def _select(self, row: int, *, remember: bool = True) -> None:
         selected = 0 <= row < len(self.store.presets)
+        preset = self.store.presets[row] if selected else None
+        key = preset.id if preset is not None else None
+        if remember and self._selection_initialized:
+            if key == self._active_preset_id:
+                return
+            self._drafts[self._active_preset_id] = (
+                self.name.text(), self.description.text(), self.patterns.toPlainText()
+            )
+        self._active_preset_id = key
+        self._selection_initialized = True
         self.update_button.setEnabled(selected)
         self.delete_button.setEnabled(selected)
-        if not selected:
-            self.name.clear()
-            self.description.clear()
-            self.patterns.clear()
-            return
-        preset = self.store.presets[row]
-        self.name.setText(preset.name)
-        self.description.setText(preset.description)
-        self.patterns.setPlainText("\n".join(preset.patterns))
+        default = (preset.name, preset.description, "\n".join(preset.patterns)) if preset else ("", "", "")
+        name, description, rules = self._drafts.get(key, default)
+        self.name.setText(name)
+        self.description.setText(description)
+        self.patterns.setPlainText(rules)
 
     def _new(self) -> None:
         self.presets.setCurrentRow(-1)
@@ -143,6 +152,7 @@ class IgnorePresetManagerDialog(QDialog):
         try:
             name, description, patterns = self._values()
             self.store.create(name, patterns, description)
+            self._drafts.pop(self._active_preset_id, None)
             self._refresh(len(self.store.presets) - 1)
         except (IgnorePresetError, OSError) as exc:
             self._report_error(exc)
@@ -156,6 +166,7 @@ class IgnorePresetManagerDialog(QDialog):
             self.store.update(
                 self.store.presets[row].id, name=name, patterns=patterns, description=description
             )
+            self._drafts.pop(self._active_preset_id, None)
             self._refresh(row)
         except (IgnorePresetError, OSError) as exc:
             self._report_error(exc)
@@ -178,18 +189,20 @@ class IgnorePresetManagerDialog(QDialog):
             return
         try:
             self.store.delete(preset.id)
+            self._drafts.pop(preset.id, None)
             self._refresh(min(row, len(self.store.presets) - 1))
         except (IgnorePresetError, OSError) as exc:
             self._report_error(exc)
 
     def _refresh(self, selected: int = -1) -> None:
-        self.presets.clear()
-        for preset in self.store.presets:
-            self.presets.addItem(preset.name)
-            self.presets.item(self.presets.count() - 1).setToolTip(f"<p>{escape(preset.name)}</p>")
-        self.preset_list.setCurrentWidget(self.presets if self.store.presets else self.empty_state)
-        self.presets.setCurrentRow(selected)
-        self._select(selected)
+        with QSignalBlocker(self.presets):
+            self.presets.clear()
+            for preset in self.store.presets:
+                self.presets.addItem(preset.name)
+                self.presets.item(self.presets.count() - 1).setToolTip(f"<p>{escape(preset.name)}</p>")
+            self.preset_list.setCurrentWidget(self.presets if self.store.presets else self.empty_state)
+            self.presets.setCurrentRow(selected)
+        self._select(selected, remember=False)
 
 
 class IgnoreConversionDialog(QDialog):

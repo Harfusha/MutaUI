@@ -108,6 +108,32 @@ def test_preset_manager_update_delete_and_empty_selection_paths(tmp_path, monkey
     assert dialog.store.presets == []
 
 
+def test_preset_manager_keeps_unsaved_edits_when_switching_presets(tmp_path):
+    _app()
+    path = tmp_path / "ignore-presets.json"
+    store = IgnorePresetStore(path)
+    store.create("First", ("build/",))
+    store.create("Second", ("cache/",))
+    dialog = IgnorePresetManagerDialog(path)
+    dialog.name.setText("First draft")
+    dialog.patterns.setPlainText("build/\n\n!build/keep.txt")
+    dialog.presets.setCurrentRow(1)
+    dialog.description.setText("Second draft")
+    dialog._new()
+    dialog.name.setText("New draft")
+    dialog.patterns.setPlainText("tmp/")
+    dialog.presets.setCurrentRow(0)
+    assert dialog.name.text() == "First draft"
+    assert dialog.patterns.toPlainText() == "build/\n\n!build/keep.txt"
+    dialog._update()
+    dialog.presets.setCurrentRow(1)
+    assert dialog.description.text() == "Second draft"
+    dialog._new()
+    assert dialog.name.text() == "New draft"
+    assert dialog.patterns.toPlainText() == "tmp/"
+    assert [preset.name for preset in IgnorePresetStore(path).presets] == ["First draft", "Second"]
+
+
 def test_sync_wizard_loads_saved_custom_presets_and_applies_in_order(tmp_path, monkeypatch):
     _app()
     monkeypatch.setenv("MUTAGEN_CONTROL_CONFIG_DIR", str(tmp_path / "MutagenControl"))
