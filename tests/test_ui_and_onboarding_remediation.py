@@ -15,7 +15,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from PySide6.QtCore import QEvent, Qt
 from PySide6.QtGui import QKeyEvent
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QLabel
 
 from mutaui.adapters.mutagen_client import MutagenClient, MutagenError, read_registration
 from mutaui.adapters.settings import settings_path
@@ -26,7 +26,10 @@ from mutaui.ui.controllers.onboarding_controller import OnboardingMixin
 from mutaui.ui.main_window import MainWindow
 from mutaui.ui.onboarding import CLIDiscovery
 from mutaui.ui.preferences import (
+    active_language,
+    set_active_language,
     theme_stylesheet,
+    translate_text,
 )
 from mutaui.ui.quick_navigator import QuickNavigator
 
@@ -81,6 +84,41 @@ def test_m01_onboarding_cli_check_identity_and_superseded_rejection(qapp: QAppli
     mixin.show_onboarding_cli_result((2, r"C:\Mutagen\client_b.exe", discovery_b))
     label_mock.setText.assert_called_once()
     assert "v0.18.1" in label_mock.setText.call_args[0][0]
+
+
+@pytest.mark.parametrize("language", ["en", "cs"])
+def test_onboarding_new_cli_clears_previous_daemon_result(
+    qapp: QApplication, language: str
+) -> None:
+    mixin = OnboardingMixin()
+    mixin.client = MagicMock(binary="old-mutagen.exe")
+    mixin._onboarding_pending_client = None
+    mixin.action_planner = MagicMock()
+    mixin._onboarding_test_seq = 4
+    mixin.onboarding_cli_status = QLabel()
+    mixin.onboarding_test_status = QLabel("Local sync test passed.")
+    new_client = MagicMock(binary="new-mutagen.exe")
+    previous_language = active_language()
+    try:
+        set_active_language(language)
+        with (
+            patch(
+                "mutaui.ui.controllers.onboarding_controller.QFileDialog.getOpenFileName",
+                return_value=("new-mutagen.exe", ""),
+            ),
+            patch(
+                "mutaui.ui.controllers.onboarding_controller.MutagenClient", return_value=new_client
+            ),
+        ):
+            mixin.choose_onboarding_cli()
+
+        assert mixin._onboarding_pending_client is new_client
+        assert mixin.onboarding_test_status.text() == translate_text(
+            "The local test has not run yet.", language
+        )
+        assert mixin._onboarding_test_seq == 5
+    finally:
+        set_active_language(previous_language)
 
 
 def test_m02_onboarding_save_failure_keeps_memory_client_intact(qapp: QApplication) -> None:

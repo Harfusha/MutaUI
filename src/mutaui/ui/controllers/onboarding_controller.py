@@ -250,7 +250,9 @@ class OnboardingMixin:
             )
             return
         self._onboarding_check_seq = getattr(self, "_onboarding_check_seq", 0) + 1
+        self._onboarding_test_seq += 1
         self._onboarding_pending_client = candidate
+        set_localized_text(self.onboarding_test_status, "The local test has not run yet.")
         self.onboarding_cli_status.setText(
             f"{translate_text('Selected CLI:', language)} {candidate.binary} "
             f"({translate_text('Unverified', language)}). "

@@ -21,7 +21,9 @@ interrupt an operation that already started.
 
 Work already requested from the setup wizard continues after you close it.
 Results belong to that wizard and selected CLI; reopening the wizard starts with
-fresh status and does not display an earlier pending result.
+fresh status and does not display an earlier pending result. Selecting another
+executable also clears the displayed local daemon/test status; run the check
+again for that executable if needed.
 
 ## Česky
 
@@ -44,4 +46,6 @@ akci podruhé ani nepřeruší už zahájenou operaci.
 
 Práce už vyžádaná v průvodci pokračuje i po jeho zavření. Výsledky patří tomu
 průvodci a vybranému CLI; znovu otevřený průvodce začíná s novým stavem a
-nezobrazuje výsledek dřívější rozpracované kontroly.
+nezobrazuje výsledek dřívější rozpracované kontroly. Výběr jiného
+spustitelného souboru také vymaže zobrazený stav démona a místního testu;
+podle potřeby proveďte kontrolu znovu pro nově vybraný soubor.
