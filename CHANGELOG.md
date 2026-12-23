@@ -1,5 +1,9 @@
 # MutaUI changelog
 
+## [10.2.2] - 2026-12-23
+
+- Reset the setup wizard daemon and local-test status when another Mutagen executable is selected, so a prior test is not mistaken for verification of the new binary.
+
 ## [10.2.1] - 2026-12-23
 
 - SSH connection probes use `exit 0`, compatible with Windows and Unix shells.
