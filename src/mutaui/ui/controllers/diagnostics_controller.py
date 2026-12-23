@@ -783,11 +783,21 @@ class DiagnosticsMixin:
                 resource_observed_at=self.snapshot.resource_observed_at,
             )
         )
+
+        def refresh_diagnosis() -> bool:
+            if getattr(self, "pending_action", False):
+                return False
+            # An explicit refresh must not be dropped by background polling backoff.
+            # An already-running poll will update the same dialog on completion.
+            if not getattr(self, "pending_poll", False):
+                self.refresh(force=True)
+            return True
+
         dialog = TroubleshooterDialog(
             sessions=sessions,
             report=report,
             selected_identifier=session_id,
-            on_refresh=self.refresh if hasattr(self, "refresh") else None,
+            on_refresh=refresh_diagnosis if hasattr(self, "refresh") else None,
             on_open_settings=self.edit_session if hasattr(self, "edit_session") else None,
             parent=self,
         )

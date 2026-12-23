@@ -43,7 +43,7 @@ class TroubleshooterDialog(QDialog):
         report: SessionDoctorReport | None = None,
         *,
         selected_identifier: str | None = None,
-        on_refresh: Callable[[], None] | None = None,
+        on_refresh: Callable[[], bool | None] | None = None,
         on_open_settings: Callable[[str], None] | None = None,
         parent: QWidget | None = None,
     ) -> None:
@@ -557,12 +557,23 @@ class TroubleshooterDialog(QDialog):
             self.refresh_btn.setEnabled(False)
             self.refresh_btn.setText("Probíhá…" if self._czech else "Refreshing…")
             try:
-                self._on_refresh()
+                if self._on_refresh() is False:
+                    self.refresh_failed(not_started=True)
             except Exception:
-                self.refresh_btn.setEnabled(True)
-                self.refresh_btn.setText(
-                    "Kontrola selhala. Zkusit znovu" if self._czech else "Refresh failed. Retry"
-                )
+                self.refresh_failed()
+
+    def refresh_failed(self, *, unverified: bool = False, not_started: bool = False) -> None:
+        """End a requested refresh without claiming that current state was verified."""
+        if self._on_refresh is None or self.refresh_btn.isEnabled():
+            return
+        self.refresh_btn.setEnabled(True)
+        if unverified:
+            text = "Stav neověřen. Zkusit znovu" if self._czech else "Status unverified. Retry"
+        elif not_started:
+            text = "Kontrola nespuštěna. Zkusit znovu" if self._czech else "Refresh not started. Retry"
+        else:
+            text = "Kontrola selhala. Zkusit znovu" if self._czech else "Refresh failed. Retry"
+        self.refresh_btn.setText(text)
 
     def update_diagnosis(
         self, sessions: Sequence[SessionSnapshot], report: SessionDoctorReport
@@ -575,6 +586,9 @@ class TroubleshooterDialog(QDialog):
         self.session_combo.blockSignals(False)
         self._render_current_diagnosis()
         if self._on_refresh is not None and not self.refresh_btn.isEnabled():
+            if not report.authoritative:
+                self.refresh_failed(unverified=True)
+                return
             self.refresh_btn.setEnabled(True)
             refreshed = "Obnoveno!" if self._czech else "Refreshed!"
             self.refresh_btn.setText(refreshed)

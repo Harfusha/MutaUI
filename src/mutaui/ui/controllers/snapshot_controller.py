@@ -71,6 +71,10 @@ class SnapshotLifecycleMixin:
             "Session refresh failed",
             czech="Obnovení relací selhalo",
         )
+        troubleshooter = getattr(self, "_active_troubleshooter", None)
+        notify_failure = getattr(troubleshooter, "refresh_failed", None)
+        if callable(notify_failure):
+            notify_failure()
 
     def refresh(self: Any, *, force: bool = False) -> None:
         if not self.demo and not self.poll_backoff.can_retry(force):

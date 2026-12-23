@@ -502,6 +502,7 @@ def test_open_troubleshooter_controller_flow(monkeypatch: Any) -> None:
     import mutaui.ui.controllers.diagnostics_controller as diag_ctrl
 
     captured = []
+    refreshes = []
 
     class DummyDialog:
         def __init__(self, sessions: Any, report: Any, **kwargs: Any) -> None:
@@ -531,7 +532,7 @@ def test_open_troubleshooter_controller_flow(monkeypatch: Any) -> None:
             sync_observed_at=datetime.now(UTC),
             forward_observed_at=datetime.now(UTC),
         ),
-        refresh=lambda: None,
+        refresh=lambda **kwargs: refreshes.append(kwargs),
         edit_session=lambda sid: None,
     )
 
@@ -542,6 +543,15 @@ def test_open_troubleshooter_controller_flow(monkeypatch: Any) -> None:
     assert len(sessions) == 2
     assert kwargs["selected_identifier"] == "sync-test-1"
     assert captured[1] == "exec"
+    assert kwargs["on_refresh"]() is True
+    assert refreshes == [{"force": True}]
+    fake_window.pending_poll = True
+    assert kwargs["on_refresh"]() is True
+    assert refreshes == [{"force": True}]  # Join the current poll.
+    fake_window.pending_poll = False
+    fake_window.pending_action = True
+    assert kwargs["on_refresh"]() is False
+    assert refreshes == [{"force": True}]
 
 
 def test_troubleshooter_dialog_copy_summary_with_issue_details(monkeypatch: Any) -> None:
@@ -666,3 +676,60 @@ def test_troubleshooter_dialog_switching_and_empty_detail_and_no_url() -> None:
     # Switch to error session (cleans layout containing stretch spacer item)
     dialog.session_combo.setCurrentIndex(1)
     dialog.close()
+
+@pytest.mark.parametrize(
+    ("language", "expected_rejected", "expected_retry", "expected_unverified"),
+    [
+        ("en", "Refresh not started. Retry", "Refresh failed. Retry", "Status unverified. Retry"),
+        (
+            "cs",
+            "Kontrola nespuštěna. Zkusit znovu",
+            "Kontrola selhala. Zkusit znovu",
+            "Stav neověřen. Zkusit znovu",
+        ),
+    ],
+)
+def test_troubleshooter_refresh_recovers_from_rejected_or_unverified_request(
+    monkeypatch, language, expected_rejected, expected_retry, expected_unverified
+):
+    _app()
+    monkeypatch.setattr("mutaui.ui.troubleshooter_dialog.active_language", lambda: language)
+    accepted = False
+    dialog = TroubleshooterDialog([], on_refresh=lambda: accepted)
+    try:
+        dialog.refresh_btn.click()
+        assert dialog.refresh_btn.isEnabled()
+        assert dialog.refresh_btn.text() == expected_rejected
+
+        accepted = True
+        dialog.refresh_btn.click()
+        assert not dialog.refresh_btn.isEnabled()
+        report = SessionDoctorReport((), False, datetime.now(UTC), 0, ("sync",))
+        dialog.update_diagnosis([], report)
+        assert dialog.refresh_btn.isEnabled()
+        assert dialog.refresh_btn.text() == expected_unverified
+
+        dialog.refresh_btn.click()
+        assert not dialog.refresh_btn.isEnabled()
+        dialog.refresh_failed()
+        assert dialog.refresh_btn.isEnabled()
+        assert dialog.refresh_btn.text() == expected_retry
+    finally:
+        dialog.close()
+
+def test_async_snapshot_failure_reenables_modal_troubleshooter():
+    from types import SimpleNamespace
+    from mutaui.ui.controllers.snapshot_controller import SnapshotLifecycleMixin
+
+    _app()
+    dialog = TroubleshooterDialog([], on_refresh=lambda: True)
+    logs = []
+    host = SimpleNamespace(footer=QLabel(), add_log=logs.append, _active_troubleshooter=dialog)
+    try:
+        dialog.refresh_btn.click()
+        assert not dialog.refresh_btn.isEnabled()
+        SnapshotLifecycleMixin.report_refresh_error(host, "poll failed")
+        assert dialog.refresh_btn.isEnabled()
+        assert logs == ["ERROR: poll failed"]
+    finally:
+        dialog.close()
