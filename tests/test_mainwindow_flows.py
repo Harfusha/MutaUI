@@ -3904,6 +3904,51 @@ def test_onboarding_wizard_is_explicit_and_finish_persists_only_local_completion
     wizard.close()
 
 
+@pytest.mark.parametrize("language", ["en", "cs"])
+def test_onboarding_failed_save_keeps_wizard_and_selected_settings_for_retry(
+    window, monkeypatch, qapp, language
+):
+    from PySide6.QtWidgets import QWizard
+
+    window.open_onboarding()
+    wizard = window.onboarding_wizard
+    wizard.next()
+    wizard.next()
+    candidate = SimpleNamespace(binary="selected-test-mutagen.exe")
+    window._onboarding_pending_client = candidate
+    window.onboarding_update_check.setChecked(True)
+    original = window.client
+    written = []
+
+    def save(conf):
+        written.append(dict(conf))
+        if len(written) == 1:
+            raise OSError("read-only settings")
+
+    monkeypatch.setattr(onboarding_controller_module, "write_settings", save)
+    monkeypatch.setattr(onboarding_controller_module, "active_language", lambda: language)
+    wizard.button(QWizard.WizardButton.FinishButton).click()
+    qapp.processEvents()
+    assert wizard.isVisible()
+    assert window._onboarding_pending_client is candidate
+    assert window.client is original
+    assert window.onboarding_update_check.isChecked()
+    assert not window.conf.get("onboarding_completed", False)
+    assert "read-only settings" in window.onboarding_save_error.text()
+    assert preferences_module.translate_text(
+        "Fix the settings location and choose Finish again.", language
+    ) in window.onboarding_save_error.text()
+    assert window.onboarding_save_error.isVisible()
+
+    wizard.button(QWizard.WizardButton.FinishButton).click()
+    qapp.processEvents()
+    assert not wizard.isVisible()
+    assert window.client is candidate
+    assert window.conf["onboarding_completed"] is True
+    assert window.conf["check_updates_on_startup"] is True
+    assert written[0] == written[1]
+
+
 def test_onboarding_release_check_requires_explicit_opt_in(window):
     window.open_onboarding()
     wizard = window.onboarding_wizard

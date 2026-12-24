@@ -34,6 +34,8 @@ an instantaneous live process sample from the separate MCP process.
 
 - External conflict comparison now keeps exactly one owned diff process and its read-only temporary copies alive until it finishes. Fetch/Compare are disabled with Czech/English guidance during that time; a new comparison uses fresh private temporary input without overwriting an earlier copy. The chosen conflict is rechecked after the file picker. 55 focused offscreen conflict dialog and local-copy checks pass; no SSH or external application was launched.
 
+- Onboarding now persists settings before closing. A write failure retains the selected executable and startup-update choice, leaves the wizard open, and displays a Czech/English inline correction and Finish retry; memory still changes only on a successful write. 31 focused onboarding checks pass (including corrected old test stand-ins for the existing CLI reset behavior), without a native CLI or daemon operation.
+
 ## Run
 
 Use `uv run python app.py --demo` for synthetic sessions or `uv run python app.py`

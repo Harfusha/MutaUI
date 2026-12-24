@@ -60,6 +60,18 @@ def _onboarding_page_layout(page: QWizardPage) -> QVBoxLayout:
     return content
 
 
+class _OnboardingWizard(QWizard):
+    def __init__(self, parent: QWidget, commit: Callable[[], bool]) -> None:
+        super().__init__(parent)
+        self._commit = commit
+
+    def done(self, result: int) -> None:
+        # QWizard closes before its accepted signal; persist first so a failed save is retryable.
+        if result == QWizard.DialogCode.Accepted and not self._commit():
+            return
+        super().done(result)
+
+
 class OnboardingMixin:
     onboarding_wizard: QWizard | None = None
     _release_check_result: UpdateCheckResult | None = None
@@ -97,7 +109,7 @@ class OnboardingMixin:
                 self.onboarding_wizard.deleteLater()
             self.onboarding_wizard = None
 
-        wizard = QWizard(self)
+        wizard = _OnboardingWizard(self, self.complete_onboarding)
         wizard.setWizardStyle(QWizard.WizardStyle.ClassicStyle)
         set_localized_title(wizard, "Welcome to Mutagen Control")
         wizard.setMinimumSize(550, 385)
@@ -196,10 +208,13 @@ class OnboardingMixin:
         start_daemon_btn.clicked.connect(self.start_onboarding_daemon)
         daemon_actions.addWidget(start_daemon_btn)
         daemon_layout.addLayout(daemon_actions)
+        self.onboarding_save_error = label("")
+        self.onboarding_save_error.setWordWrap(True)
+        self.onboarding_save_error.hide()
+        daemon_page_layout.addWidget(self.onboarding_save_error)
         daemon_page_layout.addStretch(1)
         wizard.addPage(daemon_page)
 
-        wizard.accepted.connect(self.complete_onboarding)
         wizard.open()
 
     def start_onboarding_daemon(self: Any) -> None:
@@ -344,7 +359,7 @@ class OnboardingMixin:
             ),
         )
 
-    def complete_onboarding(self: Any) -> None:
+    def complete_onboarding(self: Any) -> bool:
         staged_conf = dict(self.conf)
         staged_conf["onboarding_completed"] = True
         update_check = getattr(self, "onboarding_update_check", None)
@@ -355,13 +370,23 @@ class OnboardingMixin:
         try:
             write_settings(staged_conf)
         except OSError as exc:
-            self.statusBar().showMessage(
-                translate_text(
-                    "Could not save onboarding status: {error}", active_language()
-                ).format(error=exc),
-                10000,
+            language = active_language()
+            message = translate_text("Could not save onboarding status: {error}", language).format(
+                error=exc
             )
-            return
+            self.statusBar().showMessage(message, 10000)
+            error_label = getattr(self, "onboarding_save_error", None)
+            if error_label is not None and isValid(error_label):
+                error_label.setText(
+                    message
+                    + "\n"
+                    + translate_text("Fix the settings location and choose Finish again.", language)
+                )
+                error_label.show()
+            return False
+        error_label = getattr(self, "onboarding_save_error", None)
+        if error_label is not None and isValid(error_label):
+            error_label.hide()
         # Disk write succeeded: safely commit in-memory changes
         self.conf.clear()
         self.conf.update(staged_conf)
@@ -370,6 +395,7 @@ class OnboardingMixin:
             self.client = self._onboarding_pending_client
             if hasattr(self, "binary_edit"):
                 self.binary_edit.setText(self.client.binary)
+        return True
 
     def check_for_release_update_on_startup(self: Any) -> None:
         if (

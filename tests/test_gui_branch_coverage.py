@@ -14,6 +14,7 @@ import pytest
 from PySide6.QtCore import QTimer as _app_QTimer
 from PySide6.QtWidgets import QFileDialog as _app_QFileDialog
 from PySide6.QtWidgets import QInputDialog as _app_QInputDialog
+from PySide6.QtWidgets import QLabel
 from PySide6.QtWidgets import QMessageBox as _app_QMessageBox
 
 import app as app_module
@@ -44,12 +45,16 @@ class TextRecorder:
         self.calls.clear()
 
 
-def test_onboarding_cli_picker_cancel_invalid_and_valid(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_onboarding_cli_picker_cancel_invalid_and_valid(
+    monkeypatch: pytest.MonkeyPatch, qapp
+) -> None:
     selected = [""]
     status = TextRecorder()
     dialog = SimpleNamespace(
         onboarding_cli_status=status,
+        onboarding_test_status=QLabel("Previously run"),
         _onboarding_pending_client=None,
+        _onboarding_test_seq=0,
         action_planner=ActionPlanner(now=lambda: 1.0),
     )
     monkeypatch.setattr(
@@ -159,7 +164,7 @@ def test_onboarding_cli_result_distinguishes_partial_help_failure() -> None:
         ),
     ],
 )
-def test_onboarding_cli_status_labels_follow_language(monkeypatch, language, labels):
+def test_onboarding_cli_status_labels_follow_language(monkeypatch, language, labels, qapp):
     monkeypatch.setattr(onboarding_controller_module, "active_language", lambda: language)
     monkeypatch.setattr(
         _app_QFileDialog,
@@ -174,7 +179,9 @@ def test_onboarding_cli_status_labels_follow_language(monkeypatch, language, lab
     status = TextRecorder()
     dialog = SimpleNamespace(
         onboarding_cli_status=status,
+        onboarding_test_status=QLabel("Previously run"),
         _onboarding_pending_client=None,
+        _onboarding_test_seq=0,
         action_planner=ActionPlanner(now=lambda: 1.0),
     )
     app_module.MainWindow.choose_onboarding_cli(dialog)

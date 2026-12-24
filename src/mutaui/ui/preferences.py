@@ -899,6 +899,7 @@ _TEXT_CATALOG = {
     "CSV export failed: {error}": "Export CSV selhal: {error}",
     "measured for the UI process, not Mutagen": "měřeno pro proces aplikace, nikoli pro Mutagen",
     "Test failed: {message}": "Test selhal: {message}",
+    "Fix the settings location and choose Finish again.": "Opravte umístění nastavení a zvolte znovu Dokončit.",
     "Could not save onboarding status: {error}": ("Nepodařilo se uložit stav průvodce: {error}"),
     "Process monitoring: {message}": "Sledování procesů: {message}",
     "History: {count} records reported dropped or failed": (
