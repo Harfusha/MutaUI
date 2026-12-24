@@ -458,6 +458,37 @@ def test_project_creation_preview_requires_valid_new_file_path(tmp_path, monkeyp
     assert "never overwrites" in dialog.status.text()
 
 
+@pytest.mark.parametrize(
+    "kind,entry,corrected",
+    [
+        ("sync", 'alpha: ""\n    beta: host:/app', 'alpha: "./local path"\n    beta: host:/app'),
+        (
+            "forward",
+            'source: "   "\n    destination: tcp:localhost:80',
+            "source: tcp:localhost:8080\n    destination: tcp:localhost:80",
+        ),
+    ],
+)
+def test_project_creation_preview_blocks_blank_endpoint_until_corrected(
+    tmp_path, monkeypatch, kind, entry, corrected
+):
+    _app()
+    dialog = NativeProjectCreationDialog()
+    _run_project_creation_work_inline(dialog, monkeypatch)
+    target = tmp_path / "mutagen.yml"
+    dialog.path.setText(str(target))
+    dialog.yaml.setPlainText(f"{kind}:\n  test:\n    {entry}\n")
+    dialog.preview()
+    assert "blank" in dialog.status.text()
+    assert not dialog.create_button.isEnabled()
+    assert not target.exists()
+    dialog.yaml.setPlainText(f"{kind}:\n  test:\n    {corrected}\n")
+    dialog.preview()
+    assert "Preview valid" in dialog.status.text()
+    assert dialog.create_button.isEnabled()
+    assert not target.exists()
+
+
 def test_project_creation_preview_leaves_destination_untouched(tmp_path, monkeypatch):
     _app()
     audit_path = tmp_path / "mutagen.yml"

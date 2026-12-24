@@ -360,7 +360,7 @@ def _project_sessions(
 
 
 def _absolute_project_endpoint(endpoint: str | None, kind: str, directory: Path) -> str:
-    if endpoint is None:
+    if endpoint is None or not endpoint.strip():
         raise ProjectActionError("Project endpoint is unavailable for verification.")
     if (
         kind == "sync"

@@ -30,6 +30,66 @@ commands:
 """
 
 
+@pytest.mark.parametrize(
+    "kind,first,second,valid_endpoint",
+    [
+        ("sync", "alpha", "beta", "./valid path"),
+        ("forward", "source", "destination", "tcp:127.0.0.1:8000"),
+    ],
+)
+@pytest.mark.parametrize("blank", ["", "   "])
+@pytest.mark.parametrize("blank_first", [True, False])
+def test_blank_native_endpoint_cannot_create_or_plan_project(
+    tmp_path, kind, first, second, valid_endpoint, blank, blank_first
+):
+    path = tmp_path / "mutagen.yml"
+    endpoints = (blank, valid_endpoint) if blank_first else (valid_endpoint, blank)
+    text = f"{kind}:\n  test:\n    {first}: {json.dumps(endpoints[0])}\n    {second}: {json.dumps(endpoints[1])}\n"
+    valid, errors = validate_native_project_text(text)
+    assert not valid and any("blank" in error for error in errors)
+    with pytest.raises(ProjectStoreError, match="blank"):
+        create_native_project_file(path, text)
+    assert not path.exists()
+    path.write_text(text, encoding="utf-8")
+    snapshot = load_native_project(path)
+    assert snapshot.valid  # Keep the existing file readable for inspection and repair.
+    assert any("blank" in warning for warning in snapshot.warnings)
+    assert (
+        snapshot.sessions[0].alpha_or_source
+        if blank_first
+        else snapshot.sessions[0].beta_or_destination
+    ) is None
+    assert plan_project_action(snapshot, "list").read_only
+    with pytest.raises(ProjectActionError, match="blank"):
+        plan_project_action(snapshot, "start")
+    assert path.read_text(encoding="utf-8") == text
+
+
+@pytest.mark.parametrize("kind", ["sync", "forward"])
+@pytest.mark.parametrize("blank", ["", "   "])
+def test_blank_endpoint_never_resolves_to_project_directory(tmp_path, kind, blank):
+    from mutaui.projects.project_actions import _absolute_project_endpoint
+
+    with pytest.raises(ProjectActionError, match="unavailable"):
+        _absolute_project_endpoint(blank, kind, tmp_path)
+
+
+def test_nonblank_native_endpoint_preserves_intentional_spaces(tmp_path):
+    from mutaui.projects.project_actions import _absolute_project_endpoint
+
+    path = tmp_path / "mutagen.yml"
+    text = 'sync:\n  app:\n    alpha: "./ name with spaces "\n    beta: "host:/the destination"\n'
+    assert validate_native_project_text(text) == (True, ())
+    path.write_text(text, encoding="utf-8")
+    snapshot = load_native_project(path)
+    assert snapshot.warnings == ()
+    assert snapshot.sessions[0].alpha_or_source == "./ name with spaces "
+    assert _absolute_project_endpoint(
+        snapshot.sessions[0].alpha_or_source, "sync", tmp_path
+    ) == str((tmp_path / "./ name with spaces ").resolve())
+    assert plan_project_action(snapshot, "start").action == "start"
+
+
 PROJECT_ID = "proj_" + "a" * 43
 
 

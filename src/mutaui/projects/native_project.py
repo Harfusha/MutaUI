@@ -155,6 +155,9 @@ def load_native_project(path: str | Path) -> NativeProjectSnapshot:
                 if not isinstance(endpoint_value, str):
                     warnings.append(f"{kind}.{name}.{endpoint} is missing or not text.")
                     endpoints.append(None)
+                elif not endpoint_value.strip():
+                    warnings.append(f"{kind}.{name}.{endpoint} is blank.")
+                    endpoints.append(None)
                 else:
                     endpoints.append(endpoint_value)
             records.append(
@@ -262,6 +265,8 @@ def validate_native_project_text(text: str) -> tuple[bool, tuple[str, ...]]:
                 continue
             if not isinstance(config.get(first), str) or not isinstance(config.get(second), str):
                 errors.append(f"{kind}.{name} requires text {first} and {second} endpoints.")
+            elif not config[first].strip() or not config[second].strip():
+                errors.append(f"{kind}.{name} requires non-blank {first} and {second} endpoints.")
             if (
                 kind == "sync"
                 and "flushOnCreate" in config
