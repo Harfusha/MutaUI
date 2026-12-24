@@ -390,6 +390,8 @@ _TEXT_CATALOG = {
     "Delete this local connection profile. Existing Mutagen sessions stay unchanged.": "Odstraní místní profil připojení. Stávající relace Mutagenu zůstanou beze změny.",
     "No profiles match these filters.": "Filtrům neodpovídá žádný profil.",
     "No saved profiles yet. Choose New… to create one.": "Zatím nejsou uložené žádné profily. Profil vytvoříte tlačítkem Nový…",
+    "Connection profile data changed on disk. Your draft is still open and was not saved. Copy your changes before closing the editor and reopening Connection Profiles.": "Data profilů připojení se na disku změnila. Váš koncept zůstává otevřený a nebyl uložen. Zkopírujte změny před zavřením editoru a znovu otevřete Profily připojení.",
+    "Profile was not saved. Your draft is still open: {error}": "Profil nebyl uložen. Váš koncept zůstává otevřený: {error}",
     "Connection profile data changed on disk. The attempted change was not saved. Close and reopen Connection Profiles to load the latest data. If you were editing a profile, open its editor again and re-enter your changes.": "Data profilů připojení se na disku změnila. Tato změna nebyla uložena. Zavřete a znovu otevřete Profily připojení, aby se načetla aktuální data. Pokud jste upravovali profil, otevřete znovu jeho editor a zadejte změny znovu.",
     "New": "Nová",
     "Presets are local to this computer. Rule order is preserved.": "Předvolby jsou uložené v tomto počítači. Pořadí pravidel se zachovává.",

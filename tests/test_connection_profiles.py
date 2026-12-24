@@ -138,18 +138,22 @@ def test_profile_manager_new_profile_cancel_and_invalid_defaults_are_safe(tmp_pa
     dialog.new_profile()
     assert not store.profiles
 
-    warnings = []
-    monkeypatch.setattr(QMessageBox, "warning", lambda *_args: warnings.append(_args[-1]))
-
-    def accept_invalid_defaults(window):
+    def reject_invalid_defaults(window):
+        name, alpha, beta, _tags = window.findChildren(QLineEdit)
+        name.setText("Build")
+        alpha.setText("./source")
+        beta.setText("./target")
         window.findChild(QPlainTextEdit).setPlainText("[]")
-        return QDialog.DialogCode.Accepted
+        window.show()
+        window.findChild(QDialogButtonBox).button(QDialogButtonBox.StandardButton.Save).click()
+        assert window.isVisible()
+        assert any("JSON object" in label.text() for label in window.findChildren(QLabel))
+        window.reject()
+        return window.result()
 
-    monkeypatch.setattr(QDialog, "exec", accept_invalid_defaults)
+    monkeypatch.setattr(QDialog, "exec", reject_invalid_defaults)
     dialog.new_profile()
-
     assert not store.profiles
-    assert warnings == ["Default settings must be a JSON object."]
 
 
 def test_profile_manager_creates_and_selects_valid_profile(tmp_path, monkeypatch):
@@ -168,7 +172,8 @@ def test_profile_manager_creates_and_selects_valid_profile(tmp_path, monkeypatch
         ):
             field.setText(value)
         window.findChild(QPlainTextEdit).setPlainText('{"watch.mode": "force-poll"}')
-        return QDialog.DialogCode.Accepted
+        window.findChild(QDialogButtonBox).button(QDialogButtonBox.StandardButton.Save).click()
+        return window.result()
 
     monkeypatch.setattr(QDialog, "exec", accept_profile)
     dialog.new_profile()
@@ -318,7 +323,7 @@ def test_profile_manager_reports_local_store_failures(tmp_path, monkeypatch):
     assert store.profiles == [profile]
 
 
-def test_stale_profile_edit_explains_lost_input_and_close_reopen_in_czech(tmp_path, monkeypatch):
+def test_stale_profile_edit_preserves_draft_and_close_reopen_in_czech(tmp_path, monkeypatch):
     _app()
     path = tmp_path / "profiles.json"
     store = ConnectionProfileStore(path)
@@ -327,26 +332,26 @@ def test_stale_profile_edit_explains_lost_input_and_close_reopen_in_czech(tmp_pa
     dialog = _app_ConnectionProfilesDialog(None, store)
     dialog.table.selectRow(0)
     stale_writer.create("Other", "./other", "dev@example:/other", kind="sync")
-    warnings = []
-    editors = []
-    monkeypatch.setattr(QMessageBox, "warning", lambda *_args: warnings.append(_args[-1]))
     monkeypatch.setattr("mutaui.ui.connection_profiles_dialog.active_language", lambda: "cs")
 
-    def accept_with_edit(editor):
-        editors.append(editor)
+    def edit_stale_profile(editor):
         editor.findChild(QLineEdit).setText("Changed")
-        editor.done(QDialog.DialogCode.Accepted)
-        return QDialog.DialogCode.Accepted
+        editor.show()
+        editor.findChild(QDialogButtonBox).button(QDialogButtonBox.StandardButton.Save).click()
+        assert editor.isVisible()
+        assert editor.findChild(QLineEdit).text() == "Changed"
+        notice = next(label.text().casefold() for label in editor.findChildren(QLabel)
+                      if "nebyl uložen" in label.text().casefold())
+        assert "koncept zůstává otevřený" in notice
+        assert "zkopírujte změny" in notice
+        assert "znovu otevřete profily připojení" in notice
+        editor.reject()
+        return editor.result()
 
-    monkeypatch.setattr(QDialog, "exec", accept_with_edit)
-
+    monkeypatch.setattr(QDialog, "exec", edit_stale_profile)
     dialog.edit_selected()
-
     assert store.profiles == [profile]
-    assert editors[0].result() == QDialog.DialogCode.Accepted
-    assert "zavřete a znovu otevřete" in warnings[0].casefold()
-    assert "změna nebyla uložena" in warnings[0].casefold()
-    assert "zadejte změny znovu" in warnings[0].casefold()
+    assert len(load_profile_store(path).profiles) == 2
 
 
 def test_duplicate_gets_new_identity_and_can_change_name(tmp_path):
@@ -479,3 +484,61 @@ def test_profile_store_guards_identity_operations_without_backup(tmp_path):
     backups = list(tmp_path.glob("profiles.json.*.bak"))
     assert not (tmp_path / "profiles.json.bak").exists()
     assert not backups
+
+
+@pytest.mark.parametrize("editing", [False, True])
+@pytest.mark.parametrize("failure", [OSError, ProfileStoreError])
+def test_profile_editor_save_failure_retains_complete_draft_then_retries(tmp_path, monkeypatch, editing, failure):
+    _app()
+    path = tmp_path / "profiles.json"
+    store = ConnectionProfileStore(path)
+    original = store.create("Old", "./old", "./target", kind="sync") if editing else None
+    manager = _app_ConnectionProfilesDialog(None, store)
+    if editing:
+        manager.table.selectRow(0)
+    method = "update" if editing else "create"
+    actual = getattr(store, method)
+    calls = []
+
+    def fail_once(*args, **kwargs):
+        calls.append((args, kwargs))
+        if len(calls) == 1:
+            raise failure("synthetic save rejected")
+        return actual(*args, **kwargs)
+
+    monkeypatch.setattr(store, method, fail_once)
+    def edit_and_save(editor):
+        fields = editor.findChildren(QLineEdit)
+        draft = ("New name", "./new-source", "./new-destination", "work, python")
+        for field, value in zip(fields, draft, strict=True):
+            field.setText(value)
+        defaults = editor.findChild(QPlainTextEdit)
+        defaults.setPlainText('{"watch.mode":"force-poll"}')
+        editor.show()
+        save = editor.findChild(QDialogButtonBox).button(QDialogButtonBox.StandardButton.Save)
+        save.click()
+        assert editor.isVisible() and editor.result() != QDialog.DialogCode.Accepted
+        assert [f.text() for f in fields] == list(draft)
+        assert defaults.toPlainText() == '{"watch.mode":"force-poll"}'
+        assert any("synthetic save rejected" in label.text() and label.isVisible()
+                   for label in editor.findChildren(QLabel))
+        assert store.profiles == ([original] if original else [])
+        if original:
+            assert load_profile_store(path).profiles == (original,)
+        else:
+            assert not path.exists()
+        save.click()
+        assert editor.result() == QDialog.DialogCode.Accepted
+        assert not editor.isVisible()
+        return editor.result()
+
+    monkeypatch.setattr(QDialog, "exec", edit_and_save)
+    (manager.edit_selected if editing else manager.new_profile)()
+    assert len(calls) == 2 and len(store.profiles) == 1
+    saved = store.profiles[0]
+    assert saved.name == "New name" and saved.endpoint_a == "./new-source"
+    assert saved.endpoint_b == "./new-destination" and saved.tags == ("work", "python")
+    assert saved.defaults == {"watch.mode": "force-poll"}
+    assert manager.selected_profile() == saved
+    if original:
+        assert saved.id == original.id

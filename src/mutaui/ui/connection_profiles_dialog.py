@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from dataclasses import replace
 from html import escape
 
@@ -100,8 +101,10 @@ def _profile_defaults(text: str) -> dict[str, object]:
 def _add_editor_actions(
     dialog: QDialog, form: QFormLayout, defaults: QPlainTextEdit,
     name: QLineEdit, endpoint_a: QLineEdit, endpoint_b: QLineEdit,
+    persist: Callable[[dict[str, object]], None],
 ) -> None:
     error = label("")
+    error.setTextFormat(Qt.TextFormat.PlainText)
     error.setWordWrap(True)
     set_themed_style(error, f"color: {RED};")
     form.addRow(error)
@@ -122,12 +125,28 @@ def _add_editor_actions(
                 field.setFocus()
                 return
         try:
-            _profile_defaults(defaults.toPlainText())
+            raw_defaults = _profile_defaults(defaults.toPlainText())
         except json.JSONDecodeError:
             set_localized_text(error, "Enter valid JSON for default settings.")
         except ValueError:
             set_localized_text(error, "Default settings must be a JSON object.")
         else:
+            try:
+                persist(raw_defaults)
+            except (ProfileStoreError, ValueError, OSError, KeyError) as exc:
+                if "reload before editing" in str(exc):
+                    message = translate_text(
+                        "Connection profile data changed on disk. Your draft is still open and was not saved. Copy your changes before closing the editor and reopening Connection Profiles.",
+                        active_language(),
+                    )
+                else:
+                    message = translate_text(
+                        "Profile was not saved. Your draft is still open: {error}",
+                        active_language(),
+                    ).format(error=str(exc))
+                error.setText(message)
+                error.show()
+                return
             dialog.accept()
             return
         error.show()
@@ -334,11 +353,10 @@ class ConnectionProfilesDialog(QDialog):
         add_localized_row(form, "Tags (comma-separated)", tags)
         add_localized_row(form, "Default settings (JSON)", defaults)
         form.addRow("", favorite)
-        _add_editor_actions(dialog, form, defaults, name, endpoint_a, endpoint_b)
-        if dialog.exec() != QDialog.DialogCode.Accepted:
-            return
-        try:
-            raw_defaults = _profile_defaults(defaults.toPlainText())
+        profile: ConnectionProfile | None = None
+
+        def persist(raw_defaults: dict[str, object]) -> None:
+            nonlocal profile
             profile = self.store.create(
                 name.text(),
                 endpoint_a.text(),
@@ -348,12 +366,8 @@ class ConnectionProfilesDialog(QDialog):
                 favorite=favorite.isChecked(),
                 defaults=raw_defaults,
             )
-        except (ProfileStoreError, json.JSONDecodeError, ValueError, OSError) as exc:
-            QMessageBox.warning(
-                self,
-                translate_text("Invalid Profile", active_language()),
-                _profile_error_message(exc),
-            )
+        _add_editor_actions(dialog, form, defaults, name, endpoint_a, endpoint_b, persist)
+        if dialog.exec() != QDialog.DialogCode.Accepted or profile is None:
             return
         self.refresh()
         for row in range(self.table.rowCount()):
@@ -401,11 +415,10 @@ class ConnectionProfilesDialog(QDialog):
             size=11,
         )
         form.addRow(note)
-        _add_editor_actions(dialog, form, defaults, name, endpoint_a, endpoint_b)
-        if dialog.exec() != QDialog.DialogCode.Accepted:
-            return
-        try:
-            raw_defaults = _profile_defaults(defaults.toPlainText())
+        persisted = False
+
+        def persist(raw_defaults: dict[str, object]) -> None:
+            nonlocal persisted
             updated_profile = replace(
                 profile,
                 name=name.text().strip(),
@@ -417,12 +430,9 @@ class ConnectionProfilesDialog(QDialog):
                 defaults=raw_defaults,
             )
             self.store.update(updated_profile)
-        except (ProfileStoreError, json.JSONDecodeError, ValueError, OSError) as exc:
-            QMessageBox.warning(
-                self,
-                translate_text("Invalid Profile", active_language()),
-                _profile_error_message(exc),
-            )
+            persisted = True
+        _add_editor_actions(dialog, form, defaults, name, endpoint_a, endpoint_b, persist)
+        if dialog.exec() != QDialog.DialogCode.Accepted or not persisted:
             return
         self.refresh()
         for row in range(self.table.rowCount()):

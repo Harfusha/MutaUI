@@ -40,6 +40,8 @@ an instantaneous live process sample from the separate MCP process.
 
 - Conflict advice now saves before closing its editor. If policy validation or a disk write fails, the rule list and enable choice remain editable and the active policy remains unchanged. 50 focused offscreen conflict dialog checks pass; no conflict was resolved or native sync operation performed.
 
+- New/Edit Connection Profile validates and persists before closing. A write or profile-store rejection keeps every field and default editable for an explicit retry. Stale disk data still cannot be overwritten; the draft remains open with Czech/English copy-and-reopen guidance. All 35 profile checks and 4 targeted main-window profile checks pass offscreen on synthetic stores; no CLI, SSH, sync or installer operation.
+
 ## Run
 
 Use `uv run python app.py --demo` for synthetic sessions or `uv run python app.py`

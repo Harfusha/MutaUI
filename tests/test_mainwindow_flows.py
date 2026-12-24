@@ -4773,7 +4773,8 @@ def test_connection_profile_manager_creates_and_selects_profile(window, monkeypa
         tags.setText("work, python")
         dialog.findChild(_app_QPlainTextEdit).setPlainText('{"mode":"two-way-safe"}')
         dialog.findChild(_app_QComboBox).setCurrentIndex(0)
-        return _app_QDialog.DialogCode.Accepted
+        dialog.findChild(QDialogButtonBox).button(QDialogButtonBox.StandardButton.Save).click()
+        return dialog.result()
 
     monkeypatch.setattr(_app_QDialog, "exec", accept)
 
@@ -4793,7 +4794,6 @@ def test_connection_profile_manager_rejects_invalid_defaults(
 ):
     store = _app_ConnectionProfileStore(tmp_path / "profiles.json")
     manager = _app_ConnectionProfilesDialog(window, store)
-    warnings = []
 
     def accept_invalid(dialog):
         name, endpoint_a, endpoint_b, _tags = dialog.findChildren(_app_QLineEdit)
@@ -4801,14 +4801,17 @@ def test_connection_profile_manager_rejects_invalid_defaults(
         endpoint_a.setText("./alpha")
         endpoint_b.setText("./beta")
         dialog.findChild(_app_QPlainTextEdit).setPlainText(raw_defaults)
-        return _app_QDialog.DialogCode.Accepted
+        dialog.show()
+        dialog.findChild(QDialogButtonBox).button(QDialogButtonBox.StandardButton.Save).click()
+        assert dialog.isVisible()
+        assert any("JSON" in label.text() for label in dialog.findChildren(_app_QLabel))
+        dialog.reject()
+        return dialog.result()
 
     monkeypatch.setattr(_app_QDialog, "exec", accept_invalid)
-    monkeypatch.setattr(QMessageBox, "warning", lambda *args: warnings.append(args[2]))
 
     manager.new_profile()
 
-    assert len(warnings) == 1
     assert store.profiles == []
     manager.close()
 
