@@ -30,6 +30,8 @@ an instantaneous live process sample from the separate MCP process.
 - Completed source UX improvements: recover invalid SSH profile edits, reset obsolete CLI onboarding results, preserve ignore-preset drafts, keep the diagnostic refresh dialog recoverable, and explain empty portable-import selections. The last two fixes are `8989b1c` and `b0e3d7e`.
 - Remaining practical acceptance: rebuild one current Windows candidate when resources are available; exercise actual connection/profile onboarding, portable import/export, and recovery on Windows with synthetic sessions. Check Linux and macOS where available; do not imply macOS conflict mutation support.
 - Prioritize a clear ordinary workflow (connect, select endpoints, inspect conflict, resolve where supported) over adding new feature scope. Keep action text, empty/loading/error states and keyboard navigation consistent. Existing operator consent for destructive sync remains meaningful; avoid adding routine development gates.
+- Conflict Inspector distinguishes same-named sessions in the filter and table by their exact native identifier; selection remains tied to that identifier. 46 focused offscreen conflict dialog checks pass; no live SSH or sync operation performed.
+
 ## Run
 
 Use `uv run python app.py --demo` for synthetic sessions or `uv run python app.py`

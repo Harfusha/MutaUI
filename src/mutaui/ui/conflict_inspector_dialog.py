@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Callable, Sequence
 from contextlib import suppress
 from html import escape
@@ -292,8 +293,16 @@ class ConflictInspectorDialog(QDialog):
             QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
         )
         sessions = {(record.session_name, record.session_identifier) for record in self._records}
+        name_counts = Counter(name.casefold() for name, _ in sessions)
+        self._session_labels = {
+            identifier: f"{name} ({identifier})" if name_counts[name.casefold()] > 1 else name
+            for name, identifier in sessions
+        }
         for name, identifier in sorted(sessions, key=lambda item: (item[0].casefold(), item[1])):
-            self.session_filter.addItem(name, identifier)
+            self.session_filter.addItem(self._session_labels[identifier], identifier)
+            self.session_filter.setItemData(
+                self.session_filter.count() - 1, identifier, Qt.ItemDataRole.ToolTipRole
+            )
         filters.addWidget(self.search)
         filters.addWidget(self.session_filter)
         self.clear_filters = button("Clear filters", self._clear_filters, kind="quiet")
@@ -587,7 +596,7 @@ class ConflictInspectorDialog(QDialog):
                 beta = ", ".join(dict.fromkeys(item.kind for item in record.beta_changes))
                 values = (
                     record.relative_path,
-                    record.session_name,
+                    self._session_labels[record.session_identifier],
                     alpha or _text("Unknown"),
                     beta or _text("Unknown"),
                 )

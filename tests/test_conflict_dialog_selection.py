@@ -154,3 +154,23 @@ def test_advice_draft_requires_add_before_policy_can_be_saved():
     dialog.accept()
     assert dialog.policy.rules[0].exact_relative_path == "b.txt"
     app.processEvents()
+
+
+def test_conflicts_in_same_named_sessions_have_distinct_visible_labels(tmp_path):
+    app = QApplication.instance() or QApplication([])
+    first = _snapshot(tmp_path)
+    second = replace(first, identity=SessionIdentity("sync", "sync-other", "Build tree"))
+    dialog = ConflictInspectorDialog((first, second))
+    try:
+        choices = {
+            dialog.session_filter.itemData(i): dialog.session_filter.itemText(i)
+            for i in range(1, dialog.session_filter.count())
+        }
+        assert choices == {"sync-id": "Build tree (sync-id)", "sync-other": "Build tree (sync-other)"}
+        assert {dialog.table.item(i, 1).text() for i in range(dialog.table.rowCount())} == set(choices.values())
+        dialog.session_filter.setCurrentIndex(dialog.session_filter.findData("sync-other"))
+        assert dialog.table.rowCount() == 2
+        assert dialog._selected().session_identifier == "sync-other"
+    finally:
+        dialog.close()
+        app.processEvents()
