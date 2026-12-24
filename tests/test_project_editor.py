@@ -617,3 +617,93 @@ def test_project_yaml_exec_keeps_live_parent_and_editor_after_save_failure(tmp_p
     assert state == [(True, True, True, True, True)]
     assert warnings == ["disk full"]
     assert path.read_text(encoding="utf-8") == PROJECT
+
+
+@pytest.mark.parametrize("close_method", ["reject", "close"])
+@pytest.mark.parametrize("locale", ["en", "cs"])
+def test_dirty_project_yaml_requires_explicit_discard(tmp_path, monkeypatch, close_method, locale):
+    monkeypatch.setattr(project_yaml_editor_dialog, "active_language", lambda: locale)
+    app = QApplication.instance() or QApplication([])
+    path = tmp_path / "mutagen.yml"
+    path.write_text(PROJECT, encoding="utf-8")
+    dialog = ProjectYamlEditorDialog(load_native_project(path))
+    dialog.editor.setPlainText(PROPOSAL)
+    dialog.show()
+    app.processEvents()
+    questions = []
+    answer = QMessageBox.StandardButton.No
+
+    def question(*args):
+        questions.append(args)
+        return answer
+
+    monkeypatch.setattr(QMessageBox, "question", question)
+    getattr(dialog, close_method)()
+    assert dialog.isVisible()
+    assert not dialog._closed
+    assert dialog.editor.toPlainText() == PROPOSAL
+    assert dialog.apply_button.isEnabled()
+    assert len(questions) == 1
+    assert questions[0][-1] == QMessageBox.StandardButton.No
+    expected = "Discard unsaved project YAML?" if locale == "en" else "Zahodit neuložené YAML projektu?"
+    assert questions[0][1] == expected
+    assert path.read_text(encoding="utf-8") == PROJECT
+
+    answer = QMessageBox.StandardButton.Yes
+    getattr(dialog, close_method)()
+    assert not dialog.isVisible()
+    assert dialog._closed
+    assert len(questions) == 2
+    assert path.read_text(encoding="utf-8") == PROJECT
+
+
+def test_unchanged_project_yaml_closes_without_discard_question(tmp_path, monkeypatch):
+    app = QApplication.instance() or QApplication([])
+    path = tmp_path / "mutagen.yml"
+    path.write_text(PROJECT, encoding="utf-8")
+    dialog = ProjectYamlEditorDialog(load_native_project(path))
+    dialog.show()
+    app.processEvents()
+    monkeypatch.setattr(QMessageBox, "question", lambda *_: pytest.fail("unexpected discard question"))
+    dialog.close()
+    assert not dialog.isVisible()
+    assert dialog._closed
+
+
+
+def test_cancelled_window_close_keeps_pending_yaml_preview(tmp_path, monkeypatch):
+    app = QApplication.instance() or QApplication([])
+    path = tmp_path / "mutagen.yml"
+    path.write_text(PROJECT, encoding="utf-8")
+    dialog = ProjectYamlEditorDialog(load_native_project(path))
+    dialog.editor.setPlainText(PROPOSAL)
+    dialog.show()
+    started, release = Event(), Event()
+    real_preview = preview_project_yaml_edit
+
+    def controlled_preview(*args):
+        started.set()
+        if not release.wait(2):
+            raise RuntimeError("synthetic preview deadline")
+        return real_preview(*args)
+
+    monkeypatch.setattr(project_yaml_editor_dialog, "preview_project_yaml_edit", controlled_preview)
+    monkeypatch.setattr(QMessageBox, "question", lambda *_: QMessageBox.StandardButton.No)
+    dialog.stage_edit()
+    try:
+        assert started.wait(1)
+        worker = dialog._active_worker
+        dialog.close()
+        assert dialog.isVisible()
+        assert dialog._active_worker is worker
+        assert not dialog._closed
+    finally:
+        release.set()
+        _wait_for_editor_worker()
+    assert dialog.preview is not None
+    assert "one-way-safe" in dialog.diff.toPlainText()
+    assert path.read_text(encoding="utf-8") == PROJECT
+    monkeypatch.setattr(QMessageBox, "question", lambda *_: QMessageBox.StandardButton.Yes)
+    dialog.reject()
+    assert not dialog.isVisible()
+    app.processEvents()

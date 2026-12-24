@@ -36,6 +36,8 @@ an instantaneous live process sample from the separate MCP process.
 
 - Onboarding now persists settings before closing. A write failure retains the selected executable and startup-update choice, leaves the wizard open, and displays a Czech/English inline correction and Finish retry; memory still changes only on a successful write. 31 focused onboarding checks pass (including corrected old test stand-ins for the existing CLI reset behavior), without a native CLI or daemon operation.
 
+- Native project YAML editor protects unsaved drafts on Close, Escape and window close (Czech/English confirmation, default Keep Editing). Canceling a close leaves an active preview and its chosen text intact; only explicit discard closes with unapplied changes, while untouched files and confirmed saves close normally. 27 focused project-editor checks pass offscreen with synthetic files; no native CLI/SSH/sync operation or installer change.
+
 ## Run
 
 Use `uv run python app.py --demo` for synthetic sessions or `uv run python app.py`

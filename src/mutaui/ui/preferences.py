@@ -546,6 +546,8 @@ _TEXT_CATALOG = {
     "May override earlier ignore rule(s): {lines}": "Může přepsat dřívější pravidla na řádcích: {lines}",
     "Diff preview": "Náhled rozdílů",
     "Validating project YAML…": "Ověřuje se YAML projektu…",
+    "Discard unsaved project YAML?": "Zahodit neuložené YAML projektu?",
+    "The project file has not been saved. Discard these edits and close the editor?": "Soubor projektu nebyl uložen. Zahodit tyto úpravy a zavřít editor?",
     "Project save in progress": "Ukládání projektu probíhá",
     "Please wait for the project file save to finish before closing.": "Před zavřením počkejte na dokončení ukládání souboru projektu.",
     "Settings sections": "Sekce nastavení",

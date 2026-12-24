@@ -214,8 +214,8 @@ class ProjectYamlEditorDialog(QDialog):
             )
             event.ignore()
             return
-        self._closed = True
-        self._disconnect_worker()
+        # QDialog.closeEvent calls reject(); done() owns the discard decision
+        # and worker cleanup so a canceled window close leaves the editor intact.
         super().closeEvent(event)
 
     def done(self, result: int) -> None:
@@ -229,6 +229,20 @@ class ProjectYamlEditorDialog(QDialog):
                 ),
             )
             return
+        if result == QDialog.DialogCode.Rejected and self._has_changes() and not self._closed:
+            language = active_language()
+            discard = QMessageBox.question(
+                self,
+                translate_text("Discard unsaved project YAML?", language),
+                translate_text(
+                    "The project file has not been saved. Discard these edits and close the editor?",
+                    language,
+                ),
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if discard != QMessageBox.StandardButton.Yes:
+                return
         self._closed = True
         self._disconnect_worker()
         super().done(result)
