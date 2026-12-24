@@ -63,3 +63,42 @@ def test_recommendation_dialog_shows_warning_on_invalid_rule_or_policy(monkeypat
     assert len(warnings) == 2
     assert "corrupt policy" in warnings[1]
     app.processEvents()
+
+
+def test_save_failure_keeps_advice_draft_open_until_persisted(monkeypatch):
+    from PySide6.QtWidgets import QDialog, QMessageBox
+    from mutaui.services.conflict_recommendations import RecommendationPolicyError
+
+    app = QApplication.instance() or QApplication([])
+    original = ConflictRecommendationPolicy(())
+    writes = []
+    warnings = []
+    failures = [RecommendationPolicyError("invalid destination"), OSError("disk full")]
+
+    def save(policy):
+        writes.append(policy)
+        if failures:
+            raise failures.pop(0)
+
+    monkeypatch.setattr(QMessageBox, "warning", lambda *_args: warnings.append(_args[2]))
+    dialog = ConflictRecommendationsDialog(original, save_policy=save)
+    dialog.path_input.setText("src/data.db")
+    dialog.reason_input.setText("Reviewed copy.")
+    dialog.add_button.click()
+    dialog.enabled_checkbox.setChecked(True)
+    dialog.show()
+    try:
+        for _ in range(2):
+            dialog.accept()
+            assert dialog.isVisible()
+            assert dialog.policy is original
+            assert dialog.rules_table.rowCount() == 1
+            assert dialog.enabled_checkbox.isChecked()
+        assert warnings == ["invalid destination", "disk full"]
+        dialog.accept()
+        assert dialog.result() == QDialog.DialogCode.Accepted
+        assert dialog.policy == writes[-1]
+        assert writes[0] == writes[1] == writes[2]
+    finally:
+        dialog.close()
+        app.processEvents()

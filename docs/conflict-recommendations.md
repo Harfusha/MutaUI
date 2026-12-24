@@ -17,3 +17,7 @@ action; see the platform limits in [manual resolution](manual-conflict-resolutio
 
 Invalid and unknown-version documents stay unchanged. Recommendations remain
 display-only and never call a resolver or write a file.
+
+Save closes the rule manager only after the validated policy has been written.
+If saving fails, the current draft remains open so you can correct the storage
+problem and retry Save, or cancel without changing the active policy.

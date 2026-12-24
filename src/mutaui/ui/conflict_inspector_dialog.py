@@ -563,15 +563,15 @@ class ConflictInspectorDialog(QDialog):
         self.recommendation_status.setText(message)
 
     def _manage_recommendations(self) -> None:
-        if self._recommendation_path is None:
+        path = self._recommendation_path
+        if path is None:
             return
-        dialog = ConflictRecommendationsDialog(self._recommendation_policy, self)
+        dialog = ConflictRecommendationsDialog(
+            self._recommendation_policy,
+            self,
+            save_policy=lambda policy: save_recommendation_policy(path, policy),
+        )
         if dialog.exec() != QDialog.DialogCode.Accepted:
-            return
-        try:
-            save_recommendation_policy(self._recommendation_path, dialog.policy)
-        except RecommendationPolicyError as exc:
-            QMessageBox.warning(self, _text("Advice rules not saved"), str(exc))
             return
         self._recommendation_policy = dialog.policy
         self._recommendation_load_error = None

@@ -38,6 +38,8 @@ an instantaneous live process sample from the separate MCP process.
 
 - Native project YAML editor protects unsaved drafts on Close, Escape and window close (Czech/English confirmation, default Keep Editing). Canceling a close leaves an active preview and its chosen text intact; only explicit discard closes with unapplied changes, while untouched files and confirmed saves close normally. 27 focused project-editor checks pass offscreen with synthetic files; no native CLI/SSH/sync operation or installer change.
 
+- Conflict advice now saves before closing its editor. If policy validation or a disk write fails, the rule list and enable choice remain editable and the active policy remains unchanged. 50 focused offscreen conflict dialog checks pass; no conflict was resolved or native sync operation performed.
+
 ## Run
 
 Use `uv run python app.py --demo` for synthetic sessions or `uv run python app.py`

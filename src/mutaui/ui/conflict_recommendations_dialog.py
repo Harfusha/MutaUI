@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Callable
 from html import escape
 
 from PySide6.QtCore import QSignalBlocker, Qt
@@ -39,13 +40,20 @@ def _text(source: str) -> str:
 class ConflictRecommendationsDialog(QDialog):
     """Edit bounded advisory rules. Accepting never resolves a conflict."""
 
-    def __init__(self, policy: ConflictRecommendationPolicy, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        policy: ConflictRecommendationPolicy,
+        parent: QWidget | None = None,
+        *,
+        save_policy: Callable[[ConflictRecommendationPolicy], None] | None = None,
+    ) -> None:
         super().__init__(parent)
         self.setWindowTitle(_text("Conflict advice rules"))
         available = self.screen().availableGeometry()
         self.resize(min(760, available.width() - 48), min(520, available.height() - 72))
         self._rules = list(policy.rules)
         self._accepted_policy = policy
+        self._save_policy = save_policy
 
         layout = titled_dialog_layout(self, "Conflict advice rules")
         layout.setSpacing(10)
@@ -216,8 +224,15 @@ class ConflictRecommendationsDialog(QDialog):
         if self._has_draft():
             return
         try:
-            self._accepted_policy = self._candidate_policy()
+            candidate = self._candidate_policy()
         except RecommendationPolicyError as exc:
             QMessageBox.warning(self, _text("Invalid rule"), str(exc))
             return
+        if self._save_policy is not None:
+            try:
+                self._save_policy(candidate)
+            except (RecommendationPolicyError, OSError) as exc:
+                QMessageBox.warning(self, _text("Advice rules not saved"), str(exc))
+                return
+        self._accepted_policy = candidate
         super().accept()

@@ -636,36 +636,38 @@ def test_recommendation_manager_cancel_save_and_write_failure(tmp_path, monkeypa
     messages = []
     monkeypatch.setattr(QMessageBox, "warning", lambda *_args: messages.append("warning"))
 
-    class Manager:
-        policy = ConflictRecommendationPolicy(
-            (ConflictChoiceRule("rule1", "src/main.py", "beta", "Review BETA"),),
-            enabled=True,
-        )
-
-        def __init__(self, *_args):
-            pass
-
-        def exec(self):
-            return QDialog.DialogCode.Rejected
-
-    monkeypatch.setattr(dialog_module, "ConflictRecommendationsDialog", Manager)
     dialog = ConflictInspectorDialog((_snapshot(tmp_path),), recommendation_path=policy_path)
+    manager_class = dialog_module.ConflictRecommendationsDialog
+    monkeypatch.setattr(manager_class, "exec", lambda self: QDialog.DialogCode.Rejected)
     dialog._manage_recommendations()
     assert not policy_path.exists()
 
-    Manager.exec = lambda self: QDialog.DialogCode.Accepted
+    def author_and_save(manager):
+        manager.path_input.setText("src/main.py")
+        manager.reason_input.setText("Review BETA")
+        manager.side_input.setCurrentIndex(manager.side_input.findData("beta"))
+        manager.add_button.click()
+        manager.enabled_checkbox.setChecked(True)
+        manager.accept()
+        return manager.result()
+
+    monkeypatch.setattr(manager_class, "exec", author_and_save)
+    original_save = dialog_module.save_recommendation_policy
+    monkeypatch.setattr(
+        dialog_module,
+        "save_recommendation_policy",
+        lambda *_args: (_ for _ in ()).throw(OSError("disk full")),
+    )
+    dialog._manage_recommendations()
+    assert messages == ["warning"]
+    assert not policy_path.exists()
+    assert not dialog._recommendation_policy.enabled
+
+    monkeypatch.setattr(dialog_module, "save_recommendation_policy", original_save)
     dialog._manage_recommendations()
     assert policy_path.is_file()
     assert dialog._recommendation_policy.enabled
     assert "Exact-path advice is enabled" in dialog.recommendation_status.text()
-
-    monkeypatch.setattr(
-        dialog_module,
-        "save_recommendation_policy",
-        lambda *_args: (_ for _ in ()).throw(dialog_module.RecommendationPolicyError("disk full")),
-    )
-    dialog._manage_recommendations()
-    assert messages == ["warning"]
 
 
 def test_inspection_completion_success_replaces_artifact_and_close_cleans(tmp_path):
