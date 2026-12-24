@@ -24,6 +24,12 @@ automatic conflict-recovery journal replay still needs operator review of affect
 files. `get_resource_history` reads persisted GUI CPU/RAM samples; it cannot report
 an instantaneous live process sample from the separate MCP process.
 
+## Latest development and remaining work (24 Dec 2026)
+
+- Source on `master` is version 10.2.2. The earlier 10.2.2 Windows release candidate was packaged locally; subsequent source improvements are not in that candidate. The published 10.2.0 release is separate; no new install or publication has been performed here.
+- Completed source UX improvements: recover invalid SSH profile edits, reset obsolete CLI onboarding results, preserve ignore-preset drafts, keep the diagnostic refresh dialog recoverable, and explain empty portable-import selections. The last two fixes are `8989b1c` and `b0e3d7e`.
+- Remaining practical acceptance: rebuild one current Windows candidate when resources are available; exercise actual connection/profile onboarding, portable import/export, and recovery on Windows with synthetic sessions. Check Linux and macOS where available; do not imply macOS conflict mutation support.
+- Prioritize a clear ordinary workflow (connect, select endpoints, inspect conflict, resolve where supported) over adding new feature scope. Keep action text, empty/loading/error states and keyboard navigation consistent. Existing operator consent for destructive sync remains meaningful; avoid adding routine development gates.
 ## Run
 
 Use `uv run python app.py --demo` for synthetic sessions or `uv run python app.py`
