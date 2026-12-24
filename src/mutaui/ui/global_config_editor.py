@@ -169,7 +169,7 @@ def _submit_yaml_task(window: Any, request: int, work: Any, on_result: Any, on_e
         on_error(str(exc))
 
 
-def load_global_config(window: Any) -> None:
+def load_global_config(window: Any, *, discard_confirmed: bool = False) -> None:
     if getattr(window, "demo", False):
         return
     _ensure_yaml_request_tracking(window)
@@ -183,6 +183,29 @@ def load_global_config(window: Any) -> None:
             translate_text("Choose the config file first.", active_language()),
         )
         return
+    snapshot = getattr(window, "_global_config_snapshot", None)
+    draft = window.global_config_editor.toPlainText()
+    if snapshot is not None and not discard_confirmed:
+        baseline = (snapshot.text or "").replace("\r\n", "\n").replace("\r", "\n")
+        if draft != baseline:
+            generation = window._global_yaml_request
+            language = active_language()
+            discard = QMessageBox.question(
+                window,
+                translate_text("Discard unsaved global YAML?", language),
+                translate_text(
+                    "The editor contains unsaved YAML changes. Discard these edits and load the selected file?",
+                    language,
+                ),
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if (
+                discard != QMessageBox.StandardButton.Yes
+                or window._global_yaml_busy
+                or not _yaml_request_is_current(window, generation, path, draft)
+            ):
+                return
     request = _start_yaml_request(window)
     assert request is not None
     _set_yaml_status(window, "Loading Mutagen global YAML…")
@@ -504,6 +527,10 @@ def _save_yaml_preview(window: Any, request: int, path: str, draft: str, preview
 
 
 def _handle_yaml_conflict(window: Any, collision: ConcurrentConfigChange) -> None:
+    _ensure_yaml_request_tracking(window)
+    generation = window._global_yaml_request
+    path = window.global_config_path_input.text().strip()
+    draft = window.global_config_editor.toPlainText()
     choice = QMessageBox(window)
     set_localized_title(choice, "Mutagen config changed")
     choice.setIcon(QMessageBox.Icon.Warning)
@@ -538,7 +565,8 @@ def _handle_yaml_conflict(window: Any, collision: ConcurrentConfigChange) -> Non
     choice.setDefaultButton(cancel_button)
     choice.exec()
     if choice.clickedButton() is reload_button:
-        window.load_global_config()
+        if _yaml_request_is_current(window, generation, path, draft):
+            load_global_config(window, discard_confirmed=True)
     elif compare_button is not None and choice.clickedButton() is compare_button:
         show_config_compare_dialog(
             window,

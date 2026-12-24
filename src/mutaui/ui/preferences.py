@@ -548,6 +548,8 @@ _TEXT_CATALOG = {
     "May override earlier ignore rule(s): {lines}": "Může přepsat dřívější pravidla na řádcích: {lines}",
     "Diff preview": "Náhled rozdílů",
     "Validating project YAML…": "Ověřuje se YAML projektu…",
+    "Discard unsaved global YAML?": "Zahodit neuložené globální YAML?",
+    "The editor contains unsaved YAML changes. Discard these edits and load the selected file?": "Editor obsahuje neuložené změny YAML. Zahodit tyto úpravy a načíst vybraný soubor?",
     "Discard unsaved project YAML?": "Zahodit neuložené YAML projektu?",
     "The project file has not been saved. Discard these edits and close the editor?": "Soubor projektu nebyl uložen. Zahodit tyto úpravy a zavřít editor?",
     "Project save in progress": "Ukládání projektu probíhá",

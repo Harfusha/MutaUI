@@ -2320,6 +2320,82 @@ def test_settings_page_loads_global_mutagen_yaml_without_saving(tmp_path, window
     assert config.read_bytes() == original
 
 
+@pytest.mark.parametrize("language", ["en", "cs"])
+@pytest.mark.parametrize("change_path", [False, True])
+def test_global_yaml_load_preserves_unsaved_draft_until_explicit_discard(
+    tmp_path, monkeypatch, window, global_yaml_mode, language, change_path
+):
+    first = tmp_path / "first.yml"
+    second = tmp_path / "second.yml"
+    first.write_bytes(b"# original\r\nsync: {}\r\n")
+    second.write_bytes(b"# second\nsync: {}\n")
+    window.set_page(5)
+    window.apply_ui_language(language)
+    window.global_config_path_input.setText(str(first))
+    prompts = []
+    answer = [_app_QMessageBox.StandardButton.No]
+
+    def question(*args):
+        prompts.append(args)
+        return answer[0]
+
+    monkeypatch.setattr(_app_QMessageBox, "question", question)
+    window.load_global_config()
+    _wait_for_global_yaml(window)
+    window.load_global_config()
+    _wait_for_global_yaml(window)
+    assert prompts == [], "First load and unchanged CRLF source must not prompt."
+    draft = "# unsaved\nsync: {}\n"
+    window.global_config_editor.setPlainText(draft)
+    old_snapshot = window._global_config_snapshot
+    if change_path:
+        window.global_config_path_input.setText(str(second))
+    window.load_global_config()
+    _wait_for_global_yaml(window)
+    assert window.global_config_editor.toPlainText() == draft
+    assert window._global_config_snapshot is old_snapshot
+    assert not window.global_config_editor.isReadOnly()
+    assert len(prompts) == 1
+    assert prompts[0][-1] == _app_QMessageBox.StandardButton.No
+    assert prompts[0][1] == preferences_module.translate_text(
+        "Discard unsaved global YAML?", language
+    )
+    answer[0] = _app_QMessageBox.StandardButton.Yes
+    window.load_global_config()
+    _wait_for_global_yaml(window)
+    assert len(prompts) == 2
+    assert window.global_config_editor.toPlainText() == (
+        "# second\nsync: {}\n" if change_path else "# original\nsync: {}\n"
+    )
+    assert first.read_bytes() == b"# original\r\nsync: {}\r\n"
+    assert second.read_bytes() == b"# second\nsync: {}\n"
+
+def test_global_yaml_discard_consent_does_not_cover_new_path_or_draft(
+    tmp_path, monkeypatch, window, global_yaml_mode
+):
+    first = tmp_path / "first.yml"
+    second = tmp_path / "second.yml"
+    first.write_text("sync: {}\n", encoding="utf-8")
+    second.write_text("# other\nsync: {}\n", encoding="utf-8")
+    window.set_page(5)
+    window.global_config_path_input.setText(str(first))
+    window.load_global_config()
+    _wait_for_global_yaml(window)
+    old_snapshot = window._global_config_snapshot
+    window.global_config_editor.setPlainText("# initial draft\nsync: {}\n")
+
+    def stale_consent(*_args):
+        window.global_config_path_input.setText(str(second))
+        window.global_config_editor.setPlainText("# newer draft\nsync: {}\n")
+        return _app_QMessageBox.StandardButton.Yes
+
+    monkeypatch.setattr(_app_QMessageBox, "question", stale_consent)
+    window.load_global_config()
+    _wait_for_global_yaml(window)
+    assert window._global_config_snapshot is old_snapshot
+    assert window.global_config_editor.toPlainText() == "# newer draft\nsync: {}\n"
+    assert not window.global_config_editor.isReadOnly()
+
 def test_global_yaml_editor_defaults_to_mutagens_native_user_config(window, global_yaml_mode):
     window.set_page(5)
 
@@ -2560,7 +2636,11 @@ def test_global_yaml_conflict_can_reload_when_latest_text_is_unavailable(
     window.set_page(5)
     window.global_config_editor.setPlainText("draft must survive until reload")
     reloads = []
-    monkeypatch.setattr(window, "load_global_config", lambda: reloads.append(True))
+    monkeypatch.setattr(
+        global_config_editor,
+        "load_global_config",
+        lambda _host, *, discard_confirmed=False: reloads.append(discard_confirmed),
+    )
 
     def select_reload(dialog):
         return next(
