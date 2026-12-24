@@ -26,7 +26,7 @@ an instantaneous live process sample from the separate MCP process.
 
 ## Latest development and remaining work (24 Dec 2026)
 
-- Source on `master` is version 10.2.2. The earlier 10.2.2 Windows release candidate was packaged locally; subsequent source improvements are not in that candidate. The published 10.2.0 release is separate; no new install or publication has been performed here.
+- Source on `master` is prepared as the new 10.2.3 candidate. Verify the current version before packaging; no 10.2.3 executable, installer, tag, or public release has been built or published. The earlier 10.2.2 Windows installer remains an immutable local candidate; later source changes are not in that package. Public latest was verified as v10.2.0 (20 Dec 2026).
 - Completed source UX improvements: recover invalid SSH profile edits, reset obsolete CLI onboarding results, preserve ignore-preset drafts, keep the diagnostic refresh dialog recoverable, and explain empty portable-import selections. The last two fixes are `8989b1c` and `b0e3d7e`.
 - Remaining practical acceptance: rebuild one current Windows candidate when resources are available; exercise actual connection/profile onboarding, portable import/export, and recovery on Windows with synthetic sessions. Check Linux and macOS where available; do not imply macOS conflict mutation support.
 - Prioritize a clear ordinary workflow (connect, select endpoints, inspect conflict, resolve where supported) over adding new feature scope. Keep action text, empty/loading/error states and keyboard navigation consistent. Existing operator consent for destructive sync remains meaningful; avoid adding routine development gates.
@@ -41,6 +41,10 @@ an instantaneous live process sample from the separate MCP process.
 - Conflict advice now saves before closing its editor. If policy validation or a disk write fails, the rule list and enable choice remain editable and the active policy remains unchanged. 50 focused offscreen conflict dialog checks pass; no conflict was resolved or native sync operation performed.
 
 - New/Edit Connection Profile validates and persists before closing. A write or profile-store rejection keeps every field and default editable for an explicit retry. Stale disk data still cannot be overwritten; the draft remains open with Czech/English copy-and-reopen guidance. All 35 profile checks and 4 targeted main-window profile checks pass offscreen on synthetic stores; no CLI, SSH, sync or installer operation.
+
+- Global YAML reload now preserves unsaved drafts by default, requiring explicit discard only for changed loaded source; same/new path, CZ/EN, unchanged CRLF, stale consent and existing async recovery were covered by 38 focused offscreen checks. Session summaries also retain the fresh status after refresh. No real CLI, SSH, sync or installation.
+
+- Release preparation: current tracked source can fast-forward the public master; keep all local untracked agent state outside the release. Windows packaging uses the existing Python 3.12 environment, Qt and PyInstaller, with a unique output folder and Inno Setup available before installer packaging. Run current synthetic/offscreen checks and verify the actual built executable and release metadata before publication. No public release or tag has been created.
 
 ## Run
 

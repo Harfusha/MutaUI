@@ -1,5 +1,13 @@
 # MutaUI changelog
 
+## [10.2.3] - next candidate (not released)
+
+- Preserve unsaved global and project YAML drafts, and reject stale reload consent.
+- Keep connection profiles, conflict advice, ignore presets and onboarding choices editable when validation or storage fails.
+- Distinguish same-named conflicting sessions by their exact identity and keep active external comparison inputs alive without overwriting them.
+- Recover stalled diagnostics, restore fresh session summary state and clarify empty portable-import selections.
+- Retain the previous SSH probe, keyboard, configuration-recovery and CLI verification fixes from the local 10.2.1/10.2.2 candidates. No change to platform conflict resolution limits.
+
 ## [10.2.2] - 2026-12-23
 
 - Reset the setup wizard daemon and local-test status when another Mutagen executable is selected, so a prior test is not mistaken for verification of the new binary.
