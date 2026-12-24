@@ -85,8 +85,11 @@ class SessionTableMixin:
         previous_heading = heading.text()
         authoritative = self.snapshot.daemon and status == "fresh"
         summary = getattr(self, f"{kind}_session_summary")
-        if sessions and not authoritative:
-            if self.snapshot.daemon_state == "checking":
+        if sessions:
+            if authoritative:
+                summary_en = f"Loaded sessions: {len(sessions)}"
+                summary_cs = f"Načtené relace: {len(sessions)}"
+            elif self.snapshot.daemon_state == "checking":
                 summary_en = "Checking Mutagen; showing the last available session list."
                 summary_cs = "Kontroluji Mutagen; zobrazuji poslední dostupný seznam relací."
             else:
