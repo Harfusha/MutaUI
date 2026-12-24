@@ -189,6 +189,8 @@ def test_import_dialog_defaults_to_skip_and_binds_chosen_path_to_exact_id(tmp_pa
         dialog.show()
         qapp.processEvents()
         assert dialog.project_choices() == {reference.id: "skip"}
+        assert not dialog.apply_button.isEnabled()
+        assert dialog.selection_notice.isVisible()
         assert dialog.project_table.cellWidget(0, 3).findData("create") == -1
         monkeypatch.setattr(preview_ui.QFileDialog, "getOpenFileName", lambda *_: ("", ""))
         dialog._choose_project_file(0)
@@ -200,9 +202,39 @@ def test_import_dialog_defaults_to_skip_and_binds_chosen_path_to_exact_id(tmp_pa
         assert dialog.project_paths() == {reference.id: reference.path}
         control = dialog.project_table.cellWidget(0, 3)
         assert control.findData("create") >= 0
+        assert not dialog.apply_button.isEnabled()
         control.setCurrentIndex(control.findData("create"))
         assert dialog.project_choices() == {reference.id: "create"}
+        assert dialog.apply_button.isEnabled()
+        assert not dialog.selection_notice.isVisible()
         assert dialog.project_table.item(0, 1).text() == reference.path
+        control.setCurrentIndex(control.findData("skip"))
+        assert not dialog.apply_button.isEnabled()
+        assert dialog.selection_notice.isVisible()
+    finally:
+        dialog.close()
+
+
+def test_import_dialog_enables_apply_only_for_selected_preferences_or_presets(tmp_path):
+    qapp = QApplication.instance() or QApplication([])
+    preset = IgnorePresetStore(tmp_path / "source.json").create("Preset", ("dist/",))
+    bundle = load_bundle(build_bundle(
+        [], {"theme": "dark"}, app_version="test", ignore_presets=[preset_to_record(preset)]
+    ).text)
+    dialog = PortableImportPreviewDialog(None, bundle, [], [], [])
+    try:
+        dialog.show()
+        qapp.processEvents()
+        assert dialog.apply_button.isEnabled()
+        control = dialog.ignore_table.cellWidget(0, 2)
+        control.setCurrentIndex(control.findData("skip"))
+        assert dialog.apply_button.isEnabled()  # preference remains selected
+        dialog.preference_checks["theme"].setChecked(False)
+        assert not dialog.apply_button.isEnabled()
+        assert dialog.selection_notice.isVisible()
+        control.setCurrentIndex(control.findData("create"))
+        assert dialog.apply_button.isEnabled()
+        assert not dialog.selection_notice.isVisible()
     finally:
         dialog.close()
 

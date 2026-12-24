@@ -121,6 +121,7 @@ class PortableImportPreviewDialog(QDialog):
             reason = localized(item.reason)
             control.setToolTip(reason)
             control.setAccessibleName(f"{item.profile.name} · {localized('Import action')}")
+            control.currentIndexChanged.connect(self._sync_apply_selection)
             self.table.setCellWidget(row, 3, control)
             self.table.setItem(row, 4, _preview_item(reason))
         if self.preview:
@@ -161,6 +162,7 @@ class PortableImportPreviewDialog(QDialog):
                 control.setAccessibleName(
                     f"{preset_item.preset.name} · {localized('Import action')}"
                 )
+                control.currentIndexChanged.connect(self._sync_apply_selection)
                 self.ignore_table.setCellWidget(row, 2, control)
                 self.ignore_table.setItem(row, 3, _preview_item(reason))
             tabs.addTab(self.ignore_table, localized("Ignore Presets"))
@@ -205,6 +207,7 @@ class PortableImportPreviewDialog(QDialog):
                 check = QCheckBox(title)
                 check.setAccessibleDescription(str(value))
                 check.setChecked(True)
+                check.toggled.connect(self._sync_apply_selection)
                 self.preference_checks[key] = check
                 choices.addWidget(check)
                 detail = label(str(value), muted=True)
@@ -219,15 +222,30 @@ class PortableImportPreviewDialog(QDialog):
         else:
             tabs.hide()
             layout.addWidget(label("Nothing to import.", muted=True), 1)
+        self._has_import_items = tabs.count() > 0
+        self.selection_notice = label("Select at least one item to import.", muted=True)
+        self.selection_notice.setWordWrap(True)
+        layout.addWidget(self.selection_notice)
         controls = QHBoxLayout()
         controls.addStretch(1)
         cancel = button("Cancel", self.reject)
         controls.addWidget(cancel)
-        apply = button("Apply selected", self.accept, kind="primary")
-        apply.setEnabled(tabs.count() > 0)
-        controls.addWidget(apply)
+        self.apply_button = button("Apply selected", self.accept, kind="primary")
+        controls.addWidget(self.apply_button)
         layout.addLayout(controls)
         cancel.setDefault(True)
+        self._sync_apply_selection()
+
+    def _sync_apply_selection(self, *_args: object) -> None:
+        if not hasattr(self, "apply_button"):
+            return
+        selected = bool(self.selected_preferences()) or any(
+            choice in {"create", "merge"}
+            for choices in (self.profile_choices(), self.ignore_choices(), self.project_choices())
+            for choice in choices.values()
+        )
+        self.apply_button.setEnabled(selected)
+        self.selection_notice.setVisible(self._has_import_items and not selected)
 
     def _refresh_project_row(self, row: int) -> None:
         item = self.project_preview[row]
@@ -244,8 +262,10 @@ class PortableImportPreviewDialog(QDialog):
         control.setAccessibleName(
             f"{item.reference.name} · {translate_text('Import action', active_language())}"
         )
+        control.currentIndexChanged.connect(self._sync_apply_selection)
         self.project_table.setCellWidget(row, 3, control)
         self.project_table.setItem(row, 4, _preview_item(reason))
+        self._sync_apply_selection()
 
     def _choose_project_file(self, row: int) -> None:
         path, _ = QFileDialog.getOpenFileName(

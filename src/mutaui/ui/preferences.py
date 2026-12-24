@@ -1410,6 +1410,7 @@ _TEXT_CATALOG = {
     "Alerts are recorded in Action History and can also be shown in the Windows notification area. CPU, RAM, disk and network limits refer to local Mutagen process totals.": "Upozornění se ukládají do Historie akcí a lze je zobrazit také v oznamovací oblasti Windows. Limity CPU, RAM, disku a sítě se vztahují k souhrnu místních procesů Mutagenu.",
     "An alert is triggered only after the threshold is exceeded continuously. Another alert is sent only after the value returns below the threshold and exceeds it again.": "Upozornění se spustí až po souvislém překročení limitu. Další upozornění přijde teprve poté, co hodnota klesne pod limit a znovu jej překročí.",
     "Application load: waiting for measurements": "Vytížení aplikace: čeká se na měření",
+    "Select at least one item to import.": "Vyberte alespoň jednu položku k importu.",
     "Apply selected": "Použít vybrané",
     "Both Endpoint Statuses from the Mutagen Daemon": "Stav obou koncových bodů ze služby Mutagen",
     "Bulk commands use only the selected IDs. Pausing and resuming take effect immediately and also apply to sessions created in the future.": "Hromadné příkazy používají pouze vybraná ID. Pozastavení a obnovení se projeví ihned a vztahují se také na nově vytvořené relace.",
