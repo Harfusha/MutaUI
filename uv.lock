@@ -743,7 +743,7 @@ wheels = [
 
 [[package]]
 name = "mutagen-control"
-version = "10.2.3"
+version = "10.2.4"
 source = { virtual = "." }
 dependencies = [
     { name = "paramiko" },

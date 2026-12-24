@@ -1,6 +1,10 @@
 # MutaUI changelog
 
-## [10.2.3] - next candidate (not released)
+## [10.2.4] - next candidate (not released)
+
+- Reject blank native sync and forwarding endpoints before creating or starting a project; keep existing project files readable and never reinterpret a blank endpoint as the project directory during verification.
+
+## [10.2.3] - 2026-12-24 (local Windows candidate, not released)
 
 - Preserve unsaved global and project YAML drafts, and reject stale reload consent.
 - Keep connection profiles, conflict advice, ignore presets and onboarding choices editable when validation or storage fails.
