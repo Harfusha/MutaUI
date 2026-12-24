@@ -1204,6 +1204,7 @@ _TEXT_CATALOG = {
     "Log lines: {count}": "Řádků protokolu: {count}",
     "Unreadable recovery entry": "Nečitelný záznam obnovy",
     "Cancelling remote inspection…": "Rušení vzdálené kontroly…",
+    "Close the external diff tool before fetching or comparing another copy.": "Před načtením nebo porovnáním další kopie zavřete externí porovnávací nástroj.",
     "Close the external diff tool to release its temporary copies and finish closing.": "Zavřete externí porovnávací nástroj, aby se uvolnily jeho dočasné kopie a dialog se mohl zavřít.",
     "Interrupted replacements": "Přerušená nahrazení relací",
     "No interrupted replacements to recover.": "Žádná přerušená nahrazení nečekají na obnovu.",

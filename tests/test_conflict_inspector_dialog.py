@@ -525,6 +525,9 @@ def test_external_diff_unavailable_copy_message_is_localized(tmp_path, monkeypat
         remote_path, "/remote", 6, "hash", True, None, "key", temporary
     )
     dialog._remote_artifact_side = "alpha"
+    record = dialog._selected()
+    assert record is not None
+    dialog._remote_artifact_target = (record.session_identifier, record.relative_path)
     monkeypatch.setattr(dialog_module, "active_language", lambda: "cs")
     messages = []
     monkeypatch.setattr(QMessageBox, "information", lambda *args: messages.append(args))
@@ -556,6 +559,9 @@ def test_external_diff_file_picker_title_is_localized(tmp_path, monkeypatch):
         remote_path, "/remote", 6, "hash", True, None, "key", temporary
     )
     dialog._remote_artifact_side = "alpha"
+    record = dialog._selected()
+    assert record is not None
+    dialog._remote_artifact_target = (record.session_identifier, record.relative_path)
     monkeypatch.setattr(dialog_module, "active_language", lambda: "cs")
     titles = []
     monkeypatch.setattr(
@@ -568,6 +574,47 @@ def test_external_diff_file_picker_title_is_localized(tmp_path, monkeypatch):
 
     assert titles == ["Vybrat externí nástroj pro porovnání"]
     dialog._remote_artifact.close()
+
+
+def test_compare_does_not_use_old_artifact_after_selection_changes_in_picker(tmp_path, monkeypatch):
+    root = tmp_path / "local"
+    root.mkdir()
+    (root / "a.txt").write_text("a", encoding="utf-8")
+    (root / "b.txt").write_text("b", encoding="utf-8")
+    ssh = Endpoint("ssh", "alice@example:/srv", host="example", user="alice", path="/srv")
+    dialog = _dialog(
+        tmp_path,
+        alpha=ssh,
+        beta=Endpoint("local", str(root), path=str(root)),
+        conflicts=({"root": "a.txt"}, {"root": "b.txt"}),
+    )
+    temporary = TemporaryDirectory()
+    remote_path = Path(temporary.name) / "remote"
+    remote_path.write_text("remote", encoding="utf-8")
+    dialog._remote_artifact = RemoteInspectionArtifact(
+        remote_path, "/srv/a.txt", 6, "hash", True, None, "key", temporary
+    )
+    dialog._remote_artifact_side = "alpha"
+    dialog._remote_artifact_target = ("sync-id", "a.txt")
+    dialog.table.selectRow(0)
+
+    def choose_other_conflict(*_args):
+        dialog.table.selectRow(1)
+        return "fake-diff", ""
+
+    monkeypatch.setattr(QFileDialog, "getOpenFileName", choose_other_conflict)
+    monkeypatch.setattr(
+        dialog_module,
+        "copy_local_conflict_for_diff",
+        lambda *_args, **_kwargs: pytest.fail("Selection changed; no local copy should be created"),
+    )
+    try:
+        dialog._compare_remote_with_local()
+        assert dialog._diff_process is None
+        assert not dialog.compare_remote_local.isEnabled()
+        assert remote_path.exists()
+    finally:
+        dialog.close()
 
 
 def test_recommendation_policy_load_and_advice_are_exact_and_manual(tmp_path):
@@ -757,6 +804,9 @@ def test_compare_remote_copy_rejects_missing_local_and_reports_copy_errors(
     request.addfinalizer(artifact.close)
     remote_only._remote_artifact = artifact
     remote_only._remote_artifact_side = "alpha"
+    record = remote_only._selected()
+    assert record is not None
+    remote_only._remote_artifact_target = (record.session_identifier, record.relative_path)
 
     messages = []
     monkeypatch.setattr(QMessageBox, "information", lambda *_args: messages.append("info"))
@@ -776,6 +826,9 @@ def test_compare_remote_copy_rejects_missing_local_and_reports_copy_errors(
     )
     local_remote._remote_artifact = artifact
     local_remote._remote_artifact_side = "alpha"
+    record = local_remote._selected()
+    assert record is not None
+    local_remote._remote_artifact_target = (record.session_identifier, record.relative_path)
     monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *_args: ("", ""))
     local_remote._compare_remote_with_local()
     monkeypatch.setattr(
@@ -794,13 +847,16 @@ def test_compare_remote_copy_rejects_missing_local_and_reports_copy_errors(
 
 @pytest.mark.parametrize("started", [True, False])
 def test_external_diff_process_start_is_reported_and_owned(tmp_path, monkeypatch, started):
+    _app()
     local_root = tmp_path / "local"
     local_file = local_root / "src" / "main.py"
     local_file.parent.mkdir(parents=True)
     local_file.write_text("local", encoding="utf-8")
     ssh = Endpoint("ssh", "alice@example:/srv", host="example", user="alice", path="/srv")
     local = Endpoint("local", str(local_root), path=str(local_root))
-    dialog = ConflictInspectorDialog((_snapshot(tmp_path, alpha=ssh, beta=local),))
+    dialog = ConflictInspectorDialog(
+        (_snapshot(tmp_path, alpha=ssh, beta=local),), audit_path=tmp_path / "audit.jsonl"
+    )
     remote_temp = TemporaryDirectory()
     remote_path = Path(remote_temp.name) / "remote.py"
     remote_path.write_text("remote", encoding="utf-8")
@@ -863,7 +919,30 @@ def test_external_diff_process_start_is_reported_and_owned(tmp_path, monkeypatch
         assert dialog._diff_process.program == "fake-diff"
         assert dialog._diff_process.started
         assert warnings == []
-        dialog._diff_process = None
+        process = dialog._diff_process
+        assert not dialog.compare_remote_local.isEnabled()
+        assert not dialog.inspect_alpha.isEnabled()
+        assert "Close the external diff tool" in dialog.preview_status.text()
+        dialog._compare_remote_with_local()
+        dialog._inspect_selected_remote("alpha")
+        assert dialog._diff_process is process
+        assert dialog._inspection_task is None
+        process.finished.emit()
+        assert dialog._diff_process is None
+        assert dialog.compare_remote_local.isEnabled()
+        assert dialog.inspect_alpha.isEnabled()
+        monkeypatch.setattr(dialog_module, "active_language", lambda: "cs")
+        dialog._compare_remote_with_local()
+        replacement = dialog._diff_process
+        assert replacement is not None and replacement is not process
+        assert process.arguments[-1] != replacement.arguments[-1]
+        assert Path(process.arguments[-1]).read_text(encoding="utf-8") == "local"
+        assert Path(replacement.arguments[-1]).read_text(encoding="utf-8") == "local"
+        assert "zavřete externí porovnávací nástroj" in dialog.preview_status.text()
+        process.finished.emit()
+        assert dialog._diff_process is replacement
+        replacement.finished.emit()
+        assert dialog._diff_process is None
     else:
         assert dialog._diff_process is None
         assert warnings == ["The selected diff tool failed to start."]

@@ -7,6 +7,7 @@ from collections.abc import Callable, Sequence
 from contextlib import suppress
 from html import escape
 from pathlib import Path
+from tempfile import mkdtemp
 from threading import Event
 
 from PySide6.QtCore import (
@@ -749,7 +750,9 @@ class ConflictInspectorDialog(QDialog):
                 else _text("No accessible local file on this side.")
             )
             has_remote = record is not None and self._remote_endpoint(record, side) is not None
-            preview.setEnabled(has_remote and self._inspection_task is None)
+            preview.setEnabled(
+                has_remote and self._inspection_task is None and self._diff_process is None
+            )
             preview.setToolTip(
                 _text("A local audit path is required before remote inspection.")
                 if self._audit_path is None
@@ -757,8 +760,14 @@ class ConflictInspectorDialog(QDialog):
             )
         self.open_remote_copy.setEnabled(self._selected_artifact(record) is not None)
         self._update_compare_enabled(record)
-        self.preview_status.setText(_text("Fetching SSH preview…"))
-        self.preview_status.setVisible(self._inspection_task is not None)
+        self.preview_status.setText(
+            _text("Close the external diff tool before fetching or comparing another copy.")
+            if self._diff_process is not None
+            else _text("Fetching SSH preview…")
+        )
+        self.preview_status.setVisible(
+            self._inspection_task is not None or self._diff_process is not None
+        )
         manual_resolution_supported = self._supports_manual_resolution(record)
         self.resolve_selected.setEnabled(manual_resolution_supported)
         if manual_resolution_supported and record is not None:
@@ -788,6 +797,8 @@ class ConflictInspectorDialog(QDialog):
     def _update_compare_enabled(self, record: ConflictRecord | None) -> None:
         if (
             record is None
+            or self._diff_process is not None
+            or self._inspection_task is not None
             or self._selected_artifact(record) is None
             or self._remote_artifact_side is None
         ):
@@ -813,7 +824,11 @@ class ConflictInspectorDialog(QDialog):
         return endpoint
 
     def _inspect_selected_remote(self, side: str) -> None:
-        if self._inspection_task is not None:
+        if (
+            self._inspection_task is not None
+            or self._diff_process is not None
+            or self._close_pending
+        ):
             return
         record = self._selected()
         endpoint = self._remote_endpoint(record, side) if record is not None else None
@@ -849,6 +864,7 @@ class ConflictInspectorDialog(QDialog):
             answer != QMessageBox.StandardButton.Yes
             or self._close_pending
             or self._inspection_task is not None
+            or self._diff_process is not None
             or self._selected() != record
         ):
             return
@@ -920,8 +936,10 @@ class ConflictInspectorDialog(QDialog):
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(artifact.local_path)))
 
     def _compare_remote_with_local(self) -> None:
+        if self._diff_process is not None or self._inspection_task is not None or self._close_pending:
+            return
         record = self._selected()
-        artifact = self._remote_artifact
+        artifact = self._selected_artifact(record)
         remote_side = self._remote_artifact_side
         if record is None or artifact is None or remote_side is None:
             return
@@ -942,13 +960,20 @@ class ConflictInspectorDialog(QDialog):
             str(Path.home()),
             "Applications (*);;All files (*)",
         )
-        if not executable:
+        if (
+            not executable
+            or self._close_pending
+            or self._diff_process is not None
+            or self._inspection_task is not None
+            or self._selected() is not record
+            or self._selected_artifact(record) is not artifact
+        ):
             return
         try:
             local_copy = copy_local_conflict_for_diff(
                 str(local_path.parent),
                 local_path.name,
-                destination_directory=artifact.temporary_root,
+                destination_directory=mkdtemp(prefix="diff-", dir=artifact.temporary_root),
                 max_bytes=2 * 1024 * 1024,
             )
             left, right = (
@@ -963,22 +988,30 @@ class ConflictInspectorDialog(QDialog):
         process = QProcess(self)
         process.setProgram(arguments[0])
         process.setArguments(list(arguments[1:]))
-        process.finished.connect(self._diff_finished)
-        process.errorOccurred.connect(self._diff_error)
+        process.finished.connect(lambda *args: self._diff_finished(*args, owner=process))
+        process.errorOccurred.connect(lambda error: self._diff_error(error, owner=process))
         self._diff_process = process
+        self._show_details()
         process.start()
 
-    def _diff_finished(self, *_args: object) -> None:
+    def _diff_finished(self, *_args: object, owner: QProcess | None = None) -> None:
+        if owner is not None and owner is not self._diff_process:
+            return
         self._diff_process = None
         if self._close_pending:
             self.close()
+        else:
+            self._show_details()
 
-    def _diff_error(self, _error: QProcess.ProcessError) -> None:
+    def _diff_error(self, _error: QProcess.ProcessError, *, owner: QProcess | None = None) -> None:
+        if owner is not None and owner is not self._diff_process:
+            return
         if (
             self._diff_process is not None
             and self._diff_process.state() == QProcess.ProcessState.NotRunning
         ):
             self._diff_process = None
+            self._show_details()
             QMessageBox.warning(
                 self,
                 _text("External diff"),
