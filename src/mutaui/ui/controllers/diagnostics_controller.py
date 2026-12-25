@@ -45,7 +45,12 @@ from mutaui.services.conflict_resolver import (
     prepare_manual_resolution,
     temporary_recovery_parent,
 )
-from mutaui.services.insights import local_self_check, safe_diagnostic_report, session_log_report
+from mutaui.services.insights import (
+    SESSION_LOG_EVENT_LIMIT,
+    local_self_check,
+    safe_diagnostic_report,
+    session_log_report,
+)
 from mutaui.services.replacement import (
     MutagenReplacementBackend,
     ReplacementReceipt,
@@ -1332,12 +1337,13 @@ class DiagnosticsMixin:
 
     def open_support_bundle(self: Any) -> None:
         try:
-            events = self.history.events(limit=500)
+            events = list(self.history.events(limit=SESSION_LOG_EVENT_LIMIT + 1))
+            monitored_lines = list(self.tail_lines)
             snapshot_payload = self._full_snapshot_payload()
             dialog = SupportBundleDialog(
                 snapshot_preview=json.dumps(snapshot_payload, ensure_ascii=False, indent=2),
                 event_count=len(events),
-                monitored_line_count=len(self.tail_lines),
+                monitored_line_count=len(monitored_lines),
                 parent=self,
             )
         except (OSError, sqlite3.Error) as exc:
@@ -1356,6 +1362,7 @@ class DiagnosticsMixin:
             self.export_session_log_snapshot(
                 include_event_messages=dialog.include_event_messages.isChecked(),
                 include_monitored_log_lines=dialog.include_monitored_log_lines.isChecked(),
+                log_snapshot=(events, monitored_lines),
             )
 
     def run_local_self_check(self: Any) -> None:
@@ -1463,6 +1470,7 @@ class DiagnosticsMixin:
         *,
         include_event_messages: bool = False,
         include_monitored_log_lines: bool = False,
+        log_snapshot: tuple[list[tuple[float, str, str]], list[str]] | None = None,
     ) -> None:
         if include_event_messages or include_monitored_log_lines:
             czech = active_language().startswith("cs")
@@ -1486,10 +1494,14 @@ class DiagnosticsMixin:
         if not path:
             return
         try:
-            events = self.history.events(limit=501)
+            if log_snapshot is None:
+                events = self.history.events(limit=SESSION_LOG_EVENT_LIMIT + 1)
+                monitored_lines = list(self.tail_lines)
+            else:
+                events, monitored_lines = log_snapshot
             data = session_log_report(
                 events,
-                list(self.tail_lines),
+                monitored_lines,
                 include_event_messages=include_event_messages,
                 include_monitored_log_lines=include_monitored_log_lines,
             )

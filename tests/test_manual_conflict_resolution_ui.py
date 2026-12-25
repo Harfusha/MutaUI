@@ -454,7 +454,16 @@ def test_support_bundle_routes_only_the_selected_export(monkeypatch, mode):
         "safe": ["safe"],
         "full": [("full", {"sync": [], "forward": []})],
         "self_check": ["self_check"],
-        "logs": [("logs", {"include_event_messages": True, "include_monitored_log_lines": False})],
+        "logs": [
+            (
+                "logs",
+                {
+                    "include_event_messages": True,
+                    "include_monitored_log_lines": False,
+                    "log_snapshot": ([], []),
+                },
+            )
+        ],
     }
     assert calls == expected[mode]
 

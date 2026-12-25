@@ -18,6 +18,9 @@ from typing import Any
 
 from mutaui.adapters.mutagen_client import classify, conflict_count, problem_count
 
+SESSION_LOG_EVENT_LIMIT = 500
+SESSION_LOG_LINE_LIMIT = 1200
+
 
 def local_self_check(
     *,
@@ -280,15 +283,15 @@ def session_log_report(
 ) -> dict[str, Any]:
     """Build a bounded local log snapshot; raw text is omitted unless selected."""
     now = time.time() if now is None else now
-    bounded_events = events[-500:]
-    bounded_lines = monitored_log_lines[-1200:]
+    bounded_events = events[-SESSION_LOG_EVENT_LIMIT:]
+    bounded_lines = monitored_log_lines[-SESSION_LOG_LINE_LIMIT:]
     report: dict[str, Any] = {
         "schema": "mutagen-control-session-logs-v1",
         "timestamp_unix": round(now),
         "event_count": len(events),
-        "event_count_capped": len(events) > 500,
+        "event_count_capped": len(events) > SESSION_LOG_EVENT_LIMIT,
         "monitored_line_count": len(monitored_log_lines),
-        "monitored_line_count_capped": len(monitored_log_lines) > 1200,
+        "monitored_line_count_capped": len(monitored_log_lines) > SESSION_LOG_LINE_LIMIT,
         "events": [],
         "monitored_log_lines": list(bounded_lines) if include_monitored_log_lines else [],
     }

@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from mutaui.services.insights import SESSION_LOG_EVENT_LIMIT, SESSION_LOG_LINE_LIMIT
 from mutaui.ui.formatters import get_active_language as active_language
 from mutaui.ui.localization import announce_accessible_message
 from mutaui.ui.widgets.basic import card, label, titled_dialog_layout
@@ -74,10 +75,10 @@ class SupportBundleDialog(QDialog):
         self.include_monitored_log_lines = QCheckBox(copy["line_details"], self)
         details_warning = (
             "Může obsahovat místní cesty, adresy endpointů, uživatelská jména, "
-            "ID a názvy relací i texty chyb. Před sdílením prohlédněte náhled."
+            "ID a názvy relací i texty chyb. Náhled uvádí jen počty; před sdílením zkontrolujte uložený soubor."
             if czech
             else "May include local paths, endpoint addresses, usernames, session IDs and names, "
-            "and error text. Review the preview before sharing."
+            "and error text. The preview shows counts only; review the saved file before sharing."
         )
         for option in (self.include_event_messages, self.include_monitored_log_lines):
             option.setToolTip(details_warning)
@@ -200,12 +201,39 @@ class SupportBundleDialog(QDialog):
                 )
             if not details:
                 details.append("bez textových detailů" if czech else "omits raw text")
+            event_count = min(self._event_count, SESSION_LOG_EVENT_LIMIT)
+            events = f"{event_count} událostí" if czech else f"{event_count} events"
+            if self._event_count > SESSION_LOG_EVENT_LIMIT:
+                events = (
+                    f"posledních {event_count} událostí (další existují)"
+                    if czech
+                    else f"latest {event_count} events (more available)"
+                )
+            if self.include_monitored_log_lines.isChecked():
+                line_count = min(self._monitored_line_count, SESSION_LOG_LINE_LIMIT)
+                lines = (
+                    f"{line_count} sledovaných řádků"
+                    if czech
+                    else f"{line_count} monitored lines"
+                )
+                if self._monitored_line_count > SESSION_LOG_LINE_LIMIT:
+                    lines = (
+                        f"posledních {line_count} z {self._monitored_line_count} sledovaných řádků"
+                        if czech
+                        else f"latest {line_count} of {self._monitored_line_count} monitored lines"
+                    )
+            else:
+                lines = (
+                    f"{self._monitored_line_count} sledovaných řádků (text vynechán)"
+                    if czech
+                    else f"{self._monitored_line_count} monitored lines (text omitted)"
+                )
             preview = (
-                f"Místní export: {self._event_count} událostí, {self._monitored_line_count} sledovaných řádků; "
-                f"{', '.join(details)}."
+                f"Místní export: {events}; {lines}; {', '.join(details)}. "
+                "Náhled uvádí jen počty. Před sdílením zkontrolujte uložený soubor."
                 if czech
-                else f"Local export: {self._event_count} events, {self._monitored_line_count} monitored lines; "
-                f"{', '.join(details)}."
+                else f"Local export: {events}; {lines}; {', '.join(details)}. "
+                "Preview shows counts only. Review the saved file before sharing."
             )
         self.preview.setPlainText(preview)
         if disclosure != previous_disclosure and self.disclosure.isVisible():

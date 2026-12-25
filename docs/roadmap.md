@@ -2,6 +2,8 @@
 
 ## Current priorities - 25 Dec 2026
 
+- **Done in source after the delivered 10.2.6 candidate:** support log export now freezes the bounded event and monitored-line snapshot shown in the review, so new logs arriving while the confirmation or Save picker is open cannot enter that accepted export. Czech/English count-only preview states actual 500/1200 caps and whether text is omitted, with explicit raw-detail consent and separate direct-export behavior preserved. Actual synthetic focused run reproduced four regressions (9/13 -> 13/13), including both late log appends, cap copy and routing; no real user data, app, network, export or package. Separate 10.2.6 delivered candidate is unchanged.
+
 - **Done in source after the delivered 10.2.6 candidate:** saving Global YAML no longer resets the caret, selection or undo history when the verified saved text is identical to the current editor draft. Reload, different text, conflict and recovery behavior remain intact. Two real offscreen Qt editor tests with the actual adapter and temporary synthetic LF/CRLF files reproduced the old reset and passed. Existing GUI-thread assertion updated, not rerun here. No real configuration, daemon, packaging or installation.
 
 - **Done in source after the delivered 10.2.6 candidate:** recovery-only tray notifications say Recovered (obnoveno), not Issue. Real issues and mixed issue/recovery notifications retain the warning title and icon. Two Czech/English fake-tray sequences reproduced the prior label and passed; existing debounce and notification preferences are unchanged. No real notification or package.
