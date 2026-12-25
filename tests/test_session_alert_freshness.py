@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+import pytest
+
 from mutaui.services.session_notification_gate import SessionNotificationGate
 from mutaui.ui import session_alerts
 
@@ -221,3 +223,51 @@ def test_daemon_outage_retains_notified_issue_until_fresh_recovery(monkeypatch) 
     _check(window, _snapshot(sync=healthy))
     assert len(window.tray.messages) == 2
     assert "recovered" in window.tray.messages[-1][1]
+
+
+@pytest.mark.parametrize(
+    ("language", "issue_title", "recovery_title"),
+    [
+        ("en", "Mutagen Control — Issue", "Mutagen Control — Recovered"),
+        ("cs", "Mutagen Control — problém", "Mutagen Control — obnoveno"),
+    ],
+)
+def test_tray_notification_title_matches_verified_outcome(
+    monkeypatch, language, issue_title, recovery_title
+) -> None:
+    now = [0.0]
+    monkeypatch.setattr(session_alerts.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(session_alerts, "active_language", lambda: language)
+    window = _window()
+    error_a = {"identifier": "a", "name": "Fixture A", "state": "error"}
+    error_b = {"identifier": "b", "name": "Fixture B", "state": "error"}
+    healthy_a = {**error_a, "state": "active"}
+    healthy_b = {**error_b, "state": "active"}
+    warning = session_alerts.QSystemTrayIcon.MessageIcon.Warning
+    information = session_alerts.QSystemTrayIcon.MessageIcon.Information
+
+    _check(window, _snapshot(sync=[error_a]))
+    now[0] = 10
+    _check(window, _snapshot(sync=[error_a]))
+    assert len(window.tray.messages) == 1
+    assert window.tray.messages[-1][0] == issue_title
+    assert window.tray.messages[-1][2] == warning
+    assert "Fixture A" in window.tray.messages[-1][1]
+
+    now[0] = 11
+    _check(window, _snapshot(sync=[error_a], forward=[error_b]))
+    now[0] = 21
+    _check(window, _snapshot(sync=[healthy_a], forward=[error_b]))
+    assert len(window.tray.messages) == 2
+    assert window.tray.messages[-1][0] == issue_title
+    assert window.tray.messages[-1][2] == warning
+    assert "Fixture A" in window.tray.messages[-1][1]
+    assert "Fixture B" in window.tray.messages[-1][1]
+
+    now[0] = 22
+    _check(window, _snapshot(sync=[healthy_a], forward=[healthy_b]))
+    assert len(window.tray.messages) == 3
+    assert window.tray.messages[-1][0] == recovery_title
+    assert window.tray.messages[-1][2] == information
+    assert "Fixture B" in window.tray.messages[-1][1]
+    assert window._last_notification_session_keys == (("forward", "b"),)

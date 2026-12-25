@@ -193,7 +193,10 @@ def check_alerts(
     if desktop_messages:
         window._last_notification_session_keys = tuple(dict.fromkeys(desktop_keys))
         window.tray.showMessage(
-            translate_text("Mutagen Control — Issue", active_language()),
+            translate_text(
+                "Mutagen Control — Issue" if has_issue else "Mutagen Control — Recovered",
+                active_language(),
+            ),
             "\n".join(desktop_messages),
             QSystemTrayIcon.MessageIcon.Warning
             if has_issue

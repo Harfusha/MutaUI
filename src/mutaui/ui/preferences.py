@@ -961,6 +961,7 @@ _TEXT_CATALOG = {
     "Open Diagnostics": "Otevřít diagnostiku",
     "Mutagen Control — Limit": "Mutagen Control — limit",
     "Mutagen Control — Issue": "Mutagen Control — problém",
+    "Mutagen Control — Recovered": "Mutagen Control — obnoveno",
     "Active / Working": "Aktivní / pracuje",
     "Adaptive Status Polling": "Adaptivní kontrola stavu",
     "All Servers": "Všechny servery",

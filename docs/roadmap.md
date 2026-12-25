@@ -2,6 +2,8 @@
 
 ## Current priorities - 25 Dec 2026
 
+- **Done in source after the delivered 10.2.6 candidate:** recovery-only tray notifications say Recovered (obnoveno), not Issue. Real issues and mixed issue/recovery notifications retain the warning title and icon. Two Czech/English fake-tray sequences reproduced the prior label and passed; existing debounce and notification preferences are unchanged. No real notification or package.
+
 - **Latest delivered local Windows 10.2.6 candidate:** built from exact source `7a61c9ec9adf43b247e3f01d681806eb9cc252c5`. Installer (35,104,914 bytes, SHA-256 `4c219c0ea3a49a217dea138e747ea0c51e191af5585b18e077af0ce54a7799c3`) was verified and delivered privately. This is a separate verified local package, not an installed or public release; subsequent source improvements below are not bundled in it.
 
 - **Done in source after the delivered 10.2.6 candidate:** Conflict Inspector keeps error feedback scoped to the currently selected conflict. Obsolete inspection failures no longer interrupt another selected row; current localized warnings and stale-copy cleanup remain unchanged. Two Czech/English offscreen cases reproduced the old failure and passed with the correction. Synthetic fixtures only, no SSH, session mutation or package.
