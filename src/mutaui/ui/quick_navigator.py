@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Iterable
 from typing import Any, cast
 from unicodedata import combining, normalize
@@ -132,14 +133,23 @@ class QuickNavigator(QDialog):
                     exact_count += 1
                 else:
                     self.list.addItem(item)
-        for action, kind, identifier, title, searchable in self.commands:
-            title_localized = translate_text(title, lang)
+        command_titles = [translate_text(title, lang) for _, _, _, title, _ in self.commands]
+        title_counts = Counter(command_titles)
+        for (action, kind, identifier, title, searchable), title_localized in zip(
+            self.commands, command_titles, strict=True
+        ):
             czech_title = translate_text(title, "cs")
             searchable_full = _search_text(f"{title} {czech_title} {searchable}")
             if all(word in searchable_full for word in query):
-                item = QListWidgetItem(title_localized)
+                # Exact session identity must be visible when natural names collide.
+                display_title = (
+                    f"{title_localized} · {identifier}"
+                    if identifier and title_counts[title_localized] > 1
+                    else title_localized
+                )
+                item = QListWidgetItem(display_title)
                 item.setData(Qt.ItemDataRole.UserRole, ("command", action, kind, identifier))
-                item.setToolTip(title_localized)
+                item.setToolTip(display_title)
                 self.list.addItem(item)
         has_results = self.list.count() > 0
         self.list.setVisible(has_results)
