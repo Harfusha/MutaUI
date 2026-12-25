@@ -227,6 +227,12 @@ class ServersEndpointsMixin:
                 else (translate_text("Source", language), translate_text("Destination", language))
             )
             status_line = translate_text("Status: {status}", language).format(status=status)
+            if getattr(self, "demo", False):
+                status_line += f" · {translate_text('Simulated data', language)}"
+            elif not getattr(snapshot, "daemon", False) or getattr(
+                snapshot, f"{kind}_status", None
+            ) != "fresh":
+                status_line += f" · {translate_text('Unverified status', language)}"
             tooltip = (
                 f"{kind_name} · {name}\nID: {sid}\n{status_line}\n"
                 f"{source_label}: {source}\n{target_label}: {target}"
