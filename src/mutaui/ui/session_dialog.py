@@ -66,6 +66,13 @@ def _text(text: str) -> str:
     return translate_text(text, active_language())
 
 
+def _profile_has_socket_options(profile: ConnectionProfile) -> bool:
+    return any(
+        key.startswith(("source.socket.", "destination.socket.", "socket."))
+        for key in profile.defaults
+    )
+
+
 class SessionDialog(QDialog):
     def __init__(
         self,
@@ -90,7 +97,9 @@ class SessionDialog(QDialog):
         self.setMinimumSize(360, 360)
         available = self.screen().availableGeometry()
         window_width = parent.window().width() if parent is not None else 740
-        self.resize(min(740, window_width, available.width() - 48), min(720, available.height() - 72))
+        self.resize(
+            min(740, window_width, available.width() - 48), min(720, available.height() - 72)
+        )
         outer = titled_dialog_layout(self, title)
         body = QWidget()
         body.setObjectName("scrollbody")
@@ -138,6 +147,7 @@ class SessionDialog(QDialog):
         self.socket_group_destination: QLineEdit | None = None
         self.socket_permission_source: QLineEdit | None = None
         self.socket_permission_destination: QLineEdit | None = None
+        self.socket_section: QWidget | None = None
         matching_profiles = [profile for profile in saved_profiles if profile.kind == kind]
         self.connection_profile = None
         if matching_profiles:
@@ -199,8 +209,23 @@ class SessionDialog(QDialog):
         set_localized_tooltip(self.pause, "Start the session manually with Resume.")
         if kind == "forward":
             form.addRow(self.pause)
-        if kind == "forward" and self.ui_mode == "advanced":
-            socket_form = add_form(add_section("Unix socket options"))
+        if kind == "forward" and (
+            self.ui_mode == "advanced"
+            or any(_profile_has_socket_options(p) for p in matching_profiles)
+        ):
+            socket_content = add_section("Unix socket options")
+            self.socket_section = socket_content.parentWidget()
+            if self.ui_mode == "basic":
+                notice = label(
+                    "This profile supplies Unix socket settings. Review them before creating the session.",
+                    muted=True,
+                )
+                notice.setWordWrap(True)
+                socket_content.addWidget(notice)
+                if self.socket_section is not None:
+                    self.socket_section.hide()
+            socket_form = add_form(socket_content)
+            socket_form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
             self.socket_overwrite_source = QComboBox()
             add_localized_item(self.socket_overwrite_source, "Leave existing entry", "leave")
             add_localized_item(
@@ -382,7 +407,7 @@ class SessionDialog(QDialog):
             self.profile.currentIndexChanged.connect(self.update_command_preview)
             self.ignore_vcs.stateChanged.connect(lambda _state: self.update_command_preview())
             self.ignore.textChanged.connect(self.update_command_preview)
-        elif self.ui_mode == "advanced":
+        elif self.socket_section is not None:
             for combo_control in (
                 self.socket_overwrite_source,
                 self.socket_overwrite_destination,
@@ -426,7 +451,9 @@ class SessionDialog(QDialog):
             field_label.setWordWrap(True)
         for combo in body.findChildren(QComboBox):
             combo.setMinimumContentsLength(12)
-            combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+            combo.setSizeAdjustPolicy(
+                QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
+            )
         (self.b if initial_path else self.a).setFocus()
 
     def browse_alpha(self) -> None:
@@ -585,6 +612,10 @@ class SessionDialog(QDialog):
         if self.connection_profile is None:
             return
         profile = self.connection_profile.currentData()
+        if self.socket_section is not None and self.ui_mode == "basic":
+            self.socket_section.setVisible(
+                isinstance(profile, ConnectionProfile) and _profile_has_socket_options(profile)
+            )
         if not isinstance(profile, ConnectionProfile):
             self.name.setText(self._base_name)
             self.a.setText(self._base_a)
@@ -595,7 +626,7 @@ class SessionDialog(QDialog):
                 self.ignore_vcs.setCheckState(Qt.CheckState.PartiallyChecked)
                 idx = max(0, self.profile.findData(self.default_profile))
                 self.profile.setCurrentIndex(idx)
-            elif self.kind == "forward" and self.ui_mode == "advanced":
+            elif self.socket_section is not None:
                 if self.socket_overwrite_source is not None:
                     self.socket_overwrite_source.setCurrentIndex(0)
                 if self.socket_overwrite_destination is not None:
@@ -650,7 +681,7 @@ class SessionDialog(QDialog):
             else:
                 idx = max(0, self.profile.findData(self.default_profile))
                 self.profile.setCurrentIndex(idx)
-        elif self.kind == "forward" and self.ui_mode == "advanced":
+        elif self.socket_section is not None:
             defaults = profile.defaults
             for side, combo, owner_ctrl, group_ctrl, perm_ctrl in (
                 (

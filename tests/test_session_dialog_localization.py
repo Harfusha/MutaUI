@@ -188,6 +188,97 @@ def test_ignore_preview_error_message_is_localized(qapp, monkeypatch, language, 
     assert warnings[-1][2] == expected
 
 
+@pytest.mark.parametrize("language", ["en", "cs"])
+def test_basic_forward_reveals_saved_socket_settings_and_matches_advanced(qapp, tmp_path, language):
+    original_language = active_language()
+    set_active_language(language)
+    store = ConnectionProfileStore(tmp_path / "profiles.json")
+    protected = store.create(
+        "Secure local relay",
+        "unix:/tmp/source.sock",
+        "tcp:localhost:8080",
+        kind="forward",
+        defaults={"source.socket.permissionMode": "0600", "source.socket.owner": "relay"},
+    )
+    simple = store.create("HTTP relay", "tcp:localhost:9000", "tcp:localhost:80", kind="forward")
+    basic = SessionDialog(
+        "forward",
+        ui_mode="basic",
+        saved_profiles=(protected, simple),
+        settings_file=tmp_path / "settings.json",
+    )
+    advanced = SessionDialog(
+        "forward",
+        ui_mode="advanced",
+        saved_profiles=(protected, simple),
+        settings_file=tmp_path / "settings.json",
+    )
+    try:
+        basic.resize(740, 700)
+        basic.show()
+        qapp.processEvents()
+        section = getattr(basic, "socket_section", None)
+        assert section is None or section.isHidden()
+        basic.connection_profile.setCurrentIndex(1)
+        advanced.connection_profile.setCurrentIndex(1)
+        qapp.processEvents()
+        assert basic.arguments() == advanced.arguments()
+        assert basic.socket_section.isVisible()
+        assert basic.socket_overwrite_source.width() == basic.socket_owner_source.width()
+        assert "--socket-permission-mode-source=0600" in basic.arguments()
+        assert "--socket-owner-source=relay" in basic.arguments()
+        assert basic.socket_permission_source.text() == "0600"
+        assert basic.forward_socket_error() is None
+        basic.socket_permission_source.setText("0770")
+        assert "--socket-permission-mode-source=0770" in basic.command_preview.toPlainText()
+        basic.a.setText("tcp:localhost:8080")
+        assert basic.forward_socket_error() is not None
+        basic.connection_profile.setCurrentIndex(2)
+        assert basic.socket_section.isHidden()
+        assert not any("socket-" in arg for arg in basic.arguments())
+        basic.connection_profile.setCurrentIndex(0)
+        assert basic.socket_section.isHidden()
+        assert basic.socket_permission_source.text() == ""
+    finally:
+        basic.close()
+        advanced.close()
+        set_active_language(original_language)
+
+
+def test_basic_forward_profile_does_not_bypass_socket_overwrite_review(qapp, tmp_path, monkeypatch):
+    profile = ConnectionProfileStore(tmp_path / "profiles.json").create(
+        "Relay",
+        "unix:/tmp/source.sock",
+        "tcp:localhost:8080",
+        kind="forward",
+        defaults={"source.socket.overwriteMode": "overwrite"},
+    )
+    dialog = SessionDialog(
+        "forward",
+        ui_mode="basic",
+        saved_profiles=(profile,),
+        settings_file=tmp_path / "settings.json",
+    )
+    monkeypatch.setattr(SessionDialog, "local_unix_socket_supported", staticmethod(lambda: True))
+    monkeypatch.setattr(
+        "mutaui.services.forward_configuration.local_unix_socket_entry_type",
+        lambda _endpoint: "socket",
+    )
+    reviews = []
+    accepted = []
+    monkeypatch.setattr(
+        QMessageBox, "warning", lambda *args: reviews.append(args) or QMessageBox.StandardButton.No
+    )
+    dialog.accept = lambda: accepted.append(True)
+    dialog.connection_profile.setCurrentIndex(1)
+    dialog.validate()
+    assert len(reviews) == 1
+    assert "unix:/tmp/source.sock" in reviews[0][2]
+    assert reviews[0][4] == QMessageBox.StandardButton.No
+    assert not accepted
+    dialog.close()
+
+
 def test_advanced_forward_profile_applies_and_clears_socket_proposals(qapp, tmp_path):
     store = ConnectionProfileStore(tmp_path / "profiles.json")
     profile = store.create(

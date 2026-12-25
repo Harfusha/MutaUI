@@ -591,6 +591,7 @@ _TEXT_CATALOG = {
     "Sync options": "Možnosti synchronizace",
     "Forwarding options": "Možnosti přesměrování",
     "Unix socket options": "Možnosti unixových socketů",
+    "This profile supplies Unix socket settings. Review them before creating the session.": "Tento profil obsahuje nastavení unixových socketů. Před vytvořením relace je zkontrolujte.",
     "Ignore rules": "Pravidla ignorování",
     "Review and create": "Kontrola před vytvořením",
     "Browse…": "Procházet…",

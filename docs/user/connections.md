@@ -6,6 +6,8 @@ MutaUI delegates session transport to Mutagen. Use the New Sync or New Forward w
 
 If the profile's default settings contain invalid JSON, correct it in the same form. The other fields keep their values. Before creating a session, inspect the endpoint strings and command preview. For SSH aliases and strict host-key checks, see [SSH profiles](ssh.md). For endpoint capabilities, see the [capability matrix](../capability-matrix.md).
 
+In current source builds, choosing a forwarding profile with Unix socket settings reveals those fields even in Basic mode. You can review or change ownership, permissions and overwrite mode before creation. Switching to a plain profile clears its socket settings. Existing sessions are unchanged.
+
 Use **Endpoints** to find a session by name, status, host, or path and compare both sides. If the latest check could not verify the session, both connection badges show **Connection unverified**. Refresh status to check again. If the selected session disappears, choose another from the list. In demo mode, the **Endpoints** and **Servers** pages show sample sessions, and server bulk actions are disabled.
 
 ## Česky
@@ -13,5 +15,7 @@ Use **Endpoints** to find a session by name, status, host, or path and compare b
 Přenos dat zajišťuje Mutagen. V průvodci **Nová synchronizace** nebo **Nové přesměrování** vyberte místní cesty, koncové body SSH či Dockeru nebo podporované cíle přesměrování. **Profily připojení** ukládají dvojice koncových bodů a výchozí nastavení do samostatného místního souboru. Vybraný profil předvyplní údaje pro novou relaci.
 
 Chybu v JSON výchozího nastavení opravíte přímo ve formuláři profilu. Ostatní hodnoty zůstanou vyplněné. Před vytvořením relace zkontrolujte koncové body a náhled příkazu. Nastavení aliasů SSH a ověření klíče hostitele popisují [SSH profily](ssh.md). Podporované kombinace uvádí [matice schopností](../capability-matrix.md).
+
+V aktuální zdrojové verzi se po výběru profilu přesměrování s nastavením unixových socketů zobrazí tato pole i v základním režimu. Před vytvořením relace můžete zkontrolovat a upravit vlastnictví, oprávnění i režim přepsání. Při výběru běžného profilu se tato pole vymažou. Stávající relace se nezmění.
 
 Na stránce **Koncové body** vyhledejte relaci podle názvu, stavu, hostitele nebo cesty a porovnejte obě strany. Když se při poslední kontrole nepodaří relaci ověřit, oba koncové body zobrazí **Neověřené připojení**. Zkuste obnovit stav. Pokud vybraná relace zmizí, vyberte jinou. V demo režimu stránky **Koncové body** a **Servery** zobrazují ukázkové relace a hromadné akce na serverech jsou vypnuté.
