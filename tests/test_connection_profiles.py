@@ -353,7 +353,76 @@ def test_profile_manager_duplicates_selected_profile_with_new_identity(tmp_path)
     assert duplicate.id != original.id
     assert duplicate.name == "Build copy"
     assert duplicate.tags == original.tags
-    assert dialog.selected_profile() == original
+    assert dialog.selected_profile() == duplicate
+
+
+@pytest.mark.parametrize("language", ["en", "cs"])
+@pytest.mark.parametrize("fails", [False, True])
+def test_profile_manager_duplicate_reveals_copy_under_favorite_filter(
+    tmp_path, monkeypatch, language, fails
+):
+    _app()
+    monkeypatch.setattr("mutaui.ui.connection_profiles_dialog.active_language", lambda: language)
+    path = tmp_path / "profiles.json"
+    store = ConnectionProfileStore(path)
+    original = store.create(
+        "Work Build", "./source", "./destination", kind="sync",
+        tags=("ci",), favorite=True, defaults={"watch.mode": "force-poll"},
+    )
+    store.create("Other", "./other", "./target", kind="forward", favorite=True)
+
+    class CountingManager(_app_ConnectionProfilesDialog):
+        def refresh(self, *args):
+            self.refresh_count = getattr(self, "refresh_count", 0) + 1
+            super().refresh(*args)
+
+    manager = CountingManager(None, store)
+    manager.search_input.setText("Work")
+    manager.kind_filter.setCurrentIndex(manager.kind_filter.findData("sync"))
+    manager.favorites_only.setChecked(True)
+    manager.table.selectRow(0)
+    assert manager.selected_profile() == original
+    before = manager.refresh_count
+    original_bytes = path.read_bytes()
+    warnings = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *_args: warnings.append(_args[-1]))
+
+    if fails:
+        def reject_duplicate(*_args, **_kwargs):
+            raise OSError("synthetic read-only profile store")
+
+        monkeypatch.setattr(store, "add", reject_duplicate)
+
+    try:
+        manager.duplicate_selected()
+        assert manager.search_input.text() == "Work"
+        assert manager.kind_filter.currentData() == "sync"
+        assert next(profile for profile in store.profiles if profile.id == original.id) == original
+        if fails:
+            assert len(store.profiles) == 2
+            assert path.read_bytes() == original_bytes
+            assert len(warnings) == 1
+            assert manager.selected_profile() == original
+            assert manager.favorites_only.isChecked()
+            assert manager.table.rowCount() == 1
+            assert manager.refresh_count == before
+        else:
+            assert len(store.profiles) == 3
+            duplicate = next(profile for profile in store.profiles if profile.name == "Work Build copy")
+            assert duplicate.id != original.id
+            assert duplicate.tags == original.tags
+            assert duplicate.defaults == original.defaults
+            assert duplicate.endpoint_a == original.endpoint_a
+            assert duplicate.endpoint_b == original.endpoint_b
+            assert not duplicate.favorite
+            assert not warnings
+            assert manager.selected_profile() == duplicate
+            assert not manager.favorites_only.isChecked()
+            assert manager.table.rowCount() == 2
+            assert manager.refresh_count == before + 1
+            assert manager.edit_button.isEnabled()
+    finally:
+        manager.close()
 
 
 def test_profile_manager_delete_requires_confirmation_and_removes_only_local_profile(

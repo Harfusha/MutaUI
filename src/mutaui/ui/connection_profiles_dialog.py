@@ -469,7 +469,7 @@ class ConnectionProfilesDialog(QDialog):
                 _profile_error_message(exc),
             )
             return
-        self.refresh()
+        self._select_saved_profile(duplicate.id)
 
     def toggle_favorite(self) -> None:
         profile = self.selected_profile()
