@@ -60,6 +60,17 @@ def _onboarding_page_layout(page: QWizardPage) -> QVBoxLayout:
     return content
 
 
+def _update_onboarding_daemon_actions(host: Any) -> None:
+    client = getattr(host, "_onboarding_pending_client", None) or getattr(host, "client", None)
+    enabled = bool(getattr(client, "binary", None)) and (
+        getattr(host, "_onboarding_daemon_pending", None) is None
+    )
+    for name in ("onboarding_local_test_button", "onboarding_start_daemon_button"):
+        action = getattr(host, name, None)
+        if action is not None and isValid(action):
+            action.setEnabled(enabled)
+
+
 class _OnboardingWizard(QWizard):
     def __init__(self, parent: QWidget, commit: Callable[[], bool]) -> None:
         super().__init__(parent)
@@ -77,6 +88,47 @@ class OnboardingMixin:
     _release_check_result: UpdateCheckResult | None = None
     _onboarding_check_seq: int = 0
     _onboarding_test_seq: int = 0
+    _onboarding_daemon_pending: object | None = None
+
+    def _begin_onboarding_daemon_action(
+        self: Any, client: MutagenClient
+    ) -> Callable[[], None] | None:
+        wizard = self.onboarding_wizard
+        if (
+            self._onboarding_daemon_pending is not None
+            or getattr(self, "_shutdown_pending", False)
+            or wizard is None
+            or not isValid(wizard)
+            or not wizard.isVisible()
+        ):
+            return None
+        token = object()
+        self._onboarding_daemon_pending = token
+        self._onboarding_test_seq += 1
+        sequence = self._onboarding_test_seq
+        _update_onboarding_daemon_actions(self)
+
+        def finish() -> None:
+            # Release the pending operation even if CLI selection changed; never
+            # let this callback affect a newly opened wizard or a newer operation.
+            if (
+                wizard is not self.onboarding_wizard
+                or self._onboarding_daemon_pending is not token
+            ):
+                return
+            self._onboarding_daemon_pending = None
+            if isValid(wizard) and wizard.isVisible():
+                current_client = self._onboarding_pending_client or self.client
+                if sequence != self._onboarding_test_seq or client is not current_client:
+                    set_localized_text(
+                        self.onboarding_test_status,
+                        "The local test has not run yet."
+                        if current_client.binary
+                        else "Select or install the Mutagen CLI before running the local test.",
+                    )
+                _update_onboarding_daemon_actions(self)
+
+        return finish
 
     def _onboarding_callback(
         self: Any, callback: Callable[[Any], None], *, sequence_attribute: str
@@ -129,6 +181,7 @@ class OnboardingMixin:
             wizard.setButtonText(role, translate_text(text, self.ui_language))
         self.onboarding_wizard = wizard
         self._onboarding_pending_client: MutagenClient | None = None
+        self._onboarding_daemon_pending = None
         self._onboarding_check_seq += 1
         self._onboarding_test_seq += 1
 
@@ -201,16 +254,21 @@ class OnboardingMixin:
         )
         daemon_note.setWordWrap(True)
         daemon_layout.addWidget(daemon_note)
-        self.onboarding_test_status = localized_label("The local test has not run yet.")
+        self.onboarding_test_status = localized_label(
+            "The local test has not run yet."
+            if self.client.binary
+            else "Select or install the Mutagen CLI before running the local test."
+        )
         self.onboarding_test_status.setWordWrap(True)
         daemon_layout.addWidget(self.onboarding_test_status)
-        run_local_test = localized_button("Run isolated local-only sync test")
-        run_local_test.clicked.connect(self.run_onboarding_local_test)
+        self.onboarding_local_test_button = localized_button("Run isolated local-only sync test")
+        self.onboarding_local_test_button.clicked.connect(self.run_onboarding_local_test)
         daemon_actions = FlowLayout()
-        daemon_actions.addWidget(run_local_test)
-        start_daemon_btn = localized_button("Start Mutagen daemon")
-        start_daemon_btn.clicked.connect(self.start_onboarding_daemon)
-        daemon_actions.addWidget(start_daemon_btn)
+        daemon_actions.addWidget(self.onboarding_local_test_button)
+        self.onboarding_start_daemon_button = localized_button("Start Mutagen daemon")
+        self.onboarding_start_daemon_button.clicked.connect(self.start_onboarding_daemon)
+        daemon_actions.addWidget(self.onboarding_start_daemon_button)
+        _update_onboarding_daemon_actions(self)
         daemon_layout.addLayout(daemon_actions)
         self.onboarding_save_error = label("")
         self.onboarding_save_error.setWordWrap(True)
@@ -222,32 +280,42 @@ class OnboardingMixin:
         wizard.open()
 
     def start_onboarding_daemon(self: Any) -> None:
+        if self._onboarding_daemon_pending is not None:
+            return
         client = self._onboarding_pending_client or self.client
         if not client.binary:
             set_localized_text(
                 self.onboarding_test_status,
                 "Select or install the Mutagen CLI before starting the daemon.",
             )
+            _update_onboarding_daemon_actions(self)
+            return
+        finish = self._begin_onboarding_daemon_action(client)
+        if finish is None:
             return
         set_localized_text(self.onboarding_test_status, "Starting Mutagen daemon…")
-        self._onboarding_test_seq += 1
-        self.submit(
-            lambda: client.command(["daemon", "start"]),
-            self._onboarding_callback(
-                lambda _out: set_localized_text(
-                    self.onboarding_test_status, "Mutagen daemon started successfully."
+        try:
+            self.submit(
+                lambda: client.command(["daemon", "start"]),
+                self._onboarding_callback(
+                    lambda _out: set_localized_text(
+                        self.onboarding_test_status, "Mutagen daemon started successfully."
+                    ),
+                    sequence_attribute="_onboarding_test_seq",
                 ),
-                sequence_attribute="_onboarding_test_seq",
-            ),
-            on_error=self._onboarding_callback(
-                lambda err: self.onboarding_test_status.setText(
-                    translate_text("Could not start daemon: {message}", active_language()).format(
-                        message=err
-                    )
+                on_error=self._onboarding_callback(
+                    lambda err: self.onboarding_test_status.setText(
+                        translate_text("Could not start daemon: {message}", active_language()).format(
+                            message=err
+                        )
+                    ),
+                    sequence_attribute="_onboarding_test_seq",
                 ),
-                sequence_attribute="_onboarding_test_seq",
-            ),
-        )
+                on_done=finish,
+            )
+        except Exception:
+            finish()
+            raise
 
     def open_mutagen_install_guide(self: Any) -> None:
         QDesktopServices.openUrl(QUrl("https://mutagen.io/documentation/introduction/installation"))
@@ -274,7 +342,15 @@ class OnboardingMixin:
         check_button = getattr(self, "onboarding_cli_check_button", None)
         if check_button is not None:
             check_button.setEnabled(True)
-        set_localized_text(self.onboarding_test_status, "The local test has not run yet.")
+        if getattr(self, "_onboarding_daemon_pending", None) is not None:
+            set_localized_text(
+                self.onboarding_test_status,
+                "Waiting for the previous onboarding operation to finish…",
+                czech="Čeká se na dokončení předchozí operace průvodce…",
+            )
+        else:
+            set_localized_text(self.onboarding_test_status, "The local test has not run yet.")
+        _update_onboarding_daemon_actions(self)
         self.onboarding_cli_status.setText(
             f"{translate_text('Selected CLI:', language)} {candidate.binary} "
             f"({translate_text('Unverified', language)}). "
@@ -340,31 +416,41 @@ class OnboardingMixin:
         self.onboarding_cli_status.setText(detail)
 
     def run_onboarding_local_test(self: Any) -> None:
+        if self._onboarding_daemon_pending is not None:
+            return
         client = self._onboarding_pending_client or self.client
         if not client.binary:
             set_localized_text(
                 self.onboarding_test_status,
                 "Select or install the Mutagen CLI before running the local test.",
             )
+            _update_onboarding_daemon_actions(self)
+            return
+        finish = self._begin_onboarding_daemon_action(client)
+        if finish is None:
             return
         set_localized_text(
             self.onboarding_test_status, "Running a disposable local-only sync test…"
         )
-        self._onboarding_test_seq += 1
-        self.submit(
-            lambda: run_isolated_local_sync_test(client),
-            self._onboarding_callback(
-                self.onboarding_test_status.setText, sequence_attribute="_onboarding_test_seq"
-            ),
-            on_error=self._onboarding_callback(
-                lambda message: self.onboarding_test_status.setText(
-                    translate_text("Test failed: {message}", active_language()).format(
-                        message=message
-                    )
+        try:
+            self.submit(
+                lambda: run_isolated_local_sync_test(client),
+                self._onboarding_callback(
+                    self.onboarding_test_status.setText, sequence_attribute="_onboarding_test_seq"
                 ),
-                sequence_attribute="_onboarding_test_seq",
-            ),
-        )
+                on_error=self._onboarding_callback(
+                    lambda message: self.onboarding_test_status.setText(
+                        translate_text("Test failed: {message}", active_language()).format(
+                            message=message
+                        )
+                    ),
+                    sequence_attribute="_onboarding_test_seq",
+                ),
+                on_done=finish,
+            )
+        except Exception:
+            finish()
+            raise
 
     def complete_onboarding(self: Any) -> bool:
         staged_conf = dict(self.conf)
