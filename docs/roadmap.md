@@ -1,5 +1,12 @@
 # MutaUI roadmap
 
+## Current priorities - 2026-12-25 01:25 CET
+
+- **Done locally:** 10.2.4 source `0426d65`, exact local installer, portable executable, ZIP; native packaging and both packaged self-tests passed. 91 relevant Qt checks (including blank endpoint). Prior artifacts preserved. This is not a public release or installation.
+- **Next:** inspect a real offscreen/demo first-use workflow, connection/profile editing, conflict resolution, task progress, error recovery, keyboard navigation and Czech/English labels; prioritize concrete layout and clarity defects rather than adding new panel layers. Preserve real CLI/SSH semantics and do not claim remote operation from demo.
+- **Waiting:** native visual installer/startup acceptance and public release workflow remain distinct; verify current artifact before any publication. Record verified source/build/runtime separately and reconcile this roadmap after each completed slice.
+
+
 This page lists product work that can still change behavior. Local development
 has no approval or verification gates.
 
