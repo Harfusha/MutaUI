@@ -440,38 +440,7 @@ class SnapshotLifecycleMixin:
             f"color:{accent_colors.get(daemon_accent, AMBER)};font-size:22px;font-weight:750",
         )
 
-        policy = compute_daemon_controls(
-            snap, demo=bool(self.demo), pending_action=bool(self.pending_action)
-        )
-        self.start_button.setEnabled(policy.enable_start)
-        if hasattr(self, "overview_recovery"):
-            recovery = self.overview_recovery
-            state = snap.daemon_state
-            recovery.setVisible(
-                not self.demo and state in ("stopped", "unconfigured", "unavailable")
-            )
-            if state == "unconfigured":
-                set_localized_text(recovery, "Open Settings", czech="Otevřít nastavení")
-            elif state == "unavailable" and not daemon_connection_failed(snap):
-                set_localized_text(recovery, "Open Diagnostics", czech="Otevřít diagnostiku")
-            else:
-                set_localized_text(recovery, "Start Mutagen daemon")
-            recovery.setEnabled(
-                policy.enable_start
-                or (not self.pending_action and state in ("unconfigured", "unavailable"))
-            )
-        self.stop_button.setEnabled(policy.enable_stop)
-        if hasattr(self, "daemon_action_hint"):
-            set_localized_text(
-                self.daemon_action_hint,
-                policy.hint.en,
-                czech=policy.hint.cs,
-            )
-        if hasattr(self, "daemon_diagnostics_button"):
-            self.daemon_diagnostics_button.setVisible(
-                policy.suggest_diagnostics
-                or snap.daemon_state in ("stopped", "unavailable", "unconfigured")
-            )
+        self.update_daemon_action_controls(snap)
 
         for key, text in overview.metric_values.items():
             self.metric_widgets[key].setText(text)
@@ -612,6 +581,43 @@ class SnapshotLifecycleMixin:
         self.update_server_groups()
         footer_text = format_footer_status(snap, demo=bool(self.demo))
         set_localized_text(self.footer, footer_text.en, czech=footer_text.cs)
+
+    def update_daemon_action_controls(self: Any, snap: Snapshot) -> None:
+        policy = compute_daemon_controls(
+            snap, demo=bool(self.demo), pending_action=bool(self.pending_action)
+        )
+        self.start_button.setEnabled(policy.enable_start)
+        if hasattr(self, "overview_recovery"):
+            recovery = self.overview_recovery
+            state = snap.daemon_state
+            recovery.setVisible(
+                not self.demo and state in ("stopped", "unconfigured", "unavailable")
+            )
+            if state == "unconfigured":
+                set_localized_text(recovery, "Open Settings", czech="Otevřít nastavení")
+            elif state == "unavailable" and not daemon_connection_failed(snap):
+                set_localized_text(recovery, "Open Diagnostics", czech="Otevřít diagnostiku")
+            else:
+                set_localized_text(recovery, "Start Mutagen daemon")
+            recovery.setEnabled(
+                not self.demo and (
+                    policy.enable_start
+                    or state == "unconfigured"
+                    or (state == "unavailable" and not daemon_connection_failed(snap))
+                )
+            )
+        self.stop_button.setEnabled(policy.enable_stop)
+        if hasattr(self, "daemon_action_hint"):
+            set_localized_text(
+                self.daemon_action_hint,
+                policy.hint.en,
+                czech=policy.hint.cs,
+            )
+        if hasattr(self, "daemon_diagnostics_button"):
+            self.daemon_diagnostics_button.setVisible(
+                policy.suggest_diagnostics
+                or snap.daemon_state in ("stopped", "unavailable", "unconfigured")
+            )
 
     def check_alerts(self: Any, snap: Snapshot) -> None:
         check_session_alerts(

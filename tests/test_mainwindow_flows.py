@@ -186,6 +186,12 @@ def test_overview_daemon_recovery_follows_current_state(window, monkeypatch):
         recovery.click()
         window.apply_snapshot(stopped)
         assert not recovery.isEnabled()
+        window.apply_snapshot(replace(stopped, daemon_state="unconfigured", binary=""))
+        assert recovery.isEnabled()
+        recovery.click()
+        window.apply_snapshot(replace(stopped, daemon_state="unavailable"))
+        assert recovery.isEnabled()
+        recovery.click()
         window.pending_action = False
         for state in ("checking", "running"):
             observation = replace(stopped, daemon=state == "running")
@@ -205,7 +211,7 @@ def test_overview_daemon_recovery_follows_current_state(window, monkeypatch):
         assert window.start_button.isEnabled()
         assert not window.stop_button.isEnabled()
         recovery.click()
-        assert actions == [("daemon", "start"), 5, 7, ("daemon", "start")]
+        assert actions == [("daemon", "start"), 5, 7, 5, 7, ("daemon", "start")]
     finally:
         window.demo = True
         window.pending_action = False
@@ -7437,8 +7443,9 @@ def test_export_session_json_handles_cancel_success_and_write_failure(monkeypatc
         ("forward", False, False, False, "registered", ["Pause"], None),
     ],
 )
+@pytest.mark.parametrize("pending_action", [False, True])
 def test_session_context_menu_lists_kind_and_state_actions(
-    qapp, monkeypatch, kind, demo, paused, favorite, registration, session_actions, startup_action
+    qapp, monkeypatch, kind, demo, paused, favorite, registration, session_actions, startup_action, pending_action
 ):
     class Action:
         def __init__(self, text, callback):
@@ -7478,6 +7485,7 @@ def test_session_context_menu_lists_kind_and_state_actions(
         selected_session=lambda _kind: session,
         favorites={kind: {identifier} if favorite else set()},
         demo=demo,
+        pending_action=pending_action,
         snapshot=SimpleNamespace(registration=registration),
         toggle_favorite=lambda selected_kind: events.append(("favorite", selected_kind)),
         copy_session_id=lambda selected_kind: events.append(("copy", selected_kind)),
@@ -7493,8 +7501,10 @@ def test_session_context_menu_lists_kind_and_state_actions(
 
     menu = Menu.instance
     favorite_label = "★ Remove from Favorites" if favorite else "☆ Add to Favorites"
-    expected_labels = [favorite_label, "Copy ID", "Export JSON…", *session_actions]
-    if startup_action:
+    expected_labels = [favorite_label, "Copy ID", "Export JSON…"]
+    if not pending_action:
+        expected_labels.extend(session_actions)
+    if startup_action and not pending_action:
         expected_labels.append(startup_action)
     assert [action.text for action in menu.actions if action is not None] == expected_labels
     assert menu.position == ("global", "point")
@@ -7503,11 +7513,11 @@ def test_session_context_menu_lists_kind_and_state_actions(
         if action is not None:
             action.callback()
     expected_events = [("favorite", kind), ("copy", kind), ("export", kind)]
-    if not demo:
+    if not demo and not pending_action:
         expected_events.append(("action", kind, "resume" if paused else "pause"))
         if kind == "sync":
             expected_events.append(("action", kind, "flush"))
-    if startup_action:
+    if startup_action and not pending_action:
         expected_events.append(("startup",))
     assert events[1:] == expected_events
 
@@ -7540,6 +7550,7 @@ def test_session_context_menu_troubleshoot_action(monkeypatch):
         selected_session=lambda k: {"identifier": "sess-xyz"},
         favorites={"sync": set()},
         demo=False,
+        pending_action=False,
         snapshot=SimpleNamespace(registration="unsupported"),
         toggle_favorite=lambda k: None,
         copy_session_id=lambda k: None,

@@ -43,6 +43,7 @@ from PySide6.QtWidgets import (
 from mutaui.adapters.log_stream import FileTail
 from mutaui.adapters.mutagen_client import classify
 from mutaui.services.alert_engine import AlertEngine
+from mutaui.services.snapshot_status import daemon_connection_failed
 from mutaui.ui.formatters import write_settings
 from mutaui.ui.localization import (
     _LOCALIZED_ITEM_ROLE,
@@ -88,7 +89,7 @@ class PagesMixin:
             self.set_page(5)
         elif self.start_button.isEnabled() and not self.pending_action:
             self.daemon_action("start")
-        elif state == "unavailable" and not self.pending_action:
+        elif state == "unavailable" and not daemon_connection_failed(self.snapshot):
             self.set_page(7)
 
     def dashboard_page(self: Any) -> QScrollArea:
@@ -128,6 +129,7 @@ class PagesMixin:
         create_sync.setProperty("mutauiActionId", "overviewCreateSync")
         create_forward = button("New forward", lambda: self.create_session("forward"))
         set_stroke_icon(create_forward, "forwarding")
+        self._command_static_buttons.extend((create_sync, create_forward))
         create_forward.setObjectName("overviewCreateForward")
         if self.demo:
             set_localized_tooltip(create_sync, "Actions are disabled in demo mode.")
@@ -494,6 +496,7 @@ class PagesMixin:
             kind="primary",
         )
         set_stroke_icon(new_btn, "plus")
+        self._command_static_buttons.append(new_btn)
         set_localized_tooltip(new_btn, "Ctrl+N — Create a session with the wizard")
         row.addWidget(new_btn, alignment=Qt.AlignmentFlag.AlignLeft)
         table_l.addLayout(row)
@@ -507,12 +510,14 @@ class PagesMixin:
                 sync_now_btn, "Starts a sync cycle for all active (unpaused) sessions"
             )
             bulk_row.addWidget(sync_now_btn)
+            self._command_static_buttons.append(sync_now_btn)
         pause_btn = button("Pause all", partial(self.bulk_action, kind, "pause", "all"))
         set_localized_tooltip(pause_btn, "Pauses all active sessions of this type")
         bulk_row.addWidget(pause_btn)
         resume_btn = button("Resume all", partial(self.bulk_action, kind, "resume", "all"))
         set_localized_tooltip(resume_btn, "Resumes all paused or errored sessions")
         bulk_row.addWidget(resume_btn)
+        self._command_static_buttons.extend((pause_btn, resume_btn))
         search = QLineEdit()
         search.setClearButtonEnabled(True)
         set_localized_placeholder(search, "Search sessions…")
@@ -1256,6 +1261,7 @@ class PagesMixin:
         )
         unreg_btn.setEnabled(not self.demo and sys.platform in {"win32", "darwin"})
         row.addWidget(unreg_btn)
+        self._daemon_registration_buttons = (reg_btn, unreg_btn)
         reg.addLayout(row)
         # card() returns (QFrame, QVBoxLayout). Only the frame is a QWidget.
         # Passing reg (the QVBoxLayout) to addWidget() crashes on real PySide6.

@@ -25,6 +25,7 @@ from mutaui.adapters.settings import settings_path
 from mutaui.services.action_planner import ACTION_SPECS, ActionPlan, ActionPlanner, ActionRequest
 from mutaui.services.connection_profiles import load_profile_store
 from mutaui.services.session_provenance import ProvenanceStoreError
+from mutaui.ui.localization import announce_accessible_message, set_localized_text
 from mutaui.ui.preferences import active_language, translate_text
 from mutaui.ui.session_dialog import SessionDialog
 
@@ -57,7 +58,33 @@ class _CommandPlanReservation:
 class CommandExecutionMixin:
     """Mixin providing creation, lifecycle commands, and error reporting for sessions/daemon."""
 
+    def _refresh_command_controls(self: Any) -> None:
+        for control in self._command_static_buttons:
+            control.setEnabled(not self.pending_action)
+        for control in self._daemon_registration_buttons:
+            control.setEnabled(
+                not self.pending_action and not self.demo and sys.platform in {"win32", "darwin"}
+            )
+        for kind in ("sync", "forward"):
+            getattr(self, f"{kind}_empty_create_button").setEnabled(not self.pending_action)
+            self.refresh_detail(kind)
+        self.update_daemon_action_controls(self.snapshot)
+
+    def _show_command_progress(self: Any, text: str, czech: str) -> None:
+        was_hidden = self.command_progress.isHidden()
+        set_localized_text(self.command_progress, text, czech=czech)
+        self.command_progress.show()
+        if was_hidden:
+            self._refresh_command_controls()
+        announce_accessible_message(self.command_progress, self.command_progress.text())
+
+    def _hide_command_progress(self: Any) -> None:
+        self.command_progress.hide()
+        self._refresh_command_controls()
+
     def create_session(self: Any, kind: str, initial_path: str | None = None) -> None:
+        if self.pending_action:
+            return
         if self.demo:
             QMessageBox.information(
                 self,
@@ -193,6 +220,7 @@ class CommandExecutionMixin:
             if getattr(self, "_command_preparation_token", None) is token:
                 self._command_preparation_token = None
                 self.pending_action = False
+                self._hide_command_progress()
 
         def prepare() -> _CommandPreflight:
             create = (
@@ -273,6 +301,7 @@ class CommandExecutionMixin:
                     self.report_error(translate_text(str(message), active_language()))
 
         try:
+            self._show_command_progress("Preparing action…", "Příprava akce…")
             self.submit(
                 prepare,
                 prepared,
@@ -317,6 +346,7 @@ class CommandExecutionMixin:
                 if getattr(self, "_command_execution_token", None) is reservation:
                     self._command_execution_token = None
                     self.pending_action = False
+                    self._hide_command_progress()
 
     def _confirm_prepared_command(
         self: Any,
@@ -344,6 +374,7 @@ class CommandExecutionMixin:
             return
         self._command_execution_token = reservation
         self.pending_action = True
+        self._show_command_progress("Reviewing action…", "Kontrola akce…")
         create_plan = None
         daemon_plan = None
         register_plan = None
@@ -625,11 +656,11 @@ class CommandExecutionMixin:
             "start": ("Starting daemon…", "Spouštění služby…"),
             "stop": ("Stopping daemon…", "Zastavování služby…"),
             "restart": ("Restarting daemon…", "Restartování služby…"),
+            "register": ("Registering daemon…", "Registrace služby…"),
+            "unregister": ("Unregistering daemon…", "Rušení registrace služby…"),
         }
         lbl = action_labels.get(action, (f"{action.capitalize()}…", f"{action}…"))
-        toast = lbl[1] if active_language() == "cs" else lbl[0]
-        if hasattr(self, "statusBar") and self.statusBar():
-            self.statusBar().showMessage(toast, 4000)
+        self._show_command_progress(*lbl)
         self.add_log(
             f"Running: mutagen {kind} {action}" + (" (selected session)" if target else "")
         )
@@ -694,16 +725,23 @@ class CommandExecutionMixin:
             if output:
                 self.add_log(output[:1800])
             self.add_log(f"Completed: {kind} {action}")
-            if hasattr(self, "statusBar") and self.statusBar():
-                self.statusBar().showMessage(f"✓ {kind.capitalize()} {action}", 4000)
+            if getattr(self, "_command_execution_token", None) is reservation:
+                self.statusBar().showMessage(
+                    "Akce dokončena" if active_language() == "cs" else "Action completed", 4000
+                )
 
         def error(message: str) -> None:
             self.report_error(message)
+            if getattr(self, "_command_execution_token", None) is reservation:
+                self.statusBar().showMessage(
+                    "Akce selhala" if active_language() == "cs" else "Action failed", 4000
+                )
 
         def done() -> None:
             if getattr(self, "_command_execution_token", None) is reservation:
                 self._command_execution_token = None
                 self.pending_action = False
+                self._hide_command_progress()
             QTimer.singleShot(450, lambda: self.refresh(force=True))
 
         try:
@@ -713,6 +751,7 @@ class CommandExecutionMixin:
             if getattr(self, "_command_execution_token", None) is reservation:
                 self._command_execution_token = None
                 self.pending_action = False
+                self._hide_command_progress()
             self.report_error(str(exc))
         else:
             reservation.submitted = True

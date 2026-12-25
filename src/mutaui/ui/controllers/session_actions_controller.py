@@ -1349,8 +1349,8 @@ class SessionActionsMixin:
                 translate_text("Troubleshoot…", active_language()),
                 lambda: self.open_troubleshooter(sess.get("identifier")),
             )
-        menu.addSeparator()
-        if not self.demo:
+        if not self.demo and not self.pending_action:
+            menu.addSeparator()
             if sess.get("paused"):
                 menu.addAction(
                     translate_text("Resume", active_language()),

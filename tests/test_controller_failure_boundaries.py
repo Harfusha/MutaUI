@@ -697,11 +697,14 @@ def test_any_exception_before_command_submission_releases_the_reserved_plan(
     monkeypatch.setattr(QMessageBox, "question", preview)
     monkeypatch.setattr(window, "submit", submit)
     if failure == "toast":
-        monkeypatch.setattr(
-            window.statusBar(),
-            "showMessage",
-            lambda *_args: (_ for _ in ()).throw(RuntimeError("status bar unavailable")),
-        )
+        display = window._show_command_progress
+
+        def fail_execution_progress(text, czech):
+            if text == "Creating session…":
+                raise RuntimeError("command feedback unavailable")
+            display(text, czech)
+
+        monkeypatch.setattr(window, "_show_command_progress", fail_execution_progress)
 
     window.run_command("sync", "create", options=options)
 
@@ -749,11 +752,15 @@ def test_creation_preflight_handoff_keeps_busy_and_retains_the_consented_native_
     options = [str(tmp_path / "alpha"), str(tmp_path / "beta")]
     try:
         window.run_command("sync", "create", options=options)
+        assert window.command_progress.property("mutauiSourceText") == "Preparing action…"
+        assert not window.command_progress.isHidden()
         assert pool.waitForDone(5000)
         qapp.processEvents()
         assert entered.wait(3)
         qapp.processEvents()
         assert window.pending_action
+        assert not window.command_progress.isHidden()
+        assert window.command_progress.property("mutauiSourceText") == "Creating session…"
         assert [event.decision for event in planner.audit] == ["planned", "consented"]
         window.run_command("sync", "create", options=options)
         assert len(prompts) == 1
@@ -765,6 +772,7 @@ def test_creation_preflight_handoff_keeps_busy_and_retains_the_consented_native_
 
     assert not errors
     assert not window.pending_action
+    assert window.command_progress.isHidden()
     assert len(commands) == 1
     assert commands[0][:4] == ("sync", "create", "", tuple(options))
     assert commands[0][-1] != threading.get_ident()
@@ -881,3 +889,100 @@ def test_onboarding_candidate_and_committed_client_share_the_window_planner(
         assert window.client is candidate
         assert window.client.action_planner is window.action_planner is shared
     window.onboarding_wizard.reject()
+
+@pytest.mark.parametrize("language", ["en", "cs"])
+@pytest.mark.parametrize("outcome", ["success", "error", "cancel", "dispatch_error", "foreign_owner"])
+def test_native_command_feedback_keeps_owned_progress_and_related_controls(
+    window, monkeypatch, language, outcome
+):
+    from mutaui.ui.preferences import active_language, set_active_language
+
+    previous_language = active_language()
+    set_active_language(language)
+    window.demo = False
+    identifier = window.snapshot.sync[0]["identifier"]
+    window.snapshot.sync[0]["paused"] = False
+    window.fill_table(window.sync_table, window.snapshot.sync, "sync")
+    assert window.focus_session_from_navigator("sync", identifier)
+    window.refresh_detail("sync")
+    pause = window.sync_controls["pause"]
+    assert pause.isEnabled()
+    assert window.sync_favorite_button.isEnabled()
+    jobs, errors = [], []
+    monkeypatch.setattr(window, "report_error", errors.append)
+    monkeypatch.setattr(
+        QMessageBox, "question", lambda *_args: (
+            QMessageBox.StandardButton.No if outcome == "cancel" else QMessageBox.StandardButton.Yes
+        ),
+    )
+
+    def submit(*callbacks):
+        if outcome == "dispatch_error":
+            raise RuntimeError("fixture pool unavailable")
+        jobs.append(callbacks)
+
+    monkeypatch.setattr(window, "submit", submit)
+    try:
+        window.run_command("sync", "pause", identifier)
+        if outcome in {"cancel", "dispatch_error"}:
+            assert not window.pending_action
+            assert not jobs
+            assert pause.isEnabled()
+            assert window.command_progress.isHidden()
+            assert bool(errors) is (outcome == "dispatch_error")
+            return
+
+        assert window.pending_action
+        assert len(jobs) == 1
+        assert not pause.isEnabled()
+        assert all(not control.isEnabled() for control in window._command_static_buttons)
+        assert not window.stop_button.isEnabled()
+        assert window.sync_favorite_button.isEnabled()
+        assert window.sync_search.isEnabled()
+        assert not window.command_progress.isHidden()
+        assert window.command_progress.text() == (
+            "Pozastavování relace…" if language == "cs" else "Pausing session…"
+        )
+        # Unrelated short notifications must not replace the owned progress.
+        window.statusBar().showMessage("unrelated", 1)
+        assert not window.command_progress.isHidden()
+        assert ("relace" if language == "cs" else "session") in window.command_progress.text()
+        other_language = "en" if language == "cs" else "cs"
+        window.apply_ui_language(other_language)
+        assert window.command_progress.text() == (
+            "Pozastavování relace…" if other_language == "cs" else "Pausing session…"
+        )
+        window.apply_ui_language(language)
+        _work, result, error, done = jobs[0]
+        if outcome == "foreign_owner":
+            owner = object()
+            window._command_execution_token = owner
+            window._show_command_progress("Second action…", "Druhá akce…")
+            done()
+            assert window.pending_action
+            assert window._command_execution_token is owner
+            assert not window.command_progress.isHidden()
+            assert window.command_progress.text() == (
+                "Druhá akce…" if language == "cs" else "Second action…"
+            )
+            return
+        if outcome == "success":
+            result("fixture verified")
+        else:
+            error("fixture failure")
+        done()
+        assert not window.pending_action
+        assert window.command_progress.isHidden()
+        assert pause.isEnabled()
+        assert all(control.isEnabled() for control in window._command_static_buttons)
+        assert bool(errors) is (outcome == "error")
+        expected = {
+            ("en", "success"): "Action completed",
+            ("cs", "success"): "Akce dokončena",
+            ("en", "error"): "Action failed",
+            ("cs", "error"): "Akce selhala",
+        }
+        assert window.statusBar().currentMessage() == expected[(language, outcome)]
+    finally:
+        window.pending_action = False
+        set_active_language(previous_language)

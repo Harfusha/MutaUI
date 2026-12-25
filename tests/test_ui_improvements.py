@@ -367,7 +367,7 @@ def test_search_clear_buttons_and_shortcuts(tmp_path: Any, monkeypatch: Any) -> 
     ctrl_d.activated.emit()
     assert troubleshoot_called == [True]
 
-    # 4. Status bar toast on command dispatch
+    # 4. Persistent progress on command dispatch
     window.demo = False
     window.snapshot.sync = [{"identifier": "s-1", "name": "Test"}]
     monkeypatch.setattr(
@@ -376,8 +376,9 @@ def test_search_clear_buttons_and_shortcuts(tmp_path: Any, monkeypatch: Any) -> 
     )
     monkeypatch.setattr(window, "submit", lambda *a, **k: None)
     window.run_command("sync", "pause", target="s-1")
-    toast = window.statusBar().currentMessage()
-    assert "Pozastavování" in toast or "Pausing" in toast
+    progress = window.command_progress.text()
+    assert not window.command_progress.isHidden()
+    assert "Pozastavování" in progress or "Pausing" in progress
     window.demo = True
 
     # 5. LoggingMixin and GlobalConfigMixin methods

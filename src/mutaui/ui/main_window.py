@@ -587,6 +587,12 @@ class MainWindow(
         header_actions.addWidget(self.refresh_btn)
         topline.addLayout(header_actions)
         cr.addLayout(topline)
+        self.command_progress = label("", bold=True)
+        self.command_progress.setTextFormat(Qt.TextFormat.PlainText)
+        self.command_progress.setWordWrap(True)
+        self.command_progress.hide()
+        cr.addWidget(self.command_progress)
+        self._command_static_buttons: list[QPushButton] = []
         self.pages = LazyStackedWidget()
         cr.addWidget(self.pages, 1)
         page_builders: tuple[Callable[[], QWidget], ...] = (

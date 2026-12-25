@@ -20,6 +20,8 @@ If local history cannot be read, the Overview page shows a keyboard-accessible w
 
 On the Sync and Forwarding pages, select a session to see its status, endpoints and controls. Pause, Resume and Sync now are at the top of the detail. Settings, export and termination are below the session information. **Show details** or `Alt+D` brings the information into view. With focus in the session table, `Shift+F10` opens the menu for the selected session.
 
+While a session or daemon command is being prepared or running, its progress stays visible below the page header. Other session and daemon command controls wait until it finishes; reading session details, copying IDs, and navigating remain available. On completion, the status bar reports success or failure.
+
 See [screenshots](../screenshots.md), [session health](../session-health.md), and [settings reference](../settings-reference.md).
 
 ## Česky
@@ -41,5 +43,7 @@ Na stránce Monitoring chybějící měření ponechá pro danou metriku mezeru 
 Pokud se místní historii nepodaří načíst, stránka Přehled zobrazí nad grafy prostředků upozornění dostupné klávesnicí a po úspěšné obnově je skryje.
 
 Na stránkách Synchronizace a Přesměrování vyberte relaci. Nahoře v detailu jsou tlačítka pro pozastavení, obnovení a u synchronizace okamžité spuštění. Nastavení, export a ukončení najdete pod informacemi o relaci. **Zobrazit detail** nebo `Alt+D` posune informace do zobrazení. Když je fokus v tabulce relací, `Shift+F10` otevře nabídku vybrané relace.
+
+Při přípravě a provádění příkazu relace nebo služby zůstává pod záhlavím stránky viditelný jeho průběh. Ostatní ovládací prvky těchto příkazů počkají na dokončení. Podrobnosti relace, kopírování ID a navigace zůstávají dostupné. Stavový řádek po dokončení oznámí úspěch nebo chybu.
 
 Viz [snímky obrazovky](../screenshots.md), [zdraví relace](../session-health.md) a [přehled nastavení](../settings-reference.md).
