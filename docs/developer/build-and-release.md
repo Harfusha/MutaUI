@@ -33,6 +33,12 @@ Build the MCP executable after `uv sync --group mcp --group build`. Configure
 the MCP host to launch `MutaUIMCP.exe`; do not launch the windowed GUI executable
 for stdio transport.
 
+For a candidate with a separate `--specpath`, keep the entry script, import
+path, icon and version resource absolute, rooted at the source snapshot.
+PyInstaller resolves the PE version resource relative to the generated spec
+file. Absolute inputs keep it independent of the spec/work location. Keep portable notices and license
+texts together with the portable folder; the installer includes them separately.
+
 
 ## Česky
 
@@ -67,4 +73,11 @@ použijí stávající Python prostředí a ukládají výstup do ignorovaných 
 Před sestavením MCP programu spusť `uv sync --group mcp --group build`. V MCP
 hostiteli nastav `MutaUIMCP.exe`; GUI program v režimu okna stdio transport
 neposkytuje.
+
+Při sestavení s odděleným `--specpath` použij absolutní cesty ke vstupnímu
+skriptu, importům, ikoně a souboru s verzí, ukotvené ve zdrojovém snapshotu.
+PyInstaller vyhodnocuje cestu k prostředku PE relativně k vytvořenému spec
+souboru. Absolutní vstupní cesty jsou nezávislé na umístění work/spec složek.
+Přenosná složka musí obsahovat licenční texty a
+notices; instalátor je přidává samostatně.
 
