@@ -421,6 +421,8 @@ _TEXT_CATALOG = {
     "Read-only": "Pouze ke čtení",
     "Config could not be read safely. SSH operations are disabled.": "Konfiguraci se nepodařilo bezpečně načíst. Operace SSH jsou vypnuté.",
     "SSH configuration file not found.": "Konfigurační soubor SSH nebyl nalezen.",
+    "Choose an SSH alias": "Vyberte alias SSH",
+    "The selected SSH alias is no longer available. Choose an alias to continue.": "Vybraný alias SSH již není dostupný. Vyberte alias, se kterým chcete pokračovat.",
     "Enter a profile name of 1–120 characters.": "Zadejte název profilu o délce 1–120 znaků.",
     "Enter a valid Endpoint A (1–4096 characters).": "Zadejte platný koncový bod A (1–4096 znaků).",
     "Enter a valid Endpoint B (1–4096 characters).": "Zadejte platný koncový bod B (1–4096 znaků).",

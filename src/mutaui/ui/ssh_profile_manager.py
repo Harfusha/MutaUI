@@ -55,6 +55,7 @@ class SSHProfileManagerDialog(QDialog):
         super().__init__(parent)
         self.config_path = Path(config_path) if config_path else Path.home() / ".ssh" / "config"
         self._profiles: dict[str, SSHHostProfile] = {}
+        self._missing_alias = ""
         self._config_valid = False
         self._config_missing = False
         self._running = False
@@ -100,6 +101,7 @@ class SSHProfileManagerDialog(QDialog):
         alias_label = label("SSH alias")
         alias_label.setBuddy(self.alias_input)
         set_localized_accessible_name(self.alias_input, "SSH alias")
+        set_localized_placeholder(self.alias_input, "Choose an SSH alias")
         row.addWidget(alias_label)
         row.addWidget(self.alias_input, 1)
         layout.addLayout(row)
@@ -213,7 +215,7 @@ class SSHProfileManagerDialog(QDialog):
             callback(error)
 
     def reload_config(self) -> None:
-        selected = self.alias_input.currentText()
+        selected = self.alias_input.currentText() or self._missing_alias
         result = parse_ssh_config(self.config_path)
         self._profiles = {profile.alias: profile for profile in result.profiles}
         with QSignalBlocker(self.alias_input):
@@ -221,6 +223,12 @@ class SSHProfileManagerDialog(QDialog):
             self.alias_input.addItems(list(self._profiles))
             if selected in self._profiles:
                 self.alias_input.setCurrentText(selected)
+            elif selected:
+                # Reload must not silently retarget Resolve/Test to a different host.
+                self._missing_alias = selected
+                self.alias_input.setCurrentIndex(-1)
+            elif self._profiles:
+                self.alias_input.setCurrentIndex(0)
         language = active_language()
         self._config_missing = any(
             warning.startswith("SSH config not found:") for warning in result.warnings
@@ -241,12 +249,16 @@ class SSHProfileManagerDialog(QDialog):
 
     def _selection_changed(self) -> None:
         self.details.clear()
+        if self.alias_input.currentText() in self._profiles:
+            self._missing_alias = ""
         if self._config_missing:
             message = "Create an OpenSSH config with a Host alias at the path above, then reload the config."
         elif not self._config_valid:
             message = "Review the configuration notices, fix the file, and reload before testing a connection."
         elif not self._profiles:
             message = "No concrete SSH aliases found. Add a Host alias to the config and reload. Wildcard and Match rules appear in configuration notices."
+        elif self._missing_alias:
+            message = "The selected SSH alias is no longer available. Choose an alias to continue."
         else:
             message = ""
         if message:

@@ -60,6 +60,59 @@ def test_invalid_ssh_config_shows_how_to_recover(qapp, tmp_path, monkeypatch):
     dialog.close()
 
 
+@pytest.mark.parametrize("language, notice", [
+    ("en", "The selected SSH alias is no longer available. Choose an alias to continue."),
+    ("cs", "Vybraný alias SSH již není dostupný. Vyberte alias, se kterým chcete pokračovat."),
+])
+def test_reload_missing_selected_alias_never_silently_switches_host(qapp, tmp_path, monkeypatch, language, notice):
+    monkeypatch.setattr(module, "active_language", lambda: language)
+    config = tmp_path / "ssh_config"
+    config.write_text("Host alpha\n  HostName alpha.example\nHost beta\n  HostName beta.example\n", encoding="utf-8")
+    dialog = module.SSHProfileManagerDialog(config_path=config)
+    try:
+        assert dialog.alias_input.currentText() == "alpha"
+        dialog.alias_input.setCurrentText("beta")
+        assert dialog.test_button.isEnabled() and dialog.resolve_button.isEnabled()
+        config.write_text("Host alpha\n  HostName alpha.example\nHost gamma\n  HostName gamma.example\n", encoding="utf-8")
+        for _ in range(2):
+            dialog.reload_config()
+            assert dialog.alias_input.currentIndex() == -1
+            assert dialog.alias_input.isEnabled()
+            assert not dialog.test_button.isEnabled() and not dialog.resolve_button.isEnabled()
+            assert notice in dialog.details.toPlainText()
+        monkeypatch.setattr(QMessageBox, "question", lambda *_args: pytest.fail("must not offer another host"))
+        dialog.resolve_selected()
+        dialog.test_selected()
+        config.write_text("Host gamma\n  HostName gamma.example\nHost beta\n  HostName beta.example\n", encoding="utf-8")
+        dialog.reload_config()
+        assert dialog.alias_input.currentText() == "beta"
+        assert dialog.test_button.isEnabled() and dialog.resolve_button.isEnabled()
+    finally:
+        dialog.close()
+
+
+def test_explicit_alias_choice_after_reload_replaces_missing_selection(qapp, tmp_path):
+    config = tmp_path / "ssh_config"
+    config.write_text("Host alpha\nHost beta\n", encoding="utf-8")
+    dialog = module.SSHProfileManagerDialog(config_path=config)
+    try:
+        dialog.alias_input.setCurrentText("beta")
+        config.write_text("Host alpha\nHost gamma\n", encoding="utf-8")
+        dialog.reload_config()
+        assert dialog.alias_input.currentIndex() == -1
+        dialog.show()
+        dialog.alias_input.setFocus()
+        QTest.keyClick(dialog.alias_input, Qt.Key.Key_End)
+        assert dialog.alias_input.currentText() == "gamma"
+        assert dialog.test_button.isEnabled()
+        config.write_text("Host beta\nHost gamma\n", encoding="utf-8")
+        dialog.reload_config()
+        assert dialog.alias_input.currentText() == "gamma"
+        assert dialog.resolve_button.isEnabled()
+    finally:
+        dialog.close()
+
+
 def _blocked_connection(dialog, monkeypatch, outcome="success"):
     started, release = threading.Event(), threading.Event()
     messages = []
