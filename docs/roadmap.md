@@ -2,6 +2,8 @@
 
 ## Current priorities - 25 Dec 2026
 
+- **Preparing locally:** Windows candidate 10.2.6 includes the interrupted replacement review fix from `c69aa67` in addition to the prior candidate. Version metadata is aligned; package build and packaged acceptance are pending. Existing 10.2.5 binaries remain tied to their original source. No installation or release.
+
 - **Done locally:** 10.2.4 source `0426d65`, exact local installer, portable executable, ZIP; native packaging and both packaged self-tests passed. 91 relevant Qt checks (including blank endpoint). Prior artifacts preserved. This is not a public release or installation.
 - **Done locally:** Windows candidate 10.2.5 was successfully built from exact source `3d706c6af323cfbee9a841a66e9dfcdd94b4ccbc`, including the three UX/profile slices below through `967ba00`. Both packaged executables passed isolated Qt self-tests and reported 10.2.5 through `--version` and PE metadata. The installer reports product version 10.2.5; the portable ZIP matches all 288 files in its directory build byte-for-byte. The earlier 10.2.4 artifacts are unchanged. No installation, tag, or public release.
 - **Done in source after that build:** Settings → Mutagen CLI can reopen setup after the first run. If Mutagen is missing, its setup page offers the executable picker and installation guide together; checking the binary becomes available after choosing it. Finishing setup also updates the visible release-check preference. Just opening setup does not run a command, open a website, or write settings. Demo Settings cannot launch live setup. 74 focused Qt/controller checks passed, including Czech and English keyboard re-entry, missing CLI, and saved preference visibility.

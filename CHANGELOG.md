@@ -1,6 +1,10 @@
 # MutaUI changelog
 
-## [10.2.5] - next candidate (not released)
+## [10.2.6] - next candidate (not released)
+
+- Keep the interrupted replacement review open when recovery has not started, so the exact selection and command details remain available for retry. Distinguish an uncertain saved operation from an unchecked current state.
+
+## [10.2.5] - 2026-12-25 (local Windows candidate, not released)
 
 - Reopen Mutagen setup from Settings, find the executable or installation guide when it is missing, and keep the displayed release-check preference in sync after setup.
 - Keep saved forwarding socket settings visible and effective in Basic as well as Advanced mode, with full-width localized controls and the existing overwrite review.
