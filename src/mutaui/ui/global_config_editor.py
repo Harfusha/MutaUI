@@ -502,7 +502,10 @@ def _save_yaml_preview(window: Any, request: int, path: str, draft: str, preview
             )
             return
         window._global_config_snapshot = reloaded
-        _set_yaml_text(window, reloaded.text or "")
+        reloaded_text = reloaded.text or ""
+        normalized_text = reloaded_text.replace("\r\n", "\n").replace("\r", "\n")
+        if window.global_config_editor.toPlainText() != normalized_text:
+            _set_yaml_text(window, reloaded_text)
         window.global_yaml_recovery_button.setEnabled(not reloaded.valid)
         _finish_yaml_request(window, request)
         _set_yaml_status(

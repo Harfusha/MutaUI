@@ -2744,13 +2744,14 @@ def test_global_yaml_preview_and_save_callbacks_run_in_gui_thread(
     _wait_for_global_yaml(window)
     window.global_config_editor.setPlainText("sync:\n  defaults:\n    watch: true\n")
     callback_threads = []
-    original_set_text = global_config_editor._set_yaml_text
+    original_set_status = global_config_editor._set_yaml_status
 
-    def observe_text_update(host, value):
-        callback_threads.append(threading.get_ident())
-        original_set_text(host, value)
+    def observe_status_update(host, text, details=""):
+        if text == "Saved safely.":
+            callback_threads.append(threading.get_ident())
+        original_set_status(host, text, details)
 
-    monkeypatch.setattr(global_config_editor, "_set_yaml_text", observe_text_update)
+    monkeypatch.setattr(global_config_editor, "_set_yaml_status", observe_status_update)
     monkeypatch.setattr(
         _app_QMessageBox,
         "exec",

@@ -2,6 +2,8 @@
 
 ## Current priorities - 25 Dec 2026
 
+- **Done in source after the delivered 10.2.6 candidate:** saving Global YAML no longer resets the caret, selection or undo history when the verified saved text is identical to the current editor draft. Reload, different text, conflict and recovery behavior remain intact. Two real offscreen Qt editor tests with the actual adapter and temporary synthetic LF/CRLF files reproduced the old reset and passed. Existing GUI-thread assertion updated, not rerun here. No real configuration, daemon, packaging or installation.
+
 - **Done in source after the delivered 10.2.6 candidate:** recovery-only tray notifications say Recovered (obnoveno), not Issue. Real issues and mixed issue/recovery notifications retain the warning title and icon. Two Czech/English fake-tray sequences reproduced the prior label and passed; existing debounce and notification preferences are unchanged. No real notification or package.
 
 - **Latest delivered local Windows 10.2.6 candidate:** built from exact source `7a61c9ec9adf43b247e3f01d681806eb9cc252c5`. Installer (35,104,914 bytes, SHA-256 `4c219c0ea3a49a217dea138e747ea0c51e191af5585b18e077af0ce54a7799c3`) was verified and delivered privately. This is a separate verified local package, not an installed or public release; subsequent source improvements below are not bundled in it.
