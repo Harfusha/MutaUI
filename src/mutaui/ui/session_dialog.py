@@ -5,11 +5,13 @@ from __future__ import annotations
 import json
 import os
 import sys
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QDialog,
     QDialogButtonBox,
@@ -38,6 +40,7 @@ from mutaui.services.session_configuration import build_session_arguments
 from mutaui.services.sync_configuration import (
     load_effective_forward_configuration,
     load_effective_sync_configuration,
+    validate_sync_proposal,
 )
 from mutaui.services.sync_profiles import PROFILES
 from mutaui.ui.ignore_rules import IgnoreConversionDialog
@@ -71,6 +74,14 @@ def _profile_has_socket_options(profile: ConnectionProfile) -> bool:
         key.startswith(("source.socket.", "destination.socket.", "socket."))
         for key in profile.defaults
     )
+
+
+_SAVED_DETECTION = "saved-profile-detection"
+_DETECTION_FIELDS = {
+    "watch.mode": ("--watch-mode", "Watch mode"),
+    "watch.pollingInterval": ("--watch-polling-interval", "Polling interval"),
+    "scanMode": ("--scan-mode", "Scan mode"),
+}
 
 
 class SessionDialog(QDialog):
@@ -135,6 +146,7 @@ class SessionDialog(QDialog):
         endpoint_hint.setWordWrap(True)
         endpoints.addWidget(endpoint_hint)
         form = add_form(endpoints)
+        form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
         self.name = QLineEdit()
         set_localized_placeholder(self.name, "e.g. my-project")
         self.a = QLineEdit()
@@ -148,6 +160,10 @@ class SessionDialog(QDialog):
         self.socket_permission_source: QLineEdit | None = None
         self.socket_permission_destination: QLineEdit | None = None
         self.socket_section: QWidget | None = None
+        self._saved_detection_flags: tuple[str, ...] = ()
+        self._unapplied_profile_keys: tuple[str, ...] = ()
+        self.unapplied_profile_notice: QLabel | None = None
+        self.use_supported_profile_fields: QCheckBox | None = None
         matching_profiles = [profile for profile in saved_profiles if profile.kind == kind]
         self.connection_profile = None
         if matching_profiles:
@@ -158,6 +174,17 @@ class SessionDialog(QDialog):
                 tags = f" · {', '.join(profile.tags)}" if profile.tags else ""
                 self.connection_profile.addItem(prefix + profile.name + tags, profile)
             add_localized_row(form, "Connection Profile", self.connection_profile)
+            if kind == "sync":
+                self.unapplied_profile_notice = label("", muted=True)
+                self.unapplied_profile_notice.setWordWrap(True)
+                self.unapplied_profile_notice.setTextFormat(Qt.TextFormat.PlainText)
+                self.unapplied_profile_notice.hide()
+                self.use_supported_profile_fields = localized_checkbox(
+                    "Use only supported settings"
+                )
+                self.use_supported_profile_fields.hide()
+                form.addRow(self.unapplied_profile_notice)
+                form.addRow(self.use_supported_profile_fields)
         if kind == "sync":
             set_localized_placeholder(self.a, "C:\\Projects\\web")
             set_localized_tooltip(
@@ -337,6 +364,7 @@ class SessionDialog(QDialog):
             "Checked: ignore VCS directories. Unchecked: propagate them. Partially checked: inherit global and Mutagen defaults.",
         )
         if kind == "sync":
+            form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
             self.profile = QComboBox()
             for code, (title, _flags) in PROFILES.items():
                 add_localized_item(self.profile, title, code)
@@ -346,6 +374,11 @@ class SessionDialog(QDialog):
                 "The profile controls how Mutagen watches for file changes when creating a session.\ninotify/FSEvents = native OS events (fast, low overhead).\nPolling = active checks — slower, but also works on network drives.",
             )
             add_localized_row(form, "File Change Detection", self.profile)
+            self.profile_detection_detail = label("", muted=True)
+            self.profile_detection_detail.setWordWrap(True)
+            self.profile_detection_detail.hide()
+            form.addRow(self.profile_detection_detail)
+            self.profile.currentIndexChanged.connect(self._show_detection_details)
             add_localized_row(form, "Mode", self.mode)
             form.addRow(self.mode_help)
             update_mode_help(self.mode.currentText())
@@ -441,11 +474,14 @@ class SessionDialog(QDialog):
             QDialogButtonBox.StandardButton.Cancel | QDialogButtonBox.StandardButton.Ok
         )
         review_button = controls.button(QDialogButtonBox.StandardButton.Ok)
+        self.review_session_button = review_button
         review_button.setObjectName("primary")
         set_localized_text(review_button, "Review session…")
         set_localized_text(controls.button(QDialogButtonBox.StandardButton.Cancel), "Cancel")
         controls.accepted.connect(self.validate)
         controls.rejected.connect(self.reject)
+        if self.use_supported_profile_fields is not None:
+            self.use_supported_profile_fields.toggled.connect(self._update_profile_review)
         outer.addWidget(controls)
         for field_label in body.findChildren(QLabel):
             field_label.setWordWrap(True)
@@ -624,8 +660,8 @@ class SessionDialog(QDialog):
                 self.mode.setCurrentText(self.default_sync_mode)
                 self.ignore.setPlainText("")
                 self.ignore_vcs.setCheckState(Qt.CheckState.PartiallyChecked)
-                idx = max(0, self.profile.findData(self.default_profile))
-                self.profile.setCurrentIndex(idx)
+                self._apply_saved_detection({})
+                self._show_unapplied_profile_defaults({}, set())
             elif self.socket_section is not None:
                 if self.socket_overwrite_source is not None:
                     self.socket_overwrite_source.setCurrentIndex(0)
@@ -648,39 +684,34 @@ class SessionDialog(QDialog):
         self.b.setText(profile.endpoint_b)
         if self.kind == "sync":
             defaults = profile.defaults
+            applied: set[str] = set()
             mode = defaults.get("mode")
             if isinstance(mode, str) and self.mode.findText(mode) >= 0:
                 self.mode.setCurrentText(mode)
+                applied.add("mode")
             else:
                 self.mode.setCurrentText(self.default_sync_mode)
             ignore_paths = defaults.get("ignore.paths")
-            if isinstance(ignore_paths, (list, tuple)):
-                self.ignore.setPlainText("\n".join(str(item) for item in ignore_paths))
+            if isinstance(ignore_paths, (list, tuple)) and all(
+                isinstance(item, str)
+                and item
+                and item == item.strip()
+                and len(item.splitlines()) == 1
+                and "\x00" not in item
+                for item in ignore_paths
+            ):
+                self.ignore.setPlainText("\n".join(ignore_paths))
+                applied.add("ignore.paths")
             else:
                 self.ignore.setPlainText("")
             ignore_vcs = defaults.get("ignore.vcs")
             if isinstance(ignore_vcs, bool):
                 self.ignore_vcs.setChecked(ignore_vcs)
+                applied.add("ignore.vcs")
             else:
                 self.ignore_vcs.setCheckState(Qt.CheckState.PartiallyChecked)
-            watch = defaults.get("watch.mode")
-            interval = defaults.get("watch.pollingInterval")
-            profile_code = None
-            if isinstance(watch, str) and (isinstance(interval, int) or interval is None):
-                profile_code = {
-                    ("portable", None): "events",
-                    ("force-poll", 5): "fast_poll",
-                    ("force-poll", 20): "balanced_poll",
-                    ("force-poll", 60): "eco_poll",
-                    ("no-watch", None): "manual",
-                }.get((watch, interval))
-            if profile_code is not None:
-                profile_index = self.profile.findData(profile_code)
-                if profile_index >= 0:
-                    self.profile.setCurrentIndex(profile_index)
-            else:
-                idx = max(0, self.profile.findData(self.default_profile))
-                self.profile.setCurrentIndex(idx)
+            applied.update(self._apply_saved_detection(defaults))
+            self._show_unapplied_profile_defaults(defaults, applied)
         elif self.socket_section is not None:
             defaults = profile.defaults
             for side, combo, owner_ctrl, group_ctrl, perm_ctrl in (
@@ -712,6 +743,93 @@ class SessionDialog(QDialog):
                 if perm_ctrl is not None:
                     perm_ctrl.setText(str(defaults.get(f"{side}.socket.permissionMode", "")))
         self.update_command_preview()
+
+    def _show_detection_details(self, *_args: object) -> None:
+        self.profile_detection_detail.setVisible(self.profile.currentData() == _SAVED_DETECTION)
+
+    def _apply_saved_detection(self, defaults: Mapping[str, Any]) -> set[str]:
+        previous = self.profile.findData(_SAVED_DETECTION)
+        if previous >= 0:
+            self.profile.removeItem(previous)
+        self._saved_detection_flags = ()
+        default_index = max(0, self.profile.findData(self.default_profile))
+        selected = {key: defaults[key] for key in _DETECTION_FIELDS if key in defaults}
+        try:
+            selected = {key: validate_sync_proposal(key, value) for key, value in selected.items()}
+        except (ValueError, TypeError):
+            self.profile.setCurrentIndex(default_index)
+            return set()
+        if not selected:
+            self.profile.setCurrentIndex(default_index)
+            return set()
+
+        preset = None
+        if "scanMode" not in selected:
+            preset = {
+                ("portable", None): "events",
+                ("force-poll", 5): "fast_poll",
+                ("force-poll", 20): "balanced_poll",
+                ("force-poll", 60): "eco_poll",
+                ("no-watch", None): "manual",
+            }.get((selected.get("watch.mode"), selected.get("watch.pollingInterval")))
+        if preset is not None and (index := self.profile.findData(preset)) >= 0:
+            self.profile.setCurrentIndex(index)
+            return set(selected)
+
+        self._saved_detection_flags = tuple(
+            f"{_DETECTION_FIELDS[key][0]}={value}" for key, value in selected.items()
+        )
+
+        def detail(language: str) -> str:
+            return "; ".join(
+                f"{translate_text(_DETECTION_FIELDS[key][1], language)}: {value}"
+                + (" s" if key == "watch.pollingInterval" else "")
+                for key, value in selected.items()
+            )
+
+        set_localized_text(self.profile_detection_detail, detail("en"), czech=detail("cs"))
+        add_localized_item(self.profile, "Saved file detection settings", _SAVED_DETECTION)
+        self.profile.setCurrentIndex(self.profile.count() - 1)
+        return set(selected)
+
+    def _show_unapplied_profile_defaults(
+        self, defaults: Mapping[str, Any], applied: set[str]
+    ) -> None:
+        self._unapplied_profile_keys = tuple(key for key in defaults if key not in applied)
+        if self.unapplied_profile_notice is None or self.use_supported_profile_fields is None:
+            return
+        any_unapplied = bool(self._unapplied_profile_keys)
+        self.unapplied_profile_notice.setVisible(any_unapplied)
+        self.use_supported_profile_fields.setChecked(False)
+        self.use_supported_profile_fields.setVisible(any_unapplied)
+        self._update_profile_review()
+        if not any_unapplied:
+            return
+        notice = "Settings not applied by this wizard (including Advanced mode):"
+        next_step = (
+            "Keep them in a native Mutagen YAML project under Projects, "
+            "or choose Use only supported settings to continue without them."
+        )
+        values = "\n".join(
+            f"{key} = {json.dumps(defaults[key], ensure_ascii=False)}"
+            for key in self._unapplied_profile_keys
+        )
+        set_localized_text(
+            self.unapplied_profile_notice,
+            f"{notice}\n{values}\n\n{next_step}",
+            czech=f"{translate_text(notice, 'cs')}\n{values}\n\n{translate_text(next_step, 'cs')}",
+        )
+
+    def _update_profile_review(self, *_args: object) -> None:
+        review_button = getattr(self, "review_session_button", None)
+        if review_button is not None:
+            review_button.setEnabled(
+                not self._unapplied_profile_keys
+                or bool(
+                    self.use_supported_profile_fields
+                    and self.use_supported_profile_fields.isChecked()
+                )
+            )
 
     def update_command_preview(self, *_args: object) -> None:
         command = [self.executable, self.kind, "create", *self.arguments()]
@@ -829,6 +947,14 @@ class SessionDialog(QDialog):
         return None
 
     def validate(self) -> None:
+        if (
+            self._unapplied_profile_keys
+            and self.use_supported_profile_fields is not None
+            and not self.use_supported_profile_fields.isChecked()
+        ):
+            self.use_supported_profile_fields.setFocus()
+            self.form_scroll.ensureWidgetVisible(self.use_supported_profile_fields)
+            return
         for endpoint in (self.a, self.b):
             endpoint_message = self.endpoint_error(endpoint.text())
             if endpoint_message:
@@ -920,12 +1046,14 @@ class SessionDialog(QDialog):
 
     def arguments(self) -> list[str]:
         ignore_state = self.ignore_vcs.checkState()
+        profile = self.profile.currentData() if self.kind == "sync" else "default"
         return build_session_arguments(
             self.kind,
             name=self.name.text(),
             paused=self.pause.isChecked(),
             mode=self.mode.currentText(),
-            profile=self.profile.currentData() if self.kind == "sync" else "default",
+            profile="default" if profile == _SAVED_DETECTION else profile,
+            detection_flags=self._saved_detection_flags if profile == _SAVED_DETECTION else None,
             ignore_vcs=(
                 True
                 if ignore_state == Qt.CheckState.Checked

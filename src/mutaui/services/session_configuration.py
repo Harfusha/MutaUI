@@ -52,6 +52,7 @@ def build_session_arguments(
     alpha: str,
     beta: str,
     socket_options: Mapping[str, tuple[str | None, str, str, str]],
+    detection_flags: tuple[str, ...] | None = None,
 ) -> list[str]:
     args: list[str] = []
     if name.strip():
@@ -60,7 +61,7 @@ def build_session_arguments(
         args.append("--paused")
     if kind == "sync":
         args.append("--mode=" + mode)
-        args.extend(profile_flags(profile))
+        args.extend(profile_flags(profile) if detection_flags is None else detection_flags)
         if ignore_vcs is True:
             args.append("--ignore-vcs")
         elif ignore_vcs is False:

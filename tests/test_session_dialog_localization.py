@@ -245,6 +245,77 @@ def test_basic_forward_reveals_saved_socket_settings_and_matches_advanced(qapp, 
         set_active_language(original_language)
 
 
+@pytest.mark.parametrize("language", ["en", "cs"])
+@pytest.mark.parametrize("mode", ["basic", "advanced"])
+def test_sync_saved_detection_and_unrepresented_defaults_are_explicit(
+    qapp, tmp_path, monkeypatch, language, mode
+):
+    original_language = active_language()
+    set_active_language(language)
+    store = ConnectionProfileStore(tmp_path / "profiles.json")
+    custom = store.create(
+        "Custom",
+        "./source",
+        "./target",
+        kind="sync",
+        defaults={
+            "watch.mode": "force-poll",
+            "watch.pollingInterval": 17,
+            "scanMode": "full",
+            "alpha.permissions.defaultFileMode": "0600",
+            "permissions.defaultDirectoryMode": "0700",
+        },
+    )
+    plain = store.create("Plain", "./source", "./target", kind="sync")
+    dialog = SessionDialog(
+        "sync",
+        ui_mode=mode,
+        saved_profiles=(custom, plain),
+        settings_file=tmp_path / "settings.json",
+    )
+    try:
+        dialog.show()
+        dialog.connection_profile.setCurrentIndex(1)
+        args = dialog.arguments()
+        assert "--watch-mode=force-poll" in args
+        assert "--watch-polling-interval=17" in args
+        assert "--scan-mode=full" in args
+        assert (
+            dialog.profile_detection_detail.isVisible()
+            and "17" in dialog.profile_detection_detail.text()
+        )
+        assert dialog.unapplied_profile_notice.isVisible()
+        assert "alpha.permissions.defaultFileMode" in dialog.unapplied_profile_notice.text()
+        assert "0600" in dialog.unapplied_profile_notice.text()
+        assert "permissions.defaultDirectoryMode" in dialog.unapplied_profile_notice.text()
+        assert not dialog.use_supported_profile_fields.isChecked()
+        assert not dialog.review_session_button.isEnabled()
+        accepted = []
+        dialog.accept = lambda: accepted.append(True)
+        monkeypatch.setattr(dialog, "endpoint_error", lambda _endpoint: None)
+        dialog.validate()
+        assert not accepted
+        dialog.use_supported_profile_fields.setChecked(True)
+        assert dialog.review_session_button.isEnabled()
+        dialog.validate()
+        assert accepted == [True]
+        dialog.connection_profile.setCurrentIndex(2)
+        assert not dialog.unapplied_profile_notice.isVisible()
+        assert not dialog.use_supported_profile_fields.isChecked()
+        assert dialog.review_session_button.isEnabled()
+        assert "--watch-polling-interval=17" not in dialog.arguments()
+        dialog.connection_profile.setCurrentIndex(1)
+        assert not dialog.use_supported_profile_fields.isChecked()
+        assert not dialog.review_session_button.isEnabled()
+        dialog.profile.setCurrentIndex(dialog.profile.findData("balanced_poll"))
+        assert "--watch-polling-interval=20" in dialog.arguments()
+        assert "--watch-polling-interval=17" not in dialog.arguments()
+        assert not dialog.profile_detection_detail.isVisible()
+    finally:
+        dialog.close()
+        set_active_language(original_language)
+
+
 def test_basic_forward_profile_does_not_bypass_socket_overwrite_review(qapp, tmp_path, monkeypatch):
     profile = ConnectionProfileStore(tmp_path / "profiles.json").create(
         "Relay",
