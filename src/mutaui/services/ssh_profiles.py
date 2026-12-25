@@ -114,6 +114,21 @@ def parse_ssh_config(path: str | Path, *, max_bytes: int = _MAX_CONFIG_BYTES) ->
         hashes.append(str(resolved).encode("utf-8", errors="replace") + b"\0" + raw)
 
         for line_number, line in enumerate(text.splitlines(), start=1):
+            # OpenSSH also accepts one '=' between a keyword and its value.
+            # Normalize only that delimiter before tokenization; later equals
+            # in arguments, quoted paths, or commands remain literal.
+            assignment = re.match(r"^\s*([A-Za-z][A-Za-z0-9]*)\s*=\s*", line)
+            if assignment:
+                keyword = assignment.group(1)
+                remainder = line[assignment.end():]
+                if remainder.startswith("="):
+                    warnings.append(
+                        f"Malformed SSH config directive at {resolved}:{line_number}: repeated '=' separator"
+                    )
+                    if keyword.lower() in {"host", "match"}:
+                        active = []
+                    continue
+                line = f"{keyword} {remainder}"
             try:
                 parts = shlex.split(line, comments=True, posix=True)
             except ValueError as exc:

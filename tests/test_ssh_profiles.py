@@ -31,6 +31,57 @@ def test_read_only_config_reader_handles_aliases_includes_and_wildcards(tmp_path
     assert config.read_text(encoding="utf-8") == original
 
 
+@pytest.mark.parametrize("separator", [" ", "=", " = ", "= ", " ="])
+def test_config_reader_accepts_openssh_keyword_value_separator(tmp_path, separator):
+    included = tmp_path / "work.conf"
+    included.write_text(
+        f"Host{separator}build\nHostName{separator}build.example\n", encoding="utf-8"
+    )
+    config = tmp_path / "config"
+    original = (
+        f"Include{separator}work.conf\n"
+        f"Host{separator}local\n"
+        f"  HostName{separator}local.example\n"
+        f"  User{separator}deploy\n"
+        f'  IdentityFile{separator}"./fixture key=a"\n'
+        f"  ProxyCommand{separator}ssh -o ProxyJump=fixture %h # comment\n"
+        f"Match{separator}host other\n"
+        "  User ignored\n"
+        f"Host{separator}third\n"
+        "  HostName third.example\n"
+    )
+    config.write_text(original, encoding="utf-8")
+    result = parse_ssh_config(config)
+    assert result.valid
+    assert [profile.alias for profile in result.profiles] == ["build", "local", "third"]
+    aliases = {profile.alias: profile for profile in result.profiles}
+    assert aliases["build"].directives["hostname"] == ("build.example",)
+    assert aliases["local"].directives["hostname"] == ("local.example",)
+    assert aliases["local"].directives["user"] == ("deploy",)
+    assert aliases["local"].directives["identityfile"] == ("./fixture key=a",)
+    assert aliases["local"].directives["proxycommand"] == ("ssh -o ProxyJump=fixture %h",)
+    assert aliases["third"].directives["hostname"] == ("third.example",)
+    assert any("Match blocks are not expanded" in warning for warning in result.warnings)
+    assert not any("no value" in warning for warning in result.warnings)
+    assert config.read_text(encoding="utf-8") == original
+
+
+def test_repeated_equals_does_not_invent_host_or_extend_previous_scope(tmp_path):
+    config = tmp_path / "config"
+    original = (
+        "Host first\nHostName first.example\n"
+        "Host == shadow\nHostName ignored.example\n"
+        "Host second\nHostName second.example\n"
+    )
+    config.write_text(original, encoding="utf-8")
+    result = parse_ssh_config(config)
+    assert [profile.alias for profile in result.profiles] == ["first", "second"]
+    assert result.profiles[0].directives["hostname"] == ("first.example",)
+    assert result.profiles[1].directives["hostname"] == ("second.example",)
+    assert any("repeated '=' separator" in warning for warning in result.warnings)
+    assert config.read_text(encoding="utf-8") == original
+
+
 def test_config_reader_preserves_ipv6_and_unicode_host_names(tmp_path):
     config = tmp_path / "config"
     config.write_text(

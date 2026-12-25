@@ -47,6 +47,23 @@ def test_missing_ssh_config_guides_user_until_reload(qapp, tmp_path, monkeypatch
     dialog.close()
 
 
+@pytest.mark.parametrize("language", ["en", "cs"])
+def test_manager_lists_equals_delimited_host_without_ssh(qapp, tmp_path, monkeypatch, language):
+    monkeypatch.setattr(module, "active_language", lambda: language)
+    config = tmp_path / "ssh_config"
+    original = "Host=build\nHostName = build.example\n"
+    config.write_text(original, encoding="utf-8")
+    dialog = module.SSHProfileManagerDialog(config_path=config)
+    try:
+        assert dialog.alias_input.count() == 1
+        assert dialog.alias_input.currentText() == "build"
+        assert dialog.resolve_button.isEnabled() and dialog.test_button.isEnabled()
+        assert dialog.details.toPlainText() == ""
+        assert config.read_text(encoding="utf-8") == original
+    finally:
+        dialog.close()
+
+
 def test_invalid_ssh_config_shows_how_to_recover(qapp, tmp_path, monkeypatch):
     monkeypatch.setattr(module, "active_language", lambda: "en")
     config = tmp_path / "ssh_config"
