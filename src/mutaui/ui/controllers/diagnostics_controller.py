@@ -108,7 +108,14 @@ class DiagnosticsMixin:
                 set_localized_text(self.replacement_recovery_status, "No interrupted replacements.")
             if review and records:
                 dialog = ReplacementRecoveryDialog(records, self)
-                dialog.recover_requested.connect(self.recover_interrupted_replacement)
+
+                def request_recovery(record: ReplacementRecoveryRecord) -> None:
+                    if self.pending_action:
+                        dialog.show_feedback("Wait for the current command to finish first.")
+                    elif self.recover_interrupted_replacement(record):
+                        dialog.accept()
+
+                dialog.recover_requested.connect(request_recovery)
                 dialog.exec()
 
         def failed(message: str) -> None:
@@ -130,9 +137,10 @@ class DiagnosticsMixin:
     def review_interrupted_replacements(self: Any) -> None:
         self.refresh_replacement_recovery(review=True)
 
-    def recover_interrupted_replacement(self: Any, record: ReplacementRecoveryRecord) -> None:
+    def recover_interrupted_replacement(self: Any, record: ReplacementRecoveryRecord) -> bool:
         if self.demo or self.pending_action or getattr(self, "_shutdown_pending", False):
-            return
+            return False
+        kind = translate_text("Sync" if record.kind == "sync" else "Forward", active_language())
         answer = QMessageBox.question(
             self,
             translate_text("Interrupted replacements", active_language()),
@@ -140,26 +148,25 @@ class DiagnosticsMixin:
                 "Recover this exact replacement after checking current native state?",
                 active_language(),
             )
-            + f"\n\n{record.kind}: {record.session_identifier}",
+            + f"\n\n{kind}: {record.session_identifier}",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )
         if answer != QMessageBox.StandardButton.Yes:
-            return
+            return False
         if getattr(self, "_shutdown_pending", False):
             self.report_error(
                 translate_text(
                     "Application is closing; action was not submitted.", active_language()
                 )
             )
-            return
+            return False
+        if self.pending_action:
+            self.report_error(
+                translate_text("Wait for the current command to finish first.", active_language())
+            )
+            return False
         self.pending_action = True
-        root = settings_path().with_name("replacement-journal")
-        audit_path = settings_path().with_name("session-replacement-audit.jsonl")
-        backend = MutagenReplacementBackend(
-            MutagenClient(self.client.binary, action_planner=self.client.action_planner),
-            record.kind,
-        )
 
         def completed(receipt: ReplacementReceipt) -> None:
             if receipt.recovery_uncertain:
@@ -192,6 +199,12 @@ class DiagnosticsMixin:
             self.refresh(force=True)
 
         try:
+            root = settings_path().with_name("replacement-journal")
+            audit_path = settings_path().with_name("session-replacement-audit.jsonl")
+            backend = MutagenReplacementBackend(
+                MutagenClient(self.client.binary, action_planner=self.client.action_planner),
+                record.kind,
+            )
             self.submit(
                 lambda: recover_replacement(
                     root,
@@ -207,6 +220,8 @@ class DiagnosticsMixin:
         except Exception as exc:
             self.pending_action = False
             self.report_error(str(exc))
+            return False
+        return True
 
     def diagnostics_page(self: Any) -> QScrollArea:
         root = QWidget()

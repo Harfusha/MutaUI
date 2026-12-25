@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
 )
 
 from mutaui.services.replacement_journal import ReplacementRecoveryRecord
+from mutaui.ui.localization import announce_accessible_message, set_localized_text
 from mutaui.ui.preferences import active_language, translate_text
 from mutaui.ui.widgets.basic import button, titled_dialog_layout
 
@@ -49,9 +50,14 @@ class ReplacementRecoveryDialog(QDialog):
         self.selection = QComboBox()
         self.selection.setAccessibleName(_text("Session"))
         for record in records:
-            self.selection.addItem(f"{record.kind}: {record.session_identifier}")
+            kind = _text("Sync" if record.kind == "sync" else "Forward")
+            self.selection.addItem(f"{kind}: {record.session_identifier}")
         layout.addWidget(self.selection)
         self.selection.setVisible(bool(records))
+        self.record_note = QLabel()
+        self.record_note.setWordWrap(True)
+        layout.addWidget(self.record_note)
+        self.record_note.setVisible(bool(records))
         self.details = QPlainTextEdit()
         self.details.setReadOnly(True)
         self.details.setAccessibleName(_text("Recovery record"))
@@ -60,6 +66,10 @@ class ReplacementRecoveryDialog(QDialog):
         if not records:
             layout.addWidget(QLabel(_text("No interrupted replacements to recover.")))
             layout.addStretch(1)
+        self.feedback = QLabel()
+        self.feedback.setWordWrap(True)
+        layout.addWidget(self.feedback)
+        self.feedback.hide()
         buttons = QHBoxLayout()
         buttons.addStretch()
         self.recover = button("Recover selected replacement…", kind="primary")
@@ -68,17 +78,26 @@ class ReplacementRecoveryDialog(QDialog):
         self.recover.clicked.connect(self._recover)
         buttons.addWidget(self.recover)
         self.recover.setVisible(bool(records))
-        buttons.addWidget(button("Close", self.reject))
+        close_button = button("Close", self.reject)
+        close_button.setAutoDefault(False)
+        buttons.addWidget(close_button)
         layout.addLayout(buttons)
         self.selection.currentIndexChanged.connect(self._show_record)
         self._show_record()
 
     def _show_record(self, *_args: object) -> None:
+        self.feedback.hide()
         index = self.selection.currentIndex()
         if not 0 <= index < len(self.records):
             self.details.clear()
             return
         record = self.records[index]
+        set_localized_text(
+            self.record_note,
+            "The recorded outcome is uncertain. Recovery checks the known IDs before proceeding."
+            if record.outcome_uncertain
+            else "A saved record is available. The current session state has not been checked yet.",
+        )
         self.details.setPlainText(
             "\n".join(
                 (
@@ -86,15 +105,20 @@ class ReplacementRecoveryDialog(QDialog):
                     f"{_text('Phase')}: {record.phase} ({record.operation_phase})",
                     f"{_text('Replacement ID')}: {record.new_identifier or '—'}",
                     f"{_text('Restored ID')}: {record.restored_identifier or '—'}",
-                    f"{_text('Original command')}:\n{json.dumps(record.old_create_arguments, ensure_ascii=False, indent=2)}",
-                    f"{_text('Proposed command')}:\n{json.dumps(record.new_create_arguments, ensure_ascii=False, indent=2)}",
+                    f"{_text('Original command')}:\n{json.dumps(record.old_create_arguments, ensure_ascii=False)}",
+                    f"{_text('Proposed command')}:\n{json.dumps(record.new_create_arguments, ensure_ascii=False)}",
                     record.error,
                 )
             )
         )
 
+    def show_feedback(self, message: str) -> None:
+        set_localized_text(self.feedback, message)
+        self.feedback.show()
+        announce_accessible_message(self.feedback, self.feedback.text())
+
     def _recover(self) -> None:
+        self.feedback.hide()
         index = self.selection.currentIndex()
         if 0 <= index < len(self.records):
             self.recover_requested.emit(self.records[index])
-            self.accept()

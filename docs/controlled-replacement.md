@@ -58,9 +58,12 @@ owned only when its exact ID was returned by the native create command. A new
 session with a matching name or endpoints is insufficient evidence for cleanup.
 
 After an interrupted process, Diagnostics offers **Interrupted replacements**.
-Review the saved IDs and commands and give fresh consent. Recovery checks the
-current native configuration, resumes a verified known replacement when the
-original was running, or recreates the original only when a previous create
+Review the saved IDs and commands and give fresh consent. The review stays open
+if consent is declined, another command is running, or recovery could not be
+submitted. The displayed uncertainty describes the saved record, not a fresh
+native check. Recovery checks the current native configuration, resumes a
+verified known replacement when the original was running, or recreates the
+original only when a previous create
 cannot still be outstanding. Lost create responses and an uncertain termination
 that still shows the original stay pending for manual inspection; recovery does
 not guess an ID or issue a duplicate create. A changed recovery record invalidates
@@ -82,8 +85,11 @@ reported separately from native success.
 ### Česky: dokončení přerušené náhrady
 
 V **Diagnostice → Přerušená nahrazení relací** zkontrolujte uložená ID a příkazy
-a potvrďte obnovu. Pokud není znám výsledek vytvoření, aplikace nebude hádat nové ID ani
-vytvářet další relaci. Záznam zůstane uložený k ruční kontrole.
+a potvrďte obnovu. Pokud potvrzení odmítnete, běží jiný příkaz nebo se obnovu
+nepodaří spustit, kontrola zůstane otevřená. Zobrazená nejistota popisuje uložený
+záznam, nikoli nově ověřený stav. Pokud není znám výsledek vytvoření, aplikace
+nebude hádat nové ID ani vytvářet další relaci. Záznam zůstane uložený k ruční
+kontrole.
 
 Ověřený nativní výsledek se uzavře až po uložení původu relace, místních předvoleb
 a oblíbených položek. Při chybě zápisu ověřená relace zůstane zachována a záznam

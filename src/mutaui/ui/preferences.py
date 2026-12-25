@@ -1226,6 +1226,8 @@ _TEXT_CATALOG = {
     "No interrupted replacements to recover.": "Žádná přerušená nahrazení nečekají na obnovu.",
     "Checking interrupted replacements…": "Kontrola přerušených nahrazení…",
     "No interrupted replacements.": "Žádná přerušená nahrazení.",
+    "The recorded outcome is uncertain. Recovery checks the known IDs before proceeding.": "Zaznamenaný výsledek je nejistý. Obnova nejprve ověří známá ID.",
+    "A saved record is available. The current session state has not been checked yet.": "Záznam je uložený. Aktuální stav relace zatím nebyl ověřen.",
     "Recovery record": "Záznam obnovy",
     "Phase": "Fáze",
     "Replacement ID": "ID nové relace",

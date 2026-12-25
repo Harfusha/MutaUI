@@ -4,7 +4,7 @@ from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
-from PySide6.QtWidgets import QApplication, QLabel, QMessageBox
+from PySide6.QtWidgets import QApplication, QDialog, QLabel, QMessageBox
 
 from mutaui.services.replacement import ReplacementReceipt
 from mutaui.services.replacement_journal import ReplacementRecoveryRecord
@@ -55,7 +55,9 @@ def test_dialog_reviews_and_emits_only_the_selected_record(qapp, record):
         assert "sync-original-2" in dialog.details.toPlainText()
         dialog.recover.click()
         assert received == [second]
-        assert dialog.result() == dialog.DialogCode.Accepted
+        # Emitting is only a request. The controller closes the review after
+        # confirmation and worker submission, never on a declined request.
+        assert dialog.result() != dialog.DialogCode.Accepted
     finally:
         dialog.close()
 
@@ -90,7 +92,7 @@ def test_recovery_dialog_has_czech_review_labels(qapp, record):
 def test_recovery_cannot_start_without_available_ui_and_consent(qapp, monkeypatch, record, mode):
     host = SimpleNamespace(demo=mode == "demo", pending_action=mode == "busy")
     monkeypatch.setattr(QMessageBox, "question", lambda *_args: QMessageBox.StandardButton.No)
-    DiagnosticsMixin.recover_interrupted_replacement(host, record)
+    assert DiagnosticsMixin.recover_interrupted_replacement(host, record) is False
     assert host.pending_action is (mode == "busy")
 
 
@@ -145,7 +147,7 @@ def test_consented_recovery_keeps_reviewed_record_and_handles_verified_metadata(
         return receipt
 
     monkeypatch.setattr(diagnostics_controller, "recover_replacement", recover)
-    DiagnosticsMixin.recover_interrupted_replacement(host, record)
+    assert DiagnosticsMixin.recover_interrupted_replacement(host, record) is True
     assert requests[0][:3] == (tmp_path / "replacement-journal", record.session_identifier, backend)
     assert requests[0][3]["reviewed_record"] is record
     assert requests[0][3]["consent"] is True
@@ -161,6 +163,101 @@ def test_consented_recovery_keeps_reviewed_record_and_handles_verified_metadata(
         assert host.favorites["sync"] == {committed_id}
         assert host.conf["theme"] == "dark"
         assert not errors
+
+
+@pytest.mark.parametrize("failure", ["backend", "submit", "busy_after_consent"])
+def test_recovery_does_not_close_review_on_unsubmitted_work(
+    qapp, tmp_path, monkeypatch, record, failure
+):
+    errors = []
+    host = SimpleNamespace(
+        demo=False,
+        pending_action=False,
+        client=SimpleNamespace(binary="mutagen", action_planner=object()),
+        report_error=errors.append,
+    )
+
+    def consent(*_args):
+        if failure == "busy_after_consent":
+            host.pending_action = True
+        return QMessageBox.StandardButton.Yes
+
+    def fail(*_args, **_kwargs):
+        raise OSError("Could not start recovery")
+
+    monkeypatch.setattr(QMessageBox, "question", consent)
+    monkeypatch.setattr(diagnostics_controller, "settings_path", lambda: tmp_path / "settings.json")
+    monkeypatch.setattr(diagnostics_controller, "MutagenClient", lambda *_args, **_kwargs: object())
+    monkeypatch.setattr(
+        diagnostics_controller,
+        "MutagenReplacementBackend",
+        fail if failure == "backend" else lambda *_args: object(),
+    )
+    host.submit = fail
+    assert DiagnosticsMixin.recover_interrupted_replacement(host, record) is False
+    assert host.pending_action is (failure == "busy_after_consent")
+    assert errors == [
+        "Wait for the current command to finish first."
+        if failure == "busy_after_consent"
+        else "Could not start recovery"
+    ]
+
+
+@pytest.mark.parametrize("language", ["en", "cs"])
+def test_recovery_review_stays_open_until_submission(qapp, tmp_path, monkeypatch, record, language):
+    set_active_language(language)
+    host = QDialog()
+    host.demo = False
+    host.pending_action = True
+    host.replacement_recovery_status = QLabel()
+    host.statusBar = lambda: SimpleNamespace(showMessage=lambda *_args: None)
+    calls = []
+    answers = iter([False, True])
+    host.recover_interrupted_replacement = lambda value: calls.append(value) or next(answers)
+    host.submit = lambda work, loaded, *, on_error, on_done: (loaded(work()), on_done())
+    monkeypatch.setattr(diagnostics_controller, "settings_path", lambda: tmp_path / "settings.json")
+    monkeypatch.setattr(diagnostics_controller, "pending_replacements", lambda _root: (record,))
+
+    def interact(dialog):
+        dialog.show()
+        original = dialog.details.toPlainText()
+        dialog.recover.click()
+        assert dialog.isVisible() and not calls
+        assert dialog.feedback.isVisible()
+        assert dialog.feedback.text() == diagnostics_controller.translate_text(
+            "Wait for the current command to finish first.", language
+        )
+        host.pending_action = False
+        dialog.recover.click()  # declined confirmation or submission failure
+        assert dialog.isVisible() and calls == [record]
+        assert dialog.details.toPlainText() == original
+        assert not dialog.feedback.isVisible()
+        dialog.recover.click()  # confirmed and submitted
+        assert not dialog.isVisible()
+        assert calls == [record, record]
+        assert dialog.result() == dialog.DialogCode.Accepted
+        return dialog.DialogCode.Accepted
+
+    monkeypatch.setattr(ReplacementRecoveryDialog, "exec", interact)
+    try:
+        DiagnosticsMixin.refresh_replacement_recovery(host, review=True)
+        assert not host._replacement_recovery_pending
+    finally:
+        host.close()
+
+
+def test_uncertain_record_summary_is_visible_and_exact_ids_remain(qapp, record):
+    uncertain = replace(record, outcome_uncertain=True, error="Result unknown")
+    dialog = ReplacementRecoveryDialog((record, uncertain))
+    try:
+        dialog.show()
+        assert "not been checked" in dialog.record_note.text()
+        dialog.selection.setCurrentIndex(1)
+        assert "uncertain" in dialog.record_note.text()
+        assert "sync-new-1" in dialog.details.toPlainText()
+        assert "Result unknown" in dialog.details.toPlainText()
+    finally:
+        dialog.close()
 
 
 def test_failed_recovery_inventory_is_visible_and_finishes_pending_state(
