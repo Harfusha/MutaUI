@@ -20,12 +20,17 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from mutaui.projects.native_project import ProjectReference, ProjectStoreError
+from mutaui.projects.native_project import ProjectReference, ProjectStoreError, _reference_path_key
 from mutaui.services.connection_profiles import ConnectionProfile
 from mutaui.services.ignore_presets import IgnorePreset, preview_preset_import
 from mutaui.services.portable_bundle import PREFERENCE_KEYS, BundleLoad, preview_profile_import
 from mutaui.services.portable_projects import preview_project_import
-from mutaui.ui.localization import set_localized_accessible_name, set_localized_title
+from mutaui.ui.localization import (
+    announce_accessible_message,
+    set_localized_accessible_name,
+    set_localized_text,
+    set_localized_title,
+)
 from mutaui.ui.preferences import active_language, translate_text
 from mutaui.ui.settings_registry import HELP_BY_KEY
 from mutaui.ui.widgets.basic import (
@@ -53,6 +58,7 @@ class PortableImportPreviewDialog(QDialog):
         self.bundle = bundle
         self._existing_projects = tuple(existing_projects)
         self._project_paths: dict[str, str] = {}
+        self._project_path_keys: dict[str, str] = {}
         self.project_preview = preview_project_import(
             bundle.data["items"]["project_references"], existing_projects
         )
@@ -239,16 +245,44 @@ class PortableImportPreviewDialog(QDialog):
     def _sync_apply_selection(self, *_args: object) -> None:
         if not hasattr(self, "apply_button"):
             return
+        project_choices = self.project_choices()
         selected = bool(self.selected_preferences()) or any(
             choice in {"create", "merge"}
-            for choices in (self.profile_choices(), self.ignore_choices(), self.project_choices())
+            for choices in (self.profile_choices(), self.ignore_choices(), project_choices)
             for choice in choices.values()
         )
-        self.apply_button.setEnabled(selected)
-        self.selection_notice.setVisible(self._has_import_items and not selected)
+        selected_paths = [
+            self._project_path_keys[identifier]
+            for identifier, choice in project_choices.items()
+            if choice in {"create", "merge"}
+        ]
+        duplicate_project_file = len(selected_paths) != len(set(selected_paths))
+        previous_notice = self.selection_notice.text()
+        if duplicate_project_file:
+            set_localized_text(
+                self.selection_notice,
+                "Selected projects use the same local file. Choose distinct files or skip one.",
+                czech="Vybrané projekty používají stejný soubor. Vyberte různé soubory nebo jeden přeskočte.",
+            )
+        else:
+            set_localized_text(self.selection_notice, "Select at least one item to import.")
+        self.apply_button.setEnabled(selected and not duplicate_project_file)
+        self.selection_notice.setVisible(duplicate_project_file or (self._has_import_items and not selected))
+        if duplicate_project_file and self.selection_notice.text() != previous_notice:
+            announce_accessible_message(self.selection_notice, self.selection_notice.text())
+
+    def accept(self) -> None:
+        self._sync_apply_selection()
+        if self.apply_button.isEnabled():
+            super().accept()
 
     def _refresh_project_row(self, row: int) -> None:
         item = self.project_preview[row]
+        # Cache the backend's path identity only when a reviewed path changes.
+        if item.can_create or item.action == "conflict":
+            self._project_path_keys[item.reference.id] = _reference_path_key(item.reference.path)
+        else:
+            self._project_path_keys.pop(item.reference.id, None)
         self.project_table.setItem(row, 1, _preview_item(item.reference.path))
         control = QComboBox()
         if item.can_create:

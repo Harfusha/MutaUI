@@ -24,6 +24,7 @@ from mutaui.services.portable_projects import (
 from mutaui.ui import portable_import_preview as preview_ui
 from mutaui.ui.controllers import settings_bundle_controller as controller
 from mutaui.ui.portable_import_preview import PortableImportPreviewDialog
+from mutaui.ui.preferences import active_language, set_active_language
 
 
 def _reference(tmp_path, name="Project"):
@@ -213,6 +214,76 @@ def test_import_dialog_defaults_to_skip_and_binds_chosen_path_to_exact_id(tmp_pa
         assert dialog.selection_notice.isVisible()
     finally:
         dialog.close()
+
+
+@pytest.mark.parametrize(
+    "language,merging,alias", [("en", False, False), ("cs", True, False), ("cs", False, True)]
+)
+def test_import_dialog_keeps_duplicate_project_file_choices_visible_until_resolved(
+    tmp_path, monkeypatch, language, merging, alias
+):
+    qapp = QApplication.instance() or QApplication([])
+    previous_language = active_language()
+    set_active_language(language)
+    reference = _reference(tmp_path, "First bookmark")
+    second_path = tmp_path / "other.yml"
+    second = replace(reference, id="second", name="Second bookmark", path=str(second_path))
+    store = ProjectReferenceStore(tmp_path / "destination.json")
+    if merging:
+        existing = store.add(tmp_path / "older.yml", "Old bookmark")
+        reference = replace(reference, id=existing.id, created_at=existing.created_at)
+    incoming = [project_reference_record(item) for item in (reference, second)]
+    bundle = load_bundle(
+        build_bundle([], {"theme": "dark"}, app_version="test", project_references=incoming).text
+    )
+    dialog = PortableImportPreviewDialog(None, bundle, [], [], store.references)
+
+    def pick(row, path):
+        monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *_: (str(path), "YAML"))
+        dialog._choose_project_file(row)
+
+    def select(row, choice):
+        control = dialog.project_table.cellWidget(row, 3)
+        control.setCurrentIndex(control.findData(choice))
+
+    try:
+        dialog.show()
+        qapp.processEvents()
+        pick(0, reference.path)
+        same_file = Path(reference.path)
+        if alias:
+            same_file = same_file.parent / ".." / same_file.parent.name / same_file.name
+        pick(1, same_file)
+        select(0, "merge" if merging else "create")
+        select(1, "create")
+        choices = dialog.project_choices()
+        paths = dialog.project_paths()
+        before = store.path.read_bytes() if store.path.exists() else None
+        with pytest.raises(ProjectStoreError, match="exact path already exists"):
+            apply_project_import(store, bundle.data["items"]["project_references"], choices, paths)
+        assert (store.path.read_bytes() if store.path.exists() else None) == before
+        assert not dialog.apply_button.isEnabled() and dialog.selection_notice.isVisible()
+        expected = (
+            "Vybrané projekty používají stejný soubor. Vyberte různé soubory nebo jeden přeskočte."
+            if language == "cs"
+            else "Selected projects use the same local file. Choose distinct files or skip one."
+        )
+        assert dialog.selection_notice.text() == expected
+        dialog.accept()
+        assert dialog.isVisible() and dialog.result() != QDialog.DialogCode.Accepted
+        assert dialog.project_choices() == choices and dialog.project_paths() == paths
+        assert dialog.selected_preferences() == {"theme"}
+        select(1, "skip")
+        assert dialog.apply_button.isEnabled() and dialog.selection_notice.isHidden()
+        pick(1, second_path)
+        select(1, "create")
+        assert dialog.project_choices() == choices
+        assert dialog.apply_button.isEnabled() and dialog.selection_notice.isHidden()
+        dialog.accept()
+        assert dialog.result() == QDialog.DialogCode.Accepted
+    finally:
+        dialog.close()
+        set_active_language(previous_language)
 
 
 def test_import_dialog_enables_apply_only_for_selected_preferences_or_presets(tmp_path):

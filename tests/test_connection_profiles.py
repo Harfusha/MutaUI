@@ -5,6 +5,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
     QApplication,
+    QCheckBox,
     QComboBox,
     QDialog,
     QDialogButtonBox,
@@ -185,6 +186,82 @@ def test_profile_manager_creates_and_selects_valid_profile(tmp_path, monkeypatch
     assert created.kind == "sync"
     assert created.tags == ("work", "python")
     assert created.defaults == {"watch.mode": "force-poll"}
+
+
+@pytest.mark.parametrize(
+    "operation,name,kind,favorite,tags,expected",
+    [
+        ("new", "Other forward", "forward", False, "", ("", None, False)),
+        ("edit", "Other rename", "sync", True, "", ("", "sync", True)),
+        ("new", "Work new", "sync", True, "", ("Work", "sync", True)),
+        ("edit", "Other rename", "sync", True, "Work", ("Work", "sync", True)),
+        ("cancel", "Other cancel", "forward", False, "", ("Work", "sync", True)),
+        ("failure", "Other failure", "forward", False, "", ("Work", "sync", True)),
+    ],
+)
+def test_profile_manager_reveals_saved_profile_without_discarding_matching_filters(
+    tmp_path, monkeypatch, operation, name, kind, favorite, tags, expected
+):
+    _app()
+    store = ConnectionProfileStore(tmp_path / "profiles.json")
+    original = store.create("Work old", "./old", "./target", kind="sync", favorite=True)
+
+    class CountingManager(_app_ConnectionProfilesDialog):
+        def refresh(self, *args):
+            self.refresh_count = getattr(self, "refresh_count", 0) + 1
+            super().refresh(*args)
+
+    manager = CountingManager(None, store)
+    manager.search_input.setText("Work")
+    manager.kind_filter.setCurrentIndex(manager.kind_filter.findData("sync"))
+    manager.favorites_only.setChecked(True)
+    manager.table.selectRow(0)
+    assert manager.selected_profile() == original
+    before = manager.refresh_count
+
+    def fill_editor(editor):
+        for field, value in zip(
+            editor.findChildren(QLineEdit), (name, "./source", "./destination", tags), strict=True
+        ):
+            field.setText(value)
+        combo = editor.findChild(QComboBox)
+        combo.setCurrentIndex(combo.findData(kind))
+        editor.findChild(QCheckBox).setChecked(favorite)
+        if operation != "cancel":
+            editor.findChild(QDialogButtonBox).button(QDialogButtonBox.StandardButton.Save).click()
+            if operation == "failure":
+                assert editor.result() != QDialog.DialogCode.Accepted
+            else:
+                assert editor.result() == QDialog.DialogCode.Accepted
+        if operation in {"cancel", "failure"}:
+            editor.reject()
+        return editor.result()
+
+    if operation == "failure":
+        def reject_save(*_args, **_kwargs):
+            raise ProfileStoreError("synthetic save rejected")
+
+        monkeypatch.setattr(store, "update", reject_save)
+    monkeypatch.setattr(QDialog, "exec", fill_editor)
+    try:
+        (manager.new_profile if operation == "new" else manager.edit_selected)()
+        if operation in {"cancel", "failure"}:
+            assert store.profiles == [original]
+            saved = original
+            assert manager.refresh_count == before
+        else:
+            saved = next(profile for profile in store.profiles if profile.name == name)
+            if operation == "edit":
+                assert saved.id == original.id
+            assert manager.refresh_count == before + 1
+        assert manager.selected_profile() == saved
+        assert (
+            manager.search_input.text(),
+            manager.kind_filter.currentData(),
+            manager.favorites_only.isChecked(),
+        ) == expected
+    finally:
+        manager.close()
 
 
 def test_profile_editor_keeps_inputs_until_invalid_defaults_are_corrected(tmp_path, monkeypatch):

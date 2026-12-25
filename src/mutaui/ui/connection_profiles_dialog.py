@@ -5,7 +5,7 @@ from collections.abc import Callable
 from dataclasses import replace
 from html import escape
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSignalBlocker, Qt
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
@@ -330,6 +330,30 @@ class ConnectionProfilesDialog(QDialog):
         self.profile_view.setCurrentWidget(self.table if profiles else self.empty_state)
         self._selection_changed()
 
+    def _select_saved_profile(self, identifier: str) -> None:
+        profile = next((item for item in self.store.profiles if item.id == identifier), None)
+        if profile is not None:
+            # Saving is an explicit action. Reveal the saved profile without
+            # discarding filters that still match it or refreshing for each change.
+            with (
+                QSignalBlocker(self.search_input),
+                QSignalBlocker(self.kind_filter),
+                QSignalBlocker(self.favorites_only),
+            ):
+                if not any(item.id == identifier for item in self.store.search(self.search_input.text())):
+                    self.search_input.clear()
+                if self.kind_filter.currentData() not in (None, profile.kind):
+                    self.kind_filter.setCurrentIndex(0)  # All types
+                if self.favorites_only.isChecked() and not profile.favorite:
+                    self.favorites_only.setChecked(False)
+        self.refresh()
+        for row in range(self.table.rowCount()):
+            item = self.table.item(row, 0)
+            if item and item.data(Qt.ItemDataRole.UserRole).id == identifier:
+                self.table.selectRow(row)
+                self.table.scrollToItem(item)
+                break
+
     def new_profile(self) -> None:
         dialog = QDialog(self)
         set_localized_title(dialog, "New Connection Profile")
@@ -369,12 +393,7 @@ class ConnectionProfilesDialog(QDialog):
         _add_editor_actions(dialog, form, defaults, name, endpoint_a, endpoint_b, persist)
         if dialog.exec() != QDialog.DialogCode.Accepted or profile is None:
             return
-        self.refresh()
-        for row in range(self.table.rowCount()):
-            item = self.table.item(row, 0)
-            if item and item.data(Qt.ItemDataRole.UserRole).id == profile.id:
-                self.table.selectRow(row)
-                break
+        self._select_saved_profile(profile.id)
 
     def edit_selected(self) -> None:
         profile = self.selected_profile()
@@ -434,12 +453,7 @@ class ConnectionProfilesDialog(QDialog):
         _add_editor_actions(dialog, form, defaults, name, endpoint_a, endpoint_b, persist)
         if dialog.exec() != QDialog.DialogCode.Accepted or not persisted:
             return
-        self.refresh()
-        for row in range(self.table.rowCount()):
-            item = self.table.item(row, 0)
-            if item and item.data(Qt.ItemDataRole.UserRole).id == profile.id:
-                self.table.selectRow(row)
-                break
+        self._select_saved_profile(profile.id)
 
     def duplicate_selected(self) -> None:
         profile = self.selected_profile()
