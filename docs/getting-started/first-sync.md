@@ -2,6 +2,8 @@
 
 ## English
 
+Closed the setup guide or installed Mutagen later? In current source builds, open **Settings → Mutagen CLI → Open Mutagen setup**. Opening it does not start the service or create a session.
+
 1. Install Mutagen CLI separately and confirm `mutagen version` works. Read the official [Getting Started guide](https://mutagen.io/documentation/introduction/getting-started). If the service is stopped or both session lists report a daemon connection timeout, choose **Start Mutagen daemon** on **Overview** and confirm the command. If the status is unknown, open **Diagnostics**.
 2. Create two disposable local folders with a few sample files. Do not use valuable or sole copies of data for a first run.
 3. Launch MutaUI, choose **New Sync**, select the folders, and inspect mode, direction, endpoint paths, and the complete operation preview.
@@ -26,6 +28,8 @@ executable also clears the displayed local daemon/test status; run the check
 again for that executable if needed.
 
 ## Česky
+
+Zavřeli jste průvodce nebo jste Mutagen doinstalovali později? V aktuální zdrojové verzi zvolte **Nastavení → Mutagen CLI → Otevřít průvodce nastavením Mutagenu**. Samotné otevření nespustí službu ani nevytvoří relaci.
 
 1. Samostatně nainstalujte Mutagen CLI a ověřte příkaz `mutagen version`. Přečtěte si oficiální [Začínáme](https://mutagen.io/documentation/introduction/getting-started). Pokud je služba zastavená nebo u obou seznamů relací vyprší čas na připojení ke službě, na stránce **Přehled** zvolte **Spustit službu Mutagen** a potvrďte příkaz. Při neznámém stavu otevřete **Diagnostiku**.
 2. Vytvořte dvě dočasné místní složky s několika ukázkovými soubory. Při prvním pokusu nepoužívejte důležitá data ani jejich jedinou kopii.

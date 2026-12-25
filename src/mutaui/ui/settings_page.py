@@ -222,6 +222,10 @@ def build_settings_page(window: Any) -> QScrollArea:
     pl.addLayout(r)
     window.version_label = label(window._version_label_text, muted=True)
     pl.addWidget(window.version_label)
+    pl.addWidget(
+        demo_control("Open Mutagen setup", window.open_onboarding, "cli.openSetup"),
+        alignment=Qt.AlignmentFlag.AlignLeft,
+    )
     pr = add_section("behavior", "Application Behavior")
     form = _settings_form()
     window.interval_input = _SettingsSpinBox()

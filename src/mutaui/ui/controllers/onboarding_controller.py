@@ -158,9 +158,6 @@ class OnboardingMixin:
         update_consent_note.setWordWrap(True)
         updates_content.addWidget(update_consent_note)
         welcome_layout.addWidget(updates_card)
-        install_help = localized_button("Open official Mutagen installation guide")
-        install_help.clicked.connect(self.open_mutagen_install_guide)
-        welcome_layout.addWidget(install_help)
         welcome_layout.addStretch(1)
         wizard.addPage(welcome)
 
@@ -172,16 +169,23 @@ class OnboardingMixin:
         cli_page_layout.addWidget(cli_card)
         self.onboarding_cli_status = localized_label(
             "CLI not checked yet. Version and help checks are read-only and disable daemon autostart."
+            if self.client.binary
+            else "Mutagen CLI was not found. Select its executable or open the official installation guide."
         )
         self.onboarding_cli_status.setWordWrap(True)
         cli_layout.addWidget(self.onboarding_cli_status)
-        detect = localized_button("Check detected CLI")
-        detect.clicked.connect(self.check_onboarding_cli)
         cli_actions = FlowLayout()
-        cli_actions.addWidget(detect)
         choose = localized_button("Choose Mutagen executable…")
         choose.clicked.connect(self.choose_onboarding_cli)
         cli_actions.addWidget(choose)
+        self.onboarding_cli_check_button = localized_button("Check detected CLI")
+        self.onboarding_cli_check_button.setEnabled(bool(self.client.binary))
+        self.onboarding_cli_check_button.clicked.connect(self.check_onboarding_cli)
+        cli_actions.addWidget(self.onboarding_cli_check_button)
+        install_help = localized_button("Open official Mutagen installation guide")
+        install_help.setObjectName("cli.installGuide")
+        install_help.clicked.connect(self.open_mutagen_install_guide)
+        cli_actions.addWidget(install_help)
         cli_layout.addLayout(cli_actions)
         cli_page_layout.addStretch(1)
         wizard.addPage(cli_page)
@@ -267,6 +271,9 @@ class OnboardingMixin:
         self._onboarding_check_seq = getattr(self, "_onboarding_check_seq", 0) + 1
         self._onboarding_test_seq += 1
         self._onboarding_pending_client = candidate
+        check_button = getattr(self, "onboarding_cli_check_button", None)
+        if check_button is not None:
+            check_button.setEnabled(True)
         set_localized_text(self.onboarding_test_status, "The local test has not run yet.")
         self.onboarding_cli_status.setText(
             f"{translate_text('Selected CLI:', language)} {candidate.binary} "
@@ -390,6 +397,9 @@ class OnboardingMixin:
         # Disk write succeeded: safely commit in-memory changes
         self.conf.clear()
         self.conf.update(staged_conf)
+        release_preference = getattr(self, "check_updates_on_startup", None)
+        if release_preference is not None and update_check is not None:
+            release_preference.setChecked(update_check.isChecked())
         if self._onboarding_pending_client is not None:
             self._onboarding_pending_client.action_planner = self.action_planner
             self.client = self._onboarding_pending_client

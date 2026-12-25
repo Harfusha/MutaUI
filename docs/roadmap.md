@@ -1,9 +1,10 @@
 # MutaUI roadmap
 
-## Current priorities - 2026-12-25 01:25 CET
+## Current priorities - 25 Dec 2026
 
 - **Done locally:** 10.2.4 source `0426d65`, exact local installer, portable executable, ZIP; native packaging and both packaged self-tests passed. 91 relevant Qt checks (including blank endpoint). Prior artifacts preserved. This is not a public release or installation.
-- **Next:** inspect a real offscreen/demo first-use workflow, connection/profile editing, conflict resolution, task progress, error recovery, keyboard navigation and Czech/English labels; prioritize concrete layout and clarity defects rather than adding new panel layers. Preserve real CLI/SSH semantics and do not claim remote operation from demo.
+- **Done in source after that build:** Settings → Mutagen CLI can reopen setup after the first run. If Mutagen is missing, its setup page offers the executable picker and installation guide together; checking the binary becomes available after choosing it. Finishing setup also updates the visible release-check preference. Just opening setup does not run a command, open a website, or write settings. Demo Settings cannot launch live setup. 74 focused Qt/controller checks passed, including Czech and English keyboard re-entry, missing CLI, and saved preference visibility.
+- **Next:** follow one new connection profile into session creation, then review conflict resolution, task progress and recovery with keyboard navigation and both languages. Prioritize a verified user-facing problem rather than a new panel. Check native first-use separately from offscreen controls; do not claim a live remote session from demo.
 - **Waiting:** native visual installer/startup acceptance and public release workflow remain distinct; verify current artifact before any publication. Record verified source/build/runtime separately and reconcile this roadmap after each completed slice.
 
 
@@ -31,12 +32,12 @@ automatic conflict-recovery journal replay still needs operator review of affect
 files. `get_resource_history` reads persisted GUI CPU/RAM samples; it cannot report
 an instantaneous live process sample from the separate MCP process.
 
-## Latest development and remaining work (24 Dec 2026)
+## Latest development and remaining work (24–25 Dec 2026)
 
 - The immutable local Windows 10.2.3 candidate was built from `96d6923`: installer, standalone, and portable bundle verified, both packaged GUI self-tests passed. No installation, tag, or public release. Public latest was verified as v10.2.0 (20 Dec 2026).
-- Source on `master` is prepared as the next 10.2.4 candidate. The blank native sync/forward endpoint fix `c956d5e` passed 85 project/action checks and six focused offscreen Qt checks; the prior 10.2.3 package does not contain it. Create a separate versioned Windows candidate rather than replacing 10.2.3; packaging is still pending.
+- The separate local 10.2.4 build contains the blank native sync/forward endpoint fix `c956d5e`, verified with 85 project/action checks and six focused offscreen Qt checks. Neither the 10.2.3 nor 10.2.4 package contains the later setup changes above.
 - Completed source UX improvements: recover invalid SSH profile edits, reset obsolete CLI onboarding results, preserve ignore-preset drafts, keep the diagnostic refresh dialog recoverable, and explain empty portable-import selections. The last two fixes are `8989b1c` and `b0e3d7e`.
-- Remaining practical acceptance: rebuild one current Windows candidate when resources are available; exercise actual connection/profile onboarding, portable import/export, and recovery on Windows with synthetic sessions. Check Linux and macOS where available; do not imply macOS conflict mutation support.
+- Remaining practical acceptance: exercise the installer and native Windows first-run UI, then connection/profile onboarding, portable import/export, and recovery with synthetic sessions. Check Linux and macOS where available; do not imply macOS conflict mutation support.
 - Prioritize a clear ordinary workflow (connect, select endpoints, inspect conflict, resolve where supported) over adding new feature scope. Keep action text, empty/loading/error states and keyboard navigation consistent. Existing operator consent for destructive sync remains meaningful; avoid adding routine development gates.
 - Conflict Inspector distinguishes same-named sessions in the filter and table by their exact native identifier; selection remains tied to that identifier. 46 focused offscreen conflict dialog checks pass; no live SSH or sync operation performed.
 
@@ -52,7 +53,7 @@ an instantaneous live process sample from the separate MCP process.
 
 - Global YAML reload now preserves unsaved drafts by default, requiring explicit discard only for changed loaded source; same/new path, CZ/EN, unchanged CRLF, stale consent and existing async recovery were covered by 38 focused offscreen checks. Session summaries also retain the fresh status after refresh. No real CLI, SSH, sync or installation.
 
-- Release preparation: current tracked source can fast-forward the public master; keep all local untracked agent state outside the release. Windows packaging uses the existing Python 3.12 environment, Qt and PyInstaller, with a unique output folder and Inno Setup available before installer packaging. Run current synthetic/offscreen checks and verify the actual built executable and release metadata before publication. No public release or tag has been created.
+- Release state: the existing 10.2.4 installers and portable artifacts remain unchanged. The source-only improvements above are not installed or published. Keep local untracked state outside any future package and distinguish its exact build from later source changes.
 
 ## Run
 

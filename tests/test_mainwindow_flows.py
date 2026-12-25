@@ -3985,6 +3985,60 @@ def test_onboarding_wizard_is_explicit_and_finish_persists_only_local_completion
 
 
 @pytest.mark.parametrize("language", ["en", "cs"])
+def test_settings_reopens_setup_and_offers_help_where_a_missing_cli_is_reported(
+    window, monkeypatch, language
+):
+    window.conf["onboarding_completed"] = True
+    window.client.binary = ""
+    window.apply_ui_language(language)
+    window.demo = False
+    window.set_page(5)
+    monkeypatch.setattr(window, "submit", lambda *_a, **_kw: pytest.fail("Unexpected CLI work"))
+    launch = window.findChild(QPushButton, "cli.openSetup")
+    assert launch is not None and launch.isEnabled()
+    assert launch.text() == _app_translate_text("Open Mutagen setup", language)
+    QTest.keyClick(launch, Qt.Key.Key_Space)
+    wizard = window.onboarding_wizard
+    assert wizard is not None and wizard.isVisible()
+    wizard.next()
+    page = wizard.currentPage()
+    assert window.onboarding_cli_status.text() == _app_translate_text(
+        "Mutagen CLI was not found. Select its executable or open the official installation guide.",
+        language,
+    )
+    guide = page.findChild(QPushButton, "cli.installGuide")
+    assert guide is not None and guide.isVisible()
+    assert guide.text() == _app_translate_text("Open official Mutagen installation guide", language)
+    check = window.onboarding_cli_check_button
+    assert not check.isEnabled()
+    monkeypatch.setattr(
+        onboarding_controller_module.QFileDialog,
+        "getOpenFileName",
+        lambda *_a: ("synthetic-mutagen.exe", ""),
+    )
+    monkeypatch.setattr(
+        onboarding_controller_module,
+        "MutagenClient",
+        lambda *_a, **_kw: SimpleNamespace(binary="synthetic-mutagen.exe"),
+    )
+    window.choose_onboarding_cli()
+    assert check.isEnabled()
+    wizard.reject()
+    assert not _app_settings_path().exists()
+
+
+def test_live_setup_is_not_launchable_from_demo_settings(window):
+    window.set_page(5)
+    launch = window.findChild(QPushButton, "cli.openSetup")
+    assert launch is not None and not launch.isEnabled()
+    assert launch.accessibleDescription() == _app_translate_text(
+        "This action is unavailable in demo mode.", window.ui_language
+    )
+    launch.click()
+    assert window.onboarding_wizard is None
+
+
+@pytest.mark.parametrize("language", ["en", "cs"])
 def test_onboarding_failed_save_keeps_wizard_and_selected_settings_for_retry(
     window, monkeypatch, qapp, language
 ):
@@ -4030,6 +4084,8 @@ def test_onboarding_failed_save_keeps_wizard_and_selected_settings_for_retry(
 
 
 def test_onboarding_release_check_requires_explicit_opt_in(window):
+    page = window.alerts_page()
+    assert page is not None and not window.check_updates_on_startup.isChecked()
     window.open_onboarding()
     wizard = window.onboarding_wizard
 
@@ -4040,6 +4096,7 @@ def test_onboarding_release_check_requires_explicit_opt_in(window):
     settings = _app_read_settings()
     assert settings["onboarding_completed"] is True
     assert settings["check_updates_on_startup"] is True
+    assert window.check_updates_on_startup.isChecked()
     wizard.close()
 
 

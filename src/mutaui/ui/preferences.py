@@ -447,6 +447,7 @@ _TEXT_CATALOG = {
     "Period summary": "Souhrn období",
     "Local processes": "Místní procesy",
     "Set up Mutagen Control": "Nastavení Mutagen Control",
+    "Open Mutagen setup": "Otevřít průvodce nastavením Mutagenu",
     "Local daemon": "Místní služba",
     "Create Native Mutagen Project": "Vytvořit nativní projekt Mutagenu",
     "Creates a new mutagen.yml or mutagen.yaml after validation. It does not run project actions or hooks.": "Vytvoří nový soubor mutagen.yml nebo mutagen.yaml po ověření. Akce projektu ani skripty nespustí.",
