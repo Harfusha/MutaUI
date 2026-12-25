@@ -1,6 +1,12 @@
 # MutaUI changelog
 
-## [10.2.4] - next candidate (not released)
+## [10.2.5] - next candidate (not released)
+
+- Reopen Mutagen setup from Settings, find the executable or installation guide when it is missing, and keep the displayed release-check preference in sync after setup.
+- Keep saved forwarding socket settings visible and effective in Basic as well as Advanced mode, with full-width localized controls and the existing overwrite review.
+- Preserve custom sync detection settings in saved profiles. Clearly list any unsupported defaults and explain how to retain them in a native project or intentionally continue with supported settings only.
+
+## [10.2.4] - 2026-12-25 (local Windows candidate, not released)
 
 - Reject blank native sync and forwarding endpoints before creating or starting a project; keep existing project files readable and never reinterpret a blank endpoint as the project directory during verification.
 
