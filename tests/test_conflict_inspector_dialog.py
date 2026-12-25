@@ -478,12 +478,29 @@ def test_remote_endpoint_rejects_stale_snapshot_for_existing_conflict_record(tmp
 def test_inspection_completion_handles_error_unexpected_and_changed_target(
     tmp_path, monkeypatch, language, expected_title
 ):
-    dialog = _dialog(tmp_path)
+    dialog = _dialog(tmp_path, conflicts=({"root": "a.txt"}, {"root": "b.txt"}))
     monkeypatch.setattr(dialog_module, "active_language", lambda: language)
     messages = []
     monkeypatch.setattr(QMessageBox, "warning", lambda *args: messages.append(args))
+    first = dialog._selected()
+    assert first.relative_path == "a.txt"
+    dialog._inspection_target = (first.session_identifier, first.relative_path)
     dialog._inspection_completed(None, RuntimeError("network failed"))
     assert messages[0][1] == expected_title
+    assert messages[0][2] == "network failed"
+
+    dialog.table.selectRow(1)
+    current = dialog._selected()
+    assert current.relative_path == "b.txt"
+    dialog._inspection_completed(None, RuntimeError("obsolete failure"))
+    assert len(messages) == 1, "an obsolete inspection must not warn over the current conflict"
+    assert dialog._selected() is current
+
+    dialog._inspection_target = (current.session_identifier, current.relative_path)
+    dialog._inspection_completed(None, RuntimeError("current failure"))
+    assert len(messages) == 2
+    assert messages[1][1] == expected_title
+    assert messages[1][2] == "current failure"
     dialog._inspection_completed(object(), None)
     assert dialog._remote_artifact is None
 

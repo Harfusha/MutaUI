@@ -908,19 +908,21 @@ class ConflictInspectorDialog(QDialog):
                 artifact.close()
             self.close()
             return
-        if isinstance(error, Exception):
-            self._show_details()
-            QMessageBox.warning(self, _text("Remote inspection"), str(error))
-            return
-        if not isinstance(artifact, RemoteInspectionArtifact):
-            self._show_details()
-            return
         record = self._selected()
         current_target = (
             (record.session_identifier, record.relative_path) if record is not None else None
         )
         if current_target != self._inspection_target:
-            artifact.close()
+            # A late error belongs to the previously inspected conflict, just like its copy.
+            if isinstance(artifact, RemoteInspectionArtifact):
+                artifact.close()
+            self._show_details()
+            return
+        if isinstance(error, Exception):
+            self._show_details()
+            QMessageBox.warning(self, _text("Remote inspection"), str(error))
+            return
+        if not isinstance(artifact, RemoteInspectionArtifact):
             self._show_details()
             return
         if self._remote_artifact is not None:

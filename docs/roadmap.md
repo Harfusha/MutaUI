@@ -2,6 +2,10 @@
 
 ## Current priorities - 25 Dec 2026
 
+- **Latest delivered local Windows 10.2.6 candidate:** built from exact source `7a61c9ec9adf43b247e3f01d681806eb9cc252c5`. Installer (35,104,914 bytes, SHA-256 `4c219c0ea3a49a217dea138e747ea0c51e191af5585b18e077af0ce54a7799c3`) was verified and delivered privately. This is a separate verified local package, not an installed or public release; subsequent source improvements below are not bundled in it.
+
+- **Done in source after the delivered 10.2.6 candidate:** Conflict Inspector keeps error feedback scoped to the currently selected conflict. Obsolete inspection failures no longer interrupt another selected row; current localized warnings and stale-copy cleanup remain unchanged. Two Czech/English offscreen cases reproduced the old failure and passed with the correction. Synthetic fixtures only, no SSH, session mutation or package.
+
 - **Done locally:** Windows candidate 10.2.6 built from exact source `4a1b59869025f6be9823022aacc0cdd9d57b9ad1`, including the interrupted replacement review fix. One-folder and one-file packaged self-tests (including project hooks) and PE/CLI 10.2.6 passed; compiled installer product version 10.2.6; portable ZIP matches all 288 files including four license/notice files. Candidate setup 35,106,982 bytes. An absolute source/icon/version path resolved the earlier separate-specpath packaging failure; the existing Windows GUI build scripts now use this form. Prior 10.2.5 candidates unchanged. No installation, tag or public release.
 
 - **Done locally:** 10.2.4 source `0426d65`, exact local installer, portable executable, ZIP; native packaging and both packaged self-tests passed. 91 relevant Qt checks (including blank endpoint). Prior artifacts preserved. This is not a public release or installation.
