@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections import Counter
 from collections.abc import Callable, Sequence
 from html import escape as html_escape
 
@@ -73,6 +74,8 @@ class TroubleshooterDialog(QDialog):
         selector_layout.addWidget(selector_label)
         self.session_combo = QComboBox(self)
         selector_label.setBuddy(self.session_combo)
+        self.session_combo.setAccessibleName(selector_label.text())
+        self.session_combo.setPlaceholderText("Vyberte relaci" if self._czech else "Choose a session")
         self.session_combo.setMinimumContentsLength(16)
         self.session_combo.setSizeAdjustPolicy(
             QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
@@ -151,8 +154,18 @@ class TroubleshooterDialog(QDialog):
         return not session.stale_reason and bool(getattr(self._report, "authoritative", False))
 
     def _populate_sessions(self, preselect_id: str | None = None) -> None:
+        self._requested_identifier = preselect_id
         self.session_combo.clear()
         self.session_combo.setEnabled(bool(self._sessions))
+        names = {
+            session.identity.identifier: session.identity.name or session.identity.identifier[:12]
+            for session in self._sessions
+        }
+        name_counts = Counter(name.casefold() for name in names.values())
+        self._colliding_names = {name for name, count in name_counts.items() if count > 1}
+        suffix_counts = Counter(
+            (name.casefold(), identifier[-12:].casefold()) for identifier, name in names.items()
+        )
         if not self._sessions:
             if getattr(self._report, "authoritative", False):
                 empty_text = "Žádné relace" if self._czech else "No sessions"
@@ -166,7 +179,12 @@ class TroubleshooterDialog(QDialog):
 
         for idx, session in enumerate(self._sessions):
             ident = session.identity.identifier
-            name = session.identity.name or ident[:12]
+            name = names[ident]
+            if name.casefold() in self._colliding_names:
+                suffix = ident[-12:]
+                if suffix_counts[(name.casefold(), suffix.casefold())] > 1:
+                    suffix = ident
+                name = f"[{suffix}] {name}"
             issues = self._issues_for_session(ident)
 
             has_error = any(
@@ -192,6 +210,7 @@ class TroubleshooterDialog(QDialog):
                 )
             state = translate_text(session.state, "cs" if self._czech else "en")
             self.session_combo.addItem(f"{marker} {health}: {name} ({state})", ident)
+            self.session_combo.setItemData(idx, ident, Qt.ItemDataRole.ToolTipRole)
 
             if (has_error or has_warning) and first_problem_index is None:
                 first_problem_index = idx
@@ -199,11 +218,14 @@ class TroubleshooterDialog(QDialog):
             if preselect_id and ident == preselect_id:
                 preselect_index = idx
 
-        target_index = preselect_index if preselect_index >= 0 else first_problem_index or 0
-        if 0 <= target_index < self.session_combo.count():
-            self.session_combo.setCurrentIndex(target_index)
+        target_index = preselect_index if preselect_id else first_problem_index or 0
+        self.session_combo.setCurrentIndex(target_index)
+        if target_index >= 0:
+            self._requested_identifier = str(self.session_combo.currentData())
 
     def _on_session_changed(self) -> None:
+        identifier = self.session_combo.currentData()
+        self._requested_identifier = str(identifier) if identifier else None
         self._render_current_diagnosis()
 
     def _render_current_diagnosis(self) -> None:
@@ -223,28 +245,47 @@ class TroubleshooterDialog(QDialog):
 
         if session is None:
             frame, box = card()
-            authoritative = bool(getattr(self._report, "authoritative", False))
-            box.addWidget(
-                label(
-                    ("Nebyly nalezeny žádné relace" if self._czech else "No sessions found")
-                    if authoritative
-                    else (
-                        "Seznam relací se nepodařilo ověřit"
+            if self._sessions:
+                if self._requested_identifier:
+                    message = (
+                        "Vybraná relace není v aktuálním seznamu."
                         if self._czech
-                        else "Could not verify the session list"
-                    ),
-                    bold=True,
-                )
-            )
-            if not authoritative:
+                        else "The selected session is not in the current list."
+                    )
+                else:
+                    message = "Není vybraná relace." if self._czech else "No session selected."
+                box.addWidget(label(message, bold=True))
                 box.addWidget(
                     label(
-                        "Obnovte stav a načtěte seznam relací."
+                        "Vyberte relaci ze seznamu."
                         if self._czech
-                        else "Refresh status to check for sessions.",
+                        else "Choose a session from the list.",
                         muted=True,
                     )
                 )
+            else:
+                authoritative = bool(getattr(self._report, "authoritative", False))
+                box.addWidget(
+                    label(
+                        ("Nebyly nalezeny žádné relace" if self._czech else "No sessions found")
+                        if authoritative
+                        else (
+                            "Seznam relací se nepodařilo ověřit"
+                            if self._czech
+                            else "Could not verify the session list"
+                        ),
+                        bold=True,
+                    )
+                )
+                if not authoritative:
+                    box.addWidget(
+                        label(
+                            "Obnovte stav a načtěte seznam relací."
+                            if self._czech
+                            else "Refresh status to check for sessions.",
+                            muted=True,
+                        )
+                    )
             self.content_layout.addWidget(frame)
             if self._report:
                 for issue in self._report.issues:
@@ -453,8 +494,11 @@ class TroubleshooterDialog(QDialog):
             if self._czech
             else {}
         )
+        session_name = session.identity.name or session.identity.identifier
+        if session.identity.name and session.identity.name.casefold() in self._colliding_names:
+            session_name = f"{session_name} ({session.identity.identifier})"
         lines = [
-            f"{header}: {session.identity.name or session.identity.identifier}",
+            f"{header}: {session_name}",
             f"{state_label}: {translate_text(session.state, language)}",
             f"{snapshot_label}: {snapshot_state}",
             f"{issues_label}: {len(issues) + int(unreported_error is not None)}",
@@ -580,7 +624,7 @@ class TroubleshooterDialog(QDialog):
     ) -> None:
         self._sessions = list(sessions)
         self._report = report
-        current_id = self.session_combo.currentData()
+        current_id = self.session_combo.currentData() or self._requested_identifier
         self.session_combo.blockSignals(True)
         self._populate_sessions(str(current_id) if current_id else None)
         self.session_combo.blockSignals(False)
@@ -778,7 +822,24 @@ class TroubleshooterDialog(QDialog):
         session = next((s for s in self._sessions if s.identity.identifier == selected_id), None)
         if not session:
             return
-        if not self._confirm_sensitive_report(copying=False):
+
+        def selection_changed() -> bool:
+            if self.session_combo.currentData() == selected_id:
+                return False
+            QMessageBox.warning(
+                self,
+                "Export zrušen" if self._czech else "Export cancelled",
+                (
+                    "Vybraná relace se při exportu změnila. Vyberte relaci a zkuste to znovu."
+                    if self._czech
+                    else "The selected session changed during export. Choose a session and try again."
+                ),
+            )
+            if self.session_combo.isEnabled():
+                self.session_combo.setFocus(Qt.FocusReason.OtherFocusReason)
+            return True
+
+        if not self._confirm_sensitive_report(copying=False) or selection_changed():
             return
         default_name = f"mutaui-diagnostics-{session.identity.name or session.identity.identifier}"
         path, selected_filter = QFileDialog.getSaveFileName(
@@ -787,7 +848,7 @@ class TroubleshooterDialog(QDialog):
             default_name,
             "Markdown (*.md);;JSON (*.json)",
         )
-        if not path:
+        if not path or selection_changed():
             return
         is_json = path.endswith(".json") or "JSON" in selected_filter
         report_content = self._generate_diagnostic_report("json" if is_json else "markdown")

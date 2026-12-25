@@ -7,6 +7,8 @@ from datetime import UTC, datetime
 from typing import Any
 
 import pytest
+from PySide6.QtCore import Qt
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QLabel, QMessageBox
 
 from mutaui.adapters.mutagen_snapshot import from_session_dict
@@ -719,6 +721,7 @@ def test_troubleshooter_refresh_recovers_from_rejected_or_unverified_request(
 
 def test_async_snapshot_failure_reenables_modal_troubleshooter():
     from types import SimpleNamespace
+
     from mutaui.ui.controllers.snapshot_controller import SnapshotLifecycleMixin
 
     _app()
@@ -731,5 +734,170 @@ def test_async_snapshot_failure_reenables_modal_troubleshooter():
         SnapshotLifecycleMixin.report_refresh_error(host, "poll failed")
         assert dialog.refresh_btn.isEnabled()
         assert logs == ["ERROR: poll failed"]
+    finally:
+        dialog.close()
+
+@pytest.mark.parametrize(
+    ("language", "missing_message", "placeholder"),
+    [
+        ("en", "The selected session is not in the current list.", "Choose a session"),
+        ("cs", "Vybraná relace není v aktuálním seznamu.", "Vyberte relaci"),
+    ],
+)
+def test_troubleshooter_preserves_exact_selection_when_names_collide_and_session_disappears(
+    monkeypatch: Any, language: str, missing_message: str, placeholder: str
+) -> None:
+    _app()
+    monkeypatch.setattr("mutaui.ui.troubleshooter_dialog.active_language", lambda: language)
+    first_id = "sync_first_123456789abc"
+    second_id = "sync_second_abcdef123456"
+    first = _dummy_session(identifier=first_id, name="Web sync")
+    second = _dummy_session(identifier=second_id, name="web sync")
+    other = _dummy_session(identifier="sync_unique_987654321def", name="Unique")
+    report = SessionDoctorReport((), True, datetime.now(UTC), 3, ())
+    opened: list[str] = []
+    dialog = TroubleshooterDialog(
+        [first, second, other], report, selected_identifier=second_id,
+        on_open_settings=opened.append,
+    )
+    try:
+        labels = [dialog.session_combo.itemText(i) for i in range(3)]
+        assert first_id[-12:] in labels[0]
+        assert second_id[-12:] in labels[1]
+        assert other.identity.identifier[-12:] not in labels[2]
+        assert len(set(labels)) == 3
+        assert dialog.session_combo.itemData(0, Qt.ItemDataRole.ToolTipRole) == first_id
+        assert dialog.session_combo.itemData(1, Qt.ItemDataRole.ToolTipRole) == second_id
+        assert dialog.session_combo.currentData() == second_id
+        assert second_id in dialog._generate_diagnostic_summary()
+        assert first_id not in dialog._generate_diagnostic_summary()
+        dialog.settings_btn.click()
+        assert opened == [second_id]
+
+        # A reordering still selects the same exact session, not the matching name.
+        dialog.update_diagnosis([other, second, first], report)
+        assert dialog.session_combo.currentData() == second_id
+
+        # Removing the selected session never substitutes a different one.
+        dialog.update_diagnosis([first, other], report)
+        assert dialog.session_combo.currentIndex() == -1
+        assert dialog.session_combo.isEnabled()
+        assert dialog.session_combo.placeholderText() == placeholder
+        assert any(missing_message in label.text() for label in dialog.findChildren(QLabel))
+        assert not dialog.settings_btn.isEnabled()
+        assert not dialog.copy_btn.isEnabled()
+        assert not dialog.export_btn.isEnabled()
+        assert dialog._generate_diagnostic_summary() == ""
+        assert opened == [second_id]
+
+        # A repeated refresh does not silently select the first remaining session.
+        dialog.update_diagnosis([other, first], report)
+        assert dialog.session_combo.currentIndex() == -1
+
+        # Only the previous exact ID may return automatically; an explicit choice wins.
+        dialog.update_diagnosis([first, second, other], report)
+        assert dialog.session_combo.currentData() == second_id
+        dialog.session_combo.setCurrentIndex(0)
+        dialog.settings_btn.click()
+        assert opened[-1] == first_id
+        dialog.update_diagnosis([other, second, first], report)
+        assert dialog.session_combo.currentData() == first_id
+    finally:
+        dialog.close()
+
+
+def test_troubleshooter_duplicate_short_suffix_falls_back_to_full_identifier() -> None:
+    _app()
+    first = _dummy_session(identifier="sync_first_123456789abc", name="same")
+    second = _dummy_session(identifier="sync_second_123456789abc", name="same")
+    dialog = TroubleshooterDialog([first, second])
+    try:
+        assert first.identity.identifier in dialog.session_combo.itemText(0)
+        assert second.identity.identifier in dialog.session_combo.itemText(1)
+        assert dialog.session_combo.itemText(0) != dialog.session_combo.itemText(1)
+    finally:
+        dialog.close()
+
+
+def test_troubleshooter_missing_initial_target_never_substitutes_another_session() -> None:
+    _app()
+    session = _dummy_session(identifier="existing-session")
+    opened: list[str] = []
+    dialog = TroubleshooterDialog(
+        [session], selected_identifier="missing-session", on_open_settings=opened.append,
+    )
+    try:
+        assert dialog.session_combo.currentIndex() == -1
+        assert not dialog.settings_btn.isEnabled()
+        dialog.show()
+        dialog.session_combo.setFocus()
+        QTest.keyClick(dialog.session_combo, Qt.Key.Key_Down)
+        QApplication.processEvents()
+        assert dialog.settings_btn.isEnabled()
+        dialog.settings_btn.click()
+        assert opened == ["existing-session"]
+    finally:
+        dialog.close()
+
+@pytest.mark.parametrize(
+    ("language", "warning_text"),
+    [
+        ("en", "The selected session changed during export."),
+        ("cs", "Vybraná relace se při exportu změnila."),
+    ],
+)
+def test_troubleshooter_export_aborts_if_selected_session_disappears_during_save_dialog(
+    monkeypatch: Any, tmp_path, language: str, warning_text: str
+) -> None:
+    _app()
+    monkeypatch.setattr("mutaui.ui.troubleshooter_dialog.active_language", lambda: language)
+    selected = _dummy_session(identifier="selected-session", name="Same")
+    other = _dummy_session(identifier="another-session", name="Same")
+    report = SessionDoctorReport((), True, datetime.now(UTC), 2, ())
+    dialog = TroubleshooterDialog([selected, other], report, selected_identifier=selected.identity.identifier)
+    destination = tmp_path / "report.json"
+    warnings = []
+
+    def choose_file(*_args):
+        dialog.update_diagnosis([other], report)
+        return str(destination), "JSON (*.json)"
+
+    monkeypatch.setattr(dialog, "_confirm_sensitive_report", lambda **_kwargs: True)
+    monkeypatch.setattr("mutaui.ui.troubleshooter_dialog.QFileDialog.getSaveFileName", choose_file)
+    monkeypatch.setattr("mutaui.ui.troubleshooter_dialog.QMessageBox.warning",
+                        lambda _parent, _title, text: warnings.append(text))
+    try:
+        dialog._export_diagnostic_report()
+        assert not destination.exists()
+        assert dialog.session_combo.currentIndex() == -1
+        assert warnings and warning_text in warnings[0]
+    finally:
+        dialog.close()
+
+def test_troubleshooter_export_does_not_open_save_dialog_if_target_changes_during_consent(
+    monkeypatch: Any, tmp_path
+) -> None:
+    _app()
+    selected = _dummy_session(identifier="selected-session")
+    other = _dummy_session(identifier="another-session")
+    report = SessionDoctorReport((), True, datetime.now(UTC), 2, ())
+    dialog = TroubleshooterDialog([selected, other], report, selected_identifier=selected.identity.identifier)
+    destination = tmp_path / "existing-report.json"
+    destination.write_text("unchanged", encoding="utf-8")
+    opened = []
+
+    def confirm(**_kwargs):
+        dialog.update_diagnosis([other], report)
+        return True
+
+    monkeypatch.setattr(dialog, "_confirm_sensitive_report", confirm)
+    monkeypatch.setattr("mutaui.ui.troubleshooter_dialog.QFileDialog.getSaveFileName",
+                        lambda *_args: opened.append(True) or (str(destination), "JSON (*.json)"))
+    monkeypatch.setattr("mutaui.ui.troubleshooter_dialog.QMessageBox.warning", lambda *_args: None)
+    try:
+        dialog._export_diagnostic_report()
+        assert opened == []
+        assert destination.read_text(encoding="utf-8") == "unchanged"
+        assert dialog.session_combo.currentIndex() == -1
     finally:
         dialog.close()
