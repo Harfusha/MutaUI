@@ -1974,6 +1974,7 @@ _DIALOG_CATALOG = {
     "Confirm a separate recoverable copy exists before using destructive replica mode.": "Před destruktivním režimem repliky potvrďte existenci samostatné obnovitelné kopie.",
     "Confirm Bulk Action": "Potvrdit hromadnou akci",
     "Connection Profiles Unavailable": "Profily připojení nejsou dostupné",
+    "The local profile file could not be opened and was left unchanged.": "Místní soubor profilů se nepodařilo otevřít a zůstal beze změny.",
     "Could not delete profile": "Profil se nepodařilo odstranit",
     "Could not duplicate profile": "Profil se nepodařilo zduplikovat",
     "Could not save Mutagen config": "Konfiguraci Mutagenu se nepodařilo uložit",

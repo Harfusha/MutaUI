@@ -284,10 +284,13 @@ def test_settings_bundle_controller_branches(
     assert any("Corrupt preset JSON" in w for w in warned)
 
     # 3.3 manage_connection_profiles with invalid store
+    def fail_profile_store(_path: Path) -> ConnectionProfileStore:
+        raise ProfileStoreError("Schema version invalid")
+
     monkeypatch.setattr(
         settings_bundle_controller_module,
-        "load_profile_store",
-        lambda _p: SimpleNamespace(valid=False, warnings=["Schema version invalid"]),
+        "ConnectionProfileStore",
+        fail_profile_store,
     )
     window.manage_connection_profiles()
     assert any("Schema version invalid" in w for w in warned)

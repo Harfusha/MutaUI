@@ -22,6 +22,7 @@ from mutaui.adapters.settings import write_settings as save_settings_file
 from mutaui.projects.native_project import ProjectReferenceStore, load_project_references
 from mutaui.services.connection_profiles import (
     ConnectionProfileStore,
+    ProfileStoreError,
     load_profile_store,
 )
 from mutaui.services.ignore_presets import (
@@ -557,16 +558,21 @@ class SettingsBundleMixin:
 
     def manage_connection_profiles(self: Any) -> None:
         profile_path = settings_path().with_name("connection-profiles.json")
-        loaded = load_profile_store(profile_path)
-        if not loaded.valid:
+        try:
+            store = ConnectionProfileStore(profile_path)
+        except (ProfileStoreError, OSError) as exc:
             QMessageBox.warning(
                 self,
                 translate_text("Connection Profiles Unavailable", active_language()),
-                "The local profile file is invalid and was left unchanged.\n\n"
-                + "\n".join(loaded.warnings),
+                translate_text(
+                    "The local profile file could not be opened and was left unchanged.",
+                    active_language(),
+                )
+                + "\n\n"
+                + str(exc),
             )
             return
-        dialog = ConnectionProfilesDialog(self, ConnectionProfileStore(profile_path))
+        dialog = ConnectionProfilesDialog(self, store)
         dialog.exec()
 
     def manage_ssh_profiles(self: Any) -> None:
