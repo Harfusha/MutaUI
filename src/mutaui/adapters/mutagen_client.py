@@ -1132,17 +1132,6 @@ class MutagenClient:
                     "Created session identifier returned by CLI could not be verified in the observed session list."
                 )
             created_item = matching_after[0]
-            if created and not any(
-                str(c.get("identifier") or "") == cli_returned_id for c in created
-            ):
-                planner.finish_execution(
-                    execution,
-                    verified_target_ids=(),
-                    outcome="created session ID returned by CLI does not match observed session",
-                )
-                raise MutagenError(
-                    "Created session identifier returned by CLI does not match observed session."
-                )
         else:
             if (
                 len(created) != 1
@@ -1158,6 +1147,30 @@ class MutagenClient:
                     "Create completed, but the new exact session ID could not be verified."
                 )
             created_item = created[0]
+
+        # A returned ID is not sufficient if its observed settings contradict
+        # the explicitly reviewed creation request. Never publish provenance
+        # for that receipt or try a compensating mutation automatically.
+        if requested_name is not None and created_item.get("name") != requested_name:
+            planner.finish_execution(
+                execution,
+                verified_target_ids=(),
+                outcome="created session name does not match requested arguments; refresh before retrying",
+            )
+            raise MutagenError(
+                "The create command may have created a session, but the requested name "
+                "could not be verified. Refresh native sessions before retrying."
+            )
+        if "--paused" in arguments[2:] and created_item.get("paused") is not True:
+            planner.finish_execution(
+                execution,
+                verified_target_ids=(),
+                outcome="created session pause state unconfirmed; refresh before retrying",
+            )
+            raise MutagenError(
+                "The create command may have created a session that is not confirmed paused. "
+                "Refresh native sessions before retrying."
+            )
 
         kind = arguments[0]
         ep1_actual = created_item.get("alpha" if kind == "sync" else "source")

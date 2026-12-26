@@ -134,6 +134,8 @@ _ROUTE_CATALOG = {
 }
 
 _TEXT_CATALOG = {
+    "The create command may have created a session, but the requested name could not be verified. Refresh native sessions before retrying.": "Příkaz mohl relaci vytvořit, ale požadovaný název se nepodařilo ověřit. Před opakováním obnovte seznam nativních relací.",
+    "The create command may have created a session that is not confirmed paused. Refresh native sessions before retrying.": "Příkaz mohl vytvořit relaci, u níž není potvrzeno pozastavení. Před opakováním obnovte seznam nativních relací.",
     "Inspect remote conflict copy": "Zkontrolovat vzdálenou kopii konfliktu",
     (
         "Read this single conflict file over SSH/SFTP?\n\n{target}\n\n"

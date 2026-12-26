@@ -308,17 +308,47 @@ def create_native_project_file(
         )
 
     payload = text.encode("utf-8")
-    with tempfile.NamedTemporaryFile(
-        mode="wb", dir=target.parent, prefix=".mutagen-project-", suffix=".tmp", delete=False
-    ) as stream:
-        temporary = Path(stream.name)
-        stream.write(payload)
-        stream.flush()
-        os.fsync(stream.fileno())
-    try:
-        os.link(temporary, target)
-    finally:
+    temporary: Path | None = None
+    opened_identity: os.stat_result | None = None
+
+    def require_owned_temporary() -> None:
+        if temporary is None or opened_identity is None or opened_identity.st_ino <= 0:
+            raise OSError("Temporary project file identity could not be established.")
+        if not os.path.samestat(opened_identity, temporary.lstat()):
+            raise OSError("Temporary project file identity changed; refusing to publish or remove it.")
+
+    def cleanup_temporary() -> None:
+        if temporary is None:
+            return
+        try:
+            require_owned_temporary()
+        except FileNotFoundError:
+            return
         temporary.unlink(missing_ok=True)
+
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="wb", dir=target.parent, prefix=".mutagen-project-", suffix=".tmp", delete=False
+        ) as stream:
+            temporary = Path(stream.name)
+            opened_identity = os.fstat(stream.fileno())
+            require_owned_temporary()
+            stream.write(payload)
+            stream.flush()
+            os.fsync(stream.fileno())
+        require_owned_temporary()
+        if temporary is None:
+            raise OSError("Temporary project file was not created.")
+        os.link(temporary, target)
+    except BaseException as failure:
+        # Keep the originating I/O or publication error even if cleanup itself
+        # fails. Never unlink a different file which reused the temporary name.
+        try:
+            cleanup_temporary()
+        except OSError as cleanup_error:
+            failure.add_note(f"Temporary project cleanup could not be completed: {cleanup_error}")
+        raise
+    cleanup_temporary()
     return load_native_project(target)
 
 
@@ -344,12 +374,14 @@ def _parse_reference(value: object) -> ProjectReference:
     return ProjectReference(identifier, name.strip(), str(Path(path)), created)
 
 
-def load_project_references(path: str | Path) -> ProjectReferenceLoad:
+def _load_project_reference_snapshot(
+    path: str | Path,
+) -> tuple[ProjectReferenceLoad, bytes | None]:
     target = Path(path)
     try:
         data = read_private_bytes(target, limit=PROJECT_STORE_MAX_BYTES)
         if data is None:
-            return ProjectReferenceLoad((), True)
+            return ProjectReferenceLoad((), True), None
         value = json.loads(data.decode("utf-8"))
         if not isinstance(value, dict) or set(value) != {"schema_version", "projects"}:
             raise ProjectStoreError("Project reference store has unknown or missing fields.")
@@ -366,23 +398,30 @@ def load_project_references(path: str | Path) -> ProjectReferenceLoad:
             {_reference_path_key(item.path) for item in refs}
         ) != len(refs):
             raise ProjectStoreError("Project reference IDs and paths must be unique.")
-        return ProjectReferenceLoad(refs, True)
+        return ProjectReferenceLoad(refs, True), data
     except FileNotFoundError:
-        return ProjectReferenceLoad((), True)
+        return ProjectReferenceLoad((), True), None
     except (OSError, UnicodeError, ValueError, TypeError) as exc:
-        return ProjectReferenceLoad((), False, (str(exc),))
+        return ProjectReferenceLoad((), False, (str(exc),)), None
+
+
+def load_project_references(path: str | Path) -> ProjectReferenceLoad:
+    loaded, _ = _load_project_reference_snapshot(path)
+    return loaded
 
 
 class ProjectReferenceStore:
     def __init__(self, path: str | Path):
         self.path = Path(path)
-        loaded = load_project_references(self.path)
+        # The parsed references and optimistic write baseline must come from
+        # the same bounded read, not two observations of a changing store.
+        loaded, source_bytes = _load_project_reference_snapshot(self.path)
         if not loaded.valid:
             raise ProjectStoreError(
                 "Cannot edit invalid project references: " + "; ".join(loaded.warnings)
             )
         self.references = list(loaded.references)
-        self._source_bytes = read_private_bytes(self.path, limit=PROJECT_STORE_MAX_BYTES)
+        self._source_bytes = source_bytes
 
     def add(self, path: str | Path, name: str | None = None) -> ProjectReference:
         project_path = str(Path(path).expanduser().absolute())

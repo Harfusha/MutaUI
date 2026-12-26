@@ -131,3 +131,17 @@ The following twelve source/test paths were integrated atomically in the existin
 
 - Import .gitignore/.dockerignore už nealokuje neomezený soubor po kontrole jeho jména; čte jednou ověřený běžný deskriptor s pevným limitem 1 MiB a kontrolou růstu. Nejvýše 2048 vstupních řádků a 65 536 skutečných porovnání negací. Překročení limitu ukončí náhled před jakoukoli změnou rozepsaných pravidel, srozumitelně v CZ/EN s pokynem ke správně seřazenému rozdělení zdroje.
 - Zachováno pořadí, opakování, platný běžný import a výslovný výběr pravidel. Samostatná oprava čtyř souborů přenesena na přesné publikované preimage bez nesouvisejících dřívějších změn dialogu/locale. Všechny čtyři AST ověřeny, vykonávaná metoda, lokalizační řádky/funkce a testy přesně shodné s přenositelným důkazem; předchozí 12/18 → 18/18 a nový kandidát 18/18. Nativní offscreen pytest zatím nespouštěn kvůli dostupné RAM a aktivnímu preprocessingu. Bez skutečných uživatelských souborů, konfigurace, SSH, daemonu nebo balení.
+
+### Vytvoření relace: ověřený název a pozastavení
+
+- Samotné ID vrácené příkazem už nestačí k potvrzení vytvoření, pokud skutečný seznam neprokáže výslovně zadaný název a požadované pozastavení. Rozpor nebo chybějící potvrzení ponechá výsledek nejistý, bez zápisu provenance a bez automatického opravného příkazu či opakování. Běžné vytvoření bez výslovného požadavku, kontrola endpointů/ID a existující consent/planner zůstávají.
+- Nová CZ/EN upozornění vedou k obnovení seznamu nativních relací, nikoli k automatickému opakování. Samostatná oprava na přesném publikovaném adaptéru a předchozí lokální locale změně 18fc68c; skutečný kompletní Python klient, planner/parser/fingerprint a syntetické odpovědi v Cloud prošly 11/21 → 21/21. Nativní pytest zatím nespouštěn kvůli dostupné RAM a aktivnímu preprocessingu. Žádné skutečné relace, konfigurace, SSH, daemon ani balení.
+
+### Nativní projekty: bezpečné vytvoření a konzistentní záložky
+
+- Vytvoření projektu uklízí vlastní dočasný YAML i po chybě zápisu, flush, fsync nebo zavření. Zachovává původní chybu a bez ověřené identity neodstraňuje ani nepublikuje cizí soubor. Již existující nebo souběžně vytvořený cíl zůstává chráněn; nejde o záruku atomického zamčení názvu proti externímu procesu.
+- Záložky používají jednu skutečně přečtenou instanci pro parser i kontrolu souběžné změny; externí úpravu před zápisem nepřepíšou. Předchozí obsah, prázdné běžné projekty a limity zachovány. Dvě nezávislé opravy složeny proti přesnému lokálnímu preimage; Cloud skutečný syntetický souborový systém 3/9 → 9/9 a záložky 6/12 → 12/12, složený zdroj ověřen 12/12 a identické tělo cleanup. Nativní Windows pytest čeká na bezpečný slot; žádná změna uživatelského projektu, konfigurace, SSH, daemonu ani balení.
+
+### Nativní ověření oprav tvorby relací, projektů a importu ignore
+
+- Skutečné cílené Windows pytest ve stávající venv: `test_create_receipt_authority.py`, `test_native_project_creation_temp_cleanup.py`, `test_project_reference_snapshot_authority.py`, `test_native_project.py`, `test_ignore_presets.py` a `test_ignore_conversion_budget.py` prošly společně **113 testů a 9 subtestů za 2,63 s** (celý běh 3,12 s, pozorovaný vrchol vlastní skupiny 77,3 MiB, minimum RAM 15,593 GiB a commit headroom 31,093 GiB; bez stderr). Tím je nativní pytest dříve označený jako čekající dokončen; skutečné dočasné soubory, offscreen Qt a simulované odpovědi. Žádné skutečné uživatelské soubory, konfigurace, SSH, daemon, instalace ani balení.
