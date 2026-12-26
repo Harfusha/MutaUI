@@ -8,19 +8,22 @@ from mutaui.services.endpoint_inspector import endpoint_view, session_views, sum
 
 def test_both_endpoints_are_taken_from_local_snapshot():
     s = example_snapshot().sync[0]
-    a, b = session_views(s, "sync")
+    a, b = session_views(s, "sync", demo=True)
     assert a.side == "ALPHA" and b.side == "BETA"
     assert a.connected and b.connected
     assert a.files == b.files == 12486
     assert a.address.startswith("C:")
     assert "dev.example.com" in b.address
-    assert summary(s, "sync")["successful_cycles"] == 1324
+    assert summary(s, "sync", demo=True)["successful_cycles"] == 1324
 
 
 def test_stage_is_reported_not_invented():
     assert endpoint_view({}, "BETA").staging_percent is None
     e = endpoint_view(
         {
+            "protocol": 0, "path": "/synthetic",
+            "connected": True,
+            "scanned": True,
             "stagingProgress": {
                 "receivedSize": 25,
                 "expectedSize": 100,
@@ -35,7 +38,12 @@ def test_stage_is_reported_not_invented():
     assert e.staging_files == 1 and e.staging_expected_files == 4
     assert (
         endpoint_view(
-            {"stagingProgress": {"receivedFiles": 1, "expectedFiles": 2}}, "BETA"
+            {
+                "protocol": 0, "path": "/synthetic",
+                "connected": True, "scanned": True,
+                "stagingProgress": {"receivedFiles": 1, "expectedFiles": 2},
+            },
+            "BETA",
         ).staging_percent
         == 50
     )
@@ -52,6 +60,9 @@ def test_missing_values_are_unknown_not_zero():
 def test_problem_totals_include_truncated_records():
     e = endpoint_view(
         {
+            "protocol": 0, "path": "/synthetic",
+            "connected": True,
+            "scanned": True,
             "scanProblems": [{"path": "a"}],
             "excludedScanProblems": 3,
             "transitionProblems": [{"path": "b"}, {"path": "c"}],
@@ -80,13 +91,22 @@ def test_snapshot_interpretation_never_opens_a_connection(monkeypatch):
 
     monkeypatch.setattr(socket, "create_connection", forbidden)
     for s in example_snapshot().sync:
-        assert summary(s, "sync")["identifier"] == s["identifier"]
+        assert summary(s, "sync", demo=True)["identifier"] == s["identifier"]
 
 
 def test_endpoint_view_fails_closed_for_invalid_staging_and_kind_specific_fields():
-    invalid_staging = endpoint_view({"stagingProgress": ["unknown"], "scanned": True}, "ALPHA")
+    invalid_staging = endpoint_view(
+        {
+            "protocol": 0, "path": "/synthetic",
+            "connected": True, "stagingProgress": ["unknown"], "scanned": True,
+        },
+        "ALPHA",
+    )
     empty_progress = endpoint_view(
         {
+            "protocol": 0, "path": "/synthetic",
+            "connected": True,
+            "scanned": True,
             "stagingProgress": {
                 "receivedSize": 5,
                 "expectedSize": 0,

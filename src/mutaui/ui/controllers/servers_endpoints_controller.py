@@ -309,7 +309,7 @@ class ServersEndpointsMixin:
                 view["progress"].hide()
                 view["stage"].hide()
             return
-        data = inspect_session(session, kind)
+        data = inspect_session(session, kind, demo=demo)
         show_connection_state = demo or (
             snapshot.daemon and getattr(snapshot, f"{kind}_status") == "fresh"
         )
@@ -332,7 +332,7 @@ class ServersEndpointsMixin:
             set_localized_text(widgets["address"], endpoint.address, czech=endpoint.address)
             widgets["address"].setToolTip(endpoint.address)
             connection_style = "font-size:17px;font-weight:700"
-            if show_connection_state:
+            if show_connection_state and endpoint.connected is not None:
                 connection_text = "● Connected" if endpoint.connected else "● Disconnected"
                 color = TEAL if endpoint.connected else AMBER
                 connection_style = f"color:{color};{connection_style}"
@@ -367,10 +367,10 @@ class ServersEndpointsMixin:
                 )
                 set_localized_text(
                     widgets["issues"],
-                    f"Scan issues: {endpoint.scan_problems}\n"
-                    f"Transition issues: {endpoint.transition_problems}",
-                    czech=f"Problémy kontroly: {endpoint.scan_problems}\n"
-                    f"Problémy při zápisu změn: {endpoint.transition_problems}",
+                    f"Scan issues: {count(endpoint.scan_problems)}\n"
+                    f"Transition issues: {count(endpoint.transition_problems)}",
+                    czech=f"Problémy kontroly: {count(endpoint.scan_problems)}\n"
+                    f"Problémy při zápisu změn: {count(endpoint.transition_problems)}",
                 )
                 if endpoint.staging_percent is not None:
                     widgets["progress"].setValue(round(endpoint.staging_percent))
@@ -378,20 +378,31 @@ class ServersEndpointsMixin:
                 else:
                     widgets["progress"].hide()
                 widgets["stage"].show()
-                if endpoint.staging_path or endpoint.staging_percent is not None:
+                if endpoint.staging_active is True:
+                    def stage_size(number: int | None) -> str:
+                        return "—" if number is None else human_bytes(number)
+
                     received = (
-                        f"{human_bytes(endpoint.staging_bytes)} / "
-                        f"{human_bytes(endpoint.staging_expected_bytes)}"
-                        f" · {endpoint.staging_files}/{endpoint.staging_expected_files}"
+                        f"{stage_size(endpoint.staging_bytes)} / "
+                        f"{stage_size(endpoint.staging_expected_bytes)}"
+                        f" · {count(endpoint.staging_files)}/{count(endpoint.staging_expected_files)}"
                     )
+                    heading = "Receiving" if show_connection_state else "Last reported transfer"
+                    heading_cs = "Příjem" if show_connection_state else "Poslední hlášený přenos"
                     set_localized_text(
                         widgets["stage"],
-                        f"Receiving: {endpoint.staging_path or 'file'}\n{received} files",
-                        czech=f"Příjem: {endpoint.staging_path or 'soubor'}\n{received} souborů",
+                        f"{heading}: {endpoint.staging_path or 'file'}\n{received} files",
+                        czech=f"{heading_cs}: {endpoint.staging_path or 'soubor'}\n{received} souborů",
+                    )
+                elif endpoint.staging_active is False and show_connection_state:
+                    set_localized_text(
+                        widgets["stage"], "No active file transfer is currently reported."
                     )
                 else:
                     set_localized_text(
-                        widgets["stage"], "No active file transfer is currently reported."
+                        widgets["stage"],
+                        "File transfer status unavailable for this endpoint.",
+                        czech="Stav přenosu souborů tohoto koncového bodu není dostupný.",
                     )
             else:
                 set_localized_text(

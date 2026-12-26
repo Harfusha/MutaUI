@@ -431,7 +431,21 @@ def recover_replacement(
                     "Original session still exists; no recovery command was needed.",
                     False,
                 )
+            if new_exists and restored_exists:
+                raise ReplacementJournalError(
+                    "Both the recorded replacement and restore are present; "
+                    "inspect their exact IDs before recovery."
+                )
             if new_exists:
+                # The cleanup command may still complete after a timeout or
+                # interruption. A still-present ID is not a verified survivor.
+                # This phase is durable before dispatch; the uncertainty flag
+                # need not have been updated after a failed cleanup.
+                if record.phase == "cleaning":
+                    raise ReplacementJournalError(
+                        "Replacement cleanup is still uncertain; "
+                        "inspect the exact ID before recovery."
+                    )
                 assert record.new_identifier is not None
                 if not backend.verify(record.new_identifier, record.new_configuration):
                     raise ReplacementJournalError(
