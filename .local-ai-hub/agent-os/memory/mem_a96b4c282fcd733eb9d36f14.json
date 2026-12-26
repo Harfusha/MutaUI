@@ -1,0 +1,32 @@
+{
+  "evidence": [],
+  "id": "mem_a96b4c282fcd733eb9d36f14",
+  "kind": "memory",
+  "payload": {
+    "confidence": 1.0,
+    "created_at": 1797720908.0098233,
+    "expires_at": null,
+    "key": "daemon-live",
+    "kind": "fact",
+    "record_id": "mem_a96b4c282fcd733eb9d36f14",
+    "scope": "task",
+    "scope_id": "task_2349178594f2",
+    "sensitivity": "internal",
+    "source": "generic",
+    "status": "active",
+    "updated_at": 1797720908.0098233,
+    "value": "Windows Mutagen 0.18.1 empty isolated data root verified start via Overview, both lists fresh after 5.2s, test service stopped."
+  },
+  "project_id": "c698f66f-dabc-5dda-912d-abf3fb65e069",
+  "provenance": {
+    "origin_kind": "human_review"
+  },
+  "relations": [
+    {
+      "target_id": "task_2349178594f2",
+      "target_kind": "task",
+      "type": "belongs_to"
+    }
+  ],
+  "schema_version": 1
+}

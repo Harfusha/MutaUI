@@ -1,0 +1,40 @@
+{
+  "evidence": [],
+  "id": "task_2349178594f2",
+  "kind": "task",
+  "payload": {
+    "checkpoint": {
+      "affected_paths": [
+        "docs",
+        "scripts/ci/native_coverage.json",
+        "src/mutaui/services/snapshot_status.py",
+        "src/mutaui/ui",
+        "tests"
+      ],
+      "blockers": [
+        "Host-native checks issued no Hub command_id. Agent OS evidence_type_invalid; no waiver."
+      ],
+      "next_action": "Retain passing suite record. Investigate Win32 wakeUp warning if reproducible. No broker command_id for host-native tests.",
+      "phase": "verification"
+    },
+    "contract": {
+      "acceptance_criteria": [
+        "Check suite",
+        "Recover stopped daemon from UI"
+      ],
+      "constraints": [],
+      "description": "",
+      "goal": "Check MutaUI, improve bilingual UI and daemon startup",
+      "non_goals": [],
+      "risk_profile": "normal"
+    },
+    "status": "planned",
+    "task_id": "task_2349178594f2"
+  },
+  "project_id": "c698f66f-dabc-5dda-912d-abf3fb65e069",
+  "provenance": {
+    "origin_kind": "model"
+  },
+  "relations": [],
+  "schema_version": 1
+}

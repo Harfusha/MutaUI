@@ -1,0 +1,33 @@
+{
+  "evidence": [],
+  "id": "task_1a65cefd56f5",
+  "kind": "task",
+  "payload": {
+    "checkpoint": {
+      "affected_paths": [],
+      "blockers": [],
+      "next_action": "",
+      "phase": ""
+    },
+    "contract": {
+      "acceptance_criteria": [
+        "Verify clean Qt process exit",
+        "Build and install matching Windows package",
+        "Exercise installed GUI and isolated daemon"
+      ],
+      "constraints": [],
+      "description": "",
+      "goal": "Eliminate Qt wakeUp warning and upgrade installed Windows MutaUI to 10.1.0",
+      "non_goals": [],
+      "risk_profile": "normal"
+    },
+    "status": "planned",
+    "task_id": "task_1a65cefd56f5"
+  },
+  "project_id": "c698f66f-dabc-5dda-912d-abf3fb65e069",
+  "provenance": {
+    "origin_kind": "model"
+  },
+  "relations": [],
+  "schema_version": 1
+}
