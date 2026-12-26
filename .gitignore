@@ -44,3 +44,7 @@ MANIFEST.sha256
 site/
 benchmark-results/
 ui-preview/
+
+# Generated local data and temporary workspaces
+/.local-ai-hub/knowledge/**/auto-*.json
+/.local-ai-hub/knowledge/auto-*.json
