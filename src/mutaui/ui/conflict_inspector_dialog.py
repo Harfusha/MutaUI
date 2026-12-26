@@ -946,8 +946,9 @@ class ConflictInspectorDialog(QDialog):
         if record is None or artifact is None or remote_side is None:
             return
         local_side = "beta" if remote_side == "alpha" else "alpha"
+        local_endpoint = self._local_endpoint(record, local_side)
         local_path = self._local_path(record, local_side)
-        if local_path is None:
+        if local_endpoint is None or local_endpoint.path is None or local_path is None:
             QMessageBox.information(
                 self,
                 _text("External diff unavailable"),
@@ -956,6 +957,8 @@ class ConflictInspectorDialog(QDialog):
                 ),
             )
             return
+        endpoint_root = local_endpoint.path
+        relative_path = record.relative_path
         executable, _ = QFileDialog.getOpenFileName(
             self,
             _text("Choose an external diff tool"),
@@ -971,12 +974,25 @@ class ConflictInspectorDialog(QDialog):
             or self._selected_artifact(record) is not artifact
         ):
             return
+        if (
+            self._remote_artifact_side != remote_side
+            or self._local_endpoint(record, local_side) is not local_endpoint
+            or record.relative_path != relative_path
+            or safe_local_conflict_path(endpoint_root, relative_path) != local_path
+        ):
+            QMessageBox.information(
+                self,
+                _text("External diff unavailable"),
+                _text("The exact native conflict changed; refresh first."),
+            )
+            return
         try:
             local_copy = copy_local_conflict_for_diff(
-                str(local_path.parent),
-                local_path.name,
+                endpoint_root,
+                relative_path,
                 destination_directory=mkdtemp(prefix="diff-", dir=artifact.temporary_root),
                 max_bytes=2 * 1024 * 1024,
+                expected_source=local_path,
             )
             left, right = (
                 (artifact.local_path, local_copy.path)
@@ -1053,10 +1069,18 @@ class ConflictInspectorDialog(QDialog):
             self._remote_artifact = None
         super().closeEvent(event)
 
-    def _local_path(self, record: ConflictRecord, side: str) -> Path | None:
-        snapshot = self._snapshots[record.session_identifier]
+    def _local_endpoint(self, record: ConflictRecord, side: str) -> Endpoint | None:
+        snapshot = self._snapshots.get(record.session_identifier)
+        if snapshot is None:
+            return None
         endpoint = snapshot.alpha_or_source if side == "alpha" else snapshot.beta_or_destination
         if endpoint is None or endpoint.kind != "local" or endpoint.path is None:
+            return None
+        return endpoint
+
+    def _local_path(self, record: ConflictRecord, side: str) -> Path | None:
+        endpoint = self._local_endpoint(record, side)
+        if endpoint is None or endpoint.path is None:
             return None
         return safe_local_conflict_path(endpoint.path, record.relative_path)
 

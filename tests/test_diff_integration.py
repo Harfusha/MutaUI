@@ -124,17 +124,16 @@ def test_diff_copy_rejects_source_mutation_during_copy(tmp_path, monkeypatch, ra
     source.write_bytes(b"x")
     destination = tmp_path / f"private-{race}"
     destination.mkdir()
-    original_open = Path.open
-
     if race == "growth":
+        original_open = diff_integration.os.open
 
-        def racing_open(candidate, mode="r", *args, **kwargs):
-            if candidate == source and mode == "rb":
-                with original_open(candidate, "ab") as stream:
+        def racing_open(candidate, flags, *args, **kwargs):
+            if Path(candidate) == source:
+                with source.open("ab") as stream:
                     stream.write(b"grew")
-            return original_open(candidate, mode, *args, **kwargs)
+            return original_open(candidate, flags, *args, **kwargs)
 
-        monkeypatch.setattr(Path, "open", racing_open)
+        monkeypatch.setattr(diff_integration.os, "open", racing_open)
         expected = "exceeded the size limit"
         limit = 1
     else:
@@ -150,23 +149,68 @@ def test_diff_copy_rejects_source_mutation_during_copy(tmp_path, monkeypatch, ra
             def read(self, count):
                 return self.stream.read(count)
 
+            def fileno(self):
+                return self.stream.fileno()
+
             def __exit__(self, *args):
                 result = self.stream.__exit__(*args)
                 source.write_bytes(b"changed after the copy")
                 return result
 
-        def racing_open(candidate, mode="r", *args, **kwargs):
-            stream = original_open(candidate, mode, *args, **kwargs)
-            if candidate == source and mode == "rb":
-                return MutatingReader(stream)
-            return stream
+        original_fdopen = diff_integration.os.fdopen
 
-        monkeypatch.setattr(Path, "open", racing_open)
+        def racing_fdopen(descriptor, mode="r", *args, **kwargs):
+            stream = original_fdopen(descriptor, mode, *args, **kwargs)
+            return MutatingReader(stream) if mode == "rb" else stream
+
+        monkeypatch.setattr(diff_integration.os, "fdopen", racing_fdopen)
         expected = "changed while its diff copy was made"
         limit = 10
 
     with pytest.raises(DiffIntegrationError, match=expected):
         copy_local_conflict_for_diff(
             str(root), "file.txt", destination_directory=destination, max_bytes=limit
+        )
+    assert not (destination / "local-conflict-copy").exists()
+
+
+def test_diff_copy_rejects_opened_descriptor_from_another_file(tmp_path, monkeypatch):
+    root = tmp_path / "root"
+    root.mkdir()
+    source = root / "file.txt"
+    source.write_bytes(b"good")
+    foreign = root / "different.txt"
+    foreign.write_bytes(b"evil")
+    destination = tmp_path / "private"
+    destination.mkdir()
+    original_open = diff_integration.os.open
+
+    def substitute_open(candidate, flags, *args, **kwargs):
+        return original_open(foreign if Path(candidate) == source else candidate, flags, *args, **kwargs)
+
+    # The observed pathname remains the original. Only the opened descriptor is
+    # substituted, representing an atomic replacement/restore between lookups.
+    monkeypatch.setattr(diff_integration.os, "open", substitute_open)
+    with pytest.raises(DiffIntegrationError, match="changed while its diff copy was made"):
+        copy_local_conflict_for_diff(str(root), source.name, destination_directory=destination)
+    assert source.read_bytes() == b"good"
+    assert foreign.read_bytes() == b"evil"
+    assert not (destination / "local-conflict-copy").exists()
+
+
+def test_diff_copy_requires_exact_expected_resolved_source(tmp_path):
+    root = tmp_path / "root"
+    root.mkdir()
+    source = root / "file.txt"
+    source.write_bytes(b"source")
+    destination = tmp_path / "private"
+    destination.mkdir()
+
+    with pytest.raises(DiffIntegrationError, match="missing or outside"):
+        copy_local_conflict_for_diff(
+            str(root),
+            source.name,
+            destination_directory=destination,
+            expected_source=root / "different.txt",
         )
     assert not (destination / "local-conflict-copy").exists()

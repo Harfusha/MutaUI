@@ -37,20 +37,40 @@ def external_diff_arguments(
     return (str(binary), *(str(source.absolute()) for source in copies))
 
 
+def _same_source_state(before: os.stat_result, observed: os.stat_result) -> bool:
+    """Compare the exact regular-file identity and observed state, not just its name."""
+    return (
+        stat.S_ISREG(observed.st_mode)
+        and before.st_ino > 0
+        and observed.st_dev == before.st_dev
+        and observed.st_ino == before.st_ino
+        and observed.st_size == before.st_size
+        and observed.st_mtime_ns == before.st_mtime_ns
+        and observed.st_ctime_ns == before.st_ctime_ns
+    )
+
+
 def copy_local_conflict_for_diff(
     endpoint_root: str,
     relative_path: str,
     *,
     destination_directory: str | Path,
     max_bytes: int = 16 * 1024 * 1024,
+    expected_source: Path | None = None,
 ) -> DiffCopy:
     """Make a stable, bounded, non-symlink local copy beside the remote artifact."""
     source = safe_local_conflict_path(endpoint_root, relative_path)
-    if source is None or source.is_symlink():
+    if (
+        source is None
+        or source.is_symlink()
+        or (expected_source is not None and source != expected_source)
+    ):
         raise DiffIntegrationError("Local conflict path is missing or outside its endpoint root.")
-    before = source.stat()
+    before = source.lstat()
     if not stat.S_ISREG(before.st_mode) or before.st_size > max_bytes:
         raise DiffIntegrationError("Local conflict must be a regular file within the size limit.")
+    if before.st_ino <= 0:
+        raise DiffIntegrationError("Local conflict file identity could not be established.")
     destination_root = Path(destination_directory).resolve(strict=True)
     if not destination_root.is_dir():
         raise DiffIntegrationError("Diff copies require an existing private temporary directory.")
@@ -59,7 +79,31 @@ def copy_local_conflict_for_diff(
     total = 0
     created_target = False
     try:
-        with source.open("rb") as source_stream:
+        # A concurrent local sync can replace a pathname between observation and
+        # open. Verify the opened descriptor before copying any bytes, and reject
+        # final symlinks/nonblocking special files on platforms supporting flags.
+        flags = (
+            os.O_RDONLY
+            | getattr(os, "O_BINARY", 0)
+            | getattr(os, "O_NOFOLLOW", 0)
+            | getattr(os, "O_NONBLOCK", 0)
+        )
+        descriptor = os.open(source, flags)
+        try:
+            opened_stream = os.fdopen(descriptor, "rb")
+        except BaseException:
+            os.close(descriptor)
+            raise
+        with opened_stream as source_stream:
+            opened = os.fstat(source_stream.fileno())
+            if opened.st_size > max_bytes:
+                raise DiffIntegrationError("Local conflict changed or exceeded the size limit.")
+            if (
+                not _same_source_state(before, opened)
+                or safe_local_conflict_path(endpoint_root, relative_path) != source
+                or not _same_source_state(before, source.lstat())
+            ):
+                raise DiffIntegrationError("Local conflict changed while its diff copy was made.")
             output = target.open("xb")
             created_target = True
             with output:
@@ -76,12 +120,12 @@ def copy_local_conflict_for_diff(
                     output.write(chunk)
                 output.flush()
                 os.fsync(output.fileno())
-        after = source.stat()
+            if not _same_source_state(before, os.fstat(source_stream.fileno())):
+                raise DiffIntegrationError("Local conflict changed while its diff copy was made.")
         if (
             total != before.st_size
-            or after.st_size != before.st_size
-            or after.st_mtime_ns != before.st_mtime_ns
-            or after.st_ino != before.st_ino
+            or safe_local_conflict_path(endpoint_root, relative_path) != source
+            or not _same_source_state(before, source.lstat())
         ):
             raise DiffIntegrationError("Local conflict changed while its diff copy was made.")
         target.chmod(stat.S_IREAD)

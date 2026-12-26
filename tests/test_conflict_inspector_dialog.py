@@ -634,6 +634,75 @@ def test_compare_does_not_use_old_artifact_after_selection_changes_in_picker(tmp
         dialog.close()
 
 
+@pytest.mark.parametrize("change", ["resolved-path", "endpoint", "unchanged"])
+def test_compare_revalidates_exact_endpoint_path_after_picker(tmp_path, monkeypatch, change):
+    root = tmp_path / "local"
+    original = root / "src" / "main.py"
+    original.parent.mkdir(parents=True)
+    original.write_bytes(b"local")
+    other = root / "other.py"
+    other.write_bytes(b"other")
+    ssh = Endpoint("ssh", "alice@example:/srv", host="example", user="alice", path="/srv")
+    local = Endpoint("local", str(root), path=str(root))
+    dialog = _dialog(
+        tmp_path, alpha=ssh, beta=local, conflicts=({"root": "src/main.py"},)
+    )
+    temporary = TemporaryDirectory()
+    remote_path = Path(temporary.name) / "remote"
+    remote_path.write_bytes(b"remote")
+    artifact = RemoteInspectionArtifact(
+        remote_path, "/srv/src/main.py", 6, "hash", True, None, "key", temporary
+    )
+    dialog._remote_artifact = artifact
+    dialog._remote_artifact_side = "alpha"
+    record = dialog._selected()
+    assert record is not None
+    dialog._remote_artifact_target = (record.session_identifier, record.relative_path)
+    observed = [original]
+    calls = []
+    messages = []
+    monkeypatch.setattr(
+        dialog_module,
+        "safe_local_conflict_path",
+        lambda endpoint, relative: observed[0],
+    )
+
+    def choose(_parent, *_args):
+        if change == "resolved-path":
+            observed[0] = other
+        elif change == "endpoint":
+            dialog._snapshots[record.session_identifier] = _snapshot(
+                tmp_path,
+                alpha=ssh,
+                beta=Endpoint("local", str(other.parent / "new"), path=str(other.parent / "new")),
+            )
+        return "fake-diff", ""
+
+    def fake_copy(*args, **kwargs):
+        calls.append((args, kwargs))
+        raise OSError("Synthetic copy refusal")
+
+    monkeypatch.setattr(QFileDialog, "getOpenFileName", choose)
+    monkeypatch.setattr(dialog_module, "copy_local_conflict_for_diff", fake_copy)
+    monkeypatch.setattr(QMessageBox, "information", lambda *_args: messages.append(_args[-1]))
+    monkeypatch.setattr(QMessageBox, "warning", lambda *_args: messages.append(_args[-1]))
+    try:
+        dialog._compare_remote_with_local()
+        assert dialog._diff_process is None
+        if change == "unchanged":
+            assert len(calls) == 1
+            assert calls[0][0] == (str(root), "src/main.py")
+            assert calls[0][1]["expected_source"] == original
+            assert calls[0][1]["max_bytes"] == 2 * 1024 * 1024
+        else:
+            assert calls == []
+            assert messages == [
+                dialog_module._text("The exact native conflict changed; refresh first.")
+            ]
+    finally:
+        dialog.close()
+
+
 def test_recommendation_policy_load_and_advice_are_exact_and_manual(tmp_path):
     rule = ConflictChoiceRule("rule1", "src/main.py", "alpha", "Prefer reviewed source")
     policy = ConflictRecommendationPolicy((rule,), enabled=True)
