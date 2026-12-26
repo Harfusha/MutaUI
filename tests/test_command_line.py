@@ -44,3 +44,27 @@ def test_cli_modes_and_target_routes_are_mutually_exclusive():
 def test_instance_message_rejects_missing_or_ambiguous_exact_targets(command, argument):
     with pytest.raises(ValueError, match="one non-empty exact argument"):
         LaunchCommand(command=command, argument=argument).instance_message()
+
+
+
+@pytest.mark.parametrize("route", ["--open-session", "--open-folder", "--open-project"])
+@pytest.mark.parametrize("argument", ["", " \t ", "invalid\x00target"])
+def test_parser_rejects_explicit_invalid_target_before_gui(route, argument, capsys):
+    with pytest.raises(SystemExit) as error:
+        parse_launch_command([route, argument])
+    assert error.value.code == 2
+    assert "one non-empty exact argument" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("route", ["--open-session", "--open-folder", "--open-project"])
+def test_parser_rejects_explicit_empty_equals_target(route, capsys):
+    with pytest.raises(SystemExit) as error:
+        parse_launch_command([route + "="])
+    assert error.value.code == 2
+    assert "one non-empty exact argument" in capsys.readouterr().err
+
+
+def test_parser_preserves_nonempty_exact_target():
+    assert parse_launch_command(["--open-session", " exact-id "]).argument == " exact-id "
+    assert parse_launch_command(["--open-folder", " folder name "]).argument == " folder name "
+    assert parse_launch_command(["--open-project", " project.yml "]).argument == " project.yml "

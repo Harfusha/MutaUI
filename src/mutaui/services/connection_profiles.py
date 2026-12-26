@@ -20,6 +20,8 @@ from mutaui.services.sync_configuration import validate_sync_proposal
 
 CURRENT_SCHEMA_VERSION = 1
 MAX_PROFILE_STORE_BYTES = 16 * 1024 * 1024
+_MAX_PROFILE_NAME_LENGTH = 120
+_MAX_PROFILE_COUNT = 10000
 ProfileKind = Literal["sync", "forward"]
 _PROFILE_FIELDS = {
     "id",
@@ -106,7 +108,11 @@ def _parse_profile(raw: Any) -> ConnectionProfile:
     favorite = raw.get("favorite", False)
     if not isinstance(identifier, str) or not identifier or len(identifier) > 80:
         raise ProfileStoreError("Profile ID is invalid.")
-    if not isinstance(name, str) or not name.strip() or len(name.strip()) > 120:
+    if (
+        not isinstance(name, str)
+        or not name.strip()
+        or len(name.strip()) > _MAX_PROFILE_NAME_LENGTH
+    ):
         raise ProfileStoreError("Profile name must be 1–120 characters.")
     if kind not in ("sync", "forward"):
         raise ProfileStoreError("Profile kind must be sync or forward.")
@@ -168,8 +174,8 @@ def _load_profile_store_snapshot(target: Path) -> tuple[ProfileStoreLoad, bytes 
         if type(version) is not int or version != CURRENT_SCHEMA_VERSION:
             raise ProfileStoreError(f"Unsupported connection profile schema version: {version!r}.")
         entries = raw.get("profiles")
-        if not isinstance(entries, list) or len(entries) > 10000:
-            raise ProfileStoreError("Profile list must contain at most 10000 entries.")
+        if not isinstance(entries, list) or len(entries) > _MAX_PROFILE_COUNT:
+            raise ProfileStoreError(f"Profile list must contain at most {_MAX_PROFILE_COUNT} entries.")
         profiles = tuple(_parse_profile(entry) for entry in entries)
         ids = [profile.id for profile in profiles]
         if len(ids) != len(set(ids)):
@@ -273,6 +279,9 @@ class ConnectionProfileStore:
             self._save_locked(profiles)
 
     def _save_locked(self, profiles: list[ConnectionProfile]) -> None:
+        # Never write a generation the same store's loader would reject.
+        if len(profiles) > _MAX_PROFILE_COUNT:
+            raise ProfileStoreError(f"Profile list must contain at most {_MAX_PROFILE_COUNT} entries.")
         if read_private_bytes(self.path) != self._source_bytes:
             raise ProfileStoreError(
                 "Connection profile store changed on disk; reload before editing."
@@ -314,10 +323,17 @@ class ConnectionProfileStore:
 
 def duplicate_profile(profile: ConnectionProfile, *, name: str | None = None) -> ConnectionProfile:
     now = _timestamp()
+    if isinstance(name, str) and name.strip():
+        duplicate_name = name.strip()
+    else:
+        suffix = " copy"
+        # A valid maximum-length name must still be duplicable through the
+        # default action. Keep the suffix and the existing explicit-name policy.
+        duplicate_name = profile.name[: _MAX_PROFILE_NAME_LENGTH - len(suffix)].rstrip() + suffix
     return replace(
         profile,
         id=uuid4().hex,
-        name=name.strip() if isinstance(name, str) and name.strip() else f"{profile.name} copy",
+        name=duplicate_name,
         favorite=False,
         created_at=now,
         updated_at=now,

@@ -67,12 +67,20 @@ class LaunchCommand:
         return {"command": self.command}
 
 
+def _exact_launch_argument(value: str) -> str:
+    # Validate explicit routes at the parser boundary, before GUI/profile
+    # startup. Keep nonempty IDs and local paths byte-for-byte unchanged.
+    if not value.strip() or "\x00" in value:
+        raise argparse.ArgumentTypeError("requires one non-empty exact argument.")
+    return value
+
+
 def parse_launch_command(arguments: Sequence[str]) -> LaunchCommand:
     parser = _LaunchArgumentParser(prog="mutagen-control")
     routes = parser.add_mutually_exclusive_group()
-    routes.add_argument("--open-session", metavar="EXACT_ID")
-    routes.add_argument("--open-folder", metavar="LOCAL_PATH")
-    routes.add_argument("--open-project", metavar="PROJECT_FILE")
+    routes.add_argument("--open-session", metavar="EXACT_ID", type=_exact_launch_argument)
+    routes.add_argument("--open-folder", metavar="LOCAL_PATH", type=_exact_launch_argument)
+    routes.add_argument("--open-project", metavar="PROJECT_FILE", type=_exact_launch_argument)
     routes.add_argument("--doctor", action="store_true")
     routes.add_argument("--demo", action="store_true")
     routes.add_argument("--self-test", action="store_true")

@@ -48,6 +48,9 @@ PREFERENCE_KEYS = frozenset(
     }
 )
 _LOCAL_PATH = re.compile(r"^(?:[A-Za-z]:[\\/]|/|~[/\\]|\\\\)")
+# Match the credential-bearing authority only, including an empty username
+# and a malformed unescaped @ in a password; never include a path/query.
+_URL_CREDENTIALS = re.compile(r"(://)([^:/@?#\s]*):[^/?#\s]*@")
 
 
 @dataclass(frozen=True, slots=True)
@@ -102,7 +105,7 @@ def _sanitize_records(
         if isinstance(value, list):
             return [clean(item) for item in value]
         if isinstance(value, str):
-            value = re.sub(r"(://[^:/@\s]+):[^@/\s]+@", r"\1:[redacted]@", value)
+            value = _URL_CREDENTIALS.sub(r"\1\2:[redacted]@", value)
             if _LOCAL_PATH.match(value) and not include_local_paths:
                 warnings.append("An absolute local path in portable metadata was redacted.")
                 return "[redacted-local-path]"
@@ -120,9 +123,15 @@ def _redact_endpoint(value: str, *, include_local_paths: bool, warnings: list[st
     if not include_local_paths and _LOCAL_PATH.match(value):
         warnings.append("An absolute local endpoint was replaced with [redacted-local-path].")
         return "[redacted-local-path]"
-    # A URL-shaped endpoint can carry a password in userinfo. Strip only the password.
-    value = re.sub(r"(://[^:/@\s]+):[^@/\s]+@", r"\1:[redacted]@", value)
-    return value
+    # The endpoint must remain an importable, credential-free value; a
+    # literal password placeholder would itself fail the import validator.
+    redacted = _URL_CREDENTIALS.sub(
+        lambda match: match.group(1) + (match.group(2) + "@" if match.group(2) else ""),
+        value,
+    )
+    if redacted != value:
+        warnings.append("Embedded endpoint credentials were removed; review authentication before use.")
+    return redacted
 
 
 def _safe_profile(
@@ -239,9 +248,8 @@ def load_bundle(source: str | bytes) -> BundleLoad:
         if not isinstance(raw_profiles, list) or len(raw_profiles) > 10000:
             raise PortableBundleError("Portable profile list is invalid or too large.")
         profiles = [_parse_profile(profile) for profile in raw_profiles]
-        credential_url = re.compile(r"://[^:/@\s]+:[^@/\s]+@")
         if any(
-            credential_url.search(p.endpoint_a) or credential_url.search(p.endpoint_b)
+            _URL_CREDENTIALS.search(p.endpoint_a) or _URL_CREDENTIALS.search(p.endpoint_b)
             for p in profiles
         ):
             raise PortableBundleError(

@@ -6,7 +6,7 @@ from datetime import datetime, time
 
 
 def _parse_clock(value: str) -> time:
-    if len(value) != 5 or value[2] != ":" or not value[:2].isdigit() or not value[3:].isdigit():
+    if len(value) != 5 or value[2] != ":" or not value[:2].isdecimal() or not value[3:].isdecimal():
         raise ValueError("Quiet-hours times must use HH:MM.")
     hour, minute = int(value[:2]), int(value[3:])
     if hour > 23 or minute > 59:

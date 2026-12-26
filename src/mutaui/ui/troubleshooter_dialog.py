@@ -466,6 +466,19 @@ class TroubleshooterDialog(QDialog):
         certainty = "confirmed" if self._snapshot_is_current(session) else "suspected"
         return remedy, detail, certainty
 
+    def _empty_diagnosis_message(self, session: SessionSnapshot) -> str:
+        if self._snapshot_is_current(session):
+            return (
+                "Nebyly zjištěny žádné aktivní problémy."
+                if self._czech
+                else "No active issues detected."
+            )
+        return (
+            "V dostupném snímku nejsou zjištěné problémy. Aktuální stav relace není ověřen."
+            if self._czech
+            else "No findings in the available snapshot. Current session health is unverified."
+        )
+
     def _generate_diagnostic_summary(self) -> str:
         selected_id = self.session_combo.currentData()
         session = next((s for s in self._sessions if s.identity.identifier == selected_id), None)
@@ -504,6 +517,8 @@ class TroubleshooterDialog(QDialog):
             f"{issues_label}: {len(issues) + int(unreported_error is not None)}",
             "-" * 40,
         ]
+        if not issues and unreported_error is None and not self._snapshot_is_current(session):
+            lines.append(self._empty_diagnosis_message(session))
         for issue in issues:
             severity = severity_labels.get(issue.severity.casefold(), issue.severity.upper())
             certainty = (
@@ -767,11 +782,7 @@ class TroubleshooterDialog(QDialog):
             "",
         ]
         if not issues and not unreported_error:
-            lines.append(
-                "No active issues detected."
-                if not self._czech
-                else "Nebyly zjištěny žádné aktivní problémy."
-            )
+            lines.append(self._empty_diagnosis_message(session))
         for idx, issue in enumerate(issues, start=1):
             remedy = get_diagnostic_remedy(
                 issue.code or "session_error",

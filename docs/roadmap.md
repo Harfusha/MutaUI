@@ -92,3 +92,17 @@ an instantaneous live process sample from the separate MCP process.
 
 Use `uv run python app.py --demo` for synthetic sessions or `uv run python app.py`
 for the installed Mutagen CLI.
+
+## Pending local source fixes (25 Dec 2026)
+
+The following twelve source/test paths were integrated atomically in the existing master checkout at `5cabc75` without staging or changing unrelated worktree entries. The separate local 10.2.6 candidate from `7a61c9e` does **not** contain these later changes.
+
+- Explicit startup routes reject empty, whitespace-only and NUL arguments before GUI/broker initialization, while preserving valid exact identifiers and paths. Cloud source fixtures passed 22/22 parser checks (baseline 10/22); invalid app startup made zero fake GUI calls.
+- Active CPU/RAM incidents log once and defer a notification while alerts are suppressed, then notify once when permitted if still active. Recovered alerts are not delivered late. Cloud source fixtures passed 6/6 (baseline 2/6). The combined startup/alert source check passed 4/4.
+- Portable bundle export strips credentials from endpoint authorities without leaking password fragments or producing a profile rejected by its own importer. Legitimate user/host/path and opt-in metadata behavior remain intact. Cloud synthetic round-trip fixtures passed 10/10 (baseline 3/10); no real profile/export was accessed.
+- Default duplicate names retain the copy suffix within the existing 120-character limit; explicit names are validated unchanged. Stores reject the 10,001st profile before a write rather than creating a generation that cannot reload. Cloud synthetic checks passed 6/6 and 2/2 respectively (baselines 2/6 and 1/2), including an exact 10,000-entry boundary round trip.
+- Quiet-hours clock validation rejects non-decimal digit forms before integer conversion and safely preserves other settings. Valid Unicode decimal clocks and existing ranges remain supported. Cloud source fixtures passed 6/6 (baseline 1/6).
+
+**Remaining:** execute the six focused pytest files against this local source with synthetic inputs, then qualify a new immutable package separately. The Cloud proofs used actual source functions with isolated virtual/fake dependencies; they are not a native Qt/Windows or full-suite result. No package, installation, public release, real user settings, real SSH/sync or credential export has been performed for this slice.
+
+**Focused native-source follow-up:** the six exact pytest files listed above completed 52/52 (1.80s) in the existing Windows project environment, with offscreen mode and an isolated synthetic configuration/temp directory. The guarded process exited 0 (2.976s total, peak verified owned tree 87.13 MiB); all twelve source/test hashes, roadmap prefix, exact test fixture and Git status remained unchanged. This closes the focused pytest item only. A new immutable package, installer/first-run UI, native Mutagen/SSH and real session acceptance are still unperformed.

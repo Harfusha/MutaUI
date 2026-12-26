@@ -901,3 +901,43 @@ def test_troubleshooter_export_does_not_open_save_dialog_if_target_changes_durin
         assert dialog.session_combo.currentIndex() == -1
     finally:
         dialog.close()
+
+
+@pytest.mark.parametrize(
+    ("language", "confirmed_message", "unverified_message"),
+    [
+        ("en", "No active issues detected.",
+         "No findings in the available snapshot. Current session health is unverified."),
+        ("cs", "Nebyly zjištěny žádné aktivní problémy.",
+         "V dostupném snímku nejsou zjištěné problémy. Aktuální stav relace není ověřen."),
+    ],
+)
+@pytest.mark.parametrize("freshness", ["current", "unverified_report", "stale_session", "no_report"])
+def test_empty_diagnostic_export_does_not_confirm_unverified_health(
+    monkeypatch, language, confirmed_message, unverified_message, freshness
+):
+    _app()
+    monkeypatch.setattr("mutaui.ui.troubleshooter_dialog.active_language", lambda: language)
+    session = _dummy_session(identifier="synthetic-empty-diagnosis")
+    if freshness == "stale_session":
+        session = replace(session, stale_reason="synthetic stale snapshot")
+    report = (
+        None if freshness == "no_report"
+        else SessionDoctorReport((), freshness != "unverified_report", datetime.now(UTC), 1, ())
+    )
+    dialog = TroubleshooterDialog([session], report)
+    try:
+        summary = dialog._generate_diagnostic_summary()
+        markdown = dialog._generate_diagnostic_report("markdown")
+        structured = dialog._generate_diagnostic_report("json")
+        if freshness == "current":
+            assert confirmed_message in markdown
+            assert unverified_message not in markdown and unverified_message not in summary
+            assert '"snapshot_authoritative": true' in structured
+        else:
+            assert unverified_message in markdown and unverified_message in summary
+            assert confirmed_message not in markdown
+            assert '"snapshot_authoritative": false' in structured
+        assert '"issues": []' in structured
+    finally:
+        dialog.close()

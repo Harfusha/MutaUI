@@ -557,8 +557,8 @@ def _validate_settings(raw: Any, *, allow_legacy: bool) -> SettingsLoad:
             not isinstance(value, str)
             or len(value) != 5
             or value[2] != ":"
-            or not value[:2].isdigit()
-            or not value[3:].isdigit()
+            or not value[:2].isdecimal()
+            or not value[3:].isdecimal()
             or int(value[:2]) > 23
             or int(value[3:]) > 59
         ):

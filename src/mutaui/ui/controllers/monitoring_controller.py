@@ -199,6 +199,9 @@ class MonitoringMixin:
         resource_alert_incidents = getattr(self, "_resource_alert_incidents", {})
         if not isinstance(resource_alert_incidents, dict):
             resource_alert_incidents = {}
+        resource_alert_delivered = getattr(self, "_resource_alert_delivered", set())
+        if not isinstance(resource_alert_delivered, set):
+            resource_alert_delivered = set()
         if not self.demo:
             for alert in self.alert_engine.evaluate(
                 cpu,
@@ -211,26 +214,7 @@ class MonitoringMixin:
             ):
                 resource_alert_incidents[alert.key] = alert.message
                 self.add_log("WARNING: " + alert.message)
-                display_message = _localized_resource_alert(
-                    alert.message, getattr(self, "ui_language", active_language())
-                )
-                if (
-                    self.conf.get("alerts", True)
-                    and self.tray.isVisible()
-                    and not quiet_hours_active(
-                        datetime.now(),
-                        enabled=bool(self.conf.get("quiet_hours_enabled", False)),
-                        start=str(self.conf.get("quiet_hours_start", "22:00")),
-                        end=str(self.conf.get("quiet_hours_end", "07:00")),
-                    )
-                ):
-                    self._last_notification_session_keys = ()
-                    self.tray.showMessage(
-                        translate_text("Mutagen Control — Limit", active_language()),
-                        display_message,
-                        QSystemTrayIcon.MessageIcon.Warning,
-                        7000,
-                    )
+                resource_alert_delivered.discard(alert.key)
             fired = getattr(self.alert_engine, "fired", None)
             if fired is not None:
                 resource_alert_incidents = {
@@ -238,9 +222,43 @@ class MonitoringMixin:
                     for key, message in resource_alert_incidents.items()
                     if key in fired
                 }
+            # Keep banner/log evidence independent of whether the tray may
+            # deliver it now. An incident that recovers before delivery is
+            # discarded; an active incident is delivered at most once.
+            resource_alert_delivered.intersection_update(resource_alert_incidents)
+            pending_notifications = [
+                (key, message)
+                for key, message in resource_alert_incidents.items()
+                if key not in resource_alert_delivered
+            ]
+            if (
+                pending_notifications
+                and self.conf.get("alerts", True)
+                and self.tray.isVisible()
+                and not quiet_hours_active(
+                    datetime.now(),
+                    enabled=bool(self.conf.get("quiet_hours_enabled", False)),
+                    start=str(self.conf.get("quiet_hours_start", "22:00")),
+                    end=str(self.conf.get("quiet_hours_end", "07:00")),
+                )
+            ):
+                for key, message in pending_notifications:
+                    display_message = _localized_resource_alert(
+                        message, getattr(self, "ui_language", active_language())
+                    )
+                    self._last_notification_session_keys = ()
+                    self.tray.showMessage(
+                        translate_text("Mutagen Control — Limit", active_language()),
+                        display_message,
+                        QSystemTrayIcon.MessageIcon.Warning,
+                        7000,
+                    )
+                    resource_alert_delivered.add(key)
         else:
             resource_alert_incidents.clear()
+            resource_alert_delivered.clear()
         self._resource_alert_incidents = resource_alert_incidents
+        self._resource_alert_delivered = resource_alert_delivered
         active_alerts = [
             resource_alert_incidents[key]
             for key in ("cpu", "ram")
