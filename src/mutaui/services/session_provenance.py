@@ -66,9 +66,9 @@ class SessionProvenanceStore:
 
     def capacity(self) -> ProvenanceCapacity:
         with profile_lock(self.path.parent):
-            records = self._read()
+            raw, records = self._read_snapshot()
             record_count = len(records)
-            file_bytes = self.path.stat().st_size if self.path.exists() else 0
+            file_bytes = len(raw) if raw is not None else 0
         is_near_limit = record_count >= int(0.9 * MAX_RECORDS) or file_bytes >= int(
             0.9 * MAX_STORE_BYTES
         )
@@ -106,8 +106,7 @@ class SessionProvenanceStore:
         archive_path: Path | None,
     ) -> tuple[int, int]:
         active_set = {_validate_identifier(value) for value in active_session_ids}
-        original = read_private_bytes(self.path, limit=MAX_STORE_BYTES)
-        records = self._read()
+        original, records = self._read_snapshot()
         inactive_records = {k: v for k, v in records.items() if k not in active_set}
         retained_records = {k: v for k, v in records.items() if k in active_set}
         if not inactive_records:
@@ -119,10 +118,12 @@ class SessionProvenanceStore:
         archive_path = Path(archive_path)
         if archive_path.absolute() == self.path.absolute():
             raise ProvenanceStoreError("The provenance archive must be a different file.")
-        archive_path.parent.mkdir(parents=True, exist_ok=True)
-        exclusive_private_write(archive_path, self._serialize(inactive_records))
+        # Do not publish an archive after detecting drift. The final store
+        # replacement independently compares the very same parsed raw snapshot.
         if read_private_bytes(self.path, limit=MAX_STORE_BYTES) != original:
             raise ProvenanceStoreError("Creation provenance changed during archival; reload.")
+        archive_path.parent.mkdir(parents=True, exist_ok=True)
+        exclusive_private_write(archive_path, self._serialize(inactive_records))
         self._write(retained_records, expected=original)
         return len(inactive_records), len(retained_records)
 
@@ -145,8 +146,7 @@ class SessionProvenanceStore:
     ) -> None:
         identifier = _validate_identifier(session_identifier)
         argv = _validate_create_arguments(arguments)
-        original = read_private_bytes(self.path, limit=MAX_STORE_BYTES)
-        records = self._read()
+        original, records = self._read_snapshot()
         existing = records.get(identifier)
         if existing is not None:
             decoded = self._decode_record(identifier, existing)
@@ -166,12 +166,16 @@ class SessionProvenanceStore:
         self._write(records, expected=original)
 
     def _read(self) -> dict[str, Any]:
+        return self._read_snapshot()[1]
+
+    def _read_snapshot(self) -> tuple[bytes | None, dict[str, Any]]:
+        """Read and validate exactly the bytes used for a later optimistic CAS."""
         if self.path.is_symlink():
             raise ProvenanceStoreError("Creation provenance file cannot be a symbolic link.")
         try:
             raw = read_private_bytes(self.path, limit=MAX_STORE_BYTES)
             if raw is None:
-                return {}
+                return None, {}
             payload = json.loads(raw.decode("utf-8"))
         except (OSError, UnicodeError, json.JSONDecodeError, RecursionError) as exc:
             raise ProvenanceStoreError(
@@ -186,10 +190,10 @@ class SessionProvenanceStore:
             raise ProvenanceStoreError(
                 "Creation provenance records are invalid or exceed the limit."
             )
-        for identifier, raw in records.items():
+        for identifier, record in records.items():
             _validate_identifier(identifier)
-            self._decode_record(identifier, raw)
-        return records
+            self._decode_record(identifier, record)
+        return raw, records
 
     def _decode_record(self, identifier: str, raw: Any) -> SessionProvenance:
         if not isinstance(raw, dict) or set(raw) != {
