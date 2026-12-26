@@ -33,8 +33,8 @@ from mutaui.services.ignore_presets import (
     IgnorePresetError,
     explain_ignore_path,
     format_ignore_layers,
+    load_ignore_file,
     load_ignore_presets,
-    parse_ignore_file,
 )
 from mutaui.services.session_configuration import build_session_arguments
 from mutaui.services.sync_configuration import (
@@ -528,15 +528,13 @@ class SessionDialog(QDialog):
             "dockerignore" if path.name == ".dockerignore" else "gitignore"
         )
         try:
-            if path.stat().st_size > 1024 * 1024:
-                raise IgnorePresetError("Ignore source exceeds the 1 MiB size limit.")
-            preview = parse_ignore_file(path.read_bytes(), source_format=source_format)
+            preview = load_ignore_file(path, source_format=source_format)
         except (OSError, IgnorePresetError) as exc:
             QMessageBox.warning(
                 self,
                 translate_text("Ignore Import", active_language()),
                 translate_text("Could not read ignore rules: {error}", active_language()).format(
-                    error=exc
+                    error=translate_text(str(exc), active_language())
                 ),
             )
             return

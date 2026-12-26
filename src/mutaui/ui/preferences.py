@@ -1992,6 +1992,21 @@ _DIALOG_CATALOG = {
     "Global source": "Globální zdroj",
     "For sessions to resume at sign-in, the Mutagen daemon itself must be registered. Registration also affects other unpaused sessions. Register the daemon and resume this sync now?": "Aby se relace po přihlášení obnovily, musí být zaregistrována samotná služba Mutagen. Registrace ovlivní i ostatní nepozastavené relace. Zaregistrovat službu a nyní obnovit tuto synchronizaci?",
     "Ignore Import": "Import ignorování",
+    "Choose a regular ignore file.": "Vyberte běžný soubor s pravidly ignorování.",
+    "Ignore source exceeds the 1 MiB size limit. Split it into smaller ordered files.": (
+        "Zdroj pravidel překračuje limit 1 MiB. Rozdělte jej do menších souborů "
+        "a importujte je ve správném pořadí."
+    ),
+    "Ignore source has too many lines to review safely (at most 2048). "
+    "Split it into smaller files and review their combined order.": (
+        "Zdroj má příliš mnoho řádků pro bezpečnou kontrolu (nejvýše 2048). "
+        "Rozdělte jej do menších souborů a zkontrolujte společné pořadí pravidel."
+    ),
+    "Ignore source has too many possible negation comparisons to review safely. "
+    "Split it into smaller files and review their combined order.": (
+        "Zdroj vyžaduje příliš mnoho porovnání negací pro bezpečnou kontrolu. "
+        "Rozdělte jej do menších souborů a zkontrolujte společné pořadí pravidel."
+    ),
     "Ignore Preview": "Náhled pravidel ignorování",
     "Include absolute local endpoint and project paths? They may identify this computer or user. Choose No for the redacted portable export.": "Zahrnout absolutní místní cesty endpointů a projektů? Mohou prozradit tento počítač nebo uživatele. Pro anonymizovaný přenosný export zvolte Ne.",
     "Include machine-specific paths?": "Zahrnout cesty specifické pro tento počítač?",

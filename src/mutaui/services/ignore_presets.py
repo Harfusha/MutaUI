@@ -6,6 +6,7 @@ import fnmatch
 import json
 import os
 import re
+import stat
 import tempfile
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -19,6 +20,8 @@ IGNORE_SCHEMA_VERSION = 1
 MAX_IGNORE_FILE_BYTES = 1024 * 1024
 MAX_PRESETS = 1000
 MAX_RULES_PER_PRESET = 256
+MAX_IGNORE_CONVERSION_ROWS = 2048
+MAX_IGNORE_OVERRIDE_COMPARISONS = 65_536
 
 
 class IgnorePresetError(ValueError):
@@ -426,6 +429,35 @@ def _possible_overrides(pattern: str, previous: list[tuple[int, str]]) -> tuple[
     return tuple(matches)
 
 
+def load_ignore_file(
+    path: str | Path, *, source_format: Literal["gitignore", "dockerignore"]
+) -> IgnoreConversionPreview:
+    """Read only one bounded regular-file observation for the review."""
+    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NONBLOCK", 0)
+    fd = os.open(path, flags)
+    try:
+        stream = os.fdopen(fd, "rb")
+        # The stream now owns the descriptor, including all error paths below.
+        fd = None
+        with stream:
+            observed = os.fstat(stream.fileno())
+            if not stat.S_ISREG(observed.st_mode):
+                raise IgnorePresetError("Choose a regular ignore file.")
+            if observed.st_size > MAX_IGNORE_FILE_BYTES:
+                raise IgnorePresetError(
+                    "Ignore source exceeds the 1 MiB size limit. Split it into smaller ordered files."
+                )
+            data = stream.read(MAX_IGNORE_FILE_BYTES + 1)
+            if len(data) > MAX_IGNORE_FILE_BYTES:
+                raise IgnorePresetError(
+                    "Ignore source exceeds the 1 MiB size limit. Split it into smaller ordered files."
+                )
+    finally:
+        if fd is not None:
+            os.close(fd)
+    return parse_ignore_file(data, source_format=source_format)
+
+
 def parse_ignore_file(
     source: str | bytes,
     *,
@@ -441,10 +473,17 @@ def parse_ignore_file(
         text = data.decode("utf-8")
     except (UnicodeError, IgnorePresetError) as exc:
         raise IgnorePresetError(str(exc)) from exc
+    lines = text.splitlines()
+    if len(lines) > MAX_IGNORE_CONVERSION_ROWS:
+        raise IgnorePresetError(
+            "Ignore source has too many lines to review safely (at most 2048). "
+            "Split it into smaller files and review their combined order."
+        )
     rules: list[IgnoreRulePreview] = []
     previous: list[tuple[int, str]] = []
     warnings: list[str] = []
-    for number, raw in enumerate(text.splitlines(), start=1):
+    override_comparisons = 0
+    for number, raw in enumerate(lines, start=1):
         if not raw:
             rules.append(IgnoreRulePreview(number, raw, None, False, "Blank line; skipped."))
             continue
@@ -478,6 +517,14 @@ def parse_ignore_file(
                 supported, reason = (
                     False,
                     "Pattern syntax is outside the verified conversion subset.",
+                )
+        if supported and candidate.startswith("!"):
+            # Bound both the matching work and the materialized override references.
+            override_comparisons += len(previous)
+            if override_comparisons > MAX_IGNORE_OVERRIDE_COMPARISONS:
+                raise IgnorePresetError(
+                    "Ignore source has too many possible negation comparisons to review safely. "
+                    "Split it into smaller files and review their combined order."
                 )
         overrides = _possible_overrides(candidate, previous) if supported else ()
         if supported and overrides:
