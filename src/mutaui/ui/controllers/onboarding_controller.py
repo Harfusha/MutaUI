@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Callable
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
@@ -90,6 +92,7 @@ class OnboardingMixin:
     _onboarding_cli_pending: object | None = None
     _onboarding_test_seq: int = 0
     _onboarding_daemon_pending: object | None = None
+    _onboarding_start_pending: object | None = None
 
     def _begin_onboarding_daemon_action(
         self: Any, client: MutagenClient
@@ -294,7 +297,7 @@ class OnboardingMixin:
         wizard.open()
 
     def start_onboarding_daemon(self: Any) -> None:
-        if self._onboarding_daemon_pending is not None:
+        if self._onboarding_daemon_pending is not None or getattr(self, "demo", False):
             return
         client = self._onboarding_pending_client or self.client
         if not client.binary:
@@ -304,13 +307,114 @@ class OnboardingMixin:
             )
             _update_onboarding_daemon_actions(self)
             return
+        planner = self.action_planner
+        if self.pending_action or planner.has_active_mutations():
+            set_localized_text(
+                self.onboarding_test_status,
+                "Finish the active Mutagen action before starting the daemon.",
+                czech="Před spuštěním služby Mutagen dokončete probíhající akci.",
+            )
+            return
+        if client.action_planner is not planner:
+            set_localized_text(
+                self.onboarding_test_status,
+                "The setup action context changed. Review the selected executable again.",
+                czech="Kontext akce průvodce se změnil. Znovu zkontrolujte vybraný spustitelný soubor.",
+            )
+            return
+
         finish = self._begin_onboarding_daemon_action(client)
         if finish is None:
             return
-        set_localized_text(self.onboarding_test_status, "Starting Mutagen daemon…")
+        token = self._onboarding_daemon_pending
+        wizard = self.onboarding_wizard
+        sequence = self._onboarding_test_seq
+        binary = client.binary
+        closed = threading.Event()
+        once = threading.Lock()
+        connected = False
+        language = active_language()
+        stale_message = (
+            "Výběr v průvodci se změnil. Požadavek na spuštění služby nebyl odeslán."
+            if language.startswith("cs")
+            else "The setup selection changed. Daemon start was not submitted."
+        )
+        self._onboarding_start_pending = token
+        self.pending_action = True
+
+        def invalidate(_result: int) -> None:
+            closed.set()
+
+        def current() -> bool:
+            # Worker checks Python-owned state only. The GUI finished signal
+            # invalidates unstarted work without accessing a QWidget off-thread.
+            return (
+                not closed.is_set()
+                and self._onboarding_daemon_pending is token
+                and self._onboarding_start_pending is token
+                and self.pending_action
+                and not getattr(self, "_shutdown_pending", False)
+                and self.onboarding_wizard is wizard
+                and self._onboarding_test_seq == sequence
+                and (self._onboarding_pending_client or self.client) is client
+                and client.binary == binary
+                and self.action_planner is planner
+                and client.action_planner is planner
+            )
+
+        def start() -> str:
+            if not once.acquire(blocking=False):
+                raise RuntimeError(stale_message)
+            plan = None
+            completed = False
+            try:
+                if not current():
+                    raise RuntimeError(stale_message)
+                if planner.has_active_mutations():
+                    raise RuntimeError(
+                        "Jiná akce Mutagenu získala oprávnění. Spuštění služby nebylo odesláno."
+                        if language.startswith("cs")
+                        else "Another Mutagen action acquired authority. Daemon start was not submitted."
+                    )
+                plan = client.prepare_daemon_plan("start")
+                if not current():
+                    raise RuntimeError(stale_message)
+                # The explicit Start click is consent for this exact R1 start,
+                # not registration, restart or a different executable.
+                plan = client.consent_action_plan(plan, consent=True)
+                if plan.state != "consented" or not current():
+                    raise RuntimeError(stale_message)
+                result = client.execute("daemon", "start", operator_consent=True, action_plan=plan)
+                completed = True
+                return result
+            finally:
+                if plan is not None and not completed:
+                    # Only an unclaimed plan can be cancelled. Native execution
+                    # owns its claimed lease and post-check; never retry it here.
+                    with suppress(ValueError):
+                        planner.cancel(plan.plan_id)
+
+        def finish_start() -> None:
+            if self._onboarding_start_pending is not token:
+                return
+            try:
+                if connected and wizard is not None and isValid(wizard):
+                    with suppress(RuntimeError, TypeError):
+                        wizard.finished.disconnect(invalidate)
+                finish()
+            finally:
+                if self._onboarding_start_pending is token:
+                    self._onboarding_start_pending = None
+                    self.pending_action = False
+                    self._refresh_command_controls()
+
         try:
+            wizard.finished.connect(invalidate)
+            connected = True
+            self._refresh_command_controls()
+            set_localized_text(self.onboarding_test_status, "Starting Mutagen daemon…")
             self.submit(
-                lambda: client.command(["daemon", "start"]),
+                start,
                 self._onboarding_callback(
                     lambda _out: set_localized_text(
                         self.onboarding_test_status, "Mutagen daemon started successfully."
@@ -325,10 +429,10 @@ class OnboardingMixin:
                     ),
                     sequence_attribute="_onboarding_test_seq",
                 ),
-                on_done=finish,
+                on_done=finish_start,
             )
         except Exception:
-            finish()
+            finish_start()
             raise
 
     def open_mutagen_install_guide(self: Any) -> None:

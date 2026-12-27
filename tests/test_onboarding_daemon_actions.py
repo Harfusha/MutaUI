@@ -1,10 +1,12 @@
 """Offline daemon-page availability and worker-ownership regressions."""
 
+import time
 from types import SimpleNamespace
 
 import pytest
 from PySide6.QtWidgets import QApplication, QPushButton, QWidget
 
+from mutaui.services.action_planner import ActionPlanner
 from mutaui.ui.controllers import onboarding_controller as controller
 from mutaui.ui.preferences import active_language, set_active_language, translate_text
 
@@ -14,9 +16,13 @@ class _Host(QWidget, controller.OnboardingMixin):
         super().__init__()
         self.ui_language = active_language()
         self.conf = {}
-        self.client = SimpleNamespace(binary=binary)
-        self.action_planner = object()
+        self.action_planner = ActionPlanner(now=time.monotonic)
+        self.client = SimpleNamespace(binary=binary, action_planner=self.action_planner)
+        self.pending_action = False
         self.submissions = []
+
+    def _refresh_command_controls(self):
+        pass
 
     def submit(self, work, on_result, on_error=None, on_done=None):
         # Only record callbacks. No CLI, daemon or synthetic command is executed.
@@ -79,7 +85,9 @@ def _pick(host, monkeypatch, binary, selected=True):
     )
     monkeypatch.setattr(
         controller, "MutagenClient",
-        lambda *_args, **_kwargs: SimpleNamespace(binary=binary),
+        lambda *_args, **kwargs: SimpleNamespace(
+            binary=binary, action_planner=kwargs["action_planner"]
+        ),
     )
     host.choose_onboarding_cli()
 
@@ -131,6 +139,7 @@ def test_one_pending_daemon_action_blocks_duplicate_buttons_and_direct_slots(mak
     assert local.isEnabled() and start.isEnabled()
     start.click()
     assert len(host.submissions) == 2
+    assert host.pending_action is True
 
 
 def test_reselected_cli_waits_for_old_terminal_without_applying_old_result(make_host, monkeypatch):
@@ -188,6 +197,7 @@ def test_reopened_wizard_waits_for_exact_old_daemon_terminal(make_host):
     new_done()
     assert new_local.isEnabled() and new_start.isEnabled()
     assert host.onboarding_test_status.text() == "Mutagen daemon started successfully."
+    assert host.pending_action is False
 
 
 @pytest.mark.parametrize("language", ["en", "cs"])
@@ -239,3 +249,4 @@ def test_synchronous_submit_failure_releases_action_gate(make_host, monkeypatch)
     with pytest.raises(RuntimeError, match="synthetic submit failure"):
         host.start_onboarding_daemon()
     assert local.isEnabled() and start.isEnabled()
+    assert host.pending_action is False
