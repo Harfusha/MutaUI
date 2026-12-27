@@ -59,7 +59,7 @@ class MonitoringHost(controller.MonitoringMixin):
         )
         self._chart_dashboard_gate = SimpleNamespace(ready=lambda _force: True)
         self._chart_query_pending = False
-        self._chart_query_reschedule = False
+        self._chart_query_requested_scope = None
         self._stats_pending = False
         self._stats_cache_range = None
         self._stats_cache_at = 0
@@ -70,12 +70,15 @@ class MonitoringHost(controller.MonitoringMixin):
             for name in ("cpu", "memory", "disk", "traffic", "sessions")
         }
         self.tasks = []
+        self.fail_submit = set()
 
     def isVisible(self):
         return self.visible
 
     def submit(self, work, on_result, on_error=None, on_done=None):
         kind = "stats" if "statistics_from_file" in work.__code__.co_names else "graph"
+        if kind in self.fail_submit:
+            raise RuntimeError(f"synthetic {kind} submission failure")
         self.tasks.append(SimpleNamespace(
             kind=kind, work=work, result=on_result, error=on_error, done=on_done, finished=False,
         ))
@@ -281,6 +284,115 @@ class StatsLatestSelectionTest(unittest.TestCase):
         self.assertEqual(len(host.jobs("stats")), 2)
         host.finish(host.jobs("stats")[1])
         self.assertIn("Measured 10 samples", host.stats_label.text)
+
+    def test_same_scope_periodic_ticks_do_not_chain_scans_or_bypass_pause(self):
+        host = MonitoringHost()
+        host.refresh_charts()
+        for _ in range(20):
+            host.refresh_charts()
+        host.chart_frozen = True
+        host.finish(host.jobs("graph")[0])
+        self.assertEqual(len(host.jobs("graph")), 1)
+        self.assertFalse(host._chart_query_pending)
+        self.assertEqual(host.resets, [])
+        self.assertEqual([read for read in self.reads if read[0] == "graph"], [
+            ("graph", "synthetic-history-a", 1.0)
+        ])
+        host.refresh_charts()
+        self.assertEqual(len(host.jobs("graph")), 1)
+        host.chart_frozen = False
+        host.refresh_charts(force=True)
+        self.assertEqual(len(host.jobs("graph")), 2)
+
+    def test_explicit_latest_distinct_range_survives_periodic_tick_and_pause(self):
+        host = MonitoringHost()
+        host.refresh_charts()
+        host.select(24.0)
+        host.refresh_charts()  # A periodic tick must not overwrite the explicit intent.
+        host.chart_frozen = True
+        host.finish(host.jobs("graph")[0])
+        self.assertEqual(len(host.jobs("graph")), 2)
+        host.finish(host.jobs("graph")[1])
+        self.assertEqual([read for read in self.reads if read[0] == "graph"], [
+            ("graph", "synthetic-history-a", 1.0), ("graph", "synthetic-history-a", 24.0)
+        ])
+        self.assertEqual(len(host.draws), 5)
+        self.assertTrue(host.chart_frozen)
+
+    def test_aba_graph_reuses_exact_pending_scope_and_rejects_duplicate_terminal(self):
+        host = MonitoringHost()
+        host.refresh_charts()
+        old = host.jobs("graph")[0]
+        host.select(12.0)
+        host.select(1.0)
+        host.finish(old)
+        self.assertEqual(len(host.jobs("graph")), 1)
+        self.assertEqual(len(host.draws), 5)
+        host.select(2.0)
+        successor = host.jobs("graph")[1]
+        old.result(graph_rows(1.0))
+        old.error("obsolete error")
+        old.done()
+        self.assertTrue(host._chart_query_pending)
+        self.assertEqual(len(host.jobs("graph")), 2)
+        host.finish(successor)
+        self.assertEqual(len(host.draws), 10)
+
+    def test_graph_history_path_change_at_same_range_never_paints_old_source(self):
+        host = MonitoringHost()
+        host.refresh_charts()
+        old = host.jobs("graph")[0]
+        host.history.path = "synthetic-history-b"
+        host.select(1.0)
+        old.error("obsolete database error")
+        self.assertNotIn("obsolete", host.stats_label.text)
+        host.finish(old)
+        self.assertEqual(host.draws, [])
+        host.finish(host.jobs("graph")[1])
+        self.assertEqual(len(host.draws), 5)
+        self.assertEqual([read for read in self.reads if read[0] == "graph"], [
+            ("graph", "synthetic-history-a", 1.0), ("graph", "synthetic-history-b", 1.0)
+        ])
+
+    def test_periodic_distinct_scope_does_not_restart_when_paused(self):
+        host = MonitoringHost()
+        host.refresh_charts()
+        host.hours = 24.0
+        host.refresh_charts()  # No explicit range selection was submitted.
+        host.chart_frozen = True
+        host.finish(host.jobs("graph")[0])
+        self.assertEqual(len(host.jobs("graph")), 1)
+        self.assertEqual(host.draws, [])
+        self.assertFalse(host._chart_query_pending)
+
+    def test_chart_and_statistics_dispatch_failure_release_only_current_owner(self):
+        host = MonitoringHost()
+        host.fail_submit = {"graph", "stats"}
+        host.refresh_charts()
+        self.assertEqual(host.tasks, [])
+        self.assertFalse(host._chart_query_pending)
+        self.assertFalse(host._stats_pending)
+        self.assertIn("synthetic graph submission failure", host.stats_label.text)
+        self.assertIn("synthetic stats submission failure", host.stats_label.text)
+        host.fail_submit.clear()
+        host.select(1.0)
+        self.assertEqual(len(host.jobs("graph")), 1)
+        self.assertEqual(len(host.jobs("stats")), 1)
+        host.finish(host.jobs("graph")[0])
+        host.finish(host.jobs("stats")[0])
+        self.assertIn("Measured 10 samples", host.stats_label.text)
+        self.assertNotIn("submission failure", host.stats_label.text)
+
+    def test_shutdown_does_not_admit_or_apply_chart_work(self):
+        host = MonitoringHost()
+        host.refresh_charts()
+        host._shutdown_pending = True
+        host.refresh_charts(force=True)
+        host.finish(host.jobs("graph")[0])
+        host.finish(host.jobs("stats")[0])
+        self.assertEqual(len(host.tasks), 2)
+        self.assertEqual(host.draws, [])
+        self.assertFalse(host._chart_query_pending)
 
 
 if __name__ == "__main__":

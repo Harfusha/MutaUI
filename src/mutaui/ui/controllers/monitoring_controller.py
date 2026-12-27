@@ -485,7 +485,7 @@ class MonitoringMixin:
         self.fit_table_to_rows(table)
 
     def refresh_charts(self: Any, *_args: object, force: bool = False) -> None:
-        if self.chart_frozen and not force:
+        if getattr(self, "_shutdown_pending", False) or (self.chart_frozen and not force):
             return
         page_index = self.pages.currentIndex()
         if page_index not in (0, 6):
@@ -510,36 +510,74 @@ class MonitoringMixin:
             if self.demo or self.history.path == ":memory:":
                 self.apply_monitor_chart_data(self.history.query(hours=hours), hours)
             elif not self._chart_query_pending:
-                self._chart_query_pending = True
-                self._chart_query_reschedule = False
                 path = self.history.path
+                scope = (path, hours)
+                owner = object()
+                self._chart_query_pending = True
+                self._chart_query_token = owner
+                self._chart_query_pending_scope = scope
+                self._chart_query_requested_scope = None
 
-                def finished_query() -> None:
+                def current_chart_scope() -> bool:
+                    return (
+                        getattr(self, "_chart_query_token", None) is owner
+                        and not getattr(self, "_shutdown_pending", False)
+                        and self.pages.currentIndex() == 6
+                        and (self.history.path, float(self.monitor_range.currentData())) == scope
+                    )
+
+                def finished_query(*, allow_handoff: bool = True) -> None:
+                    if getattr(self, "_chart_query_token", None) is not owner:
+                        return
+                    latest = self._chart_query_requested_scope
                     self._chart_query_pending = False
+                    self._chart_query_token = None
+                    self._chart_query_pending_scope = None
+                    self._chart_query_requested_scope = None
                     if (
-                        self._chart_query_reschedule
+                        allow_handoff
+                        and latest is not None
                         and self.pages.currentIndex() == 6
                         and self.isVisible()
                         and not getattr(self, "_shutdown_pending", False)
+                        and (self.history.path, float(self.monitor_range.currentData())) == latest[0]
+                        and (not self.chart_frozen or latest[1])
                     ):
                         self._chart_monitor_gate.reset()
                         self.refresh_charts(force=True)
 
+                def query_succeeded(rows: list[dict[str, Any]]) -> None:
+                    if current_chart_scope():
+                        self.apply_monitor_chart_data(rows, hours)
+
                 def query_failed(error: str) -> None:
-                    if (
-                        self.pages.currentIndex() == 6
-                        and float(self.monitor_range.currentData()) == hours
-                    ):
+                    if current_chart_scope():
                         self.show_chart_history_error(error, hours)
 
-                self.submit(
-                    lambda: query_metrics_from_file(path, hours=hours),
-                    lambda rows: self.apply_monitor_chart_data(rows, hours),
-                    query_failed,
-                    on_done=finished_query,
-                )
+                try:
+                    self.submit(
+                        lambda: query_metrics_from_file(path, hours=hours),
+                        query_succeeded,
+                        query_failed,
+                        on_done=finished_query,
+                    )
+                except Exception as exc:
+                    try:
+                        query_failed(str(exc))
+                    finally:
+                        finished_query(allow_handoff=False)
             else:
-                self._chart_query_reschedule = True
+                scope = (self.history.path, hours)
+                if self._chart_query_pending_scope == scope:
+                    # Repeated periodic ticks (and A -> B -> A) can use the
+                    # pending read. Do not restart a slow full history scan.
+                    self._chart_query_requested_scope = None
+                else:
+                    previous = self._chart_query_requested_scope
+                    explicitly_requested = force or (
+                        previous is not None and previous[0] == scope and previous[1]
+                    )
+                    self._chart_query_requested_scope = (scope, explicitly_requested)
             # Statistics have their own one-flight latest-selection lifecycle.
             # A range requested during a slow P95/max read must still complete
             # while live charts are paused, without launching another graph query.
@@ -598,11 +636,11 @@ class MonitoringMixin:
                 self._stats_pending_token = owner
                 self._stats_pending_scope = scope
                 self._stats_requested_scope = None
-                show_loading()
 
                 def current_scope() -> bool:
                     return (
                         getattr(self, "_stats_pending_token", None) is owner
+                        and not getattr(self, "_shutdown_pending", False)
                         and self.pages.currentIndex() == 6
                         and (self.history.path, float(self.monitor_range.currentData())) == scope
                     )
@@ -615,7 +653,7 @@ class MonitoringMixin:
                     if current_scope():
                         self.show_statistics_error(error, selected_hours)
 
-                def statistics_finished() -> None:
+                def statistics_finished(*, allow_handoff: bool = True) -> None:
                     if getattr(self, "_stats_pending_token", None) is not owner:
                         return
                     latest = getattr(self, "_stats_requested_scope", None)
@@ -624,7 +662,8 @@ class MonitoringMixin:
                     self._stats_pending_scope = None
                     self._stats_requested_scope = None
                     if (
-                        latest is not None
+                        allow_handoff
+                        and latest is not None
                         and self.pages.currentIndex() == 6
                         and self.isVisible()
                         and not getattr(self, "_shutdown_pending", False)
@@ -632,12 +671,19 @@ class MonitoringMixin:
                     ):
                         request_statistics(latest[1])
 
-                self.submit(
-                    lambda: statistics_from_file(path, hours=selected_hours),
-                    statistics_succeeded,
-                    statistics_failed,
-                    on_done=statistics_finished,
-                )
+                try:
+                    show_loading()
+                    self.submit(
+                        lambda: statistics_from_file(path, hours=selected_hours),
+                        statistics_succeeded,
+                        statistics_failed,
+                        on_done=statistics_finished,
+                    )
+                except Exception as exc:
+                    try:
+                        statistics_failed(str(exc))
+                    finally:
+                        statistics_finished(allow_handoff=False)
 
             request_statistics(hours)
         except sqlite3.Error as exc:

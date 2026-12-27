@@ -222,7 +222,7 @@ class MainWindow(
         self._chart_dashboard_gate = RefreshGate(2.8)
         self._chart_monitor_gate = RefreshGate(3.2)
         self._chart_query_pending = False
-        self._chart_query_reschedule = False
+        self._chart_query_requested_scope = None
         self._table_signatures: dict[str, Any] = {}
         self._tail_render_pending = False
         self._eco_hidden = False

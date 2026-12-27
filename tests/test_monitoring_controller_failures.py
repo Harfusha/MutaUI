@@ -122,7 +122,7 @@ class MonitoringHost(MonitoringMixin):
         )
         self._chart_dashboard_gate = SimpleNamespace(ready=lambda _force: True)
         self._chart_query_pending = False
-        self._chart_query_reschedule = False
+        self._chart_query_requested_scope = None
         self._stats_pending = False
         self._stats_cache_range = None
         self._stats_cache_at = 0
