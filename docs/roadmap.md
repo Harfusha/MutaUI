@@ -1,15 +1,17 @@
 # MutaUI roadmap
 
-## Latest verified source checkpoint — 27 Dec 2026, 23:43 CET
+## Latest verified source checkpoint — 27 Dec 2026, 23:56 CET
 
-Remote master `4583c729`, local AdamPC last clean `a5339c52`. These commits are source changes, not a new installed release; native Qt and actual daemon/SSH acceptance remain pending.
+Product source through `8f60287b`, local AdamPC last clean `a5339c52`. These commits are source changes, not a new installed release; native Qt and actual daemon/SSH acceptance remain pending.
 
 - `81663ae4`, `be97d4fd`: double-click actions and polling failure ownership, including eight targeted polling and two prior controls; no stale success or stranded pending owner.
 - `9334d397`: portable diagnostics JSON and clipboard share current authorized observation; 22/22 isolated cases. Explicit unavailable/unknown is not verified empty.
 - `e3e478db`, `70756b6b`, `f222dbd9`: settings and onboarding preserve the exact existing client when only cosmetic settings change; a genuine active-owner change is refused. Explicit onboarding Start uses the existing reviewed daemon planner, one dispatch and no automatic retry. Portable checks 8/8, 7/7 and 9/9 respectively.
 - `25e567d1`: a real visible uniquely identified session must be selected before exposing its actions. Missing/hidden/duplicate/stale selection clears authority rather than selecting a neighboring row; 9/9 portable source checks.
 - `4583c729`: chart queries coalesce exact current ranges, owner and paused state respected, failed setup releases ownership. Synthetic SQLite case of 172,800 rows, 20 pending ticks and Pause: two scans (230.6 ms) reduced to one (125.8 ms), identical 440 bins; 18/18 portable controls. No native latency claim.
-- The next source review concerns missing process telemetry versus genuine zero values. Do not equate inaccessible process metrics with zero CPU/RAM. Local synchronization, native Qt fixtures, packaging and actual isolated daemon acceptance remain open. No user sessions or settings were modified while AdamPC was disconnected.
+- `e325035e`: inaccessible/new/reused process measurements remain unknown, not zero; known empty inventory and genuine metric zero remain numeric. UI, diagnostic exports, nullable SQLite samples and alert hold/rearm semantics share that distinction. 19/19 portable synthetic controls (nine new, ten existing); native Qt table fixture is authored, not run.
+- `8f60287b`: live log polling decodes only the visible bounded suffix, with an explicit count of omitted complete lines while preserving offsets, UTF-8 fragments, rotation/source markers and default parser behavior. Synthetic 1 MiB newline burst: 1,048,576 returned rows and 26,275,839 B traced peak reduced to 1,200 rows including the omission marker and 1,089,379 B peak; 28/28 parser and 7/7 UI-source controls. This is not a native Qt latency or real log measurement.
+- **Native acceptance (pending):** fast-forward the clean AdamPC checkout to current master without overwriting local work; run the focused onboarding/settings planner ownership, snapshot/diagnostic freshness, chart/statistics, process sorting/unknown-alert and live-log selection/rotation fixtures in offscreen Qt with synthetic inputs. Build and verify the current Windows package using the documented packaging workflow; validate installation only through a separately approved isolated run; exercise explicit daemon Start/Stop and session actions only against a disposable test scope, not real SSH or user sessions/configuration. Check visible EN/CZ unknown/zero/omitted labels, Pause/resume, close/reopen and stale callback rejection. Existing 10.2.6 installer and live user state remain unchanged.
 
 ## Cloud source follow-up — 27 Dec 2026
 
