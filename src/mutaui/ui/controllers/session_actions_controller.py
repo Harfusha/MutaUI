@@ -1277,14 +1277,42 @@ class SessionActionsMixin:
         sess = self.selected_session(kind)
         if not sess:
             return
-        if kind == "sync":
-            alpha = sess.get("alpha", {}).get("path") or sess.get("alpha", {}).get("raw") or ""
-            beta = sess.get("beta", {}).get("path") or sess.get("beta", {}).get("raw") or ""
-            text = f"{alpha} <-> {beta}" if alpha and beta else (alpha or beta)
-        else:
-            src = str(sess.get("source", ""))
-            dst = str(sess.get("destination", ""))
-            text = f"{src} -> {dst}" if src and dst else (src or dst)
+        def copy_address(value: Any) -> str:
+            if isinstance(value, str):
+                return value if value.strip() else ""
+            if not isinstance(value, Mapping):
+                return ""
+            raw = value.get("raw")
+            fallback = raw if isinstance(raw, str) and raw.strip() else ""
+            address = value.get("path" if kind == "sync" else "endpoint")
+            if not isinstance(address, str) or not address.strip():
+                return fallback
+            protocol = str(value.get("protocol", 0)).lower()
+            if protocol not in {"0", "local", "1", "ssh", "11", "docker"}:
+                return fallback
+            if protocol in {"1", "11", "ssh", "docker"}:
+                host = value.get("host")
+                user = value.get("user", "")
+                if not isinstance(host, str) or not host.strip() or not isinstance(user, str):
+                    return fallback
+                if protocol in {"1", "ssh"}:
+                    port = value.get("port", 0)
+                    port_text = str(port)
+                    if port and (
+                        isinstance(port, bool)
+                        or not port_text.isascii()
+                        or not port_text.isdigit()
+                        or len(port_text) > 5
+                        or not 1 <= int(port_text) <= 65535
+                    ):
+                        return fallback
+            return endpoint_text(dict(value), kind)
+
+        first_key, second_key = ("alpha", "beta") if kind == "sync" else ("source", "destination")
+        first = copy_address(sess.get(first_key))
+        second = copy_address(sess.get(second_key))
+        separator = " <-> " if kind == "sync" else " -> "
+        text = f"{first}{separator}{second}" if first and second else (first or second)
         if text:
             QApplication.clipboard().setText(text)
             if hasattr(self, "statusBar") and self.statusBar():
@@ -1403,6 +1431,24 @@ class SessionActionsMixin:
                 ),
             )
             return
+        source_client = self.client
+        source_binary = source_client.binary
+        source_planner = self.action_planner
+        source_scope = self.server_selector.currentData() if scope != "all" else None
+        reviewed_binary = self.snapshot.binary
+        context_message = "Mutagen action context changed during preflight. Review it again."
+
+        def binding_current() -> bool:
+            # This plain-object check is also safe at the worker boundary;
+            # never access a Qt selector from that worker.
+            return (
+                not self.demo
+                and not getattr(self, "_shutdown_pending", False)
+                and self.client is source_client
+                and self.client.binary == source_binary
+                and self.action_planner is source_planner
+            )
+
         candidates = self.server_targets(kind, scope)
         if action == "flush" or action == "pause":
             candidates = [s for s in candidates if not s.get("paused")]
@@ -1431,6 +1477,19 @@ class SessionActionsMixin:
                 ).format(count=len(ids), limit=BULK_OPERATION_LIMIT),
             )
             return
+        if not source_binary or reviewed_binary != source_binary or not binding_current():
+            self.report_error(context_message)
+            return
+        reviewed_ids = tuple(ids)
+        reviewed_id_set = set(reviewed_ids)
+        candidates_by_id = {
+            str(session.get("identifier") or ""): session
+            for session in candidates
+            if str(session.get("identifier") or "") in reviewed_id_set
+        }
+        preflight_fingerprint = session_preflight_fingerprint(
+            [candidates_by_id[identifier] for identifier in reviewed_ids]
+        )
         language = active_language()
         action_name = {
             "flush": "Sync now",
@@ -1497,19 +1556,51 @@ class SessionActionsMixin:
             )
             if choice != QMessageBox.StandardButton.Yes:
                 return
-        self.pending_action = True
-        self.add_log(f"Bulk action: {kind} {action} · {len(ids)} explicit IDs")
-        client = MutagenClient(self.client.binary, action_planner=self.action_planner)
-        candidates_by_id = {
+        if (
+            not binding_current()
+            or self.pending_action
+            or not source_binary
+            or reviewed_binary != source_binary
+            or self.snapshot.binary != source_binary
+            or (scope != "all" and self.server_selector.currentData() != source_scope)
+        ):
+            self.report_error(context_message)
+            return
+        current_by_id = {
             str(session.get("identifier") or ""): session
-            for session in candidates
-            if str(session.get("identifier") or "") in ids
+            for session in self.server_targets(kind, scope)
+            if str(session.get("identifier") or "") in reviewed_id_set
         }
-        selected_records = [candidates_by_id[identifier] for identifier in ids]
-        preflight_fingerprint = session_preflight_fingerprint(selected_records)
+        if set(current_by_id) != reviewed_id_set or session_preflight_fingerprint(
+            [current_by_id[identifier] for identifier in reviewed_ids]
+        ) != preflight_fingerprint:
+            self.report_error(context_message)
+            return
+
+        try:
+            client = MutagenClient(source_binary, action_planner=source_planner)
+        except Exception as exc:
+            self.report_error(str(exc))
+            return
+        if client.binary != source_binary or not binding_current() or self.pending_action:
+            self.report_error(context_message)
+            return
+        self.pending_action = True
+        self.add_log(f"Bulk action: {kind} {action} · {len(reviewed_ids)} explicit IDs")
+
+        def execute() -> str:
+            if not binding_current() or client.binary != source_binary:
+                raise RuntimeError(context_message)
+            return client.execute_many(
+                kind,
+                action,
+                list(reviewed_ids),
+                operator_consent=True,
+                expected_preflight_fingerprint=preflight_fingerprint,
+            )
 
         def success(output: str) -> None:
-            self.add_log(f"Bulk action submitted: {action}, {len(ids)} sessions")
+            self.add_log(f"Bulk action submitted: {action}, {len(reviewed_ids)} sessions")
             if output:
                 self.add_log(output[:1000])
 
@@ -1519,13 +1610,7 @@ class SessionActionsMixin:
 
         SessionActionsMixin._submit_mutating_action(
             self,
-            lambda: client.execute_many(
-                kind,
-                action,
-                ids,
-                operator_consent=True,
-                expected_preflight_fingerprint=preflight_fingerprint,
-            ),
+            execute,
             success,
             self.report_error,
             done,

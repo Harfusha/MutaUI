@@ -32,17 +32,25 @@ def find_local_sessions_for_path(
     except (OSError, RuntimeError, ValueError):
         return ()
     matches: list[str] = []
+    # The query is fixed for this lookup. Many sessions share one local
+    # endpoint root, so resolve and test each exact path only once, including
+    # failures. Never retain this memo across separate user requests.
+    root_matches: dict[str, bool] = {}
     for snapshot in snapshots:
         if snapshot.identity.kind != "sync" or snapshot.stale_reason:
             continue
         for endpoint in (snapshot.alpha_or_source, snapshot.beta_or_destination):
             if endpoint is None or endpoint.kind != "local" or not endpoint.path:
                 continue
-            try:
-                root = Path(endpoint.path).expanduser().resolve(strict=True)
-                if root.is_dir() and _is_within_path(str(root), str(query)):
-                    matches.append(snapshot.identity.identifier)
-                    break
-            except (OSError, RuntimeError, ValueError):
-                continue
+            matches_root = root_matches.get(endpoint.path)
+            if matches_root is None:
+                try:
+                    root = Path(endpoint.path).expanduser().resolve(strict=True)
+                    matches_root = root.is_dir() and _is_within_path(str(root), str(query))
+                except (OSError, RuntimeError, ValueError):
+                    matches_root = False
+                root_matches[endpoint.path] = matches_root
+            if matches_root:
+                matches.append(snapshot.identity.identifier)
+                break
     return tuple(sorted(set(matches)))

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections import Counter
 from functools import partial
 from typing import Any
 
@@ -43,6 +42,90 @@ from mutaui.ui.widgets.flow_layout import FlowLayout
 _ENDPOINT_SEARCH_ROLE = int(Qt.ItemDataRole.UserRole) + 1
 _SYNC_ENDPOINT_TITLES = {"left": "Endpoint A (ALPHA)", "right": "Endpoint B (BETA)"}
 _FORWARD_ENDPOINT_TITLES = {"left": "Listening address", "right": "Destination address"}
+
+
+def _endpoint_id_suffixes(identifiers: list[str]) -> dict[str, str]:
+    """Shortest ID prefixes matching the existing duplicate-name display policy."""
+    # A distinct ID can only share its longest prefix with a sorted neighbour.
+    # Exact duplicate IDs intentionally have the same suffix, as before.
+    ordered = sorted(set(identifiers))
+    lengths = dict.fromkeys(ordered, 8)
+    for left, right in zip(ordered, ordered[1:]):
+        shared = 0
+        for left_char, right_char in zip(left, right):
+            if left_char != right_char:
+                break
+            shared += 1
+        length = shared + 1
+        lengths[left] = max(lengths[left], length)
+        lengths[right] = max(lengths[right], length)
+    return {
+        identifier: f" ({identifier[:length]})"
+        for identifier, length in lengths.items()
+        if identifier
+    }
+
+
+def _server_kind_source(window: Any, kind: str) -> str:
+    """Distinguish current complete session lists from retained or partial rows."""
+    if getattr(window, "demo", False):
+        return "demo"
+    snapshot = window.snapshot
+    binary = getattr(snapshot, "binary", None)
+    observed = getattr(snapshot, f"{kind}_observed_at", None)
+    if (
+        not binary
+        or binary != getattr(getattr(window, "client", None), "binary", None)
+        or observed is None
+    ):
+        return "unknown"
+    status = getattr(snapshot, f"{kind}_status", None)
+    if getattr(snapshot, "daemon", False):
+        if status == "fresh":
+            return "fresh"
+        if status == "incomplete":
+            return "incomplete"
+    if status == "stale":
+        return "stale"
+    return "unknown"
+
+
+def _server_count_pair(kind: str, count: int, source: str) -> tuple[str, str]:
+    if kind == "sync":
+        label_en, label_cs = "Sync", "Synchronizace"
+        noun = "session" if count == 1 else "sessions"
+        count_en = f"{count} sync {noun}"
+        count_cs = f"{count} {_czech_plural(count, ('relace', 'relace', 'relací'))}"
+    else:
+        label_en, label_cs = "Forwarding", "Přesměrování"
+        noun = "port forward" if count == 1 else "port forwards"
+        count_en = f"{count} {noun}"
+        count_cs = f"{count} " + _czech_plural(
+            count, ("přesměrování", "přesměrování", "přesměrování")
+        )
+    if source == "fresh":
+        return count_en, count_cs
+    if source == "demo":
+        return f"{count_en} (simulated)", f"{count_cs} (simulované)"
+    if source == "stale":
+        return f"{count_en} (last known)", f"{count_cs} (poslední známé)"
+    if source == "incomplete":
+        return (
+            f"{label_en}: {count} observed, total unknown",
+            f"{label_cs}: {count} zjištěno, celkem neznámo",
+        )
+    return (
+        f"{label_en}: count unavailable" + (f" ({count} unverified rows)" if count else ""),
+        f"{label_cs}: počet nedostupný" + (f" ({count} neověřených řádků)" if count else ""),
+    )
+
+
+def _server_actions_available(window: Any, kind: str, targets: list[dict[str, Any]]) -> bool:
+    return (
+        bool(targets)
+        and not getattr(window, "pending_action", False)
+        and _server_kind_source(window, kind) == "fresh"
+    )
 
 
 class EndpointCompleter(QCompleter):
@@ -198,10 +281,14 @@ class ServersEndpointsMixin:
             str(session.get("name") or str(session.get("identifier") or "")[:22])
             for _, session in options
         ]
-        name_counts = Counter(names)
         identifiers_by_name: dict[str, list[str]] = {}
         for (_, session), name in zip(options, names, strict=True):
             identifiers_by_name.setdefault(name, []).append(str(session.get("identifier") or ""))
+        suffixes_by_name = {
+            name: _endpoint_id_suffixes(identifiers)
+            for name, identifiers in identifiers_by_name.items()
+            if len(identifiers) > 1
+        }
         for kind, session in options:
             sid = str(session.get("identifier") or "")
             kind_name = translate_text("Sync" if kind == "sync" else "Forwarding", language)
@@ -210,16 +297,8 @@ class ServersEndpointsMixin:
             status = translate_text(status, language)
             source = endpoint_text(session.get("alpha" if kind == "sync" else "source"), kind)
             target = endpoint_text(session.get("beta" if kind == "sync" else "destination"), kind)
-            short_id = sid[:8] if sid else "—"
-            if name_counts[name] > 1 and sid:
-                same_name_ids = identifiers_by_name[name]
-                while len(short_id) < len(sid) and any(
-                    other_id != sid and other_id.startswith(short_id) for other_id in same_name_ids
-                ):
-                    short_id = sid[: len(short_id) + 1]
-                name_suffix = f" ({short_id})"
-            else:
-                name_suffix = ""
+            suffixes = suffixes_by_name.get(name)
+            name_suffix = suffixes.get(sid, "") if suffixes else ""
             text = f"{kind_name} · {name}{name_suffix}"
             source_label, target_label = (
                 ("ALPHA", "BETA")
@@ -620,7 +699,40 @@ class ServersEndpointsMixin:
             (translate_text(name, self.ui_language) if key == "__all__" else name, key)
             for name, key in choices
         ]
-        if visible_choices != [
+        recovering = current == "__unavailable__"
+        selected_key = getattr(self, "_unavailable_server_key", None) if recovering else current
+        key_present = any(key == selected_key for _, key in choices)
+        # Keep the existing unavailable sentinel (and its bulk-action guards),
+        # but remember the exact missing group instead of losing its identity.
+        missing = selected_key not in (None, "", "__all__") and not key_present
+        if recovering:
+            observed_binary = getattr(self.snapshot, "binary", None)
+            authoritative = getattr(self, "demo", False) or bool(
+                getattr(self.snapshot, "daemon", False)
+                and not getattr(self.snapshot, "sessions_stale", True)
+                and getattr(self.snapshot, "sync_status", None) == "fresh"
+                and getattr(self.snapshot, "forward_status", None) == "fresh"
+                and getattr(self.snapshot, "sync_observed_at", None) is not None
+                and getattr(self.snapshot, "forward_observed_at", None) is not None
+                and observed_binary
+                and observed_binary == getattr(getattr(self, "client", None), "binary", None)
+            )
+            # A historical/partial row, or an unknown old sentinel, is not
+            # enough to re-enable actions for the former selection.
+            missing = (
+                not key_present
+                or selected_key in (None, "", "__all__", "__unavailable__")
+                or not authoritative
+            )
+        self._unavailable_server_key = selected_key if missing else None
+        unavailable_text = translate_text(
+            "Previously selected group is no longer available", self.ui_language
+        )
+        server_choices = (
+            [*visible_choices, (unavailable_text, "__unavailable__")]
+            if missing else visible_choices
+        )
+        if server_choices != [
             (self.server_selector.itemText(i), self.server_selector.itemData(i))
             for i in range(self.server_selector.count())
         ]:
@@ -631,20 +743,28 @@ class ServersEndpointsMixin:
                     add_localized_item(self.server_selector, name, key)
                 else:
                     self.server_selector.addItem(name, key)
-            found = self.server_selector.findData(current)
-            if found < 0 and current not in (None, "", "__all__"):
-                unavailable_text = "Previously selected group is no longer available"
-                self.server_selector.addItem(
-                    translate_text(unavailable_text, self.ui_language),
-                    "__unavailable__",
-                )
+            if missing:
+                self.server_selector.addItem(unavailable_text, "__unavailable__")
                 self.server_selector.setCurrentIndex(self.server_selector.count() - 1)
             else:
-                self.server_selector.setCurrentIndex(max(0, found))
+                self.server_selector.setCurrentIndex(
+                    max(0, self.server_selector.findData(selected_key))
+                )
             self.server_selector.blockSignals(False)
         filter_widget = self.sync_server_filter
         filter_val = filter_widget.currentData()
-        if visible_choices != [
+        filter_missing = (
+            filter_val not in (None, "", "__all__")
+            and all(key != filter_val for _, key in choices)
+        )
+        unavailable_text = translate_text(
+            "Previously selected group is no longer available", self.ui_language
+        )
+        filter_choices = (
+            [*visible_choices, (unavailable_text, filter_val)]
+            if filter_missing else visible_choices
+        )
+        if filter_choices != [
             (filter_widget.itemText(i), filter_widget.itemData(i))
             for i in range(filter_widget.count())
         ]:
@@ -655,6 +775,10 @@ class ServersEndpointsMixin:
                     add_localized_item(filter_widget, name, key)
                 else:
                     filter_widget.addItem(name, key)
+            if filter_missing:
+                # Keep the exact filter identity instead of broadening the
+                # session table to All when a group temporarily disappears.
+                filter_widget.addItem(unavailable_text, filter_val)
             found = filter_widget.findData(filter_val)
             filter_widget.setCurrentIndex(max(0, found))
             filter_widget.blockSignals(False)
@@ -686,6 +810,32 @@ class ServersEndpointsMixin:
             view.setUpdatesEnabled(True)
         self.fit_table_to_rows(view)
         if hasattr(self, "server_group_empty"):
+            demo = getattr(self, "demo", False)
+            current = all(
+                _server_kind_source(self, kind) == "fresh"
+                for kind in ("sync", "forward")
+            )
+            if demo:
+                set_localized_text(self.server_group_empty, "No server groups in simulated data.",
+                    czech="V simulovaných datech nejsou žádné skupiny serverů.")
+                set_localized_text(self.server_group_hint,
+                    "Simulated server groups. Double-click a server or press Enter to inspect it.",
+                    czech="Simulované skupiny serverů. Dvojklikem nebo Enterem skupinu zobrazíte.")
+            elif current:
+                set_localized_text(
+                    self.server_group_empty, "No server groups in the current snapshot."
+                )
+                set_localized_text(self.server_group_hint,
+                    "Double-click a server or press Enter to set the action scope.")
+            else:
+                set_localized_text(self.server_group_empty,
+                    "Complete server grouping cannot be verified from the session lists.",
+                    czech="Úplné skupiny serverů nelze z aktuálních seznamů relací ověřit.")
+                set_localized_text(self.server_group_hint,
+                    "Server groups may be partial or last known. Double-click or Enter to inspect.",
+                    czech="Skupiny serverů mohou být neúplné nebo poslední známé. "
+                    "Dvojklikem nebo Enterem je zobrazíte.",
+                )
             self.server_group_empty.setVisible(not groups)
             self.server_group_hint.setVisible(bool(groups))
             view.setVisible(bool(groups))
@@ -724,31 +874,55 @@ class ServersEndpointsMixin:
                 "Previously selected group is no longer available · Choose another group or All Sessions",
                 czech="Dříve vybraná skupina není dostupná · Vyberte jinou skupinu nebo Všechny relace",
             )
-            self.server_sync_empty.show()
-            self.server_forward_empty.show()
+            for empty in (self.server_sync_empty, self.server_forward_empty):
+                set_localized_text(empty, "Choose an available group.",
+                    czech="Vyberte dostupnou skupinu.")
+                empty.show()
             for table in (self.server_sync_table, self.server_forward_table):
                 table.setRowCount(0)
                 table.hide()
             return
-        for btn in action_buttons:
-            if btn is not None:
-                btn.setEnabled(not getattr(self, "demo", False))
         selection_name = (
             "All Sessions" if selection_key == "__all__" else self.server_selector.currentText()
         )
         sync = self.server_targets("sync", "server")
         forward = self.server_targets("forward", "server")
-        sync_noun = "session" if len(sync) == 1 else "sessions"
-        forward_noun = "port forward" if len(forward) == 1 else "port forwards"
-        sync_form = _czech_plural(len(sync), ("relace", "relace", "relací"))
-        forward_form = _czech_plural(len(forward), ("přesměrování", "přesměrování", "přesměrování"))
+        demo = getattr(self, "demo", False)
+        sources = {
+            kind: _server_kind_source(self, kind)
+            for kind in ("sync", "forward")
+        }
+        sync_enabled = _server_actions_available(self, "sync", sync)
+        forward_enabled = _server_actions_available(self, "forward", forward)
+        enabled_actions = (
+            sync_enabled, sync_enabled, sync_enabled,
+            forward_enabled, forward_enabled, sync_enabled or forward_enabled,
+        )
+        for btn, enabled in zip(action_buttons, enabled_actions, strict=True):
+            if btn is not None:
+                btn.setEnabled(enabled)
+        sync_en, sync_cs = _server_count_pair("sync", len(sync), sources["sync"])
+        forward_en, forward_cs = _server_count_pair("forward", len(forward), sources["forward"])
         set_localized_text(
             self.server_scope_label,
-            f"{selection_name} · {len(sync)} sync {sync_noun} · {len(forward)} {forward_noun}",
-            czech=f"{translate_text(selection_name, 'cs')} · {len(sync)} {sync_form} · {len(forward)} {forward_form}",
+            f"{selection_name} · {sync_en} · {forward_en}",
+            czech=f"{translate_text(selection_name, 'cs')} · {sync_cs} · {forward_cs}",
         )
-        self.server_sync_empty.setVisible(not sync)
-        self.server_forward_empty.setVisible(not forward)
+        for kind, sessions, empty in (
+            ("sync", sync, self.server_sync_empty), ("forward", forward, self.server_forward_empty)
+        ):
+            noun_en = "sync sessions" if kind == "sync" else "port forwards"
+            noun_cs = "synchronizace" if kind == "sync" else "přesměrování"
+            if sources[kind] == "fresh":
+                set_localized_text(empty, f"This group has no {noun_en}.",
+                    czech=f"Tato skupina neobsahuje žádné {noun_cs}.")
+            elif demo:
+                set_localized_text(empty, f"No simulated {noun_en}.",
+                    czech=f"Žádné simulované {noun_cs}.")
+            else:
+                set_localized_text(empty, f"The current {noun_en} list cannot be verified.",
+                    czech=f"Aktuální seznam ({noun_cs}) nelze ověřit.")
+            empty.setVisible(not sessions)
         for kind, sessions, table in (
             ("sync", sync, self.server_sync_table),
             ("forward", forward, self.server_forward_table),
@@ -757,10 +931,14 @@ class ServersEndpointsMixin:
             table.setRowCount(len(sessions))
             table.setVisible(bool(sessions))
             for row, sess in enumerate(sessions):
-                state = classify(sess, kind)[1]
+                state = translate_text(classify(sess, kind)[1], self.ui_language)
+                if sources[kind] == "demo":
+                    state += f" · {translate_text('Simulated data', self.ui_language)}"
+                elif sources[kind] in ("stale", "unknown"):
+                    state += f" · {translate_text('Unverified status', self.ui_language)}"
                 cols = [
                     sess.get("name") or str(sess.get("identifier"))[:20],
-                    translate_text(state, self.ui_language),
+                    state,
                     endpoint_text(sess.get("alpha" if kind == "sync" else "source"), kind),
                     endpoint_text(sess.get("beta" if kind == "sync" else "destination"), kind),
                 ]
@@ -838,17 +1016,37 @@ class ServersEndpointsMixin:
     def show_server_advanced_actions(self: Any) -> None:
         """Keep reset/termination out of the one-click toolbar."""
         menu = QMenu(self)
-        menu.addAction(
+        sync_enabled = _server_actions_available(
+            self, "sync", self.server_targets("sync", "server")
+        )
+        forward_enabled = _server_actions_available(
+            self, "forward", self.server_targets("forward", "server")
+        )
+
+        scope_key = self.server_selector.currentData()
+
+        def submit_current(kind: str, action: str) -> None:
+            if self.server_selector.currentData() == scope_key and _server_actions_available(
+                self, kind, self.server_targets(kind, "server")
+            ):
+                self.bulk_action(kind, action, "server")
+            else:
+                self.update_server_details()
+
+        reset = menu.addAction(
             translate_text("Reset Sync History…", active_language()),
-            lambda: self.bulk_action("sync", "reset", "server"),
+            lambda: submit_current("sync", "reset"),
         )
+        reset.setEnabled(sync_enabled)
         menu.addSeparator()
-        menu.addAction(
+        terminate_sync = menu.addAction(
             translate_text("Permanently Terminate Sync Sessions…", active_language()),
-            lambda: self.bulk_action("sync", "terminate", "server"),
+            lambda: submit_current("sync", "terminate"),
         )
-        menu.addAction(
+        terminate_sync.setEnabled(sync_enabled)
+        terminate_forward = menu.addAction(
             translate_text("Permanently Terminate Forwards…", active_language()),
-            lambda: self.bulk_action("forward", "terminate", "server"),
+            lambda: submit_current("forward", "terminate"),
         )
+        terminate_forward.setEnabled(forward_enabled)
         menu.exec(self.cursor().pos())

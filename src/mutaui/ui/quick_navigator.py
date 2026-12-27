@@ -106,6 +106,32 @@ class QuickNavigator(QDialog):
                 return True
         return super().eventFilter(watched, event)
 
+    def _indexed_commands(
+        self, language: str,
+    ) -> tuple[tuple[str, str | None, str | None, str, str], ...]:
+        """Prepare static display/search metadata once for each palette language."""
+        cached = getattr(self, "_command_search_cache", None)
+        if cached is not None and cached[0] is self.commands and cached[1] == language:
+            return cached[2]
+
+        command_titles = [translate_text(title, language) for _, _, _, title, _ in self.commands]
+        title_counts = Counter(command_titles)
+        indexed = []
+        for (action, kind, identifier, title, searchable), title_localized in zip(
+            self.commands, command_titles, strict=True
+        ):
+            czech_title = title_localized if language == "cs" else translate_text(title, "cs")
+            searchable_full = _search_text(f"{title} {czech_title} {searchable}")
+            display_title = (
+                f"{title_localized} · {identifier}"
+                if identifier and title_counts[title_localized] > 1
+                else title_localized
+            )
+            indexed.append((action, kind, identifier, display_title, searchable_full))
+        prepared = tuple(indexed)
+        self._command_search_cache = (self.commands, language, prepared)
+        return prepared
+
     def filter(self, term: str) -> None:
         self.list.clear()
         query = _search_text(term).split()
@@ -133,20 +159,8 @@ class QuickNavigator(QDialog):
                     exact_count += 1
                 else:
                     self.list.addItem(item)
-        command_titles = [translate_text(title, lang) for _, _, _, title, _ in self.commands]
-        title_counts = Counter(command_titles)
-        for (action, kind, identifier, title, searchable), title_localized in zip(
-            self.commands, command_titles, strict=True
-        ):
-            czech_title = translate_text(title, "cs")
-            searchable_full = _search_text(f"{title} {czech_title} {searchable}")
+        for action, kind, identifier, display_title, searchable_full in self._indexed_commands(lang):
             if all(word in searchable_full for word in query):
-                # Exact session identity must be visible when natural names collide.
-                display_title = (
-                    f"{title_localized} · {identifier}"
-                    if identifier and title_counts[title_localized] > 1
-                    else title_localized
-                )
                 item = QListWidgetItem(display_title)
                 item.setData(Qt.ItemDataRole.UserRole, ("command", action, kind, identifier))
                 item.setToolTip(display_title)

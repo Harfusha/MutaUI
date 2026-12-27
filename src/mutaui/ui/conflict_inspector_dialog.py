@@ -54,6 +54,7 @@ from mutaui.services.conflict_recommendations import (
     ConflictRecommendationPolicy,
     RecommendationPolicyError,
     load_recommendation_policy,
+    load_recommendation_policy_snapshot,
     recommend_conflict_choice,
     save_recommendation_policy,
 )
@@ -566,10 +567,26 @@ class ConflictInspectorDialog(QDialog):
         path = self._recommendation_path
         if path is None:
             return
+        try:
+            policy, expected_source = load_recommendation_policy_snapshot(path)
+        except RecommendationPolicyError as exc:
+            self._recommendation_policy = ConflictRecommendationPolicy(())
+            self._recommendation_load_error = str(exc)
+            self._update_recommendation_status()
+            self._show_details()
+            QMessageBox.warning(self, _text("Advice rules…"), str(exc))
+            return
+        if policy != self._recommendation_policy or self._recommendation_load_error is not None:
+            self._recommendation_policy = policy
+            self._recommendation_load_error = None
+            self._update_recommendation_status()
+            self._show_details()
         dialog = ConflictRecommendationsDialog(
-            self._recommendation_policy,
+            policy,
             self,
-            save_policy=lambda policy: save_recommendation_policy(path, policy),
+            save_policy=lambda candidate: save_recommendation_policy(
+                path, candidate, expected_source
+            ),
         )
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
@@ -587,7 +604,8 @@ class ConflictInspectorDialog(QDialog):
             query=query,
             session_identifier=session_identifier,
         )
-        selected_row = 0
+        initial_population = not getattr(self, "_conflict_selection_initialized", False)
+        selected_row: int | None = None
         with QSignalBlocker(self.table):
             self.table.setRowCount(len(self._visible_records))
             for row, record in enumerate(self._visible_records):
@@ -606,8 +624,15 @@ class ConflictInspectorDialog(QDialog):
                     tip = record.session_identifier if column == 1 else value
                     cell.setToolTip(f"<qt>{escape(tip)}</qt>")
                     self.table.setItem(row, column, cell)
-            if self._visible_records:
+            if selected_row is not None:
                 self.table.selectRow(selected_row)
+            elif initial_population and self._visible_records:
+                self.table.selectRow(0)
+            else:
+                # A changed filter must not silently authorize actions for a
+                # different conflict when the selected record is now hidden.
+                self.table.selectionModel().clear()
+        self._conflict_selection_initialized = True
         self.clear_filters.setEnabled(bool(query or session_identifier))
         if self._visible_records:
             status = _text("Showing {visible} of {total} conflicts").format(

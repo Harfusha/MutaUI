@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Literal
+from unicodedata import combining, normalize
 from uuid import uuid4
 
 from mutaui.adapters.private_files import profile_lock, read_private_bytes
@@ -201,6 +202,14 @@ def _profile_json(profile: ConnectionProfile) -> dict[str, Any]:
     }
 
 
+def _profile_search_text(text: str) -> str:
+    """Match typed profile names/tags without requiring Czech diacritics."""
+    folded = text.casefold()
+    if folded.isascii():
+        return folded
+    return "".join(char for char in normalize("NFD", folded) if not combining(char))
+
+
 class ConnectionProfileStore:
     def __init__(self, path: str | Path) -> None:
         self.path = Path(path)
@@ -261,7 +270,7 @@ class ConnectionProfileStore:
     def search(
         self, query: str = "", *, kind: ProfileKind | None = None, favorites_only: bool = False
     ) -> tuple[ConnectionProfile, ...]:
-        needle = query.casefold().strip()
+        needle = _profile_search_text(query.strip())
         return tuple(
             profile
             for profile in self.profiles
@@ -269,8 +278,8 @@ class ConnectionProfileStore:
             and (not favorites_only or profile.favorite)
             and (
                 not needle
-                or needle in profile.name.casefold()
-                or any(needle in tag.casefold() for tag in profile.tags)
+                or needle in _profile_search_text(profile.name)
+                or any(needle in _profile_search_text(tag) for tag in profile.tags)
             )
         )
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import math
 import re
 import sys
 from dataclasses import dataclass
@@ -82,6 +83,26 @@ def _canonical(payload: dict[str, Any]) -> bytes:
     return json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode(
         "utf-8"
     )
+
+
+def _unique_json_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise PortableBundleError("Portable bundle contains duplicate JSON object keys.")
+        result[key] = value
+    return result
+
+
+def _reject_json_constant(_value: str) -> Any:
+    raise PortableBundleError("Portable bundle contains a non-finite JSON number.")
+
+
+def _finite_json_float(value: str) -> float:
+    number = float(value)
+    if not math.isfinite(number):
+        raise PortableBundleError("Portable bundle contains a non-finite JSON number.")
+    return number
 
 
 def _sanitize_records(
@@ -211,7 +232,22 @@ def load_bundle(source: str | bytes) -> BundleLoad:
         raw_bytes = source if isinstance(source, bytes) else source.encode("utf-8")
         if len(raw_bytes) > MAX_BUNDLE_BYTES:
             raise PortableBundleError("Portable bundle exceeds the size limit.")
-        payload = json.loads(raw_bytes.decode("utf-8"))
+        decoded = raw_bytes.decode("utf-8")
+        try:
+            # Hash only unambiguous JSON. The default decoder silently replaces
+            # duplicate keys and accepts non-standard/non-finite number values.
+            payload = json.loads(
+                decoded,
+                object_pairs_hook=_unique_json_object,
+                parse_constant=_reject_json_constant,
+                parse_float=_finite_json_float,
+            )
+        except (PortableBundleError, json.JSONDecodeError):
+            raise
+        except ValueError as exc:
+            # CPython's bounded integer conversion can raise plain ValueError.
+            # Keep malformed input on the normal read-only rejection path.
+            raise PortableBundleError("Portable bundle contains an invalid JSON number.") from exc
         expected = {
             "schema_version",
             "created_at",

@@ -335,8 +335,14 @@ def test_conflict_filter_and_selection_populate_details(tmp_path):
         ),
     )
     assert dialog.table.rowCount() == 2
+    dialog.table.selectRow(next(
+        i for i in range(dialog.table.rowCount())
+        if dialog.table.item(i, 0).text() == "docs/readme.md"
+    ))
     dialog.search.setText("src/main.py")
     assert dialog.table.rowCount() == 1
+    assert dialog._selected() is None
+    dialog.table.selectRow(0)
     dialog._show_details()
     assert "Exact session identifier: sync-id" in dialog.details.toPlainText()
     assert "added" in dialog.details.toPlainText()

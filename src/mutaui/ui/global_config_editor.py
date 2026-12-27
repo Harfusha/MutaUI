@@ -462,7 +462,8 @@ def _save_yaml_preview(window: Any, request: int, path: str, draft: str, preview
         result, reloaded, collision, reload_error = payload
         if collision is not None:
             _finish_yaml_request(window, request)
-            _handle_yaml_conflict(window, collision)
+            if _yaml_request_is_current(window, request, path, draft):
+                _handle_yaml_conflict(window, collision)
             return
         if reload_error is not None:
             _finish_yaml_request(window, request)
@@ -534,57 +535,81 @@ def _handle_yaml_conflict(window: Any, collision: ConcurrentConfigChange) -> Non
     generation = window._global_yaml_request
     path = window.global_config_path_input.text().strip()
     draft = window.global_config_editor.toPlainText()
-    choice = QMessageBox(window)
-    set_localized_title(choice, "Mutagen config changed")
-    choice.setIcon(QMessageBox.Icon.Warning)
-    set_localized_text(choice, "Another tool changed this file. Choose how to continue.")
-    choice.setDetailedText(
-        collision.latest.error
-        or (
-            collision.latest.text
-            if collision.latest.text is not None
-            else "Latest source unavailable."
+
+    def current() -> bool:
+        return not window._global_yaml_busy and _yaml_request_is_current(
+            window, generation, path, draft,
         )
-    )
-    compare_button = None
-    merge_button = None
-    reload_button = choice.addButton(
-        translate_text("Reload external changes", active_language()),
-        QMessageBox.ButtonRole.AcceptRole,
-    )
-    if collision.latest.text is not None:
-        compare_button = choice.addButton(
-            translate_text("Compare with draft", active_language()),
-            QMessageBox.ButtonRole.ActionRole,
+
+    while current():
+        choice = QMessageBox(window)
+        set_localized_title(choice, "Mutagen config changed")
+        choice.setIcon(QMessageBox.Icon.Warning)
+        set_localized_text(choice, "Another tool changed this file. Choose how to continue.")
+        choice.setDetailedText(
+            collision.latest.error
+            or (
+                collision.latest.text
+                if collision.latest.text is not None
+                else "Latest source unavailable."
+            )
         )
-        if collision.latest.valid:
-            merge_button = choice.addButton(
-                translate_text("Keep draft and merge manually", active_language()),
+        compare_button = None
+        merge_button = None
+        reload_button = choice.addButton(
+            translate_text("Reload external changes", active_language()),
+            QMessageBox.ButtonRole.AcceptRole,
+        )
+        if collision.latest.text is not None:
+            compare_button = choice.addButton(
+                translate_text("Compare with draft", active_language()),
                 QMessageBox.ButtonRole.ActionRole,
             )
-    cancel_button = choice.addButton(
-        translate_text("Cancel", active_language()), QMessageBox.ButtonRole.RejectRole
-    )
-    choice.setDefaultButton(cancel_button)
-    choice.exec()
-    if choice.clickedButton() is reload_button:
-        if _yaml_request_is_current(window, generation, path, draft):
-            load_global_config(window, discard_confirmed=True)
-    elif compare_button is not None and choice.clickedButton() is compare_button:
-        show_config_compare_dialog(
-            window,
-            collision.latest.text,
-            window.global_config_editor.toPlainText(),
+            if collision.latest.valid:
+                merge_button = choice.addButton(
+                    translate_text("Keep draft and merge manually", active_language()),
+                    QMessageBox.ButtonRole.ActionRole,
+                )
+        cancel_button = choice.addButton(
+            translate_text("Cancel", active_language()), QMessageBox.ButtonRole.RejectRole
         )
-        if collision.latest.valid:
+        choice.setDefaultButton(cancel_button)
+        choice.exec()
+        clicked = choice.clickedButton()
+        choice.deleteLater()
+        if not current():
+            return
+        if clicked is reload_button:
+            load_global_config(window, discard_confirmed=True)
+            return
+        if compare_button is not None and clicked is compare_button:
+            # Comparing is read-only. Keep the loaded baseline and exact draft;
+            # only an explicit merge rebinds the draft to the external version.
+            show_config_compare_dialog(window, collision.latest.text, draft)
+            if not current():
+                return
+            _set_yaml_status(
+                window,
+                (
+                    "Externí verze porovnána. Koncept i načtený zdroj zůstaly beze změny."
+                    if active_language().startswith("cs")
+                    else "External version compared. Draft and loaded source are unchanged."
+                ),
+            )
+            continue
+        if merge_button is not None and clicked is merge_button:
             window._global_config_snapshot = collision.latest
             _set_yaml_status(
                 window,
-                "External version compared. Draft retained; merge manually, review the new diff, then save.",
+                "External version loaded as the new baseline. Draft retained; merge manually, review the new diff, then save.",
             )
-    elif merge_button is not None and choice.clickedButton() is merge_button:
-        window._global_config_snapshot = collision.latest
-        _set_yaml_status(
-            window,
-            "External version loaded as the new baseline. Draft retained; merge manually, review the new diff, then save.",
-        )
+        else:
+            _set_yaml_status(
+                window,
+                (
+                    "Soubor se změnil na disku. Koncept zůstal zachován; před dalším uložením zkontrolujte konflikt."
+                    if active_language().startswith("cs")
+                    else "The file changed on disk. Your draft was kept; review the conflict before retrying."
+                ),
+            )
+        return

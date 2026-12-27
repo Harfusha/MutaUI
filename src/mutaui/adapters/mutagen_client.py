@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import re
 import shutil
@@ -342,12 +343,45 @@ def validate_session_rows(
     )
 
 
+class _AmbiguousSessionJSON(ValueError):
+    """Structurally ambiguous native JSON cannot authorize a session snapshot."""
+
+
+def _unique_session_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise _AmbiguousSessionJSON("duplicate object key")
+        result[key] = value
+    return result
+
+
+def _finite_session_float(value: str) -> float:
+    number = float(value)
+    if not math.isfinite(number):
+        raise _AmbiguousSessionJSON("non-finite number")
+    return number
+
+
+def _reject_session_constant(_value: str) -> float:
+    raise _AmbiguousSessionJSON("non-finite number")
+
+
 def parse_sessions_checked(output: str) -> SessionListParseResult:
     """Parse and validate Mutagen Go-template JSON list output."""
     if len(output) > 16 * 1024 * 1024:
         raise MutagenError("Mutagen session response exceeds the 16 MiB limit.")
     try:
-        payload = json.loads(output.strip())
+        payload = json.loads(
+            output.strip(),
+            object_pairs_hook=_unique_session_object,
+            parse_float=_finite_session_float,
+            parse_constant=_reject_session_constant,
+        )
+    except _AmbiguousSessionJSON as exc:
+        raise MutagenError(
+            "Mutagen returned ambiguous or non-finite session JSON; response is incomplete."
+        ) from exc
     except (ValueError, RecursionError) as exc:
         raise MutagenError(
             "Mutagen did not return valid JSON. Check the Mutagen version and --template support."
@@ -564,6 +598,17 @@ class Snapshot:
     version_status: Literal["fresh", "cached", "unavailable", "invalid", "unknown"] = "unknown"
     version_error: str = ""
     last_contact_at: datetime | None = None
+    # Internal observation clock for forwarding rates; not a wall-clock timestamp.
+    forward_observed_monotonic: float | None = field(default=None, repr=False, compare=False)
+
+    @classmethod
+    def unobserved(cls, binary: str) -> Snapshot:
+        """Initial UI scope before any CLI result; absence of a probe is not a stopped daemon."""
+        snap = cls(binary=binary)
+        if binary:
+            snap.daemon_state = "checking"
+            snap.sync_status = snap.forward_status = "unknown"
+        return snap
 
     def __post_init__(self) -> None:
         lowered_error = self.error.casefold()
@@ -1382,16 +1427,17 @@ class ProcessSampler:
     """
 
     def __init__(self) -> None:
-        self._previous: dict[int, tuple[float, float, float, int, int]] = {}
+        self._previous: dict[int, tuple[float, float, float, int | None, int | None]] = {}
         self.last_processes: list[dict[str, Any]] = []
         self._gui_process = psutil.Process(os.getpid())
 
-    def sample_detailed(self) -> dict[str, float | int]:
+    def sample_detailed(self) -> dict[str, float | int | None]:
         import time
 
         now = time.monotonic()
-        current: dict[int, tuple[float, float, float, int, int]] = {}
+        current: dict[int, tuple[float, float, float, int | None, int | None]] = {}
         cpu = read_rate = write_rate = 0.0
+        known_read = known_write = True
         rss = count = 0
         details = []
         # Asking the OS for RSS of *every* running process is expensive on Windows.
@@ -1405,24 +1451,31 @@ class ProcessSampler:
                 times = process.cpu_times()
                 total_cpu = times.user + times.system
                 try:
-                    io_method = "io_counters"
-                    io = getattr(process, io_method)()
-                    read_bytes = int(io.read_bytes)
-                    write_bytes = int(io.write_bytes)
-                except (AttributeError, OSError, psutil.Error):
-                    read_bytes = write_bytes = 0
-                previous_cpu = previous_read = previous_write = 0.0
+                    io = getattr(process, "io_counters")()
+                except (AttributeError, OSError, NotImplementedError, TypeError, psutil.Error):
+                    io = None
+                raw_read = getattr(io, "read_bytes", None)
+                raw_write = getattr(io, "write_bytes", None)
+                read_bytes = raw_read if type(raw_read) is int and raw_read >= 0 else None
+                write_bytes = raw_write if type(raw_write) is int and raw_write >= 0 else None
+                previous_cpu = 0.0
+                previous_read: float | None = None
+                previous_write: float | None = None
                 prev = self._previous.get(process.pid)
                 if prev and prev[0] == identity and now > prev[1]:
                     elapsed = now - prev[1]
                     previous_cpu = max(0, (total_cpu - prev[2]) / elapsed * 100)
                     cpu += previous_cpu
-                    if read_bytes >= prev[3]:
+                    if read_bytes is not None and prev[3] is not None and read_bytes >= prev[3]:
                         previous_read = (read_bytes - prev[3]) / elapsed
                         read_rate += previous_read
-                    if write_bytes >= prev[4]:
+                    if write_bytes is not None and prev[4] is not None and write_bytes >= prev[4]:
                         previous_write = (write_bytes - prev[4]) / elapsed
                         write_rate += previous_write
+                # Missing/reset/new counters are not measured zero rates. Retain
+                # no synthetic baseline that could turn recovery into a lifetime spike.
+                known_read = known_read and previous_read is not None
+                known_write = known_write and previous_write is not None
                 current[process.pid] = (identity, now, total_cpu, read_bytes, write_bytes)
                 count += 1
                 memory_info = process.info.get("memory_info")
@@ -1457,15 +1510,17 @@ class ProcessSampler:
             "cpu": round(cpu, 2),
             "memory": rss,
             "processes": count,
-            "read_rate": round(read_rate, 2),
-            "write_rate": round(write_rate, 2),
+            "read_rate": round(read_rate, 2) if known_read else None,
+            "write_rate": round(write_rate, 2) if known_write else None,
             "gui_cpu": gui_cpu,
             "gui_memory": gui_memory,
         }
 
     def sample(self) -> tuple[float, int, int]:
         metrics = self.sample_detailed()
-        return float(metrics["cpu"]), int(metrics["memory"]), int(metrics["processes"])
+        cpu, memory, processes = metrics["cpu"], metrics["memory"], metrics["processes"]
+        assert cpu is not None and memory is not None and processes is not None
+        return float(cpu), int(memory), int(processes)
 
 
 def example_snapshot() -> Snapshot:

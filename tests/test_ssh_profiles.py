@@ -1,3 +1,4 @@
+import hashlib
 import os
 import subprocess
 from pathlib import Path
@@ -553,3 +554,74 @@ def test_ssh_manager_lists_aliases_without_running_ssh(tmp_path, monkeypatch):
     dialog.close()
     dialog.deleteLater()
     QCoreApplication.sendPostedEvents(dialog, QEvent.Type.DeferredDelete)
+
+
+
+def test_config_digest_keeps_exact_depth_first_framing_and_excludes_invalid_reads(tmp_path):
+    root, first, second, bad = (
+        tmp_path / name for name in ("config", "first.conf", "second.conf", "bad.conf")
+    )
+    root_bytes = b"Include first.conf missing.conf bad.conf\nHost root\n User owner\n"
+    first_bytes = b"Host nested\r\n User fixture\r\nInclude second.conf\r\n"
+    second_bytes = b"Host leaf\n HostName example.invalid\n"
+    root.write_bytes(root_bytes)
+    first.write_bytes(first_bytes)
+    second.write_bytes(second_bytes)
+    bad.write_bytes(b"\xff\xfe")
+    expected = hashlib.sha256(b"\n\0".join(
+        str(path.resolve()).encode("utf-8", errors="replace") + b"\0" + raw
+        for path, raw in ((root, root_bytes), (first, first_bytes), (second, second_bytes))
+    )).hexdigest()
+
+    result = parse_ssh_config(root)
+
+    assert not result.valid
+    assert result.sha256 == expected
+    assert [profile.alias for profile in result.profiles] == ["nested", "leaf", "root"]
+    assert any("Unresolved SSH Include" in warning for warning in result.warnings)
+    assert any("Cannot safely read SSH config" in warning for warning in result.warnings)
+
+
+def test_config_digest_distinguishes_empty_accepted_read_from_no_accepted_read(tmp_path):
+    config = tmp_path / "config"
+    assert parse_ssh_config(config).sha256 is None
+    config.write_bytes(b"")
+    expected = hashlib.sha256(str(config.resolve()).encode("utf-8", errors="replace") + b"\0").hexdigest()
+    result = parse_ssh_config(config)
+    assert result.valid and result.sha256 == expected
+    config.write_bytes(b"\xff")
+    result = parse_ssh_config(config)
+    assert not result.valid and result.sha256 is None
+
+
+
+def test_config_digest_never_feeds_an_aggregate_include_buffer(tmp_path, monkeypatch):
+    from mutaui.services import ssh_profiles
+
+    config = tmp_path / "config"
+    names = [f"include-{index}.conf" for index in range(5)]
+    config.write_text("Include " + " ".join(names) + "\n", encoding="utf-8")
+    for name in names:
+        (tmp_path / name).write_bytes(b"#" + b"x" * 2047)
+
+    real_sha256 = hashlib.sha256
+    chunks = []
+
+    class RecordingDigest:
+        def __init__(self, initial=b""):
+            chunks.append(len(initial))
+            self.digest = real_sha256(initial)
+
+        def update(self, data):
+            chunks.append(len(data))
+            self.digest.update(data)
+
+        def hexdigest(self):
+            return self.digest.hexdigest()
+
+    monkeypatch.setattr(ssh_profiles.hashlib, "sha256", RecordingDigest)
+    result = parse_ssh_config(config, max_bytes=2048)
+
+    assert result.valid and result.sha256
+    assert sum(chunks) > 5 * 2048
+    assert max(chunks) <= 2048, "Digest input must remain bounded to one accepted file."

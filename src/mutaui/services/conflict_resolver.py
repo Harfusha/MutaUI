@@ -358,7 +358,16 @@ def _directory_identities(path: Path) -> tuple[tuple[int, int], ...]:
             os.close(descriptor)
 
 
-def _file_evidence_posix(path: Path, *, capture: list[bytes] | None = None) -> FileEvidence:
+def _file_evidence_posix(
+    path: Path,
+    *,
+    capture: list[bytes] | None = None,
+    max_bytes: int | None = None,
+    expected: os.stat_result | None = None,
+    write_chunk: Callable[[bytes], None] | None = None,
+    finish: Callable[[], None] | None = None,
+) -> FileEvidence:
+    limit = MAX_CONFLICT_BYTES if max_bytes is None else max_bytes
     nofollow = getattr(os, "O_NOFOLLOW", None)
     if nofollow is None:
         raise ConflictResolutionError("Safe local file inspection is unsupported.")
@@ -372,25 +381,39 @@ def _file_evidence_posix(path: Path, *, capture: list[bytes] | None = None) -> F
             dir_fd=descriptors[-1],
         )
         info = os.fstat(file_descriptor)
-        if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_CONFLICT_BYTES:
+        if stat.S_ISREG(info.st_mode) and info.st_size > limit and expected is not None:
+            raise ConflictResolutionError("Conflict file exceeds the size limit.")
+        if not stat.S_ISREG(info.st_mode) or info.st_size > limit:
             raise ConflictResolutionError("Only bounded regular files can enter manual resolution.")
-        digest = hashlib.sha256()
-        captured = bytearray() if capture is not None else None
-        total = 0
-        while chunk := os.read(file_descriptor, 65536):
-            total += len(chunk)
-            if total > MAX_CONFLICT_BYTES:
-                raise ConflictResolutionError("Conflict file exceeds the size limit.")
-            digest.update(chunk)
-            if captured is not None:
-                captured.extend(chunk)
-        after = os.fstat(file_descriptor)
-        current = os.stat(path.name, dir_fd=descriptors[-1], follow_symlinks=False)
 
         def identity(item: os.stat_result) -> tuple[int, int, int, int, int]:
             return (item.st_dev, item.st_ino, item.st_size, item.st_mtime_ns, item.st_ctime_ns)
 
-        if identity(info) != identity(after) or identity(info) != identity(current):
+        if expected is not None and identity(info) != identity(expected):
+            raise ConflictResolutionError("Conflict file changed while it was inspected.")
+        digest = hashlib.sha256()
+        captured = bytearray() if capture is not None else None
+        total = 0
+        while chunk := os.read(
+            file_descriptor, 65536 if max_bytes is None else min(65536, limit - total + 1)
+        ):
+            total += len(chunk)
+            if total > limit:
+                raise ConflictResolutionError("Conflict file exceeds the size limit.")
+            digest.update(chunk)
+            if captured is not None:
+                captured.extend(chunk)
+            if write_chunk is not None:
+                write_chunk(chunk)
+        if finish is not None:
+            finish()
+        after = os.fstat(file_descriptor)
+        current = os.stat(path.name, dir_fd=descriptors[-1], follow_symlinks=False)
+        if (
+            (expected is not None and total != info.st_size)
+            or identity(info) != identity(after)
+            or identity(info) != identity(current)
+        ):
             raise ConflictResolutionError("Conflict file changed while it was inspected.")
         verified_descriptors, verified_chain = _open_posix_directory_chain(path.parent)
         try:
@@ -454,13 +477,24 @@ def _open_windows_inspection_fd(
 
 
 def _file_evidence(
-    root: str, relative_path: str, *, capture: list[bytes] | None = None
+    root: str,
+    relative_path: str,
+    *,
+    capture: list[bytes] | None = None,
+    max_bytes: int | None = None,
+    expected: os.stat_result | None = None,
+    write_chunk: Callable[[bytes], None] | None = None,
+    finish: Callable[[], None] | None = None,
 ) -> FileEvidence:
+    limit = MAX_CONFLICT_BYTES if max_bytes is None else max_bytes
     path = safe_local_conflict_path(root, relative_path)
     if path is None or path.is_symlink():
         raise ConflictResolutionError("Both conflict sides must be existing contained local files.")
     if os.name != "nt":
-        return _file_evidence_posix(path, capture=capture)
+        return _file_evidence_posix(
+            path, capture=capture, max_bytes=max_bytes, expected=expected,
+            write_chunk=write_chunk, finish=finish,
+        )
     directory_handles: list[int] = []
     try:
         directory_handles, parent_chain = _open_windows_directory_chain(path.parent)
@@ -470,8 +504,17 @@ def _file_evidence(
                 "Conflict path changed or became a reparse point during inspection."
             )
         info = path.lstat()
-        if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_CONFLICT_BYTES:
+        if stat.S_ISREG(info.st_mode) and info.st_size > limit and expected is not None:
+            raise ConflictResolutionError("Conflict file exceeds the size limit.")
+        if not stat.S_ISREG(info.st_mode) or info.st_size > limit:
             raise ConflictResolutionError("Only bounded regular files can enter manual resolution.")
+
+        def identity(item: os.stat_result) -> tuple[int, int, int, int]:
+            # Windows path-stat and fd-stat ctime can have different meanings.
+            return (item.st_dev, item.st_ino, item.st_size, item.st_mtime_ns)
+
+        if expected is not None and identity(info) != identity(expected):
+            raise ConflictResolutionError("Conflict file changed while it was inspected.")
         digest = hashlib.sha256()
         captured = bytearray() if capture is not None else None
         total = 0
@@ -483,15 +526,23 @@ def _file_evidence(
             opened = os.fstat(descriptor)
             if getattr(opened, "st_file_attributes", 0) & 0x400 or not stat.S_ISREG(opened.st_mode):
                 raise ConflictResolutionError("Conflict path became a reparse point or non-file.")
-            if (info.st_dev, info.st_ino) != (opened.st_dev, opened.st_ino):
+            if (info.st_dev, info.st_ino) != (opened.st_dev, opened.st_ino) or (
+                expected is not None and identity(info) != identity(opened)
+            ):
                 raise ConflictResolutionError("Conflict file changed while it was inspected.")
-            while chunk := os.read(descriptor, 65536):
+            while chunk := os.read(
+                descriptor, 65536 if max_bytes is None else min(65536, limit - total + 1)
+            ):
                 total += len(chunk)
-                if total > MAX_CONFLICT_BYTES:
+                if total > limit:
                     raise ConflictResolutionError("Conflict file exceeds the size limit.")
                 digest.update(chunk)
                 if captured is not None:
                     captured.extend(chunk)
+                if write_chunk is not None:
+                    write_chunk(chunk)
+            if finish is not None:
+                finish()
             opened_after = os.fstat(descriptor)
         finally:
             os.close(descriptor)
@@ -504,6 +555,13 @@ def _file_evidence(
             opened.st_size,
             opened.st_mtime_ns,
             opened.st_ino,
+        ) or (
+            expected is not None
+            and (
+                total != info.st_size
+                or identity(after) != identity(info)
+                or identity(opened_after) != identity(opened)
+            )
         ):
             raise ConflictResolutionError("Conflict file changed while it was inspected.")
         parent_device, parent_inode = parent_chain[-1]

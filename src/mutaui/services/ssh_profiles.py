@@ -60,14 +60,15 @@ def parse_ssh_config(path: str | Path, *, max_bytes: int = _MAX_CONFIG_BYTES) ->
     profiles: dict[str, dict[str, list[str]]] = {}
     unsupported: dict[str, set[str]] = {}
     warnings: list[str] = []
-    hashes: list[bytes] = []
+    digest = hashlib.sha256()
+    has_digest = False
     seen: set[Path] = set()
     invalid = False
     file_count = 0
     file_limit_reported = False
 
     def process(current: Path, active: list[str], depth: int) -> list[str]:
-        nonlocal invalid, file_count, file_limit_reported
+        nonlocal invalid, file_count, file_limit_reported, has_digest
         if depth > _MAX_INCLUDE_DEPTH:
             warnings.append(f"Include depth limit reached at {current}")
             return active
@@ -111,7 +112,14 @@ def parse_ssh_config(path: str | Path, *, max_bytes: int = _MAX_CONFIG_BYTES) ->
             invalid = True
             warnings.append(f"Cannot safely read SSH config {resolved}: {exc}")
             return active
-        hashes.append(str(resolved).encode("utf-8", errors="replace") + b"\0" + raw)
+        # Preserve the exact depth-first framed bytes without retaining all
+        # accepted Include contents or assembling a second aggregate copy.
+        if has_digest:
+            digest.update(b"\n\0")
+        digest.update(str(resolved).encode("utf-8", errors="replace"))
+        digest.update(b"\0")
+        digest.update(raw)
+        has_digest = True
 
         for line_number, line in enumerate(text.splitlines(), start=1):
             # OpenSSH also accepts one '=' between a keyword and its value.
@@ -213,8 +221,9 @@ def parse_ssh_config(path: str | Path, *, max_bytes: int = _MAX_CONFIG_BYTES) ->
         )
         for alias, directives in profiles.items()
     )
-    digest = hashlib.sha256(b"\n\0".join(hashes)).hexdigest() if hashes else None
-    return SSHConfigRead(ordered, not invalid, digest, tuple(warnings))
+    return SSHConfigRead(
+        ordered, not invalid, digest.hexdigest() if has_digest else None, tuple(warnings)
+    )
 
 
 def parse_ssh_options(output: str) -> dict[str, str | tuple[str, ...]]:

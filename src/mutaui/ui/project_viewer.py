@@ -1461,14 +1461,10 @@ class NativeProjectViewerDialog(QDialog):
         return False
 
     def _refresh_external_change(self) -> None:
-        if self._closed:
-            return
-        if self._loading:
-            self._external_dirty = True
-            return
-        if self.current is None:
-            return
-        self.refresh_project(external=True)
+        # Watch events and the polling fallback are equivalent observations.
+        # A registered watcher can stop polling before the first read succeeds;
+        # use the same retry path even when no snapshot has been loaded yet.
+        self._poll_project()
 
     def _render(self, snapshot: NativeProjectSnapshot) -> None:
         tr = partial(translate_text, language=active_language())

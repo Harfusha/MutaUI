@@ -156,16 +156,10 @@ def classify_forward_listener(endpoint: str) -> ForwardListenerClassification:
             description="Empty endpoint address",
             warning_required=False,
         )
-    if "@" in value or value.startswith("docker://"):
-        return ForwardListenerClassification(
-            scope="remote",
-            is_loopback=False,
-            host="",
-            port=None,
-            description="Remote listener endpoint (unverified network scope)",
-            warning_required=True,
-        )
-    if value.lower().startswith("unix:") or ":unix:" in value.lower():
+    # A local protocol prefix owns the entire address. In particular, '@'
+    # and additional colons are ordinary characters in an IPC path.
+    lowered = value.lower()
+    if lowered.startswith("unix:"):
         return ForwardListenerClassification(
             scope="unix",
             is_loopback=True,
@@ -174,7 +168,7 @@ def classify_forward_listener(endpoint: str) -> ForwardListenerClassification:
             description="Local Unix domain socket (IPC)",
             warning_required=False,
         )
-    if value.lower().startswith("npipe:") or ":npipe:" in value.lower():
+    if lowered.startswith("npipe:"):
         return ForwardListenerClassification(
             scope="named_pipe",
             is_loopback=True,
@@ -186,10 +180,26 @@ def classify_forward_listener(endpoint: str) -> ForwardListenerClassification:
 
     tcp_prefixes = ("tcp4:", "tcp6:", "tcp:")
     for prefix in tcp_prefixes:
-        if value.lower().startswith(prefix):
+        if lowered.startswith(prefix):
             address = value[len(prefix) :]
             break
     else:
+        # SSH forwarding allows [user@]host[:port]:<network-endpoint>.
+        # A username is optional; an IPC protocol nested after a host is not
+        # evidence that the listener belongs to this computer.
+        if (
+            "@" in value
+            or lowered.startswith("docker://")
+            or re.search(r":(?:tcp|tcp4|tcp6|unix|npipe):", lowered)
+        ):
+            return ForwardListenerClassification(
+                scope="remote",
+                is_loopback=False,
+                host="",
+                port=None,
+                description="Remote listener endpoint (unverified network scope)",
+                warning_required=True,
+            )
         return ForwardListenerClassification(
             scope="other",
             is_loopback=False,

@@ -1013,7 +1013,7 @@ def test_command_timeout_terminates_real_child_process(tmp_path):
     assert not psutil.pid_exists(child_pid)
 
 
-@pytest.mark.parametrize("second_read,expected_read_rate", [(180, 40.0), (80, 0.0)])
+@pytest.mark.parametrize("second_read,expected_read_rate", [(180, 40.0), (80, None)])
 def test_process_sampler_tracks_only_mutagen_and_ignores_counter_resets(
     monkeypatch, second_read, expected_read_rate
 ):
@@ -1063,9 +1063,10 @@ def test_process_sampler_tracks_only_mutagen_and_ignores_counter_resets(
     second = sampler.sample_detailed()
 
     assert first["processes"] == 1
+    assert first["read_rate"] is None and first["write_rate"] is None
     assert second["cpu"] == 50.0
     assert second["read_rate"] == expected_read_rate
-    assert second["write_rate"] == 0.0
+    assert second["write_rate"] is None
     assert second["memory"] == 200
     assert second["gui_cpu"] == 4.5
     assert sampler.last_processes[0]["name"] == "mutagen.exe"
@@ -1115,7 +1116,8 @@ def test_process_sampler_handles_unavailable_os_counters_and_memory(monkeypatch)
     assert result["memory"] == 0
     assert result["gui_cpu"] == 0.0
     assert result["gui_memory"] == 0
-    assert sampler.last_processes[0]["read_rate"] == 0.0
+    assert result["read_rate"] is None and result["write_rate"] is None
+    assert sampler.last_processes[0]["read_rate"] is None
 
 
 @pytest.mark.parametrize(

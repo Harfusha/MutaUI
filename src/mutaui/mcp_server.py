@@ -72,7 +72,9 @@ from mutaui.projects.project_editor import (
 )
 from mutaui.projects.project_execution import (
     ProjectExecutionError,
+    ProjectRecoveryChanged,
     pending_project_executions,
+    pending_project_receipts,
     recover_project_execution,
 )
 from mutaui.services.conflict_inspector import conflicts_for_snapshot
@@ -109,7 +111,7 @@ from mutaui.services.ignore_presets import (
     preview_preset_import,
 )
 from mutaui.services.insights import local_self_check, safe_diagnostic_report, session_log_report
-from mutaui.services.monitoring import query_metrics_from_file, statistics_from_file
+from mutaui.services.monitoring import resource_history_from_file
 from mutaui.services.portable_bundle import (
     MAX_BUNDLE_BYTES,
     PortableBundleError,
@@ -353,6 +355,15 @@ def create_server(client: MutagenClient | None = None) -> MCPServer:
         required = ClientCapabilities(elicitation=ElicitationCapability())
         if not ctx.session.check_client_capability(required):
             return {"status": "rejected", "message": "This MCP client cannot request user approval."}
+        prompt = (
+            f"Read full native details for exact {kind} session {identifier!r}? "
+            "The response may include endpoint addresses, usernames, local paths, labels, and configuration."
+        )
+        answer = await ctx.elicit(prompt, schema=_ActionConsent)
+        if answer.action != "accept" or not answer.data.approve:
+            return {"status": "cancelled", "message": "User declined detailed session inspection."}
+        # Resolve the approved exact ID only after consent. A native session
+        # can disappear or change while the operator is reviewing the prompt.
         try:
             listing = await asyncio.to_thread(mutagen.list_sessions_checked, kind)
         except MutagenError as exc:
@@ -366,13 +377,6 @@ def create_server(client: MutagenClient | None = None) -> MCPServer:
         rows = [row for row in listing.sessions if row.get("identifier") == identifier]
         if len(rows) != 1:
             return {"status": "not_found" if not rows else "ambiguous", "message": "Exact native session ID was not unique."}
-        prompt = (
-            f"Read full native details for exact {kind} session {identifier!r}? "
-            "The response may include endpoint addresses, usernames, local paths, labels, and configuration."
-        )
-        answer = await ctx.elicit(prompt, schema=_ActionConsent)
-        if answer.action != "accept" or not answer.data.approve:
-            return {"status": "cancelled", "message": "User declined detailed session inspection."}
         try:
             encoded = json.dumps(rows[0], ensure_ascii=False, separators=(",", ":"))
         except (TypeError, ValueError) as exc:
@@ -411,9 +415,8 @@ def create_server(client: MutagenClient | None = None) -> MCPServer:
         if answer.action != "accept" or not answer.data.approve:
             return {"status": "cancelled", "message": "User declined resource history access."}
         try:
-            points, summary = await asyncio.gather(
-                asyncio.to_thread(query_metrics_from_file, history_path, hours, max_points),
-                asyncio.to_thread(statistics_from_file, history_path, hours),
+            points, summary = await asyncio.to_thread(
+                resource_history_from_file, history_path, hours, max_points
             )
         except (OSError, sqlite3.Error, TypeError, ValueError) as exc:
             return {"status": "unavailable", "message": str(exc)[:1000]}
@@ -1039,18 +1042,25 @@ def create_server(client: MutagenClient | None = None) -> MCPServer:
             return {"status": "unavailable", "message": "History path is not a regular local file."}
         limit = max(1, min(int(limit), 500))
         try:
-            with sqlite3.connect(history_path.resolve().as_uri() + "?mode=ro", uri=True, timeout=2) as db:
+            db = sqlite3.connect(history_path.resolve().as_uri() + "?mode=ro", uri=True, timeout=2)
+            try:
                 db.execute("PRAGMA query_only=ON")
-                rows = db.execute(
-                    "SELECT ts, severity, message FROM events ORDER BY id DESC LIMIT ?",
-                    (limit,),
-                ).fetchall()
+                # Keep the bounded rows and total from the same committed snapshot.
+                db.execute("BEGIN")
+                # The default report does not need or fetch private message text.
+                query = (
+                    "SELECT ts, severity, message FROM events ORDER BY id DESC LIMIT ?"
+                    if include_messages else "SELECT ts, severity FROM events ORDER BY id DESC LIMIT ?"
+                )
+                rows = db.execute(query, (limit,)).fetchall()
                 total_count = int(db.execute("SELECT COUNT(*) FROM events").fetchone()[0])
+            finally:
+                db.close()
         except sqlite3.Error as exc:
             return {"status": "unavailable", "message": str(exc)[:1200]}
         events = [
-            (float(ts), str(severity), str(message)[:4000])
-            for ts, severity, message in reversed(rows)
+            (float(ts), str(severity), str(message[0])[:4000] if include_messages else "")
+            for ts, severity, *message in reversed(rows)
         ]
         report = session_log_report(events, [], include_event_messages=include_messages)
         report["returned_event_count"] = report["event_count"]
@@ -1204,9 +1214,9 @@ def create_server(client: MutagenClient | None = None) -> MCPServer:
         if len(matches) != 1:
             return {"status": "stale", "message": "Exact project reference ID is missing or ambiguous."}
         project = matches[0]
-        source = Path(project.path)
+        source = Path(project.path).absolute()
         try:
-            pending = await asyncio.to_thread(pending_project_executions, source)
+            pending = await asyncio.to_thread(pending_project_receipts, source)
         except (OSError, ProjectExecutionError) as exc:
             return {"status": "blocked", "message": str(exc)[:1200]}
         if not pending:
@@ -1216,10 +1226,7 @@ def create_server(client: MutagenClient | None = None) -> MCPServer:
         receipt_fingerprints: list[tuple[str, str]] = []
         receipt_rows: list[dict[str, str]] = []
         try:
-            for receipt_path in pending:
-                payload = read_private_bytes(receipt_path, limit=8192)
-                if payload is None:
-                    raise ProjectExecutionError("Interrupted project receipt disappeared.")
+            for receipt_path, payload in pending:
                 value = json.loads(payload)
                 if not isinstance(value, dict):
                     raise ProjectExecutionError("Interrupted project receipt is invalid.")
@@ -1251,19 +1258,11 @@ def create_server(client: MutagenClient | None = None) -> MCPServer:
         if len(fresh_matches) != 1 or fresh_matches[0] != project:
             return {"status": "stale", "message": "Project reference changed while approval was pending; review again."}
         try:
-            fresh_pending = await asyncio.to_thread(pending_project_executions, source)
-            fresh_fingerprints = []
-            for receipt_path in fresh_pending:
-                payload = read_private_bytes(receipt_path, limit=8192)
-                if payload is None:
-                    raise ProjectExecutionError("Interrupted project receipt disappeared.")
-                fresh_fingerprints.append((str(receipt_path), hashlib.sha256(payload).hexdigest()))
-        except (OSError, ProjectExecutionError) as exc:
-            return {"status": "blocked", "message": str(exc)[:1200]}
-        if fresh_pending != pending or fresh_fingerprints != receipt_fingerprints:
-            return {"status": "stale", "message": "Project recovery records changed while approval was pending; review again."}
-        try:
-            recovered = await asyncio.to_thread(recover_project_execution, source, consent=True)
+            recovered = await asyncio.to_thread(
+                recover_project_execution, source, consent=True, expected_receipts=tuple(receipt_fingerprints)
+            )
+        except ProjectRecoveryChanged as exc:
+            return {"status": "stale", "message": str(exc)[:1200]}
         except (OSError, ProjectExecutionError, ValueError) as exc:
             return {"status": "blocked_or_uncertain", "project_reference_id": project.id, "message": str(exc)[:1200]}
         return {

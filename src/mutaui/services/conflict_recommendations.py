@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Literal
 
+from mutaui.adapters.private_files import FileSizeLimitError, profile_lock, read_private_bytes
 from mutaui.services.conflict_inspector import ConflictRecord
 
 WinnerChoice = Literal["alpha", "beta"]
@@ -18,6 +19,7 @@ RECOMMENDATIONS_ENABLED = True
 MAX_RECOMMENDATION_RULES = 20
 POLICY_SCHEMA_VERSION = 1
 MAX_POLICY_BYTES = 64 * 1024
+_UNREVIEWED_SOURCE = object()
 
 
 class RecommendationPolicyError(ValueError):
@@ -110,19 +112,31 @@ def recommend_conflict_choice(
     )
 
 
-def load_recommendation_policy(path: str | Path) -> ConflictRecommendationPolicy:
-    """Load a strict, bounded policy. Missing file means the disabled default."""
-    source = Path(path)
+def _read_policy_bytes(source: Path) -> bytes | None:
     if source.is_symlink():
         raise RecommendationPolicyError("Recommendation policy cannot be a symbolic link.")
     try:
-        encoded = source.read_bytes()
+        return read_private_bytes(source, limit=MAX_POLICY_BYTES)
     except FileNotFoundError:
-        return ConflictRecommendationPolicy(())
+        return None
+    except FileSizeLimitError as exc:
+        raise RecommendationPolicyError("Recommendation policy exceeds its size limit.") from exc
     except OSError as exc:
         raise RecommendationPolicyError("Recommendation policy cannot be read.") from exc
-    if len(encoded) > MAX_POLICY_BYTES:
-        raise RecommendationPolicyError("Recommendation policy exceeds its size limit.")
+
+
+def load_recommendation_policy(path: str | Path) -> ConflictRecommendationPolicy:
+    """Load a strict, bounded policy. Missing file means the disabled default."""
+    return load_recommendation_policy_snapshot(path)[0]
+
+
+def load_recommendation_policy_snapshot(
+    path: str | Path,
+) -> tuple[ConflictRecommendationPolicy, bytes | None]:
+    """Bind the reviewed policy to the exact same bounded bytes or observed absence."""
+    encoded = _read_policy_bytes(Path(path))
+    if encoded is None:
+        return ConflictRecommendationPolicy(()), None
 
     def unique_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
         result: dict[str, object] = {}
@@ -134,7 +148,9 @@ def load_recommendation_policy(path: str | Path) -> ConflictRecommendationPolicy
 
     try:
         raw = json.loads(encoded.decode("utf-8"), object_pairs_hook=unique_object)
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+    except RecommendationPolicyError:
+        raise
+    except (ValueError, RecursionError) as exc:
         raise RecommendationPolicyError("Recommendation policy is not valid UTF-8 JSON.") from exc
     if (
         not isinstance(raw, dict)
@@ -165,18 +181,26 @@ def load_recommendation_policy(path: str | Path) -> ConflictRecommendationPolicy
                 item["explanation"],
             )
         )
-    return ConflictRecommendationPolicy(tuple(rules), enabled=raw["enabled"])
+    return ConflictRecommendationPolicy(tuple(rules), enabled=raw["enabled"]), encoded
 
 
-def save_recommendation_policy(path: str | Path, policy: ConflictRecommendationPolicy) -> None:
-    """Atomically save a validated policy; never replace corrupt or linked files."""
+def save_recommendation_policy(
+    path: str | Path,
+    policy: ConflictRecommendationPolicy,
+    expected_source: object = _UNREVIEWED_SOURCE,
+) -> None:
+    """Save a validated policy, optionally requiring the exact reviewed source bytes."""
     if not isinstance(policy, ConflictRecommendationPolicy):
         raise RecommendationPolicyError("A validated recommendation policy is required.")
+    if (
+        expected_source is not _UNREVIEWED_SOURCE
+        and expected_source is not None
+        and not isinstance(expected_source, bytes)
+    ):
+        raise RecommendationPolicyError("Recommendation policy review source is invalid.")
     target = Path(path)
     if target.is_symlink():
         raise RecommendationPolicyError("Recommendation policy cannot be a symbolic link.")
-    if target.exists():
-        load_recommendation_policy(target)
     if not target.parent.is_dir():
         raise RecommendationPolicyError("Recommendation policy directory is unavailable.")
     payload = (
@@ -201,17 +225,25 @@ def save_recommendation_policy(path: str | Path, policy: ConflictRecommendationP
     )
     if len(payload.encode("utf-8")) > MAX_POLICY_BYTES:
         raise RecommendationPolicyError("Recommendation policy exceeds its size limit.")
-    file_descriptor, temporary_name = tempfile.mkstemp(
-        prefix=".conflict-recommendations-", suffix=".tmp", dir=target.parent
-    )
-    temporary = Path(temporary_name)
-    try:
-        with os.fdopen(file_descriptor, "w", encoding="utf-8", newline="\n") as stream:
-            stream.write(payload)
-            stream.flush()
-            os.fsync(stream.fileno())
-        if target.is_symlink():
-            raise RecommendationPolicyError("Recommendation policy cannot be a symbolic link.")
-        os.replace(temporary, target)
-    finally:
-        temporary.unlink(missing_ok=True)
+    with profile_lock(target.parent):
+        _, original = load_recommendation_policy_snapshot(target)
+        if expected_source is not _UNREVIEWED_SOURCE and expected_source != original:
+            raise RecommendationPolicyError(
+                "Recommendation policy changed since review; reopen the advice rules."
+            )
+        file_descriptor, temporary_name = tempfile.mkstemp(
+            prefix=".conflict-recommendations-", suffix=".tmp", dir=target.parent
+        )
+        temporary = Path(temporary_name)
+        try:
+            with os.fdopen(file_descriptor, "w", encoding="utf-8", newline="\n") as stream:
+                stream.write(payload)
+                stream.flush()
+                os.fsync(stream.fileno())
+            if _read_policy_bytes(target) != original:
+                raise RecommendationPolicyError(
+                    "Recommendation policy changed during save; reopen the advice rules."
+                )
+            os.replace(temporary, target)
+        finally:
+            temporary.unlink(missing_ok=True)

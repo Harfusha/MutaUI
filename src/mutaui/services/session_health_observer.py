@@ -20,7 +20,9 @@ def observe_session_health(
     command_durations: Mapping[str, float | None],
     now: float,
     prune_missing: bool = True,
+    uncertain_sessions: set[str] | None = None,
 ) -> list[SessionHealth]:
+    tracker.invalidate_current_confirmations()
     if prune_missing:
         tracker.prune({session.identity.identifier for session in sessions})
     results = []
@@ -60,6 +62,10 @@ def observe_session_health(
                     intentional_pause=session.native_config.get("paused") is True,
                     scan_in_progress=raw_status in (7, "7") or "scan" in session.state.casefold(),
                     command_duration_seconds=command_durations.get(f"{session_kind} list"),
+                    healthy_evidence_available=(
+                        uncertain_sessions is None
+                        or session.identity.identifier not in uncertain_sessions
+                    ),
                 ),
                 now=now,
             )

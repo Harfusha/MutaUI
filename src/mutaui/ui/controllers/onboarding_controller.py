@@ -87,6 +87,7 @@ class OnboardingMixin:
     onboarding_wizard: QWizard | None = None
     _release_check_result: UpdateCheckResult | None = None
     _onboarding_check_seq: int = 0
+    _onboarding_cli_pending: object | None = None
     _onboarding_test_seq: int = 0
     _onboarding_daemon_pending: object | None = None
 
@@ -182,6 +183,7 @@ class OnboardingMixin:
         self.onboarding_wizard = wizard
         self._onboarding_pending_client: MutagenClient | None = None
         self._onboarding_daemon_pending = None
+        self._onboarding_cli_pending = None
         self._onboarding_check_seq += 1
         self._onboarding_test_seq += 1
 
@@ -339,6 +341,7 @@ class OnboardingMixin:
         self._onboarding_check_seq = getattr(self, "_onboarding_check_seq", 0) + 1
         self._onboarding_test_seq += 1
         self._onboarding_pending_client = candidate
+        self._onboarding_cli_pending = None
         check_button = getattr(self, "onboarding_cli_check_button", None)
         if check_button is not None:
             check_button.setEnabled(True)
@@ -358,6 +361,15 @@ class OnboardingMixin:
         )
 
     def check_onboarding_cli(self: Any) -> None:
+        wizard = self.onboarding_wizard
+        if (
+            self._onboarding_cli_pending is not None
+            or getattr(self, "_shutdown_pending", False)
+            or wizard is None
+            or not isValid(wizard)
+            or not wizard.isVisible()
+        ):
+            return
         client = self._onboarding_pending_client or self.client
         if not client.binary:
             set_localized_text(
@@ -371,24 +383,45 @@ class OnboardingMixin:
         self._onboarding_check_seq = getattr(self, "_onboarding_check_seq", 0) + 1
         seq = self._onboarding_check_seq
         target_binary = client.binary
-        self.submit(
-            lambda: (seq, target_binary, inspect_cli(client)),
-            self._onboarding_callback(
-                self.show_onboarding_cli_result, sequence_attribute="_onboarding_check_seq"
-            ),
-            on_error=self._onboarding_callback(
-                lambda message: self.show_onboarding_cli_result(
-                    (
-                        seq,
-                        target_binary,
-                        CLIDiscovery(
-                            binary=target_binary, version="", capabilities=(), error=message
-                        ),
-                    )
+        token = object()
+        self._onboarding_cli_pending = token
+        self.onboarding_cli_check_button.setEnabled(False)
+
+        def finish() -> None:
+            # An older check must not unlock a new selection or reopened wizard.
+            if (
+                wizard is not self.onboarding_wizard
+                or self._onboarding_cli_pending is not token
+            ):
+                return
+            self._onboarding_cli_pending = None
+            if isValid(wizard) and wizard.isVisible():
+                current_client = self._onboarding_pending_client or self.client
+                self.onboarding_cli_check_button.setEnabled(bool(current_client.binary))
+
+        try:
+            self.submit(
+                lambda: (seq, target_binary, inspect_cli(client)),
+                self._onboarding_callback(
+                    self.show_onboarding_cli_result, sequence_attribute="_onboarding_check_seq"
                 ),
-                sequence_attribute="_onboarding_check_seq",
-            ),
-        )
+                on_error=self._onboarding_callback(
+                    lambda message: self.show_onboarding_cli_result(
+                        (
+                            seq,
+                            target_binary,
+                            CLIDiscovery(
+                                binary=target_binary, version="", capabilities=(), error=message
+                            ),
+                        )
+                    ),
+                    sequence_attribute="_onboarding_check_seq",
+                ),
+                on_done=finish,
+            )
+        except Exception:
+            finish()
+            raise
 
     def show_onboarding_cli_result(self: Any, result_payload: Any) -> None:
         if isinstance(result_payload, tuple) and len(result_payload) == 3:
@@ -487,10 +520,23 @@ class OnboardingMixin:
         if release_preference is not None and update_check is not None:
             release_preference.setChecked(update_check.isChecked())
         if self._onboarding_pending_client is not None:
+            previous_binary = self.client.binary
             self._onboarding_pending_client.action_planner = self.action_planner
             self.client = self._onboarding_pending_client
             if hasattr(self, "binary_edit"):
                 self.binary_edit.setText(self.client.binary)
+            if not self.demo and self.client.binary != previous_binary:
+                # A switch back to the same executable must not reauthorize
+                # observations captured before the intervening selection.
+                self.snapshot.sessions_stale = True
+                # Match Settings' binary-change lifecycle: never wait for the
+                # normal/backoff timer to observe a newly accepted executable.
+                self._version_cache = ("", 0.0, "")
+                self._table_signatures.clear()
+                # A pending initial refresh already owns the first read unless
+                # an old poll is active and needs generation invalidation.
+                if self.pending_poll or not self._initial_refresh_pending:
+                    self.refresh(force=True)
         return True
 
     def check_for_release_update_on_startup(self: Any) -> None:
@@ -518,18 +564,12 @@ class OnboardingMixin:
     def check_for_release_update(self: Any, *, startup: bool = False) -> None:
         if self.demo or self._release_check_running:
             return
-        enabled = bool(self.conf.get("check_updates_on_startup", False))
-        if not startup:
-            enabled = bool(
-                getattr(self, "check_updates_on_startup", None)
-                and self.check_updates_on_startup.isChecked()
-            )
-        if not enabled:
+        # The manual button is explicit one-time consent, independent of the
+        # persisted recurring startup preference.
+        if startup and not self.conf.get("check_updates_on_startup", False):
             return
         self._release_check_running = True
-        check_button = getattr(self, "update_check_button", None)
-        if check_button is not None:
-            check_button.setEnabled(False)
+        self._refresh_release_check_button()
         if hasattr(self, "update_status_label"):
             self.update_status_label.setText(
                 translate_text("Checking for releases…", self.ui_language)
@@ -551,12 +591,14 @@ class OnboardingMixin:
         self._release_check_error = True
         self.refresh_release_check_status()
 
+    def _refresh_release_check_button(self: Any) -> None:
+        check_button = getattr(self, "update_check_button", None)
+        if check_button is not None:
+            check_button.setEnabled(not self.demo and not self._release_check_running)
+
     def _release_check_finished(self: Any) -> None:
         self._release_check_running = False
-        check_button = getattr(self, "update_check_button", None)
-        opt_in = getattr(self, "check_updates_on_startup", None)
-        if check_button is not None and opt_in is not None:
-            check_button.setEnabled(opt_in.isChecked() and not self.demo)
+        self._refresh_release_check_button()
         self.refresh_release_check_status()
 
     def refresh_release_check_status(self: Any) -> None:

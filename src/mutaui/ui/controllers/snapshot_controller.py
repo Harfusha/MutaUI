@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import sys
 import time
 from collections.abc import Callable
@@ -25,7 +26,6 @@ from mutaui.adapters.mutagen_client import (
 from mutaui.services.quiet_hours import quiet_hours_active
 from mutaui.services.session_doctor import FRESHNESS_SECONDS
 from mutaui.services.snapshot_status import (
-    LocalizedPair,
     compute_daemon_controls,
     compute_overview_scope,
     daemon_connection_failed,
@@ -33,6 +33,7 @@ from mutaui.services.snapshot_status import (
     format_footer_status,
     format_hero_status,
     format_registration_status,
+    format_session_list_summaries,
     format_side_status,
     parse_mutagen_version_output,
 )
@@ -43,6 +44,35 @@ from mutaui.ui.session_alerts import check_alerts as check_session_alerts
 from mutaui.ui.styles.main_stylesheet import AMBER, RED, TEAL
 from mutaui.ui.widgets.basic import set_themed_style
 from mutaui.ui.worker import cleanup_worker_dispatcher, submit_background_task
+
+
+def _reset_forward_traffic(window: Any) -> None:
+    window.traffic_meter.reset()
+    window._traffic_observation_binary = None
+    window.traffic_rates = (None, None)
+    window._traffic_sample_pending = False
+
+
+def _apply_forward_traffic(window: Any, snapshot: Snapshot) -> None:
+    if window.demo:
+        return
+    observed = getattr(snapshot, "forward_observed_monotonic", None)
+    if (
+        not snapshot.daemon
+        or snapshot.forward_status != "fresh"
+        or not snapshot.binary
+        or snapshot.binary != getattr(getattr(window, "client", None), "binary", None)
+        or not isinstance(observed, (int, float))
+        or isinstance(observed, bool)
+        or not math.isfinite(observed)
+    ):
+        _reset_forward_traffic(window)
+        return
+    if getattr(window, "_traffic_observation_binary", None) != snapshot.binary:
+        window.traffic_meter.reset()
+    window._traffic_observation_binary = snapshot.binary
+    window.traffic_rates = window.traffic_meter.update(snapshot.forward, now=observed)
+    window._traffic_sample_pending = True
 
 
 class SnapshotLifecycleMixin:
@@ -77,6 +107,10 @@ class SnapshotLifecycleMixin:
             notify_failure()
 
     def refresh(self: Any, *, force: bool = False) -> None:
+        traffic_binary = getattr(self, "_traffic_observation_binary", None)
+        if not self.demo and traffic_binary is not None and traffic_binary != self.client.binary:
+            # Even a deferred/invalidated poll must not preserve the old CLI's baseline.
+            _reset_forward_traffic(self)
         if not self.demo and not self.poll_backoff.can_retry(force):
             return
         if self.demo:
@@ -133,9 +167,12 @@ class SnapshotLifecycleMixin:
                 command_started = time.monotonic()
                 try:
                     parsed = client.list_sessions_checked(kind)
+                    observed_monotonic = time.monotonic()
                     snap.command_durations[f"{kind} list"] = max(
-                        0.0, time.monotonic() - command_started
+                        0.0, observed_monotonic - command_started
                     )
+                    if kind == "forward":
+                        snap.forward_observed_monotonic = observed_monotonic
                     observed_at = datetime.now().astimezone()
                     kind_status: Literal["fresh", "incomplete"] = (
                         "incomplete" if parsed.incomplete else "fresh"
@@ -232,16 +269,19 @@ class SnapshotLifecycleMixin:
                     snap.version = cached_version if cache_binary == binary else ""
             return snap
 
+        def read_is_current() -> bool:
+            return generation == self._refresh_generation and binary == self.client.binary
+
         def apply_if_current(snap: Snapshot) -> None:
-            if generation == self._refresh_generation:
+            if read_is_current():
                 self.apply_snapshot(snap, generation=generation)
 
         def finish_poll() -> None:
             self.pending_poll = False
-            if self._refresh_again:
+            if self._refresh_again or binary != self.client.binary:
                 self._refresh_again = False
                 self.refresh(force=True)
-            else:
+            elif read_is_current():
                 self._complete_pending_launch_requests()
 
         self.submit(
@@ -249,7 +289,7 @@ class SnapshotLifecycleMixin:
             apply_if_current,
             on_error=lambda message: (
                 self.report_refresh_error(message)
-                if generation == self._refresh_generation
+                if read_is_current()
                 else None
             ),
             on_done=finish_poll,
@@ -318,8 +358,7 @@ class SnapshotLifecycleMixin:
         self.snapshot = snap
         if hasattr(self, "diagnostics_view"):
             self.update_diagnostics(snap)
-        if snap.daemon:
-            self.adaptive_policy.observe(snap)
+        self.adaptive_policy.observe(snap)
         self.update_polling_mode()
         if snap.version and snap.binary and snap.version_status in ("fresh", "unknown"):
             current_version, cached_at, cached_binary = self._version_cache
@@ -329,13 +368,7 @@ class SnapshotLifecycleMixin:
                 or time.monotonic() - cached_at >= 600
             ):
                 self._version_cache = (snap.version, time.monotonic(), snap.binary)
-        if not self.demo and snap.daemon and snap.forward_status == "fresh":
-            self.traffic_rates = self.traffic_meter.update(snap.forward)
-            self._traffic_sample_pending = True
-        elif not self.demo:
-            self.traffic_meter.reset()
-            self.traffic_rates = (None, None)
-            self._traffic_sample_pending = False
+        _apply_forward_traffic(self, snap)
         if not self.demo:
             self.check_alerts(snap)
         if not self.demo:
@@ -481,52 +514,17 @@ class SnapshotLifecycleMixin:
             else (None, None)
         )
 
-        sync_count = len(snap.sync)
-        sync_paused = sum(bool(x.get("paused")) for x in snap.sync)
-        sync_form = _czech_plural(sync_count, ("synchronizace", "synchronizace", "synchronizací"))
-        sync_state, forward_state = overview.sync_state_tag, overview.forward_state_tag
-        if self.demo:
-            sync_state = forward_state = LocalizedPair("Simulated data", "Simulovaná data")
-        set_localized_text(
-            self.sync_summary,
-            f"{sync_count} sync {'session' if sync_count == 1 else 'sessions'} "
-            f"• {sync_paused} paused · {sync_state.en}",
-            czech=f"{sync_count} {sync_form} · {sync_paused} pozastaveno · {sync_state.cs}",
+        sync_summary, forward_summary, dashboard_forward_summary = format_session_list_summaries(
+            snap, overview, classify, czech_plural=_czech_plural, demo=bool(self.demo)
         )
-        forward_count = len(snap.forward)
-        forward_form = _czech_plural(
-            forward_count, ("přesměrování", "přesměrování", "přesměrování")
-        )
-        set_localized_text(
-            self.forward_summary,
-            f"{forward_count} forwarding {'session' if forward_count == 1 else 'sessions'} "
-            f"· {forward_state.en}",
-            czech=f"{forward_count} {forward_form} · {forward_state.cs}",
-        )
+        set_localized_text(self.sync_summary, sync_summary.en, czech=sync_summary.cs)
+        set_localized_text(self.forward_summary, forward_summary.en, czech=forward_summary.cs)
         if hasattr(self, "dashboard_forward_summary"):
-            fwd_active = sum(
-                1 for s in snap.forward if classify(s, "forward")[0] in ("active", "busy")
+            set_localized_text(
+                self.dashboard_forward_summary,
+                dashboard_forward_summary.en,
+                czech=dashboard_forward_summary.cs,
             )
-            fwd_total = len(snap.forward)
-            if fwd_total:
-                fwd_open = sum(1 for s in snap.forward if s.get("openConnections", 0) > 0)
-                set_localized_text(
-                    self.dashboard_forward_summary,
-                    (
-                        f"{fwd_total} total · {fwd_active} active · {fwd_open} with open connections"
-                        f" · {forward_state.en}"
-                    ),
-                    czech=(
-                        f"{fwd_total} celkem · {fwd_active} aktivní · {fwd_open} s otevřeným spojením"
-                        f" · {forward_state.cs}"
-                    ),
-                )
-            else:
-                set_localized_text(
-                    self.dashboard_forward_summary,
-                    f"No forwarding sessions · {forward_state.en}",
-                    czech=f"Žádná přesměrování · {forward_state.cs}",
-                )
 
         tables = [
             ("sync", "sync", snap.sync, self.sync_table),

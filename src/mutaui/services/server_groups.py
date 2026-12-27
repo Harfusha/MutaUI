@@ -19,10 +19,11 @@ def _remote_key(endpoint: dict[str, Any]) -> tuple[str, str] | None:
         number = int(protocol)
     except (TypeError, ValueError):
         number = {"ssh": 1, "docker": 11}.get(str(protocol).lower(), 0)
-    host = str(endpoint.get("host") or "").strip().lower()
+    host = str(endpoint.get("host") or "").strip()
     if not host or number not in (1, 11):
         return None
     if number == 1:
+        host = host.lower()
         port = endpoint.get("port") or 22
         try:
             port = int(port)
@@ -30,6 +31,11 @@ def _remote_key(endpoint: dict[str, Any]) -> tuple[str, str] | None:
             port = 22
         # Group by server, not by SSH user, session path or display name.
         return (f"ssh:{host}:{port}", f"{host}:{port}" if port != 22 else host)
+    # Docker container names/IDs are exact endpoint identities, unlike SSH hosts.
+    # Do not merge differently cased or malformed container identifiers.
+    raw_host = endpoint.get("host")
+    if not isinstance(raw_host, str) or raw_host != host:
+        return None
     return (f"docker:{host}", f"Docker · {host}")
 
 
@@ -82,4 +88,4 @@ def group_servers(
                 state = classify(sess, kind)[0]
                 group.errors += int(state == "error")
                 group.paused += int(state == "paused")
-    return sorted(groups.values(), key=lambda group: group.name.casefold())
+    return sorted(groups.values(), key=lambda group: (group.name.casefold(), group.key))

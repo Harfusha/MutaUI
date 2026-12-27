@@ -469,6 +469,8 @@ class SessionDialog(QDialog):
         self._base_name = self.name.text()
         self._base_a = self.a.text()
         self._base_b = self.b.text()
+        self._manual_profile_draft: dict[str, Any] | None = None
+        self._profile_selection_generation = 0
         self.update_command_preview()
         controls = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Cancel | QDialogButtonBox.StandardButton.Ok
@@ -509,6 +511,8 @@ class SessionDialog(QDialog):
     def apply_ignore_preset(self, index: int) -> None:
         name = self.ignore_preset.itemData(index) or self.ignore_preset.itemText(index)
         preset = self.ignore_presets.get(name, ())
+        if not preset:
+            return
         existing = self.ignore.toPlainText().splitlines()
         self.ignore.setPlainText("\n".join([*existing, *preset]))
 
@@ -542,6 +546,8 @@ class SessionDialog(QDialog):
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         patterns = dialog.selected_patterns()
+        if not patterns:
+            return
         existing = self.ignore.toPlainText().splitlines()
         self.ignore.setPlainText("\n".join([*existing, *patterns]))
 
@@ -645,12 +651,102 @@ class SessionDialog(QDialog):
     def apply_connection_profile(self, *_args: object) -> None:
         if self.connection_profile is None:
             return
+        self._profile_selection_generation = getattr(self, "_profile_selection_generation", 0) + 1
+        if hasattr(self, "_reviewed_creation"):
+            self._reviewed_creation = None
+        previous_batch = getattr(self, "_applying_connection_profile", False)
+        self._applying_connection_profile = True
+        try:
+            self._apply_connection_profile_values()
+        finally:
+            self._applying_connection_profile = previous_batch
+            if not previous_batch:
+                self.update_command_preview()
+
+    def _capture_manual_profile_draft(self) -> dict[str, Any]:
+        draft: dict[str, Any] = {
+            "name": self.name.text(),
+            "alpha": self.a.text(),
+            "beta": self.b.text(),
+        }
+        if self.kind == "sync":
+            draft.update(
+                mode=self.mode.currentText(),
+                ignore=self.ignore.toPlainText(),
+                ignore_vcs=self.ignore_vcs.checkState(),
+                detection=self.profile.currentData(),
+            )
+        elif self.socket_section is not None:
+            draft["socket_modes"] = tuple(
+                ctrl.currentData() if ctrl is not None else None
+                for ctrl in (self.socket_overwrite_source, self.socket_overwrite_destination)
+            )
+            draft["socket_text"] = tuple(
+                ctrl.text() if ctrl is not None else ""
+                for ctrl in (
+                    self.socket_owner_source,
+                    self.socket_owner_destination,
+                    self.socket_group_source,
+                    self.socket_group_destination,
+                    self.socket_permission_source,
+                    self.socket_permission_destination,
+                )
+            )
+        return draft
+
+    def _restore_manual_profile_draft(self, draft: Mapping[str, Any]) -> None:
+        self.name.setText(draft["name"])
+        self.a.setText(draft["alpha"])
+        self.b.setText(draft["beta"])
+        if self.kind == "sync":
+            self.mode.setCurrentText(draft["mode"])
+            self.ignore.setPlainText(draft["ignore"])
+            self.ignore_vcs.setCheckState(draft["ignore_vcs"])
+            self._apply_saved_detection({})
+            index = self.profile.findData(draft["detection"])
+            if index >= 0:
+                self.profile.setCurrentIndex(index)
+            # Template-specific unapplied-settings acknowledgement is never a draft value.
+            self._show_unapplied_profile_defaults({}, set())
+        elif self.socket_section is not None:
+            for ctrl, value in zip(
+                (self.socket_overwrite_source, self.socket_overwrite_destination),
+                draft["socket_modes"],
+                strict=True,
+            ):
+                if ctrl is not None:
+                    ctrl.setCurrentIndex(max(0, ctrl.findData(value)))
+            for ctrl, value in zip(
+                (
+                    self.socket_owner_source,
+                    self.socket_owner_destination,
+                    self.socket_group_source,
+                    self.socket_group_destination,
+                    self.socket_permission_source,
+                    self.socket_permission_destination,
+                ),
+                draft["socket_text"],
+                strict=True,
+            ):
+                if ctrl is not None:
+                    ctrl.setText(value)
+
+    def _apply_connection_profile_values(self) -> None:
+        if self.connection_profile is None:
+            return
         profile = self.connection_profile.currentData()
+        manual = getattr(self, "_manual_profile_draft", None)
+        if isinstance(profile, ConnectionProfile) and manual is None:
+            self._manual_profile_draft = self._capture_manual_profile_draft()
         if self.socket_section is not None and self.ui_mode == "basic":
             self.socket_section.setVisible(
                 isinstance(profile, ConnectionProfile) and _profile_has_socket_options(profile)
             )
         if not isinstance(profile, ConnectionProfile):
+            if manual is not None:
+                self._restore_manual_profile_draft(manual)
+                self._manual_profile_draft = None
+                return
             self.name.setText(self._base_name)
             self.a.setText(self._base_a)
             self.b.setText(self._base_b)
@@ -675,7 +771,6 @@ class SessionDialog(QDialog):
                 ):
                     if ctrl is not None:
                         ctrl.setText("")
-            self.update_command_preview()
             return
         self.name.setText(profile.name)
         self.a.setText(profile.endpoint_a)
@@ -740,7 +835,6 @@ class SessionDialog(QDialog):
                     group_ctrl.setText(str(defaults.get(f"{side}.socket.group", "")))
                 if perm_ctrl is not None:
                     perm_ctrl.setText(str(defaults.get(f"{side}.socket.permissionMode", "")))
-        self.update_command_preview()
 
     def _show_detection_details(self, *_args: object) -> None:
         self.profile_detection_detail.setVisible(self.profile.currentData() == _SAVED_DETECTION)
@@ -830,6 +924,8 @@ class SessionDialog(QDialog):
             )
 
     def update_command_preview(self, *_args: object) -> None:
+        if getattr(self, "_applying_connection_profile", False):
+            return
         command = [self.executable, self.kind, "create", *self.arguments()]
         self.command_preview.setPlainText(json.dumps(command, ensure_ascii=False, indent=2))
 
@@ -844,10 +940,15 @@ class SessionDialog(QDialog):
                 return _text("Use Mutagen's native SSH form, such as user@host:/path.")
             if value.startswith("docker://") and not value.removeprefix("docker://").strip("/:"):
                 return _text("Docker endpoint needs a container name or path.")
+            # A bare user@host (even followed by a slash) remains ambiguous.
+            # A path separator before '@' identifies an explicit local path,
+            # including ./name@host, absolute paths and nested path components.
             if "@" in value and ":" not in value:
-                return _text(
-                    "SSH endpoint needs a path after the host, for example user@host:/path."
-                )
+                before_at = value.split("@", 1)[0]
+                if "/" not in before_at and "\\" not in before_at:
+                    return _text(
+                        "SSH endpoint needs a path after the host, for example user@host:/path."
+                    )
             return None
         if value.startswith(("tcp:", "tcp4:", "tcp6:")):
             address = value.split(":", 1)[1]

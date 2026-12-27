@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -116,14 +116,20 @@ class SessionTableMixin:
         create_button.setVisible(authoritative)
 
     @staticmethod
-    def fit_table_to_rows(table: QTableView | QTableWidget) -> None:
-        row_count = table.model().rowCount() if isinstance(table, QTableView) else table.rowCount()
+    def fit_table_to_rows(
+        table: QTableView | QTableWidget, *, visible_row_indices: list[int] | None = None
+    ) -> None:
+        rows: Iterable[int]
+        if visible_row_indices is None:
+            row_count = table.model().rowCount() if isinstance(table, QTableView) else table.rowCount()
+            rows = (row for row in range(row_count) if not table.isRowHidden(row))
+        else:
+            rows = visible_row_indices
         rows_height = 0
-        for row in range(row_count):
-            if not table.isRowHidden(row):
-                rows_height += table.rowHeight(row)
-                if rows_height >= 520:
-                    break
+        for row in rows:
+            rows_height += table.rowHeight(row)
+            if rows_height >= 520:
+                break
         header_height = max(
             table.horizontalHeader().height(), table.horizontalHeader().sizeHint().height()
         )
@@ -158,7 +164,7 @@ class SessionTableMixin:
         server_key = self.sync_server_filter.currentData() if kind == "sync" else "__all__"
         model = table.model()
         total_rows = model.rowCount()
-        visible_rows = 0
+        visible_row_indices: list[int] = []
         table.setUpdatesEnabled(False)
         try:
             for row, (identifier, haystack, current_state, servers) in enumerate(
@@ -178,9 +184,10 @@ class SessionTableMixin:
                 if table.isRowHidden(row) != hidden:
                     table.setRowHidden(row, hidden)
                 if not hidden:
-                    visible_rows += 1
+                    visible_row_indices.append(row)
         finally:
             table.setUpdatesEnabled(True)
+        visible_rows = len(visible_row_indices)
         current = table.currentIndex()
         if current.isValid() and table.isRowHidden(current.row()):
             table.selectionModel().clear()
@@ -209,7 +216,9 @@ class SessionTableMixin:
         selection_hint = getattr(self, f"{kind}_selection_hint", None)
         if selection_hint is not None:
             selection_hint.setVisible(visible_rows > 0 and not table.currentIndex().isValid())
-        self.fit_table_to_rows(table)
+        # These indices describe this exact filter pass. Measure the same
+        # visible rows now without asking Qt for their hidden state again.
+        self.fit_table_to_rows(table, visible_row_indices=visible_row_indices)
 
     def session_double_click(self: Any, kind: str, index: QModelIndex) -> None:
         if not index.isValid():
@@ -258,6 +267,7 @@ class SessionTableMixin:
             and not self.snapshot.sessions_stale
             and self.snapshot.sync_observed_at is not None
             and self.snapshot.forward_observed_at is not None
+            and self.snapshot.binary == self.client.binary
         )
 
     def _complete_pending_launch_requests(self: Any) -> None:
@@ -270,9 +280,14 @@ class SessionTableMixin:
                 "A current session list is unavailable. Refresh status and retry.",
                 active_language(),
             )
-            for request in pending:
-                title = "Open folder" if request.get("command") == "open_folder" else "Open session"
-                QMessageBox.information(self, translate_text(title, active_language()), message)
+            # All waiting requests share this failed observation. One notice is
+            # enough; repeatedly opening modal dialogs hides the application.
+            title = (
+                "Open folder"
+                if all(request.get("command") == "open_folder" for request in pending)
+                else "Open session"
+            )
+            QMessageBox.information(self, translate_text(title, active_language()), message)
             return
         for request in pending:
             self.handle_launch_request(request)
@@ -287,7 +302,15 @@ class SessionTableMixin:
             command in {"open_folder", "open_session"}
             and not self._has_authoritative_session_lists()
         ):
-            self._pending_launch_requests.append(dict(message))
+            request = dict(message)
+            # Repeated adjacent clicks while waiting for the same observation
+            # need only one route. Keep A → B → A in order: the last A may be
+            # an intentional return to the first selection.
+            if (
+                not self._pending_launch_requests
+                or self._pending_launch_requests[-1] != request
+            ):
+                self._pending_launch_requests.append(request)
             if not self.pending_poll and not self._initial_refresh_pending:
                 self.refresh(force=True)
             return
@@ -360,22 +383,18 @@ class SessionTableMixin:
                 for row in self.snapshot.forward
                 if isinstance(row, dict) and row.get("identifier") == identifier
             ]
-            if len(found) != 1:
-                QMessageBox.information(
-                    self,
-                    translate_text("Open session", active_language()),
-                    translate_text(
-                        "Exact session ID is unavailable or ambiguous in the latest snapshot.",
-                        active_language(),
-                    ),
-                )
-                return
-            kind, _row = found[0]
-            self.current_kind = kind
-            self.current_id = str(identifier)
-            self.set_page(1 if kind == "sync" else 2)
-            table = self.sync_table if kind == "sync" else self.forward_table
-            row_index = table.model().row_for_identifier(str(identifier))
-            if row_index >= 0:
-                table.selectRow(row_index)
-            self.refresh_detail(kind)
+            if len(found) == 1:
+                kind, _row = found[0]
+                if self.focus_session_from_navigator(kind, str(identifier)):
+                    self.current_kind = kind
+                    self.current_id = str(identifier)
+                    self.refresh_detail(kind)
+                    return
+            QMessageBox.information(
+                self,
+                translate_text("Open session", active_language()),
+                translate_text(
+                    "Exact session ID is unavailable or ambiguous in the latest snapshot.",
+                    active_language(),
+                ),
+            )

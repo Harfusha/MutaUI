@@ -284,13 +284,29 @@ class IgnoreConversionDialog(QDialog):
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Apply | QDialogButtonBox.StandardButton.Cancel
         )
-        apply_button = buttons.button(QDialogButtonBox.StandardButton.Apply)
-        set_localized_text(apply_button, "Apply")
-        apply_button.setEnabled(any(rule.supported for rule in preview.rules))
-        apply_button.clicked.connect(self.accept)
+        self.apply_button = buttons.button(QDialogButtonBox.StandardButton.Apply)
+        set_localized_text(self.apply_button, "Apply")
+        self.table.itemChanged.connect(self._sync_apply_button)
+        self._sync_apply_button()
+        self.apply_button.clicked.connect(self.accept)
         set_localized_text(buttons.button(QDialogButtonBox.StandardButton.Cancel), "Cancel")
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
+
+    def _has_checked_supported_rule(self) -> bool:
+        return any(
+            rule.supported
+            and (item := self.table.item(row, 0)) is not None
+            and item.checkState() == Qt.CheckState.Checked
+            for row, rule in enumerate(self.preview.rules)
+        )
+
+    def _sync_apply_button(self, *_args: object) -> None:
+        self.apply_button.setEnabled(self._has_checked_supported_rule())
+
+    def accept(self) -> None:
+        if self._has_checked_supported_rule():
+            super().accept()
 
     def selected_patterns(self) -> tuple[str, ...]:
         selected: set[int] = set()

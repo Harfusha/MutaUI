@@ -131,16 +131,34 @@ def session_detail_html(lines: Iterable[str], separator_text: str, *, theme: str
     heading = theme_color(BLUE, theme)
     language = active_language()
     rendered = []
+
+    def value_html(value: str) -> str:
+        # Qt rich text collapses raw newline whitespace; emit explicit breaks
+        # only after escaping the original value.
+        return html_escape(value).replace("\n", "<br>")
+
     for line in lines:
+        line = line.replace("\r\n", "\n").replace("\r", "\n")
+        first_line = line.split("\n", 1)[0]
         if line == separator_text:
             rendered.append(f'<hr style="border:0;border-top:1px solid {divider};margin:9px 0;">')
-        elif "\n" in line:
+        elif "\n" in line and ": " not in first_line:
             field, value = line.split("\n", 1)
             rendered.append(
                 '<div style="margin:4px 0 10px 0;">'
                 f'<div style="color:{muted};font-size:11px;font-weight:600;">{html_escape(translate_text(field, language))}</div>'
-                f'<div style="color:{foreground};font-size:13px;">{html_escape(value)}</div>'
+                f'<div style="color:{foreground};font-size:13px;white-space:pre-wrap;">{value_html(value)}</div>'
                 "</div>"
+            )
+        elif ": " in first_line:
+            # Inline diagnostic/note rows may contain further newlines. Their
+            # first line is still the field and value, not a block heading.
+            field, value = line.split(": ", 1)
+            indent = len(field) - len(field.lstrip())
+            rendered.append(
+                f'<div style="margin:2px 0 2px {indent * 10}px;">'
+                f'<span style="color:{muted};">{html_escape(translate_text(field.strip(), language))}:</span> '
+                f'<span style="color:{foreground};white-space:pre-wrap;">{value_html(value)}</span></div>'
             )
         elif line == line.upper() and len(line) <= 42:
             rendered.append(
@@ -154,14 +172,6 @@ def session_detail_html(lines: Iterable[str], separator_text: str, *, theme: str
                 f'<div style="margin:2px 0 2px {indent * 10}px;">'
                 f'<span style="color:{muted};">{html_escape(translate_text(field, language))}:</span>'
                 "</div>"
-            )
-        elif ": " in line:
-            field, value = line.split(": ", 1)
-            indent = len(field) - len(field.lstrip())
-            rendered.append(
-                f'<div style="margin:2px 0 2px {indent * 10}px;">'
-                f'<span style="color:{muted};">{html_escape(translate_text(field.strip(), language))}:</span> '
-                f'<span style="color:{foreground};">{html_escape(value)}</span></div>'
             )
         else:
             indent = len(line) - len(line.lstrip())

@@ -1,6 +1,11 @@
 """Performance constraints verified without a GUI or a live daemon."""
 
-from mutaui.services.performance import RefreshGate, envelope_downsample, nearest_time_index
+from mutaui.services.performance import (
+    RefreshGate,
+    envelope_downsample,
+    envelope_downsample_with_breaks,
+    nearest_time_index,
+)
 
 
 def test_downsample_is_bounded_and_retains_short_peaks():
@@ -32,14 +37,45 @@ def test_downsample_preserves_independent_metric_gaps():
     assert any(row[1] is not None for row in result[1:-1])
 
 
-def test_downsample_marks_entire_bucket_unknown_with_many_gaps():
+def test_downsample_keeps_real_rows_and_marks_omitted_gaps_with_tight_capacity():
     rows = [(float(i), None if i % 4 in (1, 2) else float(i), float(1000 - i)) for i in range(1000)]
-    result = envelope_downsample(rows, 8)
-    assert len(result) <= 8
+    result, breaks = envelope_downsample_with_breaks(rows, 8)
+    assert len(result) == len(breaks) <= 8
     assert result[0] == rows[0] and result[-1] == rows[-1]
-    assert all(row[1] is None for row in result[1:-1])
+    assert all(row == rows[int(row[0])] for row in result)
+    assert any(first for first, _ in breaks)
+    assert all(not second for _, second in breaks)
     assert min(row[2] for row in result) == 1.0
     assert max(row[2] for row in result) == 1000.0
+
+
+def test_downsample_retains_observed_peak_next_to_missing_sample():
+    for count in (601, 1200, 2400):
+        rows = [(float(i), 1.0, 2.0) for i in range(count)]
+        rows[1] = (1.0, None, 2.0)
+        rows[2] = (2.0, 99.0, 2.0)
+        result, breaks = envelope_downsample_with_breaks(rows, 600)
+        assert len(result) == len(breaks) <= 600
+        assert rows[2] in result
+        assert rows[1] in result
+        assert all(row == rows[int(row[0])] for row in result)
+        assert envelope_downsample(rows, 600) == result
+
+
+def test_downsample_breaks_each_metric_independently_at_omitted_gaps():
+    rows = [
+        (float(i), None if i % 5 == 1 else float(i % 11),
+         None if i % 7 == 2 else float(i % 13))
+        for i in range(1200)
+    ]
+    for capacity in (8, 24, 80, 600):
+        result, breaks = envelope_downsample_with_breaks(rows, capacity)
+        assert len(result) == len(breaks) <= capacity
+        assert all(row == rows[int(row[0])] for row in result)
+        for previous, current, marked in zip(result, result[1:], breaks[1:]):
+            omitted = rows[int(previous[0]) + 1:int(current[0])]
+            for metric in (1, 2):
+                assert marked[metric - 1] == any(row[metric] is None for row in omitted)
 
 
 def test_fast_binary_tooltips():

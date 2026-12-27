@@ -289,20 +289,9 @@ class HistoryStore:
 
     def statistics(self, hours: float = 1.0, now: float | None = None) -> dict[str, Any]:
         """Summary of raw measurements over the range (not downsampled chart points)."""
-        from mutaui.services.insights import measurement_summary
-
         now = time.time() if now is None else now
         hours = max(1 / 60, min(float(hours), self.retention_hours))
-        cols = ", ".join(METRIC_COLUMNS)
-        rows = [
-            dict(zip(METRIC_COLUMNS, values, strict=True))
-            for values in self.db.execute(
-                f"SELECT {cols} FROM metrics WHERE ts >= ? AND ts <= ? ORDER BY ts",
-                (now - hours * 3600, now),
-            )
-        ]
-        summary: dict[str, Any] = measurement_summary(rows)
-        return summary
+        return _statistics_from_connection(self.db, hours, now)
 
     def csv_rows(self, hours: float = 24.0, now: float | None = None) -> list[tuple[Any, ...]]:
         """Snapshot an in-memory history on the connection's owning thread."""
@@ -471,6 +460,21 @@ def export_metrics_csv_from_file(
         connection.close()
 
 
+def _statistics_from_connection(
+    connection: sqlite3.Connection, hours: float, now: float
+) -> dict[str, Any]:
+    from mutaui.services.insights import MEASUREMENT_FIELDS, measurement_summary
+
+    names = ", ".join(MEASUREMENT_FIELDS)
+    cursor = connection.execute(
+        f"SELECT {names} FROM metrics WHERE ts >= ? AND ts <= ? ORDER BY ts",
+        (now - hours * 3600, now),
+    )
+    return measurement_summary(
+        dict(zip(MEASUREMENT_FIELDS, values, strict=True)) for values in cursor
+    )
+
+
 def statistics_from_file(
     path: Path | str, hours: float = 1.0, retention_hours: int = 48, now: float | None = None
 ) -> dict[str, Any]:
@@ -479,8 +483,6 @@ def statistics_from_file(
     Intended for a QThreadPool worker so that 48h of samples never forces a
     percentile sort on the GUI thread. Read-only URI cannot change the DB.
     """
-    from mutaui.services.insights import measurement_summary
-
     now = time.time() if now is None else now
     hours = max(1 / 60, min(float(hours), retention_hours))
     path = Path(path)
@@ -489,18 +491,31 @@ def statistics_from_file(
     uri = path.resolve().as_uri() + "?mode=ro"
     connection = sqlite3.connect(uri, uri=True, timeout=5)
     try:
-        names = ", ".join(METRIC_COLUMNS)
-        rows = [
-            dict(zip(METRIC_COLUMNS, values, strict=True))
-            for values in connection.execute(
-                f"SELECT {names} FROM metrics WHERE ts >= ? AND ts <= ? ORDER BY ts",
-                (now - hours * 3600, now),
-            )
-        ]
-        summary: dict[str, Any] = measurement_summary(rows)
-        return summary
+        return _statistics_from_connection(connection, hours, now)
     finally:
         connection.close()
+
+
+def _query_metrics_from_connection(
+    connection: sqlite3.Connection, hours: float, max_points: int, now: float
+) -> list[dict[str, Any]]:
+    start_ts = now - hours * 3600
+    interval = max(1.0, (hours * 3600) / max_points)
+    cols = ", ".join(
+        f"CASE WHEN COUNT({col}) = COUNT(*) THEN AVG({col}) END" for col in METRIC_COLUMNS
+    )
+    cursor = connection.execute(
+        f"SELECT AVG(ts), {cols} FROM metrics WHERE ts >= ? AND ts <= ? "
+        "GROUP BY MIN(?, CAST(MAX(0.0, (ts - ?)) / ? AS INTEGER)) "
+        "ORDER BY MIN(?, CAST(MAX(0.0, (ts - ?)) / ? AS INTEGER))",
+        (start_ts, now, max_points - 1, start_ts, interval, max_points - 1, start_ts, interval),
+    )
+    points = [
+        {"ts": ts, **dict(zip(METRIC_COLUMNS, values, strict=True))} for ts, *values in cursor
+    ]
+    if len(points) > max_points:
+        points = points[-max_points:]
+    return points
 
 
 def query_metrics_from_file(
@@ -521,25 +536,36 @@ def query_metrics_from_file(
     now = time.time() if now is None else now
     hours = max(1 / 60, min(float(hours), retention_hours))
     max_points = max(10, min(2000, int(max_points)))
-    start_ts = now - hours * 3600
-    interval = max(1.0, (hours * 3600) / max_points)
     uri = path.resolve().as_uri() + "?mode=ro"
     connection = sqlite3.connect(uri, uri=True, timeout=5)
     try:
-        cols = ", ".join(
-            f"CASE WHEN COUNT({col}) = COUNT(*) THEN AVG({col}) END" for col in METRIC_COLUMNS
-        )
-        cursor = connection.execute(
-            f"SELECT AVG(ts), {cols} FROM metrics WHERE ts >= ? AND ts <= ? "
-            "GROUP BY MIN(?, CAST(MAX(0.0, (ts - ?)) / ? AS INTEGER)) "
-            "ORDER BY MIN(?, CAST(MAX(0.0, (ts - ?)) / ? AS INTEGER))",
-            (start_ts, now, max_points - 1, start_ts, interval, max_points - 1, start_ts, interval),
-        )
-        points = [
-            {"ts": ts, **dict(zip(METRIC_COLUMNS, values, strict=True))} for ts, *values in cursor
-        ]
-        if len(points) > max_points:
-            points = points[-max_points:]
-        return points
+        return _query_metrics_from_connection(connection, hours, max_points, now)
+    finally:
+        connection.close()
+
+
+def resource_history_from_file(
+    path: Path | str,
+    hours: float = 1.0,
+    max_points: int = 440,
+    retention_hours: int = 48,
+    now: float | None = None,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Read chart and exact raw summary from one bounded WAL snapshot."""
+    path = Path(path)
+    if str(path) == ":memory:":
+        raise ValueError("In-memory database must be read via its originating connection")
+    now = time.time() if now is None else now
+    hours = max(1 / 60, min(float(hours), retention_hours))
+    max_points = max(10, min(2000, int(max_points)))
+    uri = path.resolve().as_uri() + "?mode=ro"
+    connection = sqlite3.connect(uri, uri=True, timeout=5)
+    try:
+        # SELECT does not implicitly begin a SQLite read transaction. Hold the
+        # exact same committed snapshot across both existing projections.
+        connection.execute("BEGIN")
+        points = _query_metrics_from_connection(connection, hours, max_points, now)
+        summary = _statistics_from_connection(connection, hours, now)
+        return points, summary
     finally:
         connection.close()

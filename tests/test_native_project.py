@@ -437,3 +437,160 @@ def test_project_reference_store_is_private(tmp_path):
     assert store.path.read_bytes() != original
     if os.name != "nt":
         assert store.path.stat().st_mode & 0o077 == 0
+
+
+def _synthetic_bookmarks(projects):
+    return json.dumps({
+        "schema_version": 1,
+        "projects": [{"id": identifier, "name": identifier, "path": project_path,
+                      "created_at": "2026-01-01T00:00:00+00:00"}
+                     for identifier, project_path in projects],
+    }).encode("utf-8")
+
+
+class _MemoryBookmarkPath:
+    def __init__(self, value):
+        from pathlib import PurePosixPath
+        self.value = PurePosixPath(str(value))
+
+    def __str__(self):
+        return str(self.value)
+
+    def is_absolute(self):
+        return self.value.is_absolute()
+
+    def absolute(self):
+        assert self.is_absolute()
+        return self
+
+    def expanduser(self):
+        return self
+
+    @property
+    def parent(self):
+        return _MemoryBookmarkPath(self.value.parent)
+
+    @property
+    def name(self):
+        return self.value.name
+
+    @property
+    def stem(self):
+        return self.value.stem
+
+    def mkdir(self, **_kwargs):
+        pass
+
+
+class _MemoryBookmarks:
+    def __init__(self, monkeypatch, raw, *, foreign=None, change_after_read=False, missing_raises=False):
+        from contextlib import nullcontext
+        from types import SimpleNamespace
+        import mutaui.projects.native_project as project
+
+        self.raw = raw
+        self.foreign = foreign
+        self.change_after_read = change_after_read
+        self.missing_raises = missing_raises
+        self.reads = 0
+        self.writes = []
+        self.path = "/synthetic/project-references.json"
+
+        def read(path, *, limit):
+            assert str(path) == self.path
+            self.reads += 1
+            result = self.raw
+            if self.reads == 1 and self.change_after_read:
+                self.raw = self.foreign
+            if result is None and self.missing_raises:
+                raise FileNotFoundError("synthetic missing")
+            if result is not None and len(result) > limit:
+                raise OSError("size limit")
+            return result
+
+        def write(path, encoded):
+            assert str(path) == self.path
+            self.writes.append(encoded)
+            self.raw = encoded
+
+        monkeypatch.setattr(project, "Path", _MemoryBookmarkPath)
+        # Exact comparison still executes; only filesystem resolution is fake.
+        monkeypatch.setattr(project, "os", SimpleNamespace(path=SimpleNamespace(
+            realpath=lambda value: value, normcase=lambda value: value,
+        )))
+        monkeypatch.setattr(project, "read_private_bytes", read)
+        monkeypatch.setattr(project, "atomic_private_write", write)
+        monkeypatch.setattr(project, "profile_lock", lambda _path: nullcontext())
+
+
+def test_project_store_constructor_cas_generation_is_exact_parsed_read(monkeypatch):
+    a = _synthetic_bookmarks([("original", "/synthetic/original.yml")])
+    b = _synthetic_bookmarks([("foreign", "/synthetic/foreign.yml")])
+    memory = _MemoryBookmarks(monkeypatch, a, foreign=b, change_after_read=True)
+    store = ProjectReferenceStore(memory.path)
+    assert [r.id for r in store.references] == ["original"]
+    with pytest.raises(ProjectStoreError, match="changed on disk"):
+        store.add("/synthetic/new.yml")
+    assert memory.raw == b and not memory.writes
+    assert memory.reads == 2  # one parsed constructor read, one authoritative CAS read
+
+
+def test_project_store_missing_snapshot_cannot_adopt_later_foreign_generation(monkeypatch):
+    b = _synthetic_bookmarks([("foreign", "/synthetic/foreign.yml")])
+    memory = _MemoryBookmarks(monkeypatch, None, foreign=b, change_after_read=True)
+    store = ProjectReferenceStore(memory.path)
+    assert store.references == []
+    with pytest.raises(ProjectStoreError, match="changed on disk"):
+        store.add("/synthetic/new.yml")
+    assert memory.raw == b and not memory.writes
+    assert memory.reads == 2
+
+
+def test_project_store_stable_snapshot_still_adds_removes_and_keeps_cas(monkeypatch):
+    a = _synthetic_bookmarks([("original", "/synthetic/original.yml")])
+    memory = _MemoryBookmarks(monkeypatch, a)
+    store = ProjectReferenceStore(memory.path)
+    assert memory.reads == 1
+    added = store.add("/synthetic/new.yml", "New")
+    assert [r.id for r in store.references] == ["original", added.id]
+    assert memory.reads == 3 and len(memory.writes) == 1
+    store.remove(added.id)
+    assert [r.id for r in store.references] == ["original"]
+    assert memory.reads == 5 and len(memory.writes) == 2
+    loaded = load_project_references(memory.path)
+    assert loaded.valid and list(loaded.references) == store.references
+    assert memory.reads == 6
+    foreign = _synthetic_bookmarks([("foreign", "/synthetic/foreign.yml")])
+    memory.raw = foreign
+    with pytest.raises(ProjectStoreError, match="changed on disk"):
+        store.add("/synthetic/other.yml")
+    assert memory.raw == foreign and len(memory.writes) == 2
+
+
+def test_project_snapshot_public_loader_missing_invalid_and_size_semantics(monkeypatch):
+    import mutaui.projects.native_project as project
+
+    memory = _MemoryBookmarks(monkeypatch, None, missing_raises=True)
+    result = load_project_references(memory.path)
+    assert result.valid and not result.references and memory.reads == 1
+    # The constructor must bind the same observed absence even if the bounded
+    # reader reports FileNotFoundError rather than returning None.
+    empty = ProjectReferenceStore(memory.path)
+    assert empty.references == [] and memory.reads == 2
+    for raw in (
+        b"{", b'{"schema_version":99,"projects":[]}',
+        _synthetic_bookmarks([("duplicate", "/synthetic/a.yml"), ("duplicate", "/synthetic/b.yml")]),
+        _synthetic_bookmarks([("a", "/synthetic/same.yml"), ("b", "/synthetic/same.yml")]),
+    ):
+        memory = _MemoryBookmarks(monkeypatch, raw)
+        result = load_project_references(memory.path)
+        assert not result.valid and result.warnings and memory.reads == 1
+        with pytest.raises(ProjectStoreError, match="Cannot edit invalid"):
+            ProjectReferenceStore(memory.path)
+        assert memory.reads == 2 and not memory.writes
+    raw = _synthetic_bookmarks([("a", "/synthetic/a.yml")])
+    memory = _MemoryBookmarks(monkeypatch, raw)
+    monkeypatch.setattr(project, "PROJECT_STORE_MAX_BYTES", len(raw) - 1)
+    result = load_project_references(memory.path)
+    assert not result.valid and "size limit" in result.warnings[0]
+    assert memory.reads == 1 and not memory.writes

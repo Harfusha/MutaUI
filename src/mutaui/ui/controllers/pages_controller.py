@@ -1016,9 +1016,10 @@ class PagesMixin:
             return
         self.tail_file = FileTail(filename, annotate_gaps=True)
         self.tail_timer.start(900)
-        self.tail_lines.clear()
-        self.tail_info.setText(
-            translate_text("Monitoring read-only: {path}", active_language()).format(path=filename)
+        self.clear_tail()
+        set_localized_text(
+            self.tail_info, f"Checking log read-only: {filename}",
+            czech=f"Ověřuji čtení protokolu: {filename}",
         )
         self.poll_tail()
 
@@ -1040,17 +1041,34 @@ class PagesMixin:
         self._tail_poll_pending = True
 
         def loaded(found: list[str]) -> None:
-            if self.tail_file is tail and self.tail_lines.epoch == epoch and found:
+            if self.tail_file is not tail:
+                return
+            if tail.last_poll_status == "readable":
+                set_localized_text(
+                    self.tail_info, f"Monitoring read-only: {tail.path}",
+                    czech=f"Sledování pouze ke čtení: {tail.path}",
+                )
+            elif tail.last_poll_status == "unavailable":
+                set_localized_text(
+                    self.tail_info,
+                    "Log temporarily unavailable; retaining last loaded lines and "
+                    f"retrying: {tail.path}",
+                    czech=(
+                        "Protokol je dočasně nedostupný. Poslední řádky zůstávají; "
+                        f"opakuji čtení: {tail.path}"
+                    ),
+                )
+            if self.tail_lines.epoch == epoch and found:
                 self.tail_lines.extend(found)
                 self.schedule_tail_render()
 
         def failed(message: str) -> None:
             if self.tail_file is tail:
                 self.stop_tail_file()
-                self.tail_info.setText(
-                    translate_text("Could not read log: {message}", active_language()).format(
-                        message=message[:200]
-                    )
+                detail = message[:200]
+                set_localized_text(
+                    self.tail_info, f"Could not read log: {detail}",
+                    czech=translate_text("Could not read log: {message}", "cs").format(message=detail),
                 )
 
         self.submit(
@@ -1443,13 +1461,30 @@ class PagesMixin:
         )
         self.alert_scope_note.setWordWrap(True)
         dl.addWidget(self.alert_scope_note)
+        self.alert_test_button = button("Test notification", self.send_test_alert)
+        set_localized_text(
+            self.alert_test_button, "Test notification", czech="Vyzkoušet oznámení"
+        )
+        dl.addWidget(self.alert_test_button)
+        self.alert_test_result = label("", muted=True)
+        self.alert_test_result.setWordWrap(True)
+        set_localized_text(
+            self.alert_test_result,
+            "The test uses saved notification settings and quiet hours; live values stay unchanged.",
+            czech=(
+                "Test používá uložené nastavení oznámení a klidové hodiny; "
+                "naměřené hodnoty zůstávají beze změny."
+            ),
+        )
+        dl.addWidget(self.alert_test_result)
         outer.insertWidget(1, detail)
         updates, ul = card()
         ul.addWidget(label("Release updates", size=16, bold=True))
         ul.addWidget(
             label(
-                "Save the setting to allow one GitHub Releases check at each startup. You can also check now. "
-                "It sends only a public metadata request; it never downloads or installs updates.",
+                "Check once now without changing the startup preference. "
+                "Save the setting to check once at each startup. Only public release metadata "
+                "is requested; updates are never downloaded or installed.",
                 muted=True,
             )
         )
@@ -1463,9 +1498,7 @@ class PagesMixin:
         ul.addWidget(self.check_updates_on_startup)
         update_actions = FlowLayout()
         self.update_check_button = button("Check for updates now", self.check_for_release_update)
-        self.update_check_button.setEnabled(
-            self.check_updates_on_startup.isChecked() and not self.demo
-        )
+        self._refresh_release_check_button()
         self.save_update_preference_button = button(
             "Save release-check preference", self.save_release_check_preference
         )
@@ -1477,9 +1510,6 @@ class PagesMixin:
         ul.addLayout(update_actions)
         self.update_status_label = label("Update status has not been checked.", muted=True)
         ul.addWidget(self.update_status_label)
-        self.check_updates_on_startup.toggled.connect(
-            lambda enabled: self.update_check_button.setEnabled(enabled and not self.demo)
-        )
         outer.addWidget(updates)
         for title, section in (
             ("Resource limits", status),

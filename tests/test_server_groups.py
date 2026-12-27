@@ -2,7 +2,7 @@
 
 import pytest
 
-from mutaui.adapters.mutagen_client import example_snapshot
+from mutaui.adapters.mutagen_client import _endpoint_matches, endpoint_text, example_snapshot
 from mutaui.services.server_groups import group_servers, session_servers
 
 
@@ -117,3 +117,67 @@ def test_ssh_protocol_name_uses_conservative_protocol_mapping():
 def test_non_mapping_endpoint_is_ignored():
     malformed = {"identifier": "bad", "alpha": {"protocol": 0}, "beta": ["not", "an endpoint"]}
     assert session_servers(malformed, "sync") == set()
+
+
+def test_docker_exact_case_matches_native_endpoint_and_scoped_sessions():
+    upper = ss("upper", "Engine")
+    upper["beta"] = ep("Engine", protocol=11)
+    upper["alpha"] = ep("Engine", protocol="docker")  # same exact container, count once
+    lower = ss("lower", "engine")
+    lower["beta"] = ep("engine", protocol=11)
+    forward = {
+        "identifier": "forward-upper",
+        "source": {"protocol": 0, "endpoint": "tcp:localhost:555"},
+        "destination": {"protocol": "docker", "host": "Engine", "endpoint": "tcp:127.0.0.1:55"},
+        "status": 3,
+    }
+
+    assert endpoint_text(upper["beta"]) == "docker://Engine/src"
+    assert _endpoint_matches(upper["beta"], "docker://Engine/src")
+    assert not _endpoint_matches(upper["beta"], "docker://engine/src")
+    groups = group_servers([upper, lower], [forward])
+    assert [g.key for g in groups] == ["docker:Engine", "docker:engine"]
+    assert [g.name for g in groups] == ["Docker · Engine", "Docker · engine"]
+    assert [(g.sync_ids, g.forward_ids) for g in groups] == [
+        (["upper"], ["forward-upper"]), (["lower"], [])
+    ]
+    assert session_servers(upper, "sync") == {"docker:Engine"}
+    assert session_servers(lower, "sync") == {"docker:engine"}
+    assert session_servers(forward, "forward") == {"docker:Engine"}
+    assert [s["identifier"] for s in [upper, lower] if "docker:Engine" in session_servers(s, "sync")] == ["upper"]
+    assert [g.key for g in group_servers([lower, upper], [forward])] == ["docker:Engine", "docker:engine"]
+
+
+def test_malformed_docker_host_is_not_trimmed_or_coerced_into_another_group():
+    valid = ss("valid", "Engine")
+    valid["beta"] = ep("Engine", protocol=11)
+    malformed = []
+    for index, host in enumerate((" Engine ", "", "  ", 123)):
+        session = ss(f"bad-{index}", host)
+        session["beta"] = ep(host, protocol=11)
+        malformed.append(session)
+    assert all(not session_servers(s, "sync") for s in malformed)
+    groups = group_servers([valid, *malformed], [])
+    assert [g.key for g in groups] == ["docker:Engine"]
+    assert groups[0].sync_ids == ["valid"]
+
+
+def test_ssh_casefolding_remains_independent_of_docker_case():
+    ssh_upper = ss("ssh-upper", "Engine")
+    ssh_lower = ss("ssh-lower", "engine")
+    docker = ss("docker", "Engine")
+    docker["beta"] = ep("Engine", protocol=11)
+    groups = group_servers([ssh_upper, ssh_lower, docker], [])
+    assert {g.key: g.sync_ids for g in groups} == {
+        "ssh:engine:22": ["ssh-upper", "ssh-lower"], "docker:Engine": ["docker"]
+    }
+
+
+def test_one_session_can_belong_to_two_exact_docker_containers():
+    both = ss("both", "Engine")
+    both["alpha"] = ep("Engine", protocol=11)
+    both["beta"] = ep("engine", protocol=11)
+    groups = group_servers([both], [])
+    assert [g.key for g in groups] == ["docker:Engine", "docker:engine"]
+    assert all(g.sync_ids == ["both"] and g.count == 1 for g in groups)
+    assert session_servers(both, "sync") == {"docker:Engine", "docker:engine"}

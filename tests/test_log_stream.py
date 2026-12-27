@@ -67,6 +67,7 @@ def test_tail_rejects_fifo_without_blocking_or_changing_progress(tmp_path: Path,
     monkeypatch.setattr(os, "open", guarded_open)
     monkeypatch.setattr(io, "open", reject_blocking_open)
     assert tail.poll() == []
+    assert tail.last_poll_status == "unavailable"
     assert (tail.offset, tail._pending, tail._identity) == previous
     assert len(opened) == 1
     with pytest.raises(OSError):
@@ -99,7 +100,62 @@ def test_tail_skips_one_unterminated_oversize_chunk_and_resumes_complete_lines(t
     assert tail.poll() == []
     with path.open("ab") as stream:
         stream.write(b"\nresumed\n")
-    assert "resumed" in tail.poll()
+    assert tail.poll() == ["resumed"]
+
+
+
+def test_tail_discards_skipped_row_continuation_across_multiple_polls(tmp_path):
+    path = tmp_path / "long.log"
+    path.write_bytes(b"x" * 16384)
+    tail = FileTail(path, max_chunk=4096, annotate_gaps=True)
+    assert tail.poll() == ["[... skipped 12288 bytes ...]"]
+    for fragment in (b"partial", b" still partial"):
+        with path.open("ab") as stream:
+            stream.write(fragment)
+        assert tail.poll() == []
+        assert not tail._pending
+    with path.open("ab") as stream:
+        stream.write(b" end\nvisible\n")
+    assert tail.poll() == ["visible"]
+    assert tail.poll() == []
+
+
+def test_tail_preserves_complete_row_at_exact_skip_boundary(tmp_path):
+    path = tmp_path / "boundary.log"
+    prefix = b"x" * 5000 + b"\n"
+    bounded = b"first\n" + b"z" * 4089 + b"\n"
+    assert len(bounded) == 4096
+    path.write_bytes(prefix + bounded)
+    tail = FileTail(path, max_chunk=4096, annotate_gaps=True)
+    assert tail.poll() == ["[... skipped 5001 bytes ...]", "first", "z" * 4089]
+    assert tail.poll() == []
+
+
+def test_tail_later_gap_reestablishes_exact_line_boundary(tmp_path):
+    path = tmp_path / "later-gap.log"
+    path.write_bytes(b"x" * 16384)
+    tail = FileTail(path, max_chunk=4096, annotate_gaps=True)
+    assert tail.poll() == ["[... skipped 12288 bytes ...]"]
+    with path.open("ab") as stream:
+        stream.write(b"still partial" + b"x" * 5000 + b"\n")
+        stream.write(b"first\n" + b"z" * 4089 + b"\n")
+    assert tail.poll() == ["[... skipped 5014 bytes ...]", "first", "z" * 4089]
+
+
+@pytest.mark.parametrize("change", ["truncate", "rotate"])
+def test_tail_resets_skipped_partial_row_on_actual_file_change(tmp_path, change):
+    path = tmp_path / "changed.log"
+    path.write_bytes(b"x" * 16384)
+    tail = FileTail(path, max_chunk=4096, annotate_gaps=True)
+    assert tail.poll() == ["[... skipped 12288 bytes ...]"]
+    if change == "rotate":
+        path.rename(tmp_path / "old.log")
+    path.write_bytes(b"new first\n")
+    assert tail.poll() == [
+        "[Log file rotated / replaced; resuming from start]"
+        if change == "rotate" else "[Log file truncated; resuming from start]",
+        "new first",
+    ]
 
 
 def test_tail_retains_only_bounded_suffix_after_complete_lines(tmp_path):
@@ -185,3 +241,83 @@ def test_tracked_ring_rejects_nonpositive_capacity():
 
     with pytest.raises(ValueError, match="maxlen must be positive"):
         TrackedLogLines(maxlen=0)
+
+
+
+def test_tail_reports_readable_empty_unavailable_and_resumed_without_losing_progress(tmp_path):
+    path = tmp_path / "live.log"
+    path.write_bytes(b"first\npartial")
+    tail = FileTail(path, annotate_gaps=True)
+    assert tail.last_poll_status == "unchecked"
+    assert tail.poll() == ["first"]
+    assert tail.last_poll_status == "readable"
+    assert tail.poll() == []
+    assert tail.last_poll_status == "readable"
+    previous = (tail.offset, tail._pending, tail._identity, tuple(tail.gaps))
+    path.rename(tmp_path / "rotated.log")
+    assert tail.poll() == []
+    assert tail.last_poll_status == "unavailable"
+    assert (tail.offset, tail._pending, tail._identity, tuple(tail.gaps)) == previous
+    path.write_bytes(b"new first\n")
+    lines = tail.poll()
+    assert tail.last_poll_status == "readable"
+    assert lines[-1] == "new first"
+    assert any("rotated" in line or "truncated" in line for line in lines)
+
+
+def test_tail_read_failure_rolls_back_uncommitted_rotation_gap_and_offset(tmp_path, monkeypatch):
+    path = tmp_path / "live.log"
+    path.write_bytes(b"first\npartial")
+    tail = FileTail(path, max_chunk=4096, annotate_gaps=True)
+    assert tail.poll() == ["first"]
+    previous = (
+        tail.offset, tail._pending, tail._pending_truncated, tail._discard_partial_line,
+        tail._identity, tail._prefix_sample, tail._anchor_sample, tail.last_skipped_bytes,
+        tuple(tail.gaps),
+    )
+    path.write_bytes(b"x" * 16384)
+    real_fdopen = os.fdopen
+
+    class FailingRead:
+        def __init__(self, stream):
+            self.stream = stream
+
+        def __enter__(self):
+            self.stream.__enter__()
+            return self
+
+        def __exit__(self, *args):
+            return self.stream.__exit__(*args)
+
+        def __getattr__(self, name):
+            return getattr(self.stream, name)
+
+        def read(self, size):
+            if size == tail.max_chunk:
+                raise OSError("synthetic read failure")
+            return self.stream.read(size)
+
+    monkeypatch.setattr(os, "fdopen", lambda descriptor, mode: FailingRead(real_fdopen(descriptor, mode)))
+    assert tail.poll() == []
+    assert tail.last_poll_status == "unavailable"
+    assert (
+        tail.offset, tail._pending, tail._pending_truncated, tail._discard_partial_line,
+        tail._identity, tail._prefix_sample, tail._anchor_sample, tail.last_skipped_bytes,
+        tuple(tail.gaps),
+    ) == previous
+    monkeypatch.setattr(os, "fdopen", real_fdopen)
+    lines = tail.poll()
+    assert tail.last_poll_status == "readable"
+    assert any("rotated" in line for line in lines)
+    assert any("skipped" in line for line in lines)
+
+
+def test_tail_missing_first_observation_is_not_readable_until_file_appears(tmp_path):
+    path = tmp_path / "not-yet.log"
+    tail = FileTail(path)
+    assert tail.poll() == []
+    assert tail.last_poll_status == "unavailable"
+    assert tail.offset == 0
+    path.write_bytes(b"")
+    assert tail.poll() == []
+    assert tail.last_poll_status == "readable"

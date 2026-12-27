@@ -475,6 +475,31 @@ def test_focus_session_from_navigator_clears_filters_and_selects_row(
         assert window.sync_server_filter.currentIndex() == 0
 
 
+@pytest.mark.parametrize(("kind", "page"), [("sync", 1), ("forward", 2)])
+def test_open_session_launch_reveals_exact_filtered_row(window, qapp, kind, page):
+    window.apply_snapshot(window.snapshot)
+    window.set_page(page)
+    table = getattr(window, f"{kind}_table")
+    session = getattr(window.snapshot, kind)[0]
+    identifier = session["identifier"]
+    row = table.model().row_for_identifier(identifier)
+    assert row >= 0
+    search = getattr(window, f"{kind}_search")
+    search.setText("no matching session")
+    assert table.isRowHidden(row)
+    window.set_page(0)
+
+    window.handle_launch_request({"command": "open_session", "session_id": identifier})
+    qapp.processEvents()
+
+    assert window.pages.currentIndex() == page
+    assert search.text() == ""
+    assert table.currentIndex().isValid()
+    assert not table.isRowHidden(table.currentIndex().row())
+    assert window.selected_session(kind) == session
+    assert window.current_id == identifier
+
+
 @pytest.mark.parametrize("kind", ["sync", "forward"])
 def test_navigator_focuses_session_table_for_details_shortcut(window, qapp, kind):
     window.apply_snapshot(window.snapshot)
@@ -2442,7 +2467,7 @@ def test_invalid_global_yaml_opens_read_only_recovery_view_and_copy(
     ("choice", "expected_editor", "expected_baseline"),
     [
         ("Reload external changes", "external", "external"),
-        ("Compare with draft", "draft", "external"),
+        ("Compare with draft", "draft", "original"),
         ("Keep draft and merge manually", "draft", "external"),
         ("Cancel", "draft", "original"),
     ],
@@ -2468,7 +2493,12 @@ def test_global_yaml_external_change_offers_reload_merge_or_cancel(
     selected_buttons = []
 
     def execute_dialog(dialog):
-        label = "Save reviewed changes" if not selected_buttons else choice
+        if not selected_buttons:
+            label = "Save reviewed changes"
+        elif choice == "Compare with draft" and len(selected_buttons) > 1:
+            label = "Cancel"
+        else:
+            label = choice
         selected_buttons.append(
             next(button for button in dialog.buttons() if button.text() == label)
         )
@@ -2497,7 +2527,8 @@ def test_global_yaml_external_change_offers_reload_merge_or_cancel(
         assert window._global_config_snapshot is original_snapshot
     if choice == "Compare with draft":
         assert compared == [(external.decode(), draft)]
-        assert "Draft retained" in window.global_config_status.text()
+        assert len(selected_buttons) == 3  # save, compare, explicit cancel
+        assert "Your draft was kept" in window.global_config_status.text()
 
 
 def _wait_for_global_yaml(window):
@@ -3225,7 +3256,12 @@ def test_global_yaml_comparing_invalid_external_change_keeps_old_baseline(
     selected = []
 
     def choose_dialog_button(dialog):
-        name = "Save reviewed changes" if not selected else "Compare with draft"
+        if not selected:
+            name = "Save reviewed changes"
+        elif len(selected) == 1:
+            name = "Compare with draft"
+        else:
+            name = "Cancel"
         selected.append(next(button for button in dialog.buttons() if button.text() == name))
         return 0
 
@@ -5697,10 +5733,14 @@ def test_apply_snapshot_refreshes_version_cache_on_expiry(window, monkeypatch):
 
 def test_apply_snapshot_fresh_daemon_updates_status_and_traffic(window, monkeypatch):
     window.demo = False
+    monkeypatch.setattr(window.client, "binary", "synthetic-cli")
+    window.snapshot.binary = "synthetic-cli"
     alerts = []
     samples = []
     monkeypatch.setattr(window, "check_alerts", lambda snapshot: alerts.append(snapshot))
-    monkeypatch.setattr(window.traffic_meter, "update", lambda rows: (12.0, 8.0))
+    observed = []
+    monkeypatch.setattr(window.traffic_meter, "update",
+        lambda rows, *, now: (observed.append(now) or (12.0, 8.0)))
     monkeypatch.setattr(window.poll_backoff, "observe", lambda alive: samples.append(alive))
     snapshot = _app_Snapshot(
         binary=window.snapshot.binary,
@@ -5710,12 +5750,14 @@ def test_apply_snapshot_fresh_daemon_updates_status_and_traffic(window, monkeypa
         registration="registered",
         sync=[{"identifier": "fresh-sync"}],
         forward=[{"identifier": "fresh-forward"}],
+        forward_observed_monotonic=123.0,
     )
 
     window.apply_snapshot(snapshot)
 
     assert window.snapshot is snapshot
     assert window.traffic_rates == (12.0, 8.0)
+    assert observed == [123.0]
     assert window._traffic_sample_pending
     assert alerts == [snapshot]
     assert samples == [True]
@@ -5804,10 +5846,10 @@ def test_history_does_not_repeat_old_forward_rates(window, monkeypatch):
 def test_stale_session_and_forward_metrics_stay_unknown_until_fresh(window, monkeypatch):
     samples = []
     monkeypatch.setattr(window.history, "add", samples.append)
-    update = window.traffic_meter.update
     ticks = iter((100.0, 101.0, 102.0, 103.0, 104.0, 105.0))
-    monkeypatch.setattr(window.traffic_meter, "update", lambda rows: update(rows, now=next(ticks)))
     window.demo = False
+    monkeypatch.setattr(window.client, "binary", "synthetic-cli")
+    window.snapshot.binary = "synthetic-cli"
     window.recorder = None
     data = {
         "cpu": 1.0,
@@ -5825,6 +5867,7 @@ def test_stale_session_and_forward_metrics_stay_unknown_until_fresh(window, monk
             daemon=True,
             sync_status="fresh",
             forward_status="fresh",
+            forward_observed_monotonic=next(ticks),
             sync=[],
             forward=[],
         )
@@ -5838,6 +5881,7 @@ def test_stale_session_and_forward_metrics_stay_unknown_until_fresh(window, monk
             daemon=True,
             sync_status="unavailable",
             forward_status="fresh",
+            forward_observed_monotonic=next(ticks),
             forward=[],
         )
     )
@@ -5852,6 +5896,7 @@ def test_stale_session_and_forward_metrics_stay_unknown_until_fresh(window, monk
             daemon=True,
             sync_status="incomplete",
             forward_status="fresh",
+            forward_observed_monotonic=next(ticks),
             sync=[{"identifier": "partial"}],
             forward=[],
         )
@@ -5867,6 +5912,7 @@ def test_stale_session_and_forward_metrics_stay_unknown_until_fresh(window, monk
             daemon=True,
             sync_status="fresh",
             forward_status="fresh",
+            forward_observed_monotonic=next(ticks),
             sync=[],
             forward=[row],
         )
@@ -5909,6 +5955,7 @@ def test_stale_session_and_forward_metrics_stay_unknown_until_fresh(window, monk
             daemon=True,
             sync_status="fresh",
             forward_status="fresh",
+            forward_observed_monotonic=next(ticks),
             sync=[],
             forward=[row],
         )
@@ -5923,6 +5970,7 @@ def test_stale_session_and_forward_metrics_stay_unknown_until_fresh(window, monk
             daemon=True,
             sync_status="fresh",
             forward_status="fresh",
+            forward_observed_monotonic=next(ticks),
             sync=[],
             forward=[{**row, "totalOutboundData": 1100, "totalInboundData": 550}],
         )
@@ -5980,6 +6028,8 @@ def test_bulk_action_deduplicates_ids_and_honors_cancel(window, monkeypatch):
     prompts = []
     submissions = []
     window.demo = False
+    window.client.binary = "synthetic-bulk-cli"
+    window.snapshot.binary = "synthetic-bulk-cli"
     window.snapshot.sync = [
         {"identifier": "sync-1", "paused": False},
         {"identifier": "sync-1", "paused": False},
@@ -6000,6 +6050,8 @@ def test_bulk_action_deduplicates_ids_and_honors_cancel(window, monkeypatch):
 
 def test_terminate_requires_typed_second_confirmation(window, monkeypatch):
     window.demo = False
+    window.client.binary = "synthetic-bulk-cli"
+    window.snapshot.binary = "synthetic-bulk-cli"
     window.snapshot.sync = [{"identifier": "sync-1", "paused": False}]
     monkeypatch.setattr(QMessageBox, "question", lambda *args: QMessageBox.StandardButton.Yes)
     monkeypatch.setattr(_app_QInputDialog, "getText", lambda *args: ("terminate", True))
@@ -6015,6 +6067,8 @@ def test_terminate_requires_typed_second_confirmation(window, monkeypatch):
 def test_bulk_pause_submits_only_explicit_unique_ids(window, monkeypatch):
     calls = []
     window.demo = False
+    window.client.binary = "synthetic-bulk-cli"
+    window.snapshot.binary = "synthetic-bulk-cli"
     window.snapshot.sync = [
         {"identifier": "sync-1", "paused": False},
         {"identifier": "sync-1", "paused": False},
@@ -6022,8 +6076,8 @@ def test_bulk_pause_submits_only_explicit_unique_ids(window, monkeypatch):
     monkeypatch.setattr(QMessageBox, "question", lambda *args: QMessageBox.StandardButton.Yes)
 
     class FakeClient:
-        def __init__(self, _binary, *, action_planner=None):
-            pass
+        def __init__(self, binary, *, action_planner=None):
+            self.binary = binary
 
         def execute_many(self, kind, action, ids, **kwargs):
             calls.append((kind, action, ids, kwargs))
@@ -7158,6 +7212,7 @@ def test_close_event_hides_to_tray_when_enabled(qapp, monkeypatch):
         pending_action=False,
         conf={"tray": True},
         _allow_exit=False,
+        tray=SimpleNamespace(isVisible=lambda: True),
         _refresh_cancel_event=threading.Event(),
         hide=lambda: hidden.append(True),
     )
@@ -7581,10 +7636,18 @@ def test_open_session_requires_one_exact_latest_snapshot_match(monkeypatch):
 
     class Table:
         def model(self):
-            return SimpleNamespace(row_for_identifier=lambda _identifier: 2)
+            return SimpleNamespace(
+                row_for_identifier=lambda _identifier: 2, index=lambda row, column: (row, column)
+            )
 
         def selectRow(self, row):
             selected.append(row)
+
+        def scrollTo(self, index):
+            assert index == (2, 0)
+
+        def setFocus(self, reason):
+            assert reason == Qt.FocusReason.ShortcutFocusReason
 
     sync_table, forward_table = Table(), Table()
     fake_window = SimpleNamespace(
@@ -7609,6 +7672,10 @@ def test_open_session_requires_one_exact_latest_snapshot_match(monkeypatch):
         sync_table=sync_table,
         forward_table=forward_table,
         refresh_detail=lambda kind: events.append(("detail", kind)),
+        reset_session_filters=lambda kind: None,
+    )
+    fake_window.focus_session_from_navigator = lambda kind, identifier: (
+        app_module.MainWindow.focus_session_from_navigator(fake_window, kind, identifier)
     )
 
     app_module.MainWindow.handle_launch_request(
@@ -7666,21 +7733,31 @@ def test_session_launch_route_waits_for_first_authoritative_snapshot(monkeypatch
 
     class Table:
         def model(self):
-            return SimpleNamespace(row_for_identifier=lambda _identifier: 0)
+            return SimpleNamespace(
+                row_for_identifier=lambda _identifier: 0, index=lambda row, column: (row, column)
+            )
 
         def selectRow(self, row):
             selected.append(row)
+
+        def scrollTo(self, index):
+            assert index == (0, 0)
+
+        def setFocus(self, reason):
+            assert reason == Qt.FocusReason.ShortcutFocusReason
 
     fake_window = SimpleNamespace(
         showNormal=lambda: None,
         raise_=lambda: None,
         activateWindow=lambda: None,
         demo=False,
+        client=SimpleNamespace(binary="synthetic-cli"),
         pending_poll=False,
         _initial_refresh_pending=False,
         _pending_launch_requests=[],
         refresh=lambda **kwargs: refreshes.append(kwargs),
         snapshot=SimpleNamespace(
+            binary="synthetic-cli",
             sync=(),
             forward=(),
             daemon=False,
@@ -7693,6 +7770,10 @@ def test_session_launch_route_waits_for_first_authoritative_snapshot(monkeypatch
         forward_table=Table(),
         set_page=lambda page: events.append(("page", page)),
         refresh_detail=lambda kind: events.append(("detail", kind)),
+        reset_session_filters=lambda kind: None,
+    )
+    fake_window.focus_session_from_navigator = lambda kind, identifier: (
+        app_module.MainWindow.focus_session_from_navigator(fake_window, kind, identifier)
     )
     request = launch_message
     fake_window._has_authoritative_session_lists = lambda: (
@@ -7712,6 +7793,7 @@ def test_session_launch_route_waits_for_first_authoritative_snapshot(monkeypatch
     assert refreshes == [{"force": True}]
 
     fake_window.snapshot = SimpleNamespace(
+        binary="synthetic-cli",
         sync=({"identifier": "exact-startup-id"},),
         forward=(),
         daemon=True,
@@ -10225,11 +10307,16 @@ def test_endpoint_details_render_forwarding_capability_and_last_error(window, mo
     window.snapshot = SimpleNamespace(daemon=True, sync=[], forward=[session])
     window.endpoint_combo.addItem("Forward test", ("forward", "forward-exact-1"))
     window.endpoint_combo.setCurrentIndex(window.endpoint_combo.count() - 1)
-    monkeypatch.setattr(servers_endpoints_controller_module, "inspect_session", lambda *_args: data)
+    def inspect_demo(_session, _kind, *, demo):
+        assert demo is True
+        return data
+
+    monkeypatch.setattr(servers_endpoints_controller_module, "inspect_session", inspect_demo)
 
     window.update_endpoint_details()
 
     assert "Forward test · Forwarding" in window.endpoint_status.text()
+    assert "Simulated data" in window.endpoint_status.text()
     assert "Port forwarding" in window.endpoint_cards["left"]["stats"].text()
     assert window.endpoint_cards["left"]["conn"].text() == "● Connected"
     assert window.endpoint_cards["right"]["conn"].text() == "● Disconnected"
@@ -10239,6 +10326,8 @@ def test_endpoint_details_render_forwarding_capability_and_last_error(window, mo
 
 def test_bulk_flush_preview_uses_exact_unpaused_ids_and_skip_wait(window, monkeypatch):
     window.demo = False
+    window.client.binary = "synthetic-bulk-cli"
+    window.snapshot.binary = "synthetic-bulk-cli"
     window.pending_action = False
     candidates = [
         {"identifier": "sync-exact-1", "paused": False},
@@ -10270,6 +10359,8 @@ def test_bulk_destructive_action_requires_exact_second_confirmation(
     window, monkeypatch, action, typed_value, accepted
 ):
     window.demo = False
+    window.client.binary = "synthetic-bulk-cli"
+    window.snapshot.binary = "synthetic-bulk-cli"
     window.pending_action = False
     monkeypatch.setattr(
         window,

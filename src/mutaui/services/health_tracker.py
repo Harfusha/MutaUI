@@ -64,6 +64,7 @@ class HealthObservation:
     intentional_pause: bool = False
     scan_in_progress: bool = False
     command_duration_seconds: float | None = None
+    healthy_evidence_available: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -120,11 +121,13 @@ class RecoveryAttemptTicket:
 @dataclass(slots=True)
 class _SessionState:
     last_observation_key: str | None = None
+    current_confirmed_failure: bool = False
     state: str = "unknown"
     transitions: list[HealthTransition] = field(default_factory=list)
     error_streak: int = 0
     failure_started_at: float | None = None
     reconnect_count: int = 0
+    awaiting_verified_reconnect: bool = False
     last_success_at: float | None = None
     last_command_duration_seconds: float | None = None
     incident_id: str | None = None
@@ -165,9 +168,7 @@ class HealthTracker:
             self._environment_until, now + self.policy.environment_grace_seconds
         )
         for state in self._states.values():
-            state.error_streak = 0
-            state.failure_started_at = None
-            state.incident_id = None
+            self._clear_incident(state)
 
     def observe(self, observation: HealthObservation, *, now: float) -> SessionHealth:
         self._check_now(now)
@@ -180,11 +181,14 @@ class HealthTracker:
             raise ValueError("Command duration must be finite and non-negative")
 
         state = self._states.setdefault(observation.session_identifier, _SessionState())
+        # Certainty may change when the other list becomes unavailable even
+        # though this session's native observation key is unchanged. Do not
+        # count the row twice, but never authorize recovery on old certainty.
+        state.current_confirmed_failure = observation.confirmed_failure
         if observation.observation_key == state.last_observation_key:
             return self._snapshot(observation.session_identifier, state, now)
 
         previous_state = state.state
-        previous_failure_streak = state.error_streak
         state.last_observation_key = observation.observation_key
         if observation.state != previous_state:
             state.transitions.append(
@@ -214,13 +218,28 @@ class HealthTracker:
                 state.failure_started_at = now
                 state.incident_id = self._incident_id_factory()
             state.error_streak += 1
-        elif observation.state != "connecting":
-            if previous_failure_streak:
+            state.awaiting_verified_reconnect = True
+        elif (
+            observation.healthy_evidence_available
+            and observation.state in ("active", "watching", "forwarding")
+        ):
+            if state.awaiting_verified_reconnect:
                 state.reconnect_count += 1
             state.last_success_at = now
             self._clear_incident(state)
+        elif observation.state != "connecting":
+            # A fresh observation without a confirmed error is not necessarily
+            # healthy (idle, busy, conflicts/warnings or an unknown state).
+            # Break the consecutive-failure streak as before, but do not claim
+            # recovery or advance the last healthy timestamp without evidence.
+            self._clear_incident(state, preserve_reconnect=True)
 
         return self._snapshot(observation.session_identifier, state, now)
+
+    def invalidate_current_confirmations(self) -> None:
+        """Retain history, but require a new batch to establish current failure evidence."""
+        for state in self._states.values():
+            state.current_confirmed_failure = False
 
     def prune(self, active_identifiers: Sequence[str] | set[str]) -> int:
         """Remove tracked state for sessions that have terminated (M57)."""
@@ -269,6 +288,8 @@ class HealthTracker:
             allowed, reason = False, "recovery preconditions are not stable"
         elif state.error_streak < self.policy.failure_count_threshold:
             allowed, reason = False, "confirmed failure threshold is not met"
+        elif not state.current_confirmed_failure:
+            allowed, reason = False, "current failure is not confirmed"
         elif (
             state.failure_started_at is None
             or now - state.failure_started_at < self.policy.failure_elapsed_seconds
@@ -369,10 +390,14 @@ class HealthTracker:
             return ()
         return tuple(state.recovery_audit)
 
-    def _clear_incident(self, state: _SessionState) -> None:
+    def _clear_incident(
+        self, state: _SessionState, *, preserve_reconnect: bool = False
+    ) -> None:
         state.error_streak = 0
         state.failure_started_at = None
         state.incident_id = None
+        if not preserve_reconnect:
+            state.awaiting_verified_reconnect = False
 
     def _snapshot(self, identifier: str, state: _SessionState, now: float) -> SessionHealth:
         elapsed = (
@@ -383,6 +408,7 @@ class HealthTracker:
         threshold_met = (
             state.error_streak >= self.policy.failure_count_threshold
             and elapsed >= self.policy.failure_elapsed_seconds
+            and state.current_confirmed_failure
             and not state.intentional_pause
             and state.state != "connecting"
         )

@@ -12,6 +12,8 @@ import platform
 import re
 import sqlite3
 import time
+from array import array
+from collections.abc import Iterable, Mapping
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -20,6 +22,14 @@ from mutaui.adapters.mutagen_client import classify, conflict_count, problem_cou
 
 SESSION_LOG_EVENT_LIMIT = 500
 SESSION_LOG_LINE_LIMIT = 1200
+MEASUREMENT_FIELDS = (
+    "cpu",
+    "memory",
+    "read_rate",
+    "write_rate",
+    "forward_out_rate",
+    "forward_in_rate",
+)
 
 
 def local_self_check(
@@ -100,14 +110,24 @@ def _measured_number(value: Any) -> float | None:
         return None
 
 
-def measurement_summary(rows: list[dict[str, Any]]) -> dict[str, Any]:
-    """Calculate human-useful statistics from actual samples, not interpolated graph lines."""
-    fields = ("cpu", "memory", "read_rate", "write_rate", "forward_out_rate", "forward_in_rate")
-    result: dict[str, Any] = {"samples": len(rows), "fields": {}}
-    for field in fields:
-        values = sorted(
-            value for row in rows if (value := _measured_number(row.get(field))) is not None
-        )
+def measurement_summary(rows: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
+    """Calculate statistics from raw samples, consuming a cursor only once."""
+    # A packed double preserves the converted float exactly without retaining
+    # every source row or boxing all six complete columns as Python objects.
+    measurements = {field: array("d") for field in MEASUREMENT_FIELDS}
+    latest: dict[str, float | None] = dict.fromkeys(MEASUREMENT_FIELDS)
+    samples = 0
+    for row in rows:
+        samples += 1
+        for field, column in measurements.items():
+            value = _measured_number(row.get(field))
+            latest[field] = value
+            if value is not None:
+                column.append(value)
+
+    result: dict[str, Any] = {"samples": samples, "fields": {}}
+    for field, column in measurements.items():
+        values = sorted(column)
         if not values:
             result["fields"][field] = {
                 "min": None,
@@ -123,11 +143,11 @@ def measurement_summary(rows: list[dict[str, Any]]) -> dict[str, Any]:
             "avg": sum(values) / len(values),
             "p95": values[min(len(values) - 1, math.ceil(0.95 * len(values)) - 1)],
             "max": values[-1],
-            "latest": _measured_number(rows[-1].get(field)),
+            "latest": latest[field],
             "measured_samples": len(values),
         }
+        del values  # Release this sorted column before allocating the next.
     return result
-
 
 def state_transitions(
     previous: dict[tuple[str, str], str], current: dict[tuple[str, str], str]

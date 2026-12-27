@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from functools import partial
+from html import escape
 from pathlib import Path
 
 from PySide6.QtCore import Qt
@@ -23,7 +24,12 @@ from PySide6.QtWidgets import (
 from mutaui.projects.native_project import ProjectReference, ProjectStoreError, _reference_path_key
 from mutaui.services.connection_profiles import ConnectionProfile
 from mutaui.services.ignore_presets import IgnorePreset, preview_preset_import
-from mutaui.services.portable_bundle import PREFERENCE_KEYS, BundleLoad, preview_profile_import
+from mutaui.services.portable_bundle import (
+    PREFERENCE_KEYS,
+    BundleLoad,
+    _redact_endpoint,
+    preview_profile_import,
+)
 from mutaui.services.portable_projects import preview_project_import
 from mutaui.ui.localization import (
     announce_accessible_message,
@@ -88,7 +94,11 @@ class PortableImportPreviewDialog(QDialog):
         tabs.tabBar().setExpanding(False)
 
         def preview_table(
-            rows: int, columns: tuple[str, ...], accessible_name: str
+            rows: int,
+            columns: tuple[str, ...],
+            accessible_name: str,
+            *,
+            action_column: int | None = None,
         ) -> QTableWidget:
             table = QTableWidget(rows, len(columns), self)
             set_localized_accessible_name(table, accessible_name)
@@ -101,14 +111,25 @@ class PortableImportPreviewDialog(QDialog):
             header = table.horizontalHeader()
             header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
             header.setStretchLastSection(True)
-            header.setSectionResizeMode(len(columns) - 2, QHeaderView.ResizeMode.ResizeToContents)
+            header.setSectionResizeMode(
+                len(columns) - 2 if action_column is None else action_column,
+                QHeaderView.ResizeMode.ResizeToContents,
+            )
             return table
 
         self.table = preview_table(
             len(self.preview),
-            ("Name", "Type", "Stable ID", "Import action", "Reason"),
+            ("Name", "Type", "Stable ID", "Import action", "Endpoints", "Reason"),
             "Portable profile preview table",
+            action_column=3,
         )
+        self.table.setColumnWidth(4, 225)
+        self.table.horizontalHeaderItem(4).setToolTip(
+            "Najeďte na hodnotu pro úplné endpointy, včetně stávajících při konfliktu."
+            if language == "cs"
+            else "Hover for full endpoints, including existing values on conflicts."
+        )
+        existing_by_id = {profile.id: profile for profile in existing_profiles}
         for row, item in enumerate(self.preview):
             self.table.setItem(row, 0, QTableWidgetItem(item.profile.name))
             self.table.setItem(row, 1, QTableWidgetItem(localized(item.profile.kind.title())))
@@ -129,7 +150,12 @@ class PortableImportPreviewDialog(QDialog):
             control.setAccessibleName(f"{item.profile.name} · {localized('Import action')}")
             control.currentIndexChanged.connect(self._sync_apply_selection)
             self.table.setCellWidget(row, 3, control)
-            self.table.setItem(row, 4, _preview_item(reason))
+            existing = existing_by_id.get(item.profile.id) if item.action == "conflict" else None
+            self.table.setItem(
+                row, 4, _profile_endpoint_review_item(item.profile, existing, language)
+            )
+            self.table.setRowHeight(row, 108 if existing is not None else 58)
+            self.table.setItem(row, 5, _preview_item(reason))
         if self.preview:
             tabs.addTab(self.table, localized("Connection Profiles"))
         else:
@@ -358,7 +384,39 @@ class PortableImportPreviewDialog(QDialog):
         return choices
 
 
-def _preview_item(text: str) -> QTableWidgetItem:
+def _profile_endpoint_review_item(
+    incoming: ConnectionProfile, existing: ConnectionProfile | None, language: str
+) -> QTableWidgetItem:
+    """Review imported endpoint values before replacing a stable profile ID."""
+    czech = language == "cs"
+    short_lines: list[str] = []
+    full_lines: list[str] = []
+
+    def add(label: str, endpoint: str) -> None:
+        # Use the same credential removal policy as portable export. The
+        # local review keeps paths exactly as supplied (including redacted
+        # placeholders), without exposing an existing embedded password.
+        safe = _redact_endpoint(endpoint, include_local_paths=True, warnings=[])
+        omitted = safe != endpoint
+        detail = " (přihlašovací údaj skryt)" if czech else " (credential omitted)"
+        visible = safe.replace("\r", "\\r").replace("\n", "\\n").replace("\t", "\\t")
+        if len(visible) > 48:
+            visible = visible[:47] + "…"
+        mask = " [skryto]" if czech else " [masked]"
+        short_lines.append(f"{label}: {visible}" + (mask if omitted else ""))
+        full_lines.append(f"{label}: {safe}" + (detail if omitted else ""))
+
+    add("Nové A" if czech else "Incoming A", incoming.endpoint_a)
+    add("Nové B" if czech else "Incoming B", incoming.endpoint_b)
+    if existing is not None:
+        add("Stávající A" if czech else "Existing A", existing.endpoint_a)
+        add("Stávající B" if czech else "Existing B", existing.endpoint_b)
+    return _preview_item("\n".join(short_lines), tooltip="\n".join(full_lines))
+
+
+def _preview_item(text: str, *, tooltip: str | None = None) -> QTableWidgetItem:
     item = QTableWidgetItem(text)
-    item.setToolTip(text)
+    detail = text if tooltip is None else tooltip
+    # Qt tooltips interpret rich text; imported names, paths and rules are literal.
+    item.setToolTip("<p>" + escape(detail).replace("\n", "<br>") + "</p>" if detail else "")
     return item

@@ -33,6 +33,9 @@ class LoggingMixin:
             append_plain_text_preserving_view(
                 self.log_view, self._localized_log_entry(self.logs[-1]), follow_end=True
             )
+        LoggingMixin._update_log_count(self)
+
+    def _update_log_count(self: Any) -> None:
         if hasattr(self, "log_count_label"):
             n = len(self.logs)
             set_localized_text(
@@ -65,8 +68,7 @@ class LoggingMixin:
         self.logs.clear()
         if getattr(self, "log_view", None) is not None:
             self.log_view.clear()
-        if hasattr(self, "log_count_label"):
-            set_localized_text(self.log_count_label, "0 entries")
+        LoggingMixin._update_log_count(self)
 
     def confirm_delete_history(self: Any) -> None:
         if self.demo or getattr(self, "_history_purge_pending", False):
@@ -125,8 +127,7 @@ class LoggingMixin:
         self.logs.clear()
         if getattr(self, "log_view", None) is not None:
             self.log_view.clear()
-        if hasattr(self, "log_count_label"):
-            set_localized_text(self.log_count_label, "0 entries")
+        LoggingMixin._update_log_count(self)
 
     def _finish_pending_history_purge(self: Any) -> None:
         result = self.recorder.take_completed_clear_result()
@@ -150,6 +151,7 @@ class LoggingMixin:
         self.logs.clear()
         self.logs.extend(remaining_logs)
         self.render_log_view()
+        LoggingMixin._update_log_count(self)
 
     def export_logs(self: Any) -> None:
         path, _ = QFileDialog.getSaveFileName(

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import codecs
 import contextlib
 import hashlib
 import importlib
@@ -325,13 +326,16 @@ class ParamikoRemoteInspector:
             factory = self._client_factory
             reject_policy = _RejectUnknownHostKey()
 
-        budget.remaining()
-        client = factory()
-        temporary_directory = tempfile.TemporaryDirectory(prefix="mutaui-remote-inspect-")
+        client: SSHClient | None = None
+        temporary_directory: tempfile.TemporaryDirectory[str] | None = None
         artifact: RemoteInspectionArtifact | None = None
         sftp: SFTPClient | None = None
         try:
+            budget.remaining()
+            client = factory()
+            # Register the allocated client before local staging can block or fail.
             budget.register(client)
+            temporary_directory = tempfile.TemporaryDirectory(prefix="mutaui-remote-inspect-")
             budget.call(lambda: client.load_host_keys(str(known_hosts)))
             budget.call(lambda: client.set_missing_host_key_policy(reject_policy))
             remaining = budget.remaining()
@@ -386,6 +390,8 @@ class ParamikoRemoteInspector:
             local_path = Path(temporary_directory.name) / "remote-conflict-copy"
             digest = hashlib.sha256()
             total = 0
+            is_text = True
+            decoder = codecs.getincrementaldecoder("utf-8")("strict")
             remote_file = budget.acquire(partial(sftp.open, normalized, "rb"))
             try:
                 opened_stat = getattr(remote_file, "stat", None)
@@ -406,7 +412,18 @@ class ParamikoRemoteInspector:
                                 "Remote conflict changed or exceeded the size limit during read."
                             )
                         digest.update(chunk)
-                        output.write(chunk)
+                        if output.write(chunk) != len(chunk):
+                            raise RemoteInspectionError(
+                                "Local remote-inspection copy was not fully written."
+                            )
+                        if is_text:
+                            if b"\x00" in chunk:
+                                is_text = False
+                            else:
+                                try:
+                                    decoder.decode(chunk, final=False)
+                                except UnicodeDecodeError:
+                                    is_text = False
                     output.flush()
                     os.fsync(output.fileno())
                 if callable(opened_stat) and not _same_remote_metadata(
@@ -421,12 +438,11 @@ class ParamikoRemoteInspector:
             current_metadata = budget.call(lambda: sftp.lstat(normalized))
             if not _same_remote_metadata(current_metadata, metadata):
                 raise RemoteInspectionError("Remote conflict metadata changed during inspection.")
-            payload = local_path.read_bytes()
-            try:
-                payload.decode("utf-8")
-                is_text = b"\x00" not in payload
-            except UnicodeDecodeError:
-                is_text = False
+            if is_text:
+                try:
+                    decoder.decode(b"", final=True)
+                except UnicodeDecodeError:
+                    is_text = False
             budget.remaining()
             artifact = RemoteInspectionArtifact(
                 local_path,
@@ -452,7 +468,8 @@ class ParamikoRemoteInspector:
             budget.remaining()
             return artifact
         except RemoteInspectionError as exc:
-            temporary_directory.cleanup()
+            if temporary_directory is not None:
+                temporary_directory.cleanup()
             _append_audit(
                 audit_path,
                 {
@@ -464,7 +481,8 @@ class ParamikoRemoteInspector:
             )
             raise
         except Exception as exc:
-            temporary_directory.cleanup()
+            if temporary_directory is not None:
+                temporary_directory.cleanup()
             _append_audit(
                 audit_path,
                 {
@@ -481,8 +499,9 @@ class ParamikoRemoteInspector:
             if sftp is not None:
                 with contextlib.suppress(Exception):
                     sftp.close()
-            with contextlib.suppress(Exception):
-                client.close()
+            if client is not None:
+                with contextlib.suppress(Exception):
+                    client.close()
 
 
 class _RejectUnknownHostKey:

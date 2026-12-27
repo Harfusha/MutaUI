@@ -117,9 +117,14 @@ class SessionTableModel(QAbstractTableModel):
             )
 
     def set_ui_language(self, language: str) -> None:
+        changed = language != self.ui_language
         self.ui_language = language
         self._filter_cache = None
         self._presentation_cache = [self._build_presentation(session) for session in self.sessions]
+        if changed and self.sort_column == 1 and self.rowCount() > 1:
+            # The displayed status labels changed, so preserve the active sort
+            # and persistent indexes using the same layout path as a header click.
+            self.sort(1, self.sort_order)
         if self.rowCount() and self.columnCount():
             self.dataChanged.emit(
                 self.index(0, 0),
@@ -180,6 +185,12 @@ class SessionTableModel(QAbstractTableModel):
         pres = self._build_presentation(session)
         return pres.cells, pres.status, pres.identifier, pres.extra
 
+    def _text_sort_key(self, pres: SessionRowPresentation, column: int) -> str:
+        value = pres.cells[column]
+        if column == 1:
+            value = translate_text(value, self.ui_language)
+        return value.casefold()
+
     def data(self, index: QModelIndex, role: int = Qt.ItemDataRole.DisplayRole) -> Any:
         if not index.isValid() or not (0 <= index.row() < len(self.sessions)):
             return None
@@ -218,7 +229,7 @@ class SessionTableModel(QAbstractTableModel):
             return (
                 pres.extra
                 if index.column() == len(cells) - 1 and not self.dashboard
-                else value.casefold()
+                else self._text_sort_key(pres, index.column())
             )
         return None
 
@@ -257,7 +268,7 @@ class SessionTableModel(QAbstractTableModel):
                 pres = item[1]
                 if not self.dashboard and column == last:
                     return pres.extra
-                return pres.cells[column].casefold()
+                return self._text_sort_key(pres, column)
 
             pairs = sorted(
                 zip(incoming, presentation, strict=True),
@@ -409,7 +420,7 @@ class SessionTableModel(QAbstractTableModel):
             _old, _session, pres = item
             if not self.dashboard and self.sort_column == len(pres.cells) - 1:
                 return pres.extra
-            return pres.cells[self.sort_column].casefold()
+            return self._text_sort_key(pres, self.sort_column)
 
         rows = [
             (

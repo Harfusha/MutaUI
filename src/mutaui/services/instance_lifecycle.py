@@ -295,11 +295,14 @@ class SingleInstanceBroker(QObject):
             message = validate_instance_message(
                 {key: value for key, value in raw.items() if key != "request_id"}
             )
-            self.request_received.emit(message)
         except (UnicodeError, json.JSONDecodeError, RecursionError, InstanceLifecycleError):
             self._reply(socket, accepted=False, request_id=request_id)
             return
+        # Acceptance acknowledges this validated handoff, not completion of
+        # the GUI action. A handler can enter a modal event loop, so consume
+        # the frame and flush its receipt before invoking the handler.
         self._reply(socket, accepted=True, request_id=request_id)
+        self.request_received.emit(message)
 
     def close(self) -> None:
         for socket in list(self._clients.values()):

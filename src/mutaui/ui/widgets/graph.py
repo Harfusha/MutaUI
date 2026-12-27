@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import time
 from collections import deque
 from collections.abc import Iterable
@@ -23,7 +24,7 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import QToolTip, QWidget
 
 from mutaui.adapters.mutagen_client import human_bytes
-from mutaui.services.performance import envelope_downsample, nearest_time_index
+from mutaui.services.performance import envelope_downsample_with_breaks, nearest_time_index
 from mutaui.ui.localization import set_localized_accessible_name
 from mutaui.ui.preferences import active_language, theme_color, translate_text
 
@@ -44,6 +45,7 @@ class Graph(QWidget):
         self.secondary = QColor(secondary) if secondary else None
         self.unit = unit
         self.points: deque[tuple[float, float | None, float | None]] = deque(maxlen=720)
+        self._break_before: deque[tuple[bool, bool]] = deque(maxlen=720)
         self.timestamps: list[float] = []
         self.hover_index = -1
         self._geometry_revision = 0
@@ -120,6 +122,13 @@ class Graph(QWidget):
         self._select_sample(index, announce=True)
         event.accept()
 
+    @staticmethod
+    def _measurement(value: Any) -> float | None:
+        if value is None:
+            return None
+        number = float(value)
+        return number if math.isfinite(number) else None
+
     def add(
         self,
         value: float,
@@ -128,7 +137,8 @@ class Graph(QWidget):
     ) -> None:
         stamp = float(time.time() if ts is None else ts)
         evicts_oldest = len(self.points) == self.points.maxlen
-        self.points.append((stamp, float(value), float(second) if second is not None else None))
+        self.points.append((stamp, self._measurement(value), self._measurement(second)))
+        self._break_before.append((False, False))
         self.timestamps = [point[0] for point in self.points]
         if evicts_oldest and self.hover_index >= 0:
             self.hover_index -= 1
@@ -140,23 +150,24 @@ class Graph(QWidget):
         self.update()
 
     def set_data(self, entries: Iterable[tuple[Any, Any, Any]]) -> None:
-        values = envelope_downsample(
+        values, breaks = envelope_downsample_with_breaks(
             (
                 (
                     float(t),
-                    None if x is None else float(x),
-                    None if y is None else float(y),
+                    self._measurement(x),
+                    self._measurement(y),
                 )
                 for t, x, y in entries
             ),
             max_points=600,
         )
-        if tuple(self.points) == tuple(values):
+        if tuple(self.points) == tuple(values) and tuple(self._break_before) == tuple(breaks):
             return
         selected_timestamp = (
             self.points[self.hover_index][0] if 0 <= self.hover_index < len(self.points) else None
         )
         self.points = deque(values, maxlen=720)
+        self._break_before = deque(breaks, maxlen=720)
         self.timestamps = [point[0] for point in values]
         self.hover_index = (
             self.timestamps.index(selected_timestamp)
@@ -285,9 +296,8 @@ class Graph(QWidget):
         if self._geometry_cache is None or self._geometry_cache[0] != cache_key:
             # Path generation involves hundreds of QPointF/QPainterPath allocations.
             # Cache it until new data or a resize; hover only redraws the cursor.
-            render_items = (
-                items if len(items) > 1 else [items[0], (items[0][0] + 1, items[0][1], items[0][2])]
-            )
+            render_items = items
+            render_breaks = list(self._break_before)
 
             def coords(index: int) -> list[QPointF | None]:
                 points: list[QPointF | None] = []
@@ -308,6 +318,7 @@ class Graph(QWidget):
 
             def paths(
                 points: list[QPointF | None],
+                metric: int,
             ) -> list[tuple[QPainterPath, QPainterPath, QPointF, int]]:
                 runs: list[list[QPointF]] = []
                 current: list[QPointF] = []
@@ -322,7 +333,10 @@ class Graph(QWidget):
                     if (
                         current
                         and previous_index is not None
-                        and render_items[i][0] - render_items[previous_index][0] > max_gap
+                        and (
+                            (i < len(render_breaks) and render_breaks[i][metric])
+                            or render_items[i][0] - render_items[previous_index][0] > max_gap
+                        )
                     ):
                         runs.append(current)
                         current = []
@@ -346,9 +360,9 @@ class Graph(QWidget):
                 return output
 
             primary_pts = coords(1)
-            primary_paths = paths(primary_pts)
+            primary_paths = paths(primary_pts, 0)
             secondary_pts = coords(2) if self.secondary else []
-            secondary_paths = paths(secondary_pts) if self.secondary else []
+            secondary_paths = paths(secondary_pts, 1) if self.secondary else []
             self._secondary_pts = secondary_pts
             self._geometry_cache = (
                 cache_key,

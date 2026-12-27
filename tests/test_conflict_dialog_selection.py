@@ -49,11 +49,16 @@ def test_filter_preserves_selection_and_preview_stays_with_its_conflict(tmp_path
         assert dialog.open_remote_copy.isEnabled()
 
         dialog.search.setText("a.txt")
+        assert dialog._selected() is None
         assert not dialog.open_remote_copy.isEnabled()
         assert not dialog.compare_remote_local.isEnabled()
         assert str(artifact_path) not in dialog.details.toPlainText()
 
         dialog.search.setText("b.txt")
+        assert dialog._selected() is None
+        assert not dialog.open_remote_copy.isEnabled()
+        dialog.table.selectRow(0)
+        assert dialog._selected().relative_path == "b.txt"
         assert dialog.open_remote_copy.isEnabled()
         assert str(artifact_path) in dialog.details.toPlainText()
 
@@ -62,6 +67,9 @@ def test_filter_preserves_selection_and_preview_stays_with_its_conflict(tmp_path
         assert dialog.details.toPlainText() == ""
         dialog.clear_filters.click()
         assert dialog.table.rowCount() == 2
+        assert dialog._selected() is None
+        assert dialog.details.toPlainText() == ""
+        assert not dialog.open_remote_copy.isEnabled()
         assert not dialog.clear_filters.isEnabled()
     finally:
         dialog.close()
@@ -168,8 +176,14 @@ def test_conflicts_in_same_named_sessions_have_distinct_visible_labels(tmp_path)
         }
         assert choices == {"sync-id": "Build tree (sync-id)", "sync-other": "Build tree (sync-other)"}
         assert {dialog.table.item(i, 1).text() for i in range(dialog.table.rowCount())} == set(choices.values())
+        dialog.table.selectRow(next(
+            i for i in range(dialog.table.rowCount())
+            if dialog.table.item(i, 1).text() == choices["sync-id"]
+        ))
         dialog.session_filter.setCurrentIndex(dialog.session_filter.findData("sync-other"))
         assert dialog.table.rowCount() == 2
+        assert dialog._selected() is None
+        dialog.table.selectRow(0)
         assert dialog._selected().session_identifier == "sync-other"
     finally:
         dialog.close()

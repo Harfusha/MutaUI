@@ -124,7 +124,7 @@ class MainWindow(
             settings_path().with_name("session-provenance.json")
         )
         self.sampler = ProcessSampler()
-        self.snapshot = example_snapshot() if demo else Snapshot(binary=self.client.binary)
+        self.snapshot = example_snapshot() if demo else Snapshot.unobserved(self.client.binary)
         self.health_tracker = HealthTracker(self.health_policy_from_settings())
         self._power_event_filter: object | None = None
         self._last_snapshot_received_monotonic: float | None = None
@@ -244,6 +244,8 @@ class MainWindow(
         self.setStyleSheet(CSS)
         self.setWindowIcon(self.make_icon())
         self.create_ui()
+        # The first asynchronous CLI observation has not arrived yet.
+        self.update_daemon_action_controls(self.snapshot)
         self.apply_ui_language(self.ui_language)
         self.set_ui_mode(self.ui_mode)
         self.apply_theme(self.conf.get("theme", "system"))

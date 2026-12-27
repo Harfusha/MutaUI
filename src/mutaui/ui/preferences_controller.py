@@ -219,7 +219,9 @@ class PreferencesController:
                 f"{translate_text('measured for the UI process, not Mutagen', window.ui_language)}"
             )
         if hasattr(window, "_last_monitor_stats") and window._stats_cache_range is not None:
-            window.apply_statistics(window._last_monitor_stats, window._stats_cache_range)
+            window.apply_statistics(
+                window._last_monitor_stats, window._stats_cache_range, observed=False
+            )
         if hasattr(window, "monitor_labels") and hasattr(window, "last_metrics"):
             outbound_rate, inbound_rate = window.traffic_rates
             window.monitor_labels["traffic"].setText(

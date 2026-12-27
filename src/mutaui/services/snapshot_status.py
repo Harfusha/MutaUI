@@ -439,14 +439,10 @@ def format_side_status(
             "amber",
         )
     if state == "running":
-        sync_count = len(snap.sync)
-        forward_count = len(snap.forward)
-        sync_noun = "sync" if sync_count == 1 else "syncs"
-        forward_noun = "port forward" if forward_count == 1 else "port forwards"
-        summary_en = f"{sync_count} {sync_noun} · {forward_count} {forward_noun}"
-        sync_form = czech_plural(sync_count, ("relace", "relace", "relací"))
-        forward_form = czech_plural(forward_count, ("přesměrování", "přesměrování", "přesměrování"))
-        summary_cs = f"{sync_count} {sync_form} · {forward_count} {forward_form}"
+        sync_part = _sidebar_list_part(snap, "sync", czech_plural=czech_plural)
+        forward_part = _sidebar_list_part(snap, "forward", czech_plural=czech_plural)
+        summary_en = f"{sync_part.en} · {forward_part.en}"
+        summary_cs = f"{sync_part.cs} · {forward_part.cs}"
         if getattr(snap, "sessions_stale", False):
             summary_en += " (partial)"
             summary_cs += " (částečné)"
@@ -538,6 +534,113 @@ def _short_kind_state(status: str, observed_at: datetime | None) -> LocalizedPai
     return LocalizedPair("Unverified", "Neověřený")
 
 
+
+def _session_list_status(snap: Any, kind: str) -> str:
+    return getattr(
+        snap, f"{kind}_status", "fresh" if getattr(snap, "daemon", False) else "unavailable"
+    )
+
+
+def _sidebar_list_part(
+    snap: Any, kind: str, *, czech_plural: Callable[[int, tuple[str, str, str]], str]
+) -> LocalizedPair:
+    status = _session_list_status(snap, kind)
+    sync = kind == "sync"
+    if status not in ("fresh", "incomplete", "stale"):
+        state = _short_kind_state(status, None)
+        return LocalizedPair(
+            f"{'Sync' if sync else 'Forwarding'}: {state.en.lower()}",
+            f"{'Synchronizace' if sync else 'Přesměrování'}: "
+            f"{'nedostupné' if status == 'unavailable' else 'neověřené'}",
+        )
+    count = len(getattr(snap, kind))
+    noun = ("sync" if count == 1 else "syncs") if sync else (
+        "port forward" if count == 1 else "port forwards"
+    )
+    forms = ("relace", "relace", "relací") if sync else (
+        "přesměrování", "přesměrování", "přesměrování"
+    )
+    en, cs = f"{count} {noun}", f"{count} {czech_plural(count, forms)}"
+    if status == "incomplete":
+        return LocalizedPair(f"Observed: {en}", f"Zjištěno: {cs}")
+    if status == "stale":
+        return LocalizedPair(f"Last known: {en}", f"Poslední stav: {cs}")
+    return LocalizedPair(en, cs)
+
+
+def format_session_list_summaries(
+    snap: Any,
+    scope: OverviewScope,
+    classify_fn: Callable[[dict[str, Any], str], tuple[str, str]],
+    *,
+    czech_plural: Callable[[int, tuple[str, str, str]], str],
+    demo: bool = False,
+) -> tuple[LocalizedPair, LocalizedPair, LocalizedPair]:
+    """Per-list counts only for a readable observation; incomplete counts are a subset."""
+    sync_status = "fresh" if demo else _session_list_status(snap, "sync")
+    forward_status = "fresh" if demo else _session_list_status(snap, "forward")
+    sync_state, forward_state = scope.sync_state_tag, scope.forward_state_tag
+    if demo:
+        sync_state = forward_state = LocalizedPair("Simulated data", "Simulovaná data")
+
+    if sync_status not in ("fresh", "incomplete", "stale"):
+        sync = LocalizedPair(
+            f"Sync sessions · {sync_state.en}",
+            f"Seznam synchronizací · {sync_state.cs}",
+        )
+    else:
+        count = len(snap.sync)
+        paused = sum(bool(row.get("paused")) for row in snap.sync)
+        form = czech_plural(count, ("synchronizace", "synchronizace", "synchronizací"))
+        prefix_en = "Observed: " if sync_status == "incomplete" else ""
+        prefix_cs = "Zjištěno: " if sync_status == "incomplete" else ""
+        sync = LocalizedPair(
+            f"{prefix_en}{count} sync {'session' if count == 1 else 'sessions'} "
+            f"• {paused} paused · {sync_state.en}",
+            f"{prefix_cs}{count} {form} · {paused} pozastaveno · {sync_state.cs}",
+        )
+
+    if forward_status not in ("fresh", "incomplete", "stale"):
+        forward = LocalizedPair(
+            f"Forwarding sessions · {forward_state.en}",
+            f"Seznam přesměrování · {forward_state.cs}",
+        )
+        return sync, forward, forward
+
+    count = len(snap.forward)
+    form = czech_plural(count, ("přesměrování", "přesměrování", "přesměrování"))
+    prefix_en = "Observed: " if forward_status == "incomplete" else ""
+    prefix_cs = "Zjištěno: " if forward_status == "incomplete" else ""
+    forward = LocalizedPair(
+        f"{prefix_en}{count} forwarding {'session' if count == 1 else 'sessions'} "
+        f"· {forward_state.en}",
+        f"{prefix_cs}{count} {form} · {forward_state.cs}",
+    )
+    if count == 0 and forward_status == "fresh":
+        dashboard = LocalizedPair(
+            f"No forwarding sessions · {forward_state.en}",
+            f"Žádná přesměrování · {forward_state.cs}",
+        )
+    elif count == 0:
+        # Zero accepted rows in an incomplete or historical list is not proof
+        # that there are no current forwarding sessions.
+        dashboard = forward
+    else:
+        active = sum(
+            1 for row in snap.forward if classify_fn(row, "forward")[0] in ("active", "busy")
+        )
+        opened = sum(1 for row in snap.forward if row.get("openConnections", 0) > 0)
+        total_en = f"Observed: {count}" if forward_status == "incomplete" else f"{count} total"
+        total_cs = f"Zjištěno: {count}" if forward_status == "incomplete" else f"{count} celkem"
+        dashboard = LocalizedPair(
+            f"{total_en} · {active} active · {opened} with open connections"
+            f" · {forward_state.en}",
+            f"{total_cs} · {active} aktivní · {opened} s otevřeným spojením"
+            f" · {forward_state.cs}",
+        )
+    return sync, forward, dashboard
+
+
 def compute_overview_scope(
     snap: Any,
     classify_fn: Callable[[dict[str, Any], str], tuple[str, str]],
@@ -547,12 +650,8 @@ def compute_overview_scope(
     refreshed_time: str,
 ) -> OverviewScope:
     """Compute per-list freshness tags, verified HealthRing scope, metrics, and banner."""
-    sync_status = getattr(
-        snap, "sync_status", "fresh" if getattr(snap, "daemon", False) else "unavailable"
-    )
-    fwd_status = getattr(
-        snap, "forward_status", "fresh" if getattr(snap, "daemon", False) else "unavailable"
-    )
+    sync_status = _session_list_status(snap, "sync")
+    fwd_status = _session_list_status(snap, "forward")
     sync_obs = getattr(snap, "sync_observed_at", None)
     fwd_obs = getattr(snap, "forward_observed_at", None)
     sync_tag = _kind_freshness_tag(

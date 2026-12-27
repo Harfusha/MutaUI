@@ -162,3 +162,74 @@ def test_endpoint_chooser_discloses_freshness_without_losing_search_draft(
     assert_source(1)
     assert combo.currentData() == ("sync", "sync-one")
     assert combo.currentText() == "my search draft"
+
+
+def test_endpoint_chooser_duplicate_prefixes_match_original_identity_policy(qapp):
+    # Include exact duplicates, a prefix of another ID, short and empty IDs,
+    # non-ASCII text, and collisions across sync/forward sessions.
+    sync = [
+        {"identifier": identifier, "name": "same", "paused": True}
+        for identifier in ("abcdefgh", "abcdefgh-1", "abcdefgh-2", "abcdefgh-1", "short", "", "ábcdefghi")
+    ]
+    forward = [
+        {"identifier": identifier, "name": "same", "paused": True}
+        for identifier in ("abcdefgh-20", "ábcdefghj", "another-exact")
+    ]
+    isolated = {"identifier": "abcdefgh-1", "name": "unrelated", "paused": True}
+    combo = _update_endpoint_chooser(qapp, "en", sync=sync + [isolated], forward=forward)
+    ids = [row["identifier"] for row in sync + forward]
+
+    def original_suffix(identifier):
+        if not identifier:
+            return ""
+        prefix = identifier[:8]
+        while len(prefix) < len(identifier) and any(
+            other != identifier and other.startswith(prefix) for other in ids
+        ):
+            prefix = identifier[:len(prefix) + 1]
+        return f" ({prefix})"
+
+    expected = [
+        (kind, row, "" if row is isolated else original_suffix(row["identifier"]))
+        for kind, rows in (("Sync", sync + [isolated]), ("Forwarding", forward))
+        for row in rows
+    ]
+    for index, (kind, row, suffix) in enumerate(expected):
+        assert combo.itemText(index) == f"{kind} · {row['name']}{suffix}"
+        assert combo.itemData(index) == ("sync" if kind == "Sync" else "forward", row["identifier"])
+        item = combo.model().item(index)
+        assert f"ID: {row['identifier']}" in item.data(Qt.ItemDataRole.ToolTipRole)
+
+
+def test_endpoint_chooser_large_same_name_group_preserves_labels_and_draft(qapp):
+    sessions = [
+        {"identifier": f"sync_{index:05d}-suffix", "name": "same", "paused": True}
+        for index in range(1000)
+    ]
+    combo = QComboBox()
+    combo.setEditable(True)
+    window = SimpleNamespace(
+        endpoint_combo=combo, ui_language="en",
+        pages=SimpleNamespace(currentIndex=lambda: 0), update_endpoint_details=lambda: None,
+    )
+    snapshot = Snapshot(daemon=True, sync=sessions, sync_status="fresh", forward_status="fresh")
+    ServersEndpointsMixin.update_endpoint_sessions(window, snapshot)
+    for index, row in enumerate(sessions):
+        assert combo.itemText(index) == f"Sync · same ({row['identifier'][:10]})"
+        assert combo.itemData(index) == ("sync", row["identifier"])
+
+    combo.setCurrentIndex(500)
+    combo.setEditText("my search draft")
+    combo.lineEdit().setCursorPosition(3)
+    model = combo.model()
+    ServersEndpointsMixin.update_endpoint_sessions(window, snapshot)
+    assert combo.model() is model
+    assert combo.currentData() == ("sync", sessions[500]["identifier"])
+    assert combo.currentText() == "my search draft"
+    assert combo.lineEdit().cursorPosition() == 3
+
+    snapshot.sync = list(reversed(sessions))
+    ServersEndpointsMixin.update_endpoint_sessions(window, snapshot)
+    assert combo.currentData() == ("sync", sessions[500]["identifier"])
+    assert combo.currentText() == "my search draft"
+    assert combo.lineEdit().cursorPosition() == 3

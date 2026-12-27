@@ -292,3 +292,258 @@ def test_write_sets_private_permissions_on_posix(tmp_path, monkeypatch):
 
     assert len(chmod_calls) == 1
     assert chmod_calls[0][1] == provenance.stat.S_IRUSR | provenance.stat.S_IWUSR
+
+
+def _synthetic_snapshot(provenance, records):
+    created_at = "2026-01-01T00:00:00+00:00"
+    return provenance.SessionProvenanceStore._serialize({
+        identifier: {
+            "create_arguments": list(argv),
+            "created_at": created_at,
+            "integrity_sha256": provenance._record_digest(identifier, argv, created_at),
+        }
+        for identifier, argv in records.items()
+    })
+
+
+class _MemoryPath:
+    def __init__(self, value):
+        self.value = value.value if isinstance(value, _MemoryPath) else str(value)
+
+    @property
+    def parent(self):
+        return _MemoryPath("synthetic-dir")
+
+    @property
+    def name(self):
+        return self.value
+
+    def absolute(self):
+        return self.value
+
+    def with_name(self, name):
+        return _MemoryPath(name)
+
+    def is_symlink(self):
+        return False
+
+    def mkdir(self, **_kwargs):
+        pass
+
+    def unlink(self, **_kwargs):
+        pass
+
+    def exists(self):
+        return True
+
+    def stat(self):
+        raise AssertionError("stat must not inspect a different provenance generation")
+
+
+class _MemoryProvenance:
+    def __init__(self, monkeypatch, original, foreign=None, *, aba=False, change_on_stage=False):
+        from contextlib import nullcontext
+        import mutaui.services.session_provenance as provenance
+
+        self.provenance = provenance
+        self.original = original
+        self.raw = original
+        self.foreign = foreign
+        self.aba = aba
+        self.change_on_stage = change_on_stage
+        self.reads = 0
+        self.stage_started = False
+        self.replaces = 0
+        self.archives = {}
+        self.temp_bytes = b""
+        self.path = "synthetic-store"
+
+        class Stream:
+            name = "synthetic-tmp"
+
+            def __enter__(inner):
+                return inner
+
+            def __exit__(inner, *_args):
+                pass
+
+            def write(inner, contents):
+                self.temp_bytes = contents
+                return len(contents)
+
+            def flush(inner):
+                pass
+
+            def fileno(inner):
+                return 0
+
+        def begin_stage():
+            self.stage_started = True
+            if self.change_on_stage:
+                self.raw = self.foreign
+
+        def temp_file(**_kwargs):
+            begin_stage()
+            return Stream()
+
+        def archive(path, contents):
+            begin_stage()
+            self.archives[path.value] = contents
+
+        def read(path, *, limit):
+            assert path.value == self.path
+            self.reads += 1
+            if self.aba and not self.stage_started and self.reads > 1:
+                raw = self.foreign  # transient B during a redundant read; A returns before CAS
+            else:
+                raw = self.raw
+            if raw is not None and len(raw) > limit:
+                raise OSError("size limit")
+            return raw
+
+        def replace(_source, target):
+            assert target.value == self.path
+            self.replaces += 1
+            self.raw = self.temp_bytes
+
+        monkeypatch.setattr(provenance, "Path", _MemoryPath)
+        monkeypatch.setattr(provenance, "profile_lock", lambda _path: nullcontext())
+        monkeypatch.setattr(provenance, "read_private_bytes", read)
+        monkeypatch.setattr(provenance, "exclusive_private_write", archive)
+        monkeypatch.setattr(provenance, "flush_directory", lambda _path: None)
+        monkeypatch.setattr(provenance, "tempfile", SimpleNamespace(NamedTemporaryFile=temp_file))
+        monkeypatch.setattr(provenance, "os", SimpleNamespace(
+            name="posix", chmod=lambda *_args: None, fsync=lambda _fd: None, replace=replace,
+        ))
+        self.store = provenance.SessionProvenanceStore(self.path)
+
+
+def test_record_uses_same_parsed_generation_as_expected_cas(monkeypatch):
+    import mutaui.services.session_provenance as provenance
+
+    a = _synthetic_snapshot(provenance, {"original": ("sync", "create", "/a", "/b")})
+    b = _synthetic_snapshot(provenance, {"foreign": ("sync", "create", "/c", "/d")})
+    memory = _MemoryProvenance(monkeypatch, a, b, aba=True)
+    memory.store.record("new", ("sync", "create", "/x", "/y"))
+    saved = json.loads(memory.raw)["records"]
+    assert set(saved) == {"original", "new"}
+    assert saved["original"] == json.loads(a)["records"]["original"]
+    assert memory.reads == 2  # one exact snapshot + authoritative final compare
+    assert memory.replaces == 1
+
+
+def test_archive_uses_exact_same_parsed_generation_and_retains_active_record(monkeypatch):
+    import mutaui.services.session_provenance as provenance
+
+    a = _synthetic_snapshot(provenance, {
+        "active": ("sync", "create", "/a", "/b"), "inactive-a": ("sync", "create", "/c", "/d"),
+    })
+    memory = _MemoryProvenance(monkeypatch, a)
+    assert memory.store.archive_inactive_records({"active"}, archive_path="synthetic-archive") == (1, 1)
+    retained = json.loads(memory.raw)["records"]
+    archived = json.loads(memory.archives["synthetic-archive"])["records"]
+    assert retained == {"active": json.loads(a)["records"]["active"]}
+    assert archived == {"inactive-a": json.loads(a)["records"]["inactive-a"]}
+    assert memory.reads == 3  # same snapshot + archive guard + final CAS
+    assert memory.replaces == 1
+
+
+def test_archive_observed_foreign_generation_refuses_publication(monkeypatch):
+    import mutaui.services.session_provenance as provenance
+
+    a = _synthetic_snapshot(provenance, {
+        "active": ("sync", "create", "/a", "/b"), "inactive-a": ("sync", "create", "/c", "/d"),
+    })
+    b = _synthetic_snapshot(provenance, {
+        "active": ("sync", "create", "/foreign", "/b"), "inactive-b": ("sync", "create", "/e", "/f"),
+    })
+    memory = _MemoryProvenance(monkeypatch, a, b, aba=True)
+    with pytest.raises(ProvenanceStoreError, match="changed during archival"):
+        memory.store.archive_inactive_records({"active"}, archive_path="synthetic-archive")
+    assert memory.raw == a and memory.replaces == 0
+    assert memory.archives == {}
+    assert memory.reads == 2
+
+
+def test_capacity_counts_and_bytes_come_from_same_snapshot(monkeypatch):
+    import mutaui.services.session_provenance as provenance
+
+    a = _synthetic_snapshot(provenance, {"original": ("sync", "create", "/a", "/b")})
+    memory = _MemoryProvenance(monkeypatch, a)
+    capacity = memory.store.capacity()
+    assert capacity.record_count == 1 and capacity.file_bytes == len(a)
+    assert memory.reads == 1 and memory.replaces == 0
+
+
+def test_existing_cas_still_rejects_foreign_change_after_staging(monkeypatch):
+    import mutaui.services.session_provenance as provenance
+
+    a = _synthetic_snapshot(provenance, {"original": ("sync", "create", "/a", "/b")})
+    b = _synthetic_snapshot(provenance, {"foreign": ("sync", "create", "/c", "/d")})
+    memory = _MemoryProvenance(monkeypatch, a, b, change_on_stage=True)
+    with pytest.raises(ProvenanceStoreError, match="changed during save"):
+        memory.store.record("new", ("sync", "create", "/x", "/y"))
+    assert memory.raw == b and memory.replaces == 0
+
+
+def test_archive_foreign_change_preserves_canonical_and_exact_archive(monkeypatch):
+    import mutaui.services.session_provenance as provenance
+
+    a = _synthetic_snapshot(provenance, {"original": ("sync", "create", "/a", "/b")})
+    b = _synthetic_snapshot(provenance, {"foreign": ("sync", "create", "/c", "/d")})
+    memory = _MemoryProvenance(monkeypatch, a, b, change_on_stage=True)
+    with pytest.raises(ProvenanceStoreError, match="changed during archival"):
+        memory.store.archive_inactive_records(set(), archive_path="synthetic-archive")
+    assert memory.raw == b and memory.replaces == 0
+    assert json.loads(memory.archives["synthetic-archive"]) == json.loads(a)
+
+
+def test_missing_snapshot_and_idempotent_record_are_read_once(monkeypatch):
+    import mutaui.services.session_provenance as provenance
+
+    memory = _MemoryProvenance(monkeypatch, None)
+    capacity = memory.store.capacity()
+    assert capacity.record_count == 0 and capacity.file_bytes == 0
+    assert memory.store.get("original") is None
+    assert memory.reads == 2
+    argv = ("sync", "create", "/a", "/b")
+    memory.store.record("original", argv)
+    assert memory.replaces == 1 and memory.reads == 4
+    before = memory.raw
+    memory.store.record("original", argv)
+    assert memory.raw == before and memory.replaces == 1 and memory.reads == 5
+    assert memory.store.archive_inactive_records({"original"}) == (0, 1)
+    assert memory.reads == 6 and not memory.archives
+
+
+def test_snapshot_validation_stays_fail_closed_before_any_stage(monkeypatch):
+    import mutaui.services.session_provenance as provenance
+
+    for raw in (b"{", b'{"schema_version":99,"records":{}}',
+                b'{"schema_version":1,"records":{"invalid":null}}'):
+        memory = _MemoryProvenance(monkeypatch, raw)
+        with pytest.raises(ProvenanceStoreError):
+            memory.store.record("original", ("sync", "create", "/a", "/b"))
+        assert memory.raw == raw and not memory.stage_started and memory.replaces == 0
+    raw = _synthetic_snapshot(provenance, {"original": ("sync", "create", "/a", "/b")})
+    memory = _MemoryProvenance(monkeypatch, raw)
+    monkeypatch.setattr(provenance, "MAX_STORE_BYTES", len(raw) - 1)
+    with pytest.raises(ProvenanceStoreError, match="size limit"):
+        memory.store.capacity()
+    assert not memory.stage_started and memory.replaces == 0
+
+
+def test_capacity_exact_limits_and_record_rejection_remain_unchanged(monkeypatch):
+    import mutaui.services.session_provenance as provenance
+
+    raw = _synthetic_snapshot(provenance, {"original": ("sync", "create", "/a", "/b")})
+    memory = _MemoryProvenance(monkeypatch, raw)
+    monkeypatch.setattr(provenance, "MAX_RECORDS", 1)
+    monkeypatch.setattr(provenance, "MAX_STORE_BYTES", len(raw))
+    capacity = memory.store.capacity()
+    assert capacity.record_count == capacity.max_records == 1
+    assert capacity.file_bytes == capacity.max_store_bytes == len(raw)
+    assert capacity.is_near_limit and capacity.is_full
+    with pytest.raises(ProvenanceStoreError, match="full"):
+        memory.store.record("new", ("sync", "create", "/x", "/y"))
+    assert memory.raw == raw and not memory.stage_started and memory.replaces == 0

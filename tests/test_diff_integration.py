@@ -1,8 +1,10 @@
+import os
 from pathlib import Path
 
 import pytest
 
 import mutaui.services.diff_integration as diff_integration
+from mutaui.services import conflict_resolver as resolver
 from mutaui.services.diff_integration import (
     DiffIntegrationError,
     copy_local_conflict_for_diff,
@@ -124,46 +126,49 @@ def test_diff_copy_rejects_source_mutation_during_copy(tmp_path, monkeypatch, ra
     source.write_bytes(b"x")
     destination = tmp_path / f"private-{race}"
     destination.mkdir()
+    original_evidence = diff_integration._file_evidence
+
     if race == "growth":
-        original_open = diff_integration.os.open
+        def racing_evidence(*args, **kwargs):
+            with source.open("ab") as stream:
+                stream.write(b"grew")
+            return original_evidence(*args, **kwargs)
 
-        def racing_open(candidate, flags, *args, **kwargs):
-            if Path(candidate) == source:
-                with source.open("ab") as stream:
-                    stream.write(b"grew")
-            return original_open(candidate, flags, *args, **kwargs)
-
-        monkeypatch.setattr(diff_integration.os, "open", racing_open)
+        monkeypatch.setattr(diff_integration, "_file_evidence", racing_evidence)
         expected = "exceeded the size limit"
         limit = 1
     else:
+        if os.name == "nt":
+            # The pinned native Windows file denies writes while held. Change
+            # its pathname immediately after that descriptor closes, before
+            # the independent name verification, instead.
+            real_open = resolver._open_windows_inspection_fd
+            real_close = os.close
+            opened = None
 
-        class MutatingReader:
-            def __init__(self, stream):
-                self.stream = stream
+            def track_open(path):
+                nonlocal opened
+                opened = real_open(path)
+                return opened
 
-            def __enter__(self):
-                self.stream.__enter__()
-                return self
+            def racing_close(descriptor):
+                real_close(descriptor)
+                if descriptor == opened:
+                    source.write_bytes(b"changed after the copy")
 
-            def read(self, count):
-                return self.stream.read(count)
+            monkeypatch.setattr(resolver, "_open_windows_inspection_fd", track_open)
+            monkeypatch.setattr(resolver.os, "close", racing_close)
+        else:
+            def racing_evidence(*args, **kwargs):
+                finish = kwargs["finish"]
 
-            def fileno(self):
-                return self.stream.fileno()
+                def mutate_after_finish():
+                    finish()
+                    source.write_bytes(b"changed after the copy")
 
-            def __exit__(self, *args):
-                result = self.stream.__exit__(*args)
-                source.write_bytes(b"changed after the copy")
-                return result
+                return original_evidence(*args, **{**kwargs, "finish": mutate_after_finish})
 
-        original_fdopen = diff_integration.os.fdopen
-
-        def racing_fdopen(descriptor, mode="r", *args, **kwargs):
-            stream = original_fdopen(descriptor, mode, *args, **kwargs)
-            return MutatingReader(stream) if mode == "rb" else stream
-
-        monkeypatch.setattr(diff_integration.os, "fdopen", racing_fdopen)
+            monkeypatch.setattr(diff_integration, "_file_evidence", racing_evidence)
         expected = "changed while its diff copy was made"
         limit = 10
 
@@ -174,28 +179,130 @@ def test_diff_copy_rejects_source_mutation_during_copy(tmp_path, monkeypatch, ra
     assert not (destination / "local-conflict-copy").exists()
 
 
-def test_diff_copy_rejects_opened_descriptor_from_another_file(tmp_path, monkeypatch):
+def test_diff_copy_refuses_foreign_opened_identity_before_any_byte_read(tmp_path, monkeypatch):
+    root, destination = tmp_path / "root", tmp_path / "private"
+    root.mkdir()
+    destination.mkdir()
+    source, foreign = root / "item.txt", tmp_path / "foreign.txt"
+    source.write_bytes(b"local original")
+    foreign.write_bytes(b"foreign bytes!")
+    real_open, real_read = os.open, os.read
+    opened = None
+
+    def foreign_open():
+        nonlocal opened
+        opened = real_open(foreign, os.O_RDONLY | getattr(os, "O_BINARY", 0))
+        return opened
+
+    if os.name == "nt":
+        monkeypatch.setattr(resolver, "_open_windows_inspection_fd", lambda _path: foreign_open())
+    else:
+        def racing_open(name, flags, *args, **kwargs):
+            if name == source.name and kwargs.get("dir_fd") is not None:
+                return foreign_open()
+            return real_open(name, flags, *args, **kwargs)
+
+        monkeypatch.setattr(resolver.os, "open", racing_open)
+
+    def guarded_read(descriptor, size):
+        assert descriptor != opened, "An unreviewed opened file must never be read."
+        return real_read(descriptor, size)
+
+    monkeypatch.setattr(resolver.os, "read", guarded_read)
+    with pytest.raises(DiffIntegrationError, match="changed while"):
+        copy_local_conflict_for_diff(str(root), source.name, destination_directory=destination)
+    assert source.read_bytes() == b"local original"
+    assert foreign.read_bytes() == b"foreign bytes!"
+    assert not (destination / "local-conflict-copy").exists()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Native POSIX openat and special file semantics")
+@pytest.mark.parametrize("kind", ["symlink", "fifo"])
+def test_diff_copy_refuses_leaf_swap_at_open_without_blocking(tmp_path, monkeypatch, kind):
+    root, destination = tmp_path / "root", tmp_path / "private"
+    root.mkdir()
+    destination.mkdir()
+    source, saved, foreign = root / "item.txt", root / "saved.txt", tmp_path / "foreign.txt"
+    source.write_bytes(b"local original")
+    foreign.write_bytes(b"foreign bytes!")
+    real_open = os.open
+
+    def racing_open(name, flags, *args, **kwargs):
+        if name != source.name or kwargs.get("dir_fd") is None:
+            return real_open(name, flags, *args, **kwargs)
+        assert flags & os.O_NOFOLLOW
+        assert flags & os.O_NONBLOCK, "A swapped FIFO must never wait for a writer."
+        source.rename(saved)
+        try:
+            if kind == "symlink":
+                source.symlink_to(foreign)
+            else:
+                os.mkfifo(source)
+            return real_open(name, flags, *args, **kwargs)
+        finally:
+            source.unlink(missing_ok=True)
+            saved.rename(source)
+
+    monkeypatch.setattr(resolver.os, "open", racing_open)
+    with pytest.raises(DiffIntegrationError, match="changed while"):
+        copy_local_conflict_for_diff(str(root), source.name, destination_directory=destination)
+    assert source.read_bytes() == b"local original"
+    assert foreign.read_bytes() == b"foreign bytes!"
+    assert not (destination / "local-conflict-copy").exists()
+
+
+def test_diff_copy_streams_exact_custom_bound_and_empty_content(tmp_path):
     root = tmp_path / "root"
     root.mkdir()
-    source = root / "file.txt"
-    source.write_bytes(b"good")
-    foreign = root / "different.txt"
-    foreign.write_bytes(b"evil")
-    destination = tmp_path / "private"
+    import hashlib
+
+    for index, content in enumerate((b"", b"\x00\r\n" + b"x" * 131072)):
+        source = root / f"item-{index}"
+        source.write_bytes(content)
+        destination = tmp_path / f"private-{index}"
+        destination.mkdir()
+        result = copy_local_conflict_for_diff(
+            str(root), source.name, destination_directory=destination, max_bytes=len(content)
+        )
+        assert result.path.read_bytes() == content
+        assert result.size_bytes == len(content)
+        assert result.sha256 == hashlib.sha256(content).hexdigest()
+        assert source.read_bytes() == content
+
+
+
+def test_diff_copy_withdraws_short_destination_write(tmp_path, monkeypatch):
+    root, destination = tmp_path / "root", tmp_path / "private"
+    root.mkdir()
     destination.mkdir()
-    original_open = diff_integration.os.open
+    source = root / "item.txt"
+    source.write_bytes(b"synthetic local content")
+    target = destination / "local-conflict-copy"
+    original_open = Path.open
 
-    def substitute_open(candidate, flags, *args, **kwargs):
-        return original_open(foreign if Path(candidate) == source else candidate, flags, *args, **kwargs)
+    class ShortWriter:
+        def __init__(self, stream):
+            self.stream = stream
 
-    # The observed pathname remains the original. Only the opened descriptor is
-    # substituted, representing an atomic replacement/restore between lookups.
-    monkeypatch.setattr(diff_integration.os, "open", substitute_open)
-    with pytest.raises(DiffIntegrationError, match="changed while its diff copy was made"):
+        def __enter__(self):
+            self.stream.__enter__()
+            return self
+
+        def __exit__(self, *args):
+            return self.stream.__exit__(*args)
+
+        def write(self, data):
+            return self.stream.write(data[:-1])
+
+    def racing_open(path, mode="r", *args, **kwargs):
+        stream = original_open(path, mode, *args, **kwargs)
+        return ShortWriter(stream) if path == target and mode == "xb" else stream
+
+    monkeypatch.setattr(Path, "open", racing_open)
+    with pytest.raises(OSError, match="write was incomplete"):
         copy_local_conflict_for_diff(str(root), source.name, destination_directory=destination)
-    assert source.read_bytes() == b"good"
-    assert foreign.read_bytes() == b"evil"
-    assert not (destination / "local-conflict-copy").exists()
+    assert source.read_bytes() == b"synthetic local content"
+    assert not target.exists()
 
 
 def test_diff_copy_requires_exact_expected_resolved_source(tmp_path):

@@ -1,10 +1,11 @@
 import hashlib
 import json
+import sys
 
 import pytest
 
 from mutaui.adapters.settings import migrate_settings_file
-from mutaui.services.connection_profiles import ConnectionProfileStore
+from mutaui.services.connection_profiles import ConnectionProfile, ConnectionProfileStore
 from mutaui.services.ignore_presets import IgnorePresetStore, preset_to_record
 from mutaui.services.portable_bundle import (
     _canonical,
@@ -334,3 +335,82 @@ def test_selected_preferences_skips_missing_values_and_rejects_unknown_selection
 
     with pytest.raises(ValueError, match="Only listed"):
         selected_preferences(current, {}, {"unknown"})
+
+
+def test_portable_checksum_cannot_hide_duplicate_keys_at_any_depth():
+    built = build_bundle(
+        [], {"theme": "dark", "favorites": {"sync": ["Žluťoučký"], "forward": []}},
+        app_version="8.2",
+    )
+    assert built.valid and load_bundle(built.text).valid
+    variants = [
+        built.text.replace('"schema_version": 1', '"schema_version": 0, "schema_version": 1', 1),
+        built.text.replace('"theme": "dark"', '"theme": "light", "theme": "dark"', 1),
+        built.text.replace('"theme": "dark"', '"theme": "dark", "theme": "dark"', 1),
+        built.text.replace('"theme": "dark"', '"\\u0074heme": "light", "theme": "dark"', 1),
+        built.text.replace('"sync": [', '"sync": [], "sync": [', 1),
+        built.text.replace('"checksum":', '"checksum": "' + '0' * 64 + '", "checksum":', 1),
+    ]
+    for raw in variants:
+        assert raw != built.text
+        # The previous last-wins decoder and canonical hash see exactly the original document.
+        assert json.loads(raw) == json.loads(built.text)
+        result = load_bundle(raw)
+        assert not result.valid and result.data == {}
+        assert "duplicate JSON object keys" in result.warnings[0]
+
+
+def test_portable_nonfinite_json_numbers_are_rejected_even_with_matching_checksum():
+    built = build_bundle([], {}, app_version="8.2")
+    for number in (float("nan"), float("inf"), float("-inf")):
+        payload = json.loads(built.text)
+        payload["app_version"] = number
+        unsigned = {key: value for key, value in payload.items() if key != "checksum"}
+        payload["checksum"] = hashlib.sha256(_canonical(unsigned)).hexdigest()
+        raw = json.dumps(payload)
+        variants = [raw]
+        if number == float("inf"):
+            variants.append(raw.replace("Infinity", "1e999"))
+        for candidate in variants:
+            result = load_bundle(candidate)
+            assert not result.valid and result.data == {}
+            assert "non-finite JSON number" in result.warnings[0]
+
+
+def test_portable_decoder_numeric_overflow_is_a_normal_invalid_result():
+    # Python's configured integer conversion ceiling may be disabled; either
+    # way the malformed document must not escape the normal invalid result.
+    limit = sys.get_int_max_str_digits()
+    digits = "9" * ((limit + 1) if limit else 5000)
+    result = load_bundle('{"schema_version":' + digits + '}')
+    assert not result.valid and result.data == {} and result.warnings
+
+
+def test_portable_valid_unicode_and_whitespace_keep_canonical_checksum():
+    built = build_bundle(
+        [], {"theme": "light", "language": "cs", "favorites": {"sync": ["Žluťoučký ☃"], "forward": []}},
+        app_version="8.2",
+    )
+    loaded = load_bundle(built.text)
+    compact = json.dumps(json.loads(built.text), ensure_ascii=True, separators=(",", ":"))
+    assert built.valid and loaded.valid
+    assert load_bundle(compact).data == loaded.data
+    assert loaded.data["items"]["preferences"]["favorites"]["sync"] == ["Žluťoučký ☃"]
+
+
+def test_portable_duplicate_profile_and_project_identity_fields_are_rejected():
+    profile = ConnectionProfile("synthetic-profile", "Synthetic", "sync", "./src", "host:/dst")
+    built = build_bundle(
+        [profile], {}, app_version="8.2",
+        project_references=[{"id": "p1", "name": "Synthetic", "path": "/synthetic/project.yml",
+                             "created_at": "2026-01-01T00:00:00Z"}],
+    )
+    assert built.valid and load_bundle(built.text).valid
+    variants = [
+        built.text.replace('"endpoint_b": "host:/dst"', '"endpoint_b": "other:/dst", "endpoint_b": "host:/dst"', 1),
+        built.text.replace('"path": "[redacted-local-path]"', '"path": "/other/project.yml", "path": "[redacted-local-path]"', 1),
+    ]
+    for raw in variants:
+        assert raw != built.text and json.loads(raw) == json.loads(built.text)
+        result = load_bundle(raw)
+        assert not result.valid and "duplicate JSON object keys" in result.warnings[0]

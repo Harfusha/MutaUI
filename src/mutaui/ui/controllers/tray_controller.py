@@ -97,6 +97,7 @@ class TrayMixin:
             "paused": "#F59E0B",
             "busy": "#38BDF8",
             "healthy": "#22C55E",
+            "disconnected": "#F59E0B",
             "idle": "#64748B",
             "offline": "#EF4444",
             "unknown": "#A78BFA",
@@ -183,8 +184,27 @@ class TrayMixin:
             return
         self.tail_timer.stop()
         self._allow_exit = True
-        self.tray.hide()
+        # The close event can defer exit for workers, recorder or project
+        # watchers. Keep the tray accessible until terminal close accepts.
         self.close()
+
+    def _show_tray_for_close(self: Any) -> bool:
+        """Hide the window only when an accessible tray icon is requested."""
+        if self.demo or self._allow_exit or not self.conf.get("tray", True):
+            return False
+        tray = getattr(self, "tray", None)
+        if tray is None:
+            return False
+        try:
+            if not QSystemTrayIcon.isSystemTrayAvailable():
+                return False
+            # The desktop tray can appear after application startup, when
+            # create_tray may not yet have requested a visible icon.
+            if not tray.isVisible():
+                tray.show()
+            return bool(tray.isVisible())
+        except RuntimeError:
+            return False
 
     def closeEvent(self: Any, event: QCloseEvent) -> None:
         if self.pending_action and self._allow_exit:
@@ -195,12 +215,7 @@ class TrayMixin:
                 translate_text("Wait for the current command to finish first.", active_language()),
             )
             return
-        if (
-            not self.demo
-            and self.conf.get("tray", True)
-            and QSystemTrayIcon.isSystemTrayAvailable()
-            and not self._allow_exit
-        ):
+        if TrayMixin._show_tray_for_close(self):
             self.hide()
             event.ignore()
         else:
@@ -257,6 +272,10 @@ class TrayMixin:
             if hasattr(self, "_cleanup_worker_dispatcher"):
                 self._cleanup_worker_dispatcher()
             self._shutdown_pending = False
+            tray = getattr(self, "tray", None)
+            if tray is not None:
+                with suppress(RuntimeError):
+                    tray.hide()
             event.accept()
             if app_inst is not None:
                 app_inst.quit()

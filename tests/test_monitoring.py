@@ -325,3 +325,47 @@ def test_file_statistics_and_chart_queries_clamp_ranges_and_reject_memory_databa
         statistics_from_file(":memory:")
     with pytest.raises(ValueError, match="HistoryStore.query"):
         query_metrics_from_file(":memory:")
+
+
+def test_statistics_reads_only_the_six_measured_columns_once():
+    store = HistoryStore(":memory:")
+    try:
+        for i in range(10):
+            store.add(Sample(
+                ts=100 + i, cpu=float(i), memory=i * 1024, read_rate=0.0,
+                write_rate=None if i == 9 else 4.5, processes=999, active_sessions=777,
+                problem_sessions=555, tray_idle_seconds=333.0, cli_launches=111,
+            ))
+        statements = []
+        store.db.set_trace_callback(statements.append)
+        summary = store.statistics(hours=1, now=200)
+        queries = [sql for sql in statements if sql.lstrip().upper().startswith("SELECT")]
+        assert len(queries) == 1
+        assert queries[0].startswith(
+            "SELECT cpu, memory, read_rate, write_rate, forward_out_rate, forward_in_rate FROM metrics"
+        )
+        assert summary["samples"] == 10
+        assert summary["fields"]["cpu"]["p95"] == 9
+        assert summary["fields"]["write_rate"]["latest"] is None
+        assert summary["fields"]["write_rate"]["measured_samples"] == 9
+        assert summary["fields"]["read_rate"]["avg"] == 0.0
+        assert summary["fields"]["forward_out_rate"]["avg"] is None
+    finally:
+        store.close()
+
+
+def test_file_statistics_use_same_raw_window_and_measured_fields(tmp_path):
+    path = tmp_path / "synthetic-statistics.sqlite3"
+    store = HistoryStore(path)
+    try:
+        for ts, value in ((100, 1.0), (105, None), (110, 3.0), (200, 999.0)):
+            store.add(Sample(ts=ts, cpu=value, memory=2048, processes=999))
+        expected = store.statistics(hours=1, now=110)
+        actual = statistics_from_file(path, hours=1, now=110)
+        assert actual == expected
+        assert actual["samples"] == 3
+        assert actual["fields"]["cpu"]["latest"] == 3.0
+        assert actual["fields"]["cpu"]["measured_samples"] == 2
+        assert actual["fields"]["cpu"]["p95"] == 3.0
+    finally:
+        store.close()

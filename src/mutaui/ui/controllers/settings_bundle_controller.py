@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import stat
 import tempfile
 from pathlib import Path
 from typing import Any
@@ -16,7 +17,7 @@ from PySide6.QtWidgets import (
 from mutaui import __version__
 from mutaui.adapters.cli_executor import MutagenCliExecutor
 from mutaui.adapters.mutagen_client import MutagenClient
-from mutaui.adapters.private_files import FileSizeLimitError, read_private_bytes
+from mutaui.adapters.private_files import FileSizeLimitError, publish_private_file, read_private_bytes
 from mutaui.adapters.settings import load_settings
 from mutaui.adapters.settings import write_settings as save_settings_file
 from mutaui.projects.native_project import ProjectReferenceStore, load_project_references
@@ -62,6 +63,70 @@ def _load_portable_settings(path: Path) -> Any:
             + "\n".join(translate_text(warning, active_language()) for warning in loaded.warnings)
         )
     return loaded
+
+
+class PortableExportTargetChanged(OSError):
+    """The selected destination no longer matches the export review."""
+
+
+class PortableExportDestinationInvalid(OSError):
+    """The selected path is not a regular file."""
+
+
+def _portable_export_target_identity(path: Path) -> tuple[int, ...] | None:
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return None
+    if not stat.S_ISREG(info.st_mode) or (
+        getattr(info, "st_file_attributes", 0)
+        & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
+    ):
+        raise PortableExportDestinationInvalid()
+    return (
+        info.st_dev, info.st_ino, info.st_mode, info.st_size,
+        info.st_mtime_ns, info.st_ctime_ns,
+    )
+
+
+def _publish_reviewed_portable_bundle(
+    target: Path, text: str, expected: tuple[int, ...] | None,
+) -> None:
+    if expected is None and os.name != "nt":
+        # Atomic publication cannot replace a file that appeared after selection.
+        try:
+            publish_private_file(target, text.encode("utf-8"))
+        except FileExistsError as exc:
+            raise PortableExportTargetChanged() from exc
+        return
+
+    temporary: Path | None = None
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", newline="\n", dir=target.parent,
+            prefix=f".{target.name}-", suffix=".tmp", delete=False,
+        ) as stream:
+            temporary = Path(stream.name)
+            stream.write(text)
+            stream.flush()
+            os.fsync(stream.fileno())
+        if expected is None:
+            # Windows rename is no-replace, unlike POSIX rename, and supports
+            # removable filesystems which do not support hard links.
+            try:
+                os.rename(temporary, target)
+            except FileExistsError as exc:
+                raise PortableExportTargetChanged() from exc
+        else:
+            # Recheck the file the user actually consented to replace. This is
+            # a stale-review check, not an operating-system compare-and-swap.
+            if _portable_export_target_identity(target) != expected:
+                raise PortableExportTargetChanged()
+            os.replace(temporary, target)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
 
 
 class SettingsBundleMixin:
@@ -146,9 +211,9 @@ class SettingsBundleMixin:
             )
             return
         target = Path(destination)
-        temporary: Path | None = None
         try:
-            if target.exists() or target.is_symlink():
+            reviewed_target = _portable_export_target_identity(target)
+            if reviewed_target is not None:
                 czech = active_language().startswith("cs")
                 answer = QMessageBox.question(
                     self,
@@ -164,21 +229,7 @@ class SettingsBundleMixin:
                 )
                 if answer != QMessageBox.StandardButton.Yes:
                     return
-            target.parent.mkdir(parents=True, exist_ok=True)
-            with tempfile.NamedTemporaryFile(
-                mode="w",
-                encoding="utf-8",
-                newline="\n",
-                dir=target.parent,
-                prefix=f".{target.name}-",
-                suffix=".tmp",
-                delete=False,
-            ) as stream:
-                temporary = Path(stream.name)
-                stream.write(result.text)
-                stream.flush()
-                os.fsync(stream.fileno())
-            os.replace(temporary, target)
+            _publish_reviewed_portable_bundle(target, result.text, reviewed_target)
             QMessageBox.information(
                 self,
                 translate_text("Portable Export", active_language()),
@@ -188,15 +239,33 @@ class SettingsBundleMixin:
                     or "Absolute local paths were redacted; secrets were excluded."
                 )
             )
-        except OSError as exc:
+        except PortableExportTargetChanged:
             QMessageBox.warning(
                 self,
                 translate_text("Portable Export", active_language()),
-                f"Could not save bundle: {exc}",
+                (
+                    "Cílový soubor se od výběru nebo potvrzení změnil. Znovu vyberte a potvrďte cíl."
+                    if active_language().startswith("cs")
+                    else "The destination changed after selection or confirmation. Select and confirm it again."
+                ),
             )
-        finally:
-            if temporary is not None:
-                temporary.unlink(missing_ok=True)
+        except PortableExportDestinationInvalid:
+            QMessageBox.warning(
+                self,
+                translate_text("Portable Export", active_language()),
+                (
+                    "Cíl exportu musí být běžný soubor, ne odkaz nebo speciální soubor."
+                    if active_language().startswith("cs")
+                    else "Choose a regular file, not a link or special file, as the export destination."
+                ),
+            )
+        except OSError as exc:
+            czech = active_language().startswith("cs")
+            QMessageBox.warning(
+                self,
+                translate_text("Portable Export", active_language()),
+                f"{'Balíček se nepodařilo uložit' if czech else 'Could not save bundle'}: {exc}",
+            )
 
     def import_portable_bundle(self: Any) -> None:
         source, _ = QFileDialog.getOpenFileName(
@@ -496,7 +565,11 @@ class SettingsBundleMixin:
         self.adaptive_policy.fast = self.fast_interval_input.value()
         self.adaptive_policy.idle = self.idle_interval_input.value()
         self.adaptive_policy.quiet_after = self.quiet_after_input.value()
+        previous_binary = self.client.binary
         self.client = client
+        if not self.demo and self.client.binary != previous_binary:
+            # Even A → B → A must await a new authoritative observation.
+            self.snapshot.sessions_stale = True
         self.apply_theme(self.conf["theme"])
         self.apply_ui_language(self.conf["language"])
         self.poll_backoff.base = max(2, self.interval_input.value())

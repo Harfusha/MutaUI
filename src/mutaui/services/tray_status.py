@@ -22,6 +22,10 @@ def worst_tray_status(*, daemon_online: bool, sessions_stale: bool, states: Iter
         for state in confirmed
     ):
         return "busy"
-    if all(state in {"watching", "active", "idle", "healthy"} for state in confirmed):
+    # A nonempty idle classification means a disconnected session, not an
+    # empty list or a positively active session (native status 0/disconnected).
+    if any(state in {"idle", "disconnected"} for state in confirmed):
+        return "disconnected"
+    if all(state in {"watching", "active", "healthy"} for state in confirmed):
         return "healthy"
     return "unknown"

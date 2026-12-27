@@ -124,7 +124,7 @@ class SessionProvenanceStore:
             raise ProvenanceStoreError("Creation provenance changed during archival; reload.")
         archive_path.parent.mkdir(parents=True, exist_ok=True)
         exclusive_private_write(archive_path, self._serialize(inactive_records))
-        self._write(retained_records, expected=original)
+        self._write(retained_records, expected=original, conflict_operation="archival")
         return len(inactive_records), len(retained_records)
 
     def get(self, session_identifier: str) -> SessionProvenance | None:
@@ -226,7 +226,9 @@ class SessionProvenanceStore:
             )
         return payload
 
-    def _write(self, records: dict[str, Any], *, expected: bytes | None) -> None:
+    def _write(
+        self, records: dict[str, Any], *, expected: bytes | None, conflict_operation: str = "save"
+    ) -> None:
         payload = self._serialize(records)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         if self.path.is_symlink():
@@ -247,7 +249,7 @@ class SessionProvenanceStore:
                 stream.flush()
                 os.fsync(stream.fileno())
             if read_private_bytes(self.path, limit=MAX_STORE_BYTES) != expected:
-                raise ProvenanceStoreError("Creation provenance changed during save; reload.")
+                raise ProvenanceStoreError(f"Creation provenance changed during {conflict_operation}; reload.")
             os.replace(temp_path, self.path)
             flush_directory(self.path.parent)
         except OSError as exc:

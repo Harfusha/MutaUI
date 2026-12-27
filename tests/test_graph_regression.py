@@ -223,3 +223,40 @@ def test_graph_append_preserves_selected_sample_until_it_expires(qapp):
     assert graph.hover_index == -1
     assert "1.0 %" not in graph.accessibleDescription()
     graph.close()
+
+
+
+def test_graph_downsample_hover_retains_measured_peak_and_breaks_missing_intervals(qapp):
+    graph = _app_Graph("#3b82f6", unit="percent", secondary="#10b981")
+    rows = [(1000.0 + i, 1.0, 2.0) for i in range(601)]
+    rows[1] = (1001.0, None, 2.0)
+    rows[2] = (1002.0, 99.0, 2.0)
+    graph.set_data(rows)
+    assert (1002.0, 99.0, 2.0) in graph.points
+    graph._select_sample(graph.timestamps.index(1002.0), announce=True)
+    assert "99.0 %" in graph.accessibleDescription()
+    graph.resize(400, 200)
+    graph.show()
+    qapp.processEvents()
+    graph.repaint()
+    qapp.processEvents()
+    assert len(graph._geometry_cache[2]) >= 2  # actual missing CPU sample splits the path
+    assert len(graph._geometry_cache[3]) == 1  # independent secondary remains continuous
+    graph.close()
+
+
+def test_graph_omitted_gap_metadata_stays_aligned_after_append(qapp):
+    graph = _app_Graph("#3b82f6", unit="percent", secondary="#10b981")
+    rows = [
+        (1000.0 + i, None if i % 5 == 1 else 1.0, 2.0)
+        for i in range(1200)
+    ]
+    graph.set_data(rows)
+    breaks = list(graph._break_before)
+    assert any(first for first, _ in breaks)
+    assert all(not second for _, second in breaks)
+    graph.add(3.0, 4.0, ts=2200.0)
+    assert list(graph._break_before)[:-1] == breaks
+    assert graph._break_before[-1] == (False, False)
+    assert len(graph._break_before) == len(graph.points)
+    graph.close()

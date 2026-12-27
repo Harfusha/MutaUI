@@ -18,67 +18,71 @@ type PerformanceRow = tuple[float, float | None, float | None]
 def envelope_downsample(
     rows: Iterable[PerformanceRow], max_points: int = 600
 ) -> list[PerformanceRow]:
-    """Return time-ordered rows while preserving peaks and troughs.
+    """Return bounded, genuine measurements (never synthetic unknown values)."""
+    return envelope_downsample_with_breaks(rows, max_points)[0]
 
-    For each bucket retain max/min of each *present* numeric metric, plus the
-    first and last measurement. This prevents the average-only artefact where
-    a short CPU spike disappears when the history is zoomed out.
 
-    A bucket containing a missing value is unknown for that metric, so a
-    short gap cannot become a continuous line. Other metrics remain independent.
+def envelope_downsample_with_breaks(
+    rows: Iterable[PerformanceRow], max_points: int = 600
+) -> tuple[list[PerformanceRow], list[tuple[bool, bool]]]:
+    """Retain observed extrema and mark omitted gaps independently of values.
+
+    A row kept for hover/keyboard inspection must be an actual input row.
+    The second result marks a line break before each row, per metric, when
+    an omitted sample in that interval was unavailable.
     """
     points = list(rows)
     max_points = max(8, int(max_points))
     if len(points) <= max_points:
-        return points
-    columns = min(2, max(0, len(points[0]) - 1))
-    # Reserve two boundary points. Keep up to 4 selected points per bucket.
-    bucket_count = max(1, (max_points - 2) // max(2, columns * 2))
-    usable = points[1:-1]
-    output = [points[0]]
-    for b in range(bucket_count):
-        start = b * len(usable) // bucket_count
-        stop = (b + 1) * len(usable) // bucket_count
-        chunk = usable[start:stop]
-        if not chunk:
-            continue
-        selected = {0, len(chunk) - 1}
-        gaps = [
-            any(
-                not isinstance(row[j], (int, float)) or not math.isfinite(cast(float, row[j]))
-                for row in chunk
-            )
-            for j in range(1, columns + 1)
-        ]
-        for j in range(1, columns + 1):
-            valid: list[tuple[int, float]] = []
-            for idx, row in enumerate(chunk):
-                value = row[j]
-                if isinstance(value, (int, float)) and math.isfinite(value):
-                    valid.append((idx, float(value)))
-            if valid:
-                selected.add(min(valid, key=lambda pair: pair[1])[0])
-                selected.add(max(valid, key=lambda pair: pair[1])[0])
-        output.extend(
-            cast(
-                PerformanceRow,
-                (
-                    chunk[i][0],
-                    *(None if gaps[j - 1] else chunk[i][j] for j in range(1, len(chunk[i]))),
-                ),
-            )
-            for i in sorted(selected)
-        )
-    output.append(points[-1])
-    # Rare bucket-size rounding can exceed the requested bound by up to two.
-    # Recurse once if necessary, keeping temporal extrema from stage one.
-    if len(output) > max_points and len(output) < len(points):
-        return envelope_downsample(output, max_points)
-    if len(output) > max_points:
-        step = (len(output) - 1) / (max_points - 1)
-        return [output[int(round(i * step))] for i in range(max_points - 1)] + [output[-1]]
-    return output
+        return points, [(False, False)] * len(points)
 
+    columns = min(2, max(0, len(points[0]) - 1))
+
+    def valid(value: object) -> bool:
+        return isinstance(value, (int, float)) and math.isfinite(cast(float, value))
+
+    # Cache validity once and allocate only for metrics that actually have
+    # observations. An absent second series must not reduce the first's detail.
+    validity = {j: bytearray(valid(row[j]) for row in points) for j in range(1, columns + 1)}
+    active = [j for j, flags in validity.items() if any(flags)]
+    partial = {j for j in active if 0 in validity[j]}
+    # Each bucket may keep min/max and one true missing sample per active
+    # partly missing metric, plus endpoints. No uniform-sampling fallback.
+    capacity = min(max_points - 2, 2 + 2 * len(active) + len(partial))
+    bucket_count = max(1, (max_points - 2) // capacity)
+    usable = len(points) - 2
+    indices = [0]
+    for b in range(bucket_count):
+        start = 1 + b * usable // bucket_count
+        stop = 1 + (b + 1) * usable // bucket_count
+        if start >= stop:
+            continue
+        selected: set[int] = set()
+        for j in active:
+            flags = validity[j]
+            observed = [i for i in range(start, stop) if flags[i]]
+            if observed:
+                selected.add(min(observed, key=lambda i: cast(float, points[i][j])))
+                selected.add(max(observed, key=lambda i: cast(float, points[i][j])))
+            if j in partial:
+                missing = next((i for i in range(start, stop) if not flags[i]), None)
+                if missing is not None:
+                    selected.add(missing)
+        for index in (start, stop - 1):
+            if len(selected) < capacity:
+                selected.add(index)
+        indices.extend(sorted(selected))
+    indices.append(len(points) - 1)
+
+    output = [points[index] for index in indices]
+    breaks = [(False, False)]
+    for previous, current in zip(indices, indices[1:]):
+        gaps = [
+            j <= columns and 0 in validity[j][previous + 1 : current]
+            for j in (1, 2)
+        ]
+        breaks.append((gaps[0], gaps[1]))
+    return output, breaks
 
 def nearest_time_index(timestamps: Sequence[float], target: float) -> int:
     """Binary-search the nearest sample in O(log n) (for graph tooltips)."""

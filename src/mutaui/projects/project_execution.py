@@ -9,6 +9,7 @@ An interrupted operation leaves a durable receipt and both reviewed files.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -34,6 +35,10 @@ _MUTEX_GUARD = threading.Lock()
 
 class ProjectExecutionError(OSError):
     """The reviewed project cannot be executed or reconciled safely."""
+
+
+class ProjectRecoveryChanged(ProjectExecutionError):
+    """The reviewed recovery receipt set changed before reconciliation."""
 
 
 def _identifier(payload: bytes | None) -> str | None:
@@ -73,7 +78,7 @@ def read_project_identifier(path: Path) -> str | None:
 
 
 @contextmanager
-def _native_lock(path: Path) -> Iterator[int]:
+def _native_lock(path: Path, *, create: bool = True) -> Iterator[int]:
     """Use Mutagen's lock range: POSIX fcntl, Windows byte zero LockFile."""
     mutex = _path_mutex(path)
     if not mutex.acquire(blocking=False):
@@ -82,7 +87,9 @@ def _native_lock(path: Path) -> Iterator[int]:
     try:
         if path.is_symlink():
             raise ProjectExecutionError("Native project lock cannot be a symbolic link.")
-        descriptor = os.open(path, os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
+        descriptor = os.open(
+            path, os.O_RDWR | (os.O_CREAT if create else 0) | getattr(os, "O_NOFOLLOW", 0), 0o600
+        )
         metadata = os.fstat(descriptor)
         if (
             not stat.S_ISREG(metadata.st_mode)
@@ -119,9 +126,9 @@ def _same_lock(path: Path, descriptor: int) -> bool:
     )
 
 
-def pending_project_executions(path: Path) -> tuple[Path, ...]:
-    """Return source-bound interruption receipts, refusing corrupt evidence."""
-    receipts: list[Path] = []
+def pending_project_receipts(path: Path) -> tuple[tuple[Path, bytes], ...]:
+    """Return bounded source-bound receipt bytes, refusing corrupt evidence."""
+    receipts: list[tuple[Path, bytes]] = []
     candidates = path.parent.glob(".mutaui-project-action-*.json")
     for index, candidate in enumerate(candidates):
         if index >= 1000:
@@ -143,12 +150,17 @@ def pending_project_executions(path: Path) -> tuple[Path, ...]:
             if not isinstance(source, str):
                 raise ValueError("Missing source path")
             if source == str(path.absolute()):
-                receipts.append(candidate)
+                receipts.append((candidate, raw))
         except (ValueError, TypeError, UnicodeError, RecursionError) as exc:
             raise ProjectExecutionError(
                 "Interrupted project receipt is invalid; preserve it for review."
             ) from exc
     return tuple(receipts)
+
+
+def pending_project_executions(path: Path) -> tuple[Path, ...]:
+    """Return source-bound interruption receipt paths."""
+    return tuple(receipt for receipt, _ in pending_project_receipts(path))
 
 
 class ProjectExecutionLease:
@@ -282,17 +294,24 @@ def _cleanup(snapshot: Path, receipt: Path) -> None:
     flush_directory(receipt.parent)
 
 
-def recover_project_execution(path: Path, *, consent: bool) -> int:
+def recover_project_execution(
+    path: Path, *, consent: bool, expected_receipts: tuple[tuple[str, str], ...] | None = None
+) -> int:
     """Reconcile a stopped native process with its original lock; run no hooks."""
     if not consent:
         raise ValueError("Explicit consent is required to recover a project action.")
     source = path.absolute()
-    receipts = pending_project_executions(source)
-    with _native_lock(project_lock_path(source)) as descriptor:
-        for receipt in receipts:
-            payload = read_private_bytes(receipt, limit=8192)
-            if payload is None:
-                raise ProjectExecutionError("Interrupted project receipt disappeared.")
+    # The reviewed MCP path must not create a replacement lock if the original
+    # disappeared. Existing direct callers keep their previous lock-open behavior.
+    with _native_lock(project_lock_path(source), create=expected_receipts is None) as descriptor:
+        # The authoritative enumeration and byte comparison happen under the same
+        # native lease as reconciliation, never at the earlier consent boundary.
+        receipts = pending_project_receipts(source)
+        if expected_receipts is not None and tuple(
+            (str(receipt), hashlib.sha256(payload).hexdigest()) for receipt, payload in receipts
+        ) != expected_receipts:
+            raise ProjectRecoveryChanged("Project recovery records changed after approval; review again.")
+        for receipt, payload in receipts:
             value = json.loads(payload)
             snapshot_name = value.get("snapshot_name")
             token = receipt.name.removeprefix(".mutaui-project-action-").removesuffix(".json")
@@ -326,6 +345,10 @@ def recover_project_execution(path: Path, *, consent: bool) -> int:
                     raise ProjectExecutionError(
                         "Native project was changed after interruption; inspect exact IDs first."
                     )
+                if read_private_bytes(receipt, limit=8192) != payload:
+                    raise ProjectExecutionError("Interrupted project receipt changed during recovery.")
                 _write_locked(descriptor, identifier)
+            if read_private_bytes(receipt, limit=8192) != payload:
+                raise ProjectExecutionError("Interrupted project receipt changed; preserve it for review.")
             _cleanup(snapshot, receipt)
     return len(receipts)

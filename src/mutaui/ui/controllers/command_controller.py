@@ -669,8 +669,24 @@ class CommandExecutionMixin:
         if create_plan is not None:
             self.add_log("Action preview approved: mutagen " + " ".join(create_plan.argv))
 
+        def dispatch_current() -> bool:
+            return (
+                not self.demo
+                and not self._shutdown_pending
+                and getattr(self, "_command_execution_token", None) is reservation
+                and context_current()
+            )
+
         def do() -> str:
             try:
+                # A queued worker may start after Settings replaced the approved
+                # client. Do not dispatch a new native command in that context.
+                if not dispatch_current():
+                    raise RuntimeError(
+                        "Kontext akce Mutagenu se před spuštěním změnil. Akce nebyla spuštěna; zkontrolujte ji znovu."
+                        if active_language() == "cs"
+                        else "The Mutagen action context changed before execution. No action was submitted; review it again."
+                    )
                 if register_plan is not None:
                     client.execute(
                         "daemon",
@@ -678,6 +694,14 @@ class CommandExecutionMixin:
                         operator_consent=True,
                         action_plan=register_plan,
                     )
+                    # Registration has its own verified receipt. If context
+                    # changed during it, do not start the remaining action.
+                    if not dispatch_current():
+                        raise RuntimeError(
+                            "Registrace služby byla dokončena. Zbývající akce nebyla spuštěna; zkontrolujte aktuální kontext Mutagenu."
+                            if active_language() == "cs"
+                            else "Daemon registration completed. The remaining action was not submitted; review the current Mutagen context."
+                        )
                 return str(
                     client.execute(
                         kind,

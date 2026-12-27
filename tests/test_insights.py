@@ -402,3 +402,40 @@ def test_number_and_safe_age_seconds_handle_invalid_or_overflow_inputs():
             raise OverflowError("overflow")
 
     assert _safe_age_seconds(BadDate(2026, 1, 1), 100.0) is None
+
+
+def test_measurement_summary_consumes_single_pass_rows_with_exact_missing_values():
+    rows = [
+        {"cpu": 1e16, "memory": 2**53 + 1, "read_rate": 0.0, "write_rate": float("nan")},
+        {"cpu": -1e16, "memory": "2048", "read_rate": -0.0, "forward_out_rate": 12.5},
+        {"cpu": 1.0, "memory": None, "read_rate": float("inf"), "forward_out_rate": "invalid"},
+        {"cpu": 7.0, "memory": 4096, "read_rate": None, "forward_in_rate": 8.0},
+        {"cpu": None, "memory": "invalid", "forward_in_rate": None},
+    ]
+
+    class SinglePass:
+        def __init__(self):
+            self.iterations = 0
+
+        def __iter__(self):
+            self.iterations += 1
+            assert self.iterations == 1
+            return iter(rows)
+
+    source = SinglePass()
+    result = measurement_summary(source)
+    assert source.iterations == 1
+    assert result == measurement_summary(rows)
+    assert result["samples"] == 5
+    cpu = sorted([1e16, -1e16, 1.0, 7.0])
+    assert result["fields"]["cpu"] == {
+        "min": cpu[0], "avg": sum(cpu) / len(cpu), "p95": cpu[-1],
+        "max": cpu[-1], "latest": None, "measured_samples": 4,
+    }
+    assert result["fields"]["read_rate"]["measured_samples"] == 2
+    assert result["fields"]["read_rate"]["avg"] == 0.0
+    assert result["fields"]["read_rate"]["latest"] is None
+    assert result["fields"]["write_rate"]["measured_samples"] == 0
+    assert result["fields"]["write_rate"]["avg"] is None
+    assert result["fields"]["forward_in_rate"]["latest"] is None
+    assert measurement_summary(iter(())) == measurement_summary([])

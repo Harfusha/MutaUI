@@ -640,3 +640,333 @@ def test_remote_open_handle_metadata_must_match_before_and_after_read(tmp_path, 
     with pytest.raises(RemoteInspectionError, match="Opened remote conflict"):
         ParamikoRemoteInspector(lambda: client).inspect(_request(tmp_path), consent=True)
     assert ("closed",) in client.calls
+
+
+class _SyntheticSetupPath:
+    def __init__(self, value):
+        self.value = value
+
+    @property
+    def parent(self):
+        return self
+
+    def expanduser(self):
+        return self
+
+    def absolute(self):
+        return self
+
+    def is_symlink(self):
+        return False
+
+    def exists(self):
+        return False
+
+    def is_file(self):
+        return True
+
+    def is_dir(self):
+        return True
+
+    def __str__(self):
+        return self.value
+
+
+def _setup_request():
+    # Path methods and the audit sink are fake; no key, audit or temp file is read/written.
+    return RemoteInspectionRequest(
+        hostname="synthetic-host", username="synthetic-user", endpoint_root="/srv",
+        relative_path="sub/file.txt", known_hosts_path=_SyntheticSetupPath("known"),
+        private_key_path=_SyntheticSetupPath("key"), audit_path=_SyntheticSetupPath("audit"),
+    )
+
+
+def _setup_audit(monkeypatch, *, cancellation=None):
+    import mutaui.services.remote_inspector as remote
+
+    records = []
+    failed = threading.Event()
+
+    def audit(_path, record):
+        records.append(dict(record))
+        if record["phase"] == "prepared" and cancellation is not None:
+            cancellation.set()
+        if record["phase"] == "failed":
+            failed.set()
+
+    monkeypatch.setattr(remote, "_append_audit", audit)
+    return remote, records, failed
+
+
+def test_remote_client_factory_failure_is_typed_and_audited(monkeypatch):
+    remote, records, _failed = _setup_audit(monkeypatch)
+    allocations = []
+
+    def factory():
+        raise OSError("synthetic factory failure")
+
+    monkeypatch.setattr(remote, "tempfile", SimpleNamespace(
+        TemporaryDirectory=lambda **_kwargs: allocations.append("unexpected")
+    ))
+    with pytest.raises(RemoteInspectionError, match="failed safely: OSError"):
+        ParamikoRemoteInspector(factory).inspect(_setup_request(), consent=True)
+    assert allocations == []
+    assert [r["phase"] for r in records] == ["prepared", "failed"]
+    assert records[-1]["error_type"] == "OSError"
+
+
+def test_remote_temp_allocation_failure_closes_client_and_records_failure(monkeypatch):
+    remote, records, _failed = _setup_audit(monkeypatch)
+    client = FakeClient()
+
+    def fail_temp(**_kwargs):
+        raise OSError("synthetic disk unavailable")
+
+    monkeypatch.setattr(remote, "tempfile", SimpleNamespace(TemporaryDirectory=fail_temp))
+    with pytest.raises(RemoteInspectionError, match="failed safely: OSError"):
+        ParamikoRemoteInspector(lambda: client).inspect(_setup_request(), consent=True)
+    assert client.calls == [("closed",)]
+    assert [r["phase"] for r in records] == ["prepared", "failed"]
+    assert records[-1]["error_type"] == "OSError"
+
+
+def test_remote_cancel_during_temp_setup_closes_registered_client_before_stage_returns(monkeypatch):
+    remote, records, failed = _setup_audit(monkeypatch)
+    entered, release, closed, cleaned, cancelled = (threading.Event() for _ in range(5))
+
+    class Client(FakeClient):
+        def close(self):
+            super().close()
+            closed.set()
+
+    client = Client()
+
+    def blocking_temp(**_kwargs):
+        entered.set()
+        assert release.wait(5)
+        return SimpleNamespace(cleanup=cleaned.set)
+
+    monkeypatch.setattr(remote, "tempfile", SimpleNamespace(TemporaryDirectory=blocking_temp))
+
+    def trigger_cancel():
+        assert entered.wait(5)
+        cancelled.set()
+
+    trigger = threading.Thread(target=trigger_cancel, daemon=True)
+    trigger.start()
+    try:
+        with pytest.raises(RemoteInspectionCancelled):
+            ParamikoRemoteInspector(lambda: client).inspect(
+                _setup_request(), consent=True, cancel_event=cancelled
+            )
+        assert closed.wait(0.5), "allocated client must close while local staging is still blocked"
+        assert not release.is_set()
+        assert not client.sftp.opened
+    finally:
+        release.set()
+        trigger.join(2)
+        assert failed.wait(2)
+        assert cleaned.wait(2)
+    assert [r["phase"] for r in records] == ["prepared", "failed"]
+    assert records[-1]["error_type"] == "RemoteInspectionCancelled"
+    assert all(call == ("closed",) for call in client.calls)
+
+
+def test_remote_late_factory_result_is_registered_and_closed_without_local_stage(monkeypatch):
+    remote, records, failed = _setup_audit(monkeypatch)
+    entered, release, closed, cancelled = (threading.Event() for _ in range(4))
+    allocations = []
+
+    class Client(FakeClient):
+        def close(self):
+            super().close()
+            closed.set()
+
+    client = Client()
+
+    def late_factory():
+        entered.set()
+        assert release.wait(5)
+        return client
+
+    monkeypatch.setattr(remote, "tempfile", SimpleNamespace(
+        TemporaryDirectory=lambda **_kwargs: allocations.append("unexpected") or SimpleNamespace(cleanup=lambda: None)
+    ))
+
+    def trigger_cancel():
+        assert entered.wait(5)
+        cancelled.set()
+
+    trigger = threading.Thread(target=trigger_cancel, daemon=True)
+    trigger.start()
+    try:
+        with pytest.raises(RemoteInspectionCancelled):
+            ParamikoRemoteInspector(late_factory).inspect(
+                _setup_request(), consent=True, cancel_event=cancelled
+            )
+    finally:
+        release.set()
+        trigger.join(2)
+        assert failed.wait(2)
+        assert closed.wait(2)
+    assert allocations == []
+    assert all(call == ("closed",) for call in client.calls)
+    assert [r["phase"] for r in records] == ["prepared", "failed"]
+
+
+def test_remote_cancellation_after_prepared_audit_never_allocates_client(monkeypatch):
+    cancelled = threading.Event()
+    remote, records, failed = _setup_audit(monkeypatch, cancellation=cancelled)
+    allocations = []
+
+    def factory():
+        allocations.append("client")
+        return FakeClient()
+
+    monkeypatch.setattr(remote, "tempfile", SimpleNamespace(
+        TemporaryDirectory=lambda **_kwargs: allocations.append("stage")
+    ))
+    with pytest.raises(RemoteInspectionCancelled):
+        ParamikoRemoteInspector(factory).inspect(
+            _setup_request(), consent=True, cancel_event=cancelled
+        )
+    assert failed.wait(2)
+    assert allocations == []
+    assert [r["phase"] for r in records] == ["prepared", "failed"]
+
+
+def test_remote_guarded_setup_retains_verified_success_and_artifact_cleanup(monkeypatch):
+    remote, records, _failed = _setup_audit(monkeypatch)
+    contents = {}
+    cleaned = threading.Event()
+    fake_payload = b"synthetic conflict copy"
+    client = FakeClient(FakeSFTP(fake_payload))
+
+    class MemoryCopyPath:
+        def __init__(self, value):
+            self.value = str(value)
+
+        def __truediv__(self, name):
+            return MemoryCopyPath(self.value + "/" + name)
+
+        def open(self, mode):
+            assert mode == "xb"
+            destination = self.value
+
+            class Output(BytesIO):
+                def fileno(inner):
+                    return 0
+
+                def close(inner):
+                    if not inner.closed:
+                        contents[destination] = inner.getvalue()
+                    super().close()
+
+            return Output()
+
+        def chmod(self, mode):
+            assert mode == stat.S_IREAD
+
+        def read_bytes(self):
+            return contents[self.value]
+
+    def cleanup():
+        contents.clear()
+        cleaned.set()
+
+    monkeypatch.setattr(remote, "Path", MemoryCopyPath)
+    monkeypatch.setattr(remote, "os", SimpleNamespace(fsync=lambda fd: None))
+    monkeypatch.setattr(remote, "tempfile", SimpleNamespace(
+        TemporaryDirectory=lambda **_kwargs: SimpleNamespace(name="synthetic-temp", cleanup=cleanup)
+    ))
+    with ParamikoRemoteInspector(lambda: client).inspect(_setup_request(), consent=True) as artifact:
+        assert artifact.local_path.read_bytes() == fake_payload
+        assert artifact.size_bytes == len(fake_payload)
+        assert artifact.remote_path == "/srv/sub/file.txt"
+        assert artifact.host_key_sha256
+        assert artifact.is_text
+        assert client.sftp.opened == [("/srv/sub/file.txt", "rb")]
+        assert [r["phase"] for r in records] == ["prepared", "completed"]
+        connect = next(call for call in client.calls if call[0] == "connect")
+        assert connect[2]["allow_agent"] is False and connect[2]["look_for_keys"] is False
+    assert cleaned.is_set() and contents == {}
+    assert client.calls[-1] == ("closed",)
+
+
+@pytest.mark.parametrize(
+    ("payload", "is_text"),
+    [
+        (b"", True),
+        (b"ordinary text", True),
+        (b"a" * 65535 + "€".encode("utf-8"), True),
+        (b"a" * 65534 + "😀".encode("utf-8") + b"\n", True),
+        (b"a" * 65535 + b"\xe2\x82", False),
+        (b"a" * 65535 + b"\xe2X", False),
+        (b"text\x00but valid UTF-8", False),
+        (b"\xff", False),
+    ],
+)
+def test_remote_text_classification_streams_exact_verified_bytes(
+    tmp_path, monkeypatch, payload, is_text
+):
+    import hashlib
+    from pathlib import Path
+
+    original_read_bytes = Path.read_bytes
+
+    def no_local_reread(path):
+        if path.name == "remote-conflict-copy":
+            raise AssertionError("Inspection must not read the entire local copy again.")
+        return original_read_bytes(path)
+
+    monkeypatch.setattr(Path, "read_bytes", no_local_reread)
+    client = FakeClient(FakeSFTP(payload))
+    request = _request(tmp_path, max_bytes=max(1, len(payload)))
+    with ParamikoRemoteInspector(lambda: client).inspect(request, consent=True) as artifact:
+        assert artifact.is_text is is_text
+        assert artifact.size_bytes == len(payload)
+        assert artifact.sha256 == hashlib.sha256(payload).hexdigest()
+        with artifact.local_path.open("rb") as copy:
+            assert copy.read() == payload
+        copied = artifact.local_path
+    assert not copied.exists()
+    events = [json.loads(line) for line in request.audit_path.read_text().splitlines()]
+    assert [event["phase"] for event in events] == ["prepared", "completed"]
+
+
+def test_remote_inspector_short_local_write_never_publishes_artifact(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    original_open = Path.open
+    copied = []
+
+    class ShortWrite:
+        def __init__(self, stream):
+            self.stream = stream
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            self.stream.close()
+
+        def write(self, data):
+            return self.stream.write(data[:-1])
+
+    def open_with_short_write(path, mode="r", *args, **kwargs):
+        stream = original_open(path, mode, *args, **kwargs)
+        if path.name == "remote-conflict-copy" and mode == "xb":
+            copied.append(path)
+            return ShortWrite(stream)
+        return stream
+
+    monkeypatch.setattr(Path, "open", open_with_short_write)
+
+    client = FakeClient(FakeSFTP(b"synthetic text"))
+    request = _request(tmp_path)
+    with pytest.raises(RemoteInspectionError, match="not fully written"):
+        ParamikoRemoteInspector(lambda: client).inspect(request, consent=True)
+    assert copied and not copied[0].exists()
+    assert ("closed",) in client.calls
+    events = [json.loads(line) for line in request.audit_path.read_text().splitlines()]
+    assert [event["phase"] for event in events] == ["prepared", "failed"]

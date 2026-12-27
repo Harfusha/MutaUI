@@ -53,6 +53,25 @@ from mutaui.ui.widgets.flow_layout import FlowLayout
 from mutaui.ui.widgets.graph import Graph
 
 
+class _ProcessNumberItem(QTableWidgetItem):
+    """Sort a displayed metric by its unrounded native numeric value."""
+
+    def __lt__(self, other: QTableWidgetItem) -> bool:
+        left = self.data(Qt.ItemDataRole.UserRole)
+        right = other.data(Qt.ItemDataRole.UserRole)
+        left_known = isinstance(left, (int, float))
+        right_known = isinstance(right, (int, float))
+        if left_known and right_known:
+            return left < right
+        if left_known != right_known:
+            return left_known
+        return super().__lt__(other)
+
+
+def _format_process_io_rate(value: float | int | None) -> str:
+    return human_bytes(value) + "/s" if value is not None else "—"
+
+
 def _localized_resource_alert(message: str, language: str) -> str:
     test_prefix = "Test resource limit notification"
     if message.startswith(test_prefix):
@@ -365,7 +384,8 @@ class MonitoringMixin:
             self.monitor_labels["cpu"].setText(f"{cpu:.1f} %")
             self.monitor_labels["memory"].setText(human_bytes(ram))
             self.monitor_labels["disk"].setText(
-                f"↓ {human_bytes(data['read_rate'])}/s · ↑ {human_bytes(data['write_rate'])}/s"
+                f"↓ {_format_process_io_rate(data['read_rate'])} · "
+                f"↑ {_format_process_io_rate(data['write_rate'])}"
             )
             self.monitor_labels["traffic"].setText(
                 f"{translate_text('outbound', self.ui_language)} "
@@ -405,6 +425,11 @@ class MonitoringMixin:
 
     def fill_processes(self: Any, processes: list[dict[str, Any]]) -> None:
         table = self.process_table
+        selected_rows = table.selectionModel().selectedRows(0)
+        selected_item = table.item(selected_rows[0].row(), 0) if selected_rows else None
+        selected_pid = (
+            selected_item.data(Qt.ItemDataRole.UserRole) if selected_item is not None else None
+        )
         table.setSortingEnabled(False)
         table.setUpdatesEnabled(False)
         try:
@@ -415,23 +440,46 @@ class MonitoringMixin:
                     proc["name"],
                     f"{proc['cpu']:.1f} %",
                     human_bytes(proc["memory"]),
-                    human_bytes(proc["read_rate"]) + "/s",
-                    human_bytes(proc["write_rate"]) + "/s",
+                    _format_process_io_rate(proc["read_rate"]),
+                    _format_process_io_rate(proc["write_rate"]),
                 ]
-                for col, cell in enumerate(cells):
+                sort_values = (
+                    proc["pid"],
+                    None,
+                    proc["cpu"],
+                    proc["memory"],
+                    proc["read_rate"],
+                    proc["write_rate"],
+                )
+                for col, (cell, sort_value) in enumerate(zip(cells, sort_values, strict=True)):
+                    numeric = col in (0, 2, 3, 4, 5)
                     item = table.item(idx, col)
                     if item is None:
-                        item = QTableWidgetItem(str(cell))
+                        item = (
+                            _ProcessNumberItem(str(cell))
+                            if numeric
+                            else QTableWidgetItem(str(cell))
+                        )
                         table.setItem(idx, col, item)
-                        if col in (0, 2, 3, 4, 5):
+                        if numeric:
                             item.setTextAlignment(
                                 Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
                             )
                     elif item.text() != str(cell):
                         item.setText(str(cell))
-                    if col == 0 and item.data(Qt.ItemDataRole.UserRole) != proc["pid"]:
-                        item.setData(Qt.ItemDataRole.UserRole, proc["pid"])
+                    if numeric and item.data(Qt.ItemDataRole.UserRole) != sort_value:
+                        item.setData(Qt.ItemDataRole.UserRole, sort_value)
             table.setSortingEnabled(True)
+            if selected_pid is not None:
+                # The reused row items may now represent other PIDs after sorting.
+                for row in range(table.rowCount()):
+                    item = table.item(row, 0)
+                    if item.data(Qt.ItemDataRole.UserRole) == selected_pid:
+                        if not item.isSelected():
+                            table.selectRow(row)
+                        break
+                else:
+                    table.clearSelection()
         finally:
             table.setUpdatesEnabled(True)
         self.fit_table_to_rows(table)
@@ -468,7 +516,12 @@ class MonitoringMixin:
 
                 def finished_query() -> None:
                     self._chart_query_pending = False
-                    if self._chart_query_reschedule and self.pages.currentIndex() == 6:
+                    if (
+                        self._chart_query_reschedule
+                        and self.pages.currentIndex() == 6
+                        and self.isVisible()
+                        and not getattr(self, "_shutdown_pending", False)
+                    ):
                         self._chart_monitor_gate.reset()
                         self.refresh_charts(force=True)
 
@@ -487,42 +540,106 @@ class MonitoringMixin:
                 )
             else:
                 self._chart_query_reschedule = True
-            # Raw P95 / max over a 48h window can require 80k+ records.
-            # Read and sort it in a worker using a separate read-only SQLite
-            # connection, so zooming the GUI never blocks on statistics.
-            if self._stats_cache_range == hours and time.monotonic() - self._stats_cache_at < 20:
-                return
-            if self._stats_pending:
-                return
-            if self.demo or self.history.path == ":memory:":
-                try:
-                    stats = self.history.statistics(hours=hours)
-                except sqlite3.Error as exc:
-                    self.show_statistics_error(exc, hours)
-                else:
-                    self.apply_statistics(stats, hours)
-            else:
-                self._stats_pending = True
-                warning_en = self.chart_history_warning(hours, "en")
-                warning_cs = self.chart_history_warning(hours, "cs")
-                set_localized_text(
-                    self.stats_label,
-                    "Loading statistics for the selected period…"
-                    + (f"\n{warning_en}" if warning_en else ""),
-                    czech="Načítám statistiky za vybrané období…"
-                    + (f"\n{warning_cs}" if warning_cs else ""),
-                )
+            # Statistics have their own one-flight latest-selection lifecycle.
+            # A range requested during a slow P95/max read must still complete
+            # while live charts are paused, without launching another graph query.
+            def request_statistics(selected_hours: float) -> None:
                 path = self.history.path
+                scope = (path, selected_hours)
+                display_scope = getattr(
+                    self, "_stats_display_scope", (path, self._stats_cache_range)
+                )
+
+                def show_loading() -> None:
+                    self._stats_display_scope = scope
+                    warning_en = self.chart_history_warning(selected_hours, "en")
+                    warning_cs = self.chart_history_warning(selected_hours, "cs")
+                    set_localized_text(
+                        self.stats_label,
+                        "Loading statistics for the selected period…"
+                        + (f"\n{warning_en}" if warning_en else ""),
+                        czech="Načítám statistiky za vybrané období…"
+                        + (f"\n{warning_cs}" if warning_cs else ""),
+                    )
+
+                if (
+                    self._stats_cache_range == selected_hours
+                    and getattr(self, "_stats_cache_path", path) == path
+                    and time.monotonic() - self._stats_cache_at < 20
+                ):
+                    self._stats_requested_scope = None
+                    if display_scope != scope and hasattr(self, "_last_monitor_stats"):
+                        self.apply_statistics(
+                            self._last_monitor_stats, selected_hours, observed=False
+                        )
+                    return
+                if self._stats_pending:
+                    previous_request = getattr(self, "_stats_requested_scope", None)
+                    self._stats_requested_scope = (
+                        None if getattr(self, "_stats_pending_scope", None) == scope else scope
+                    )
+                    if display_scope != scope or (
+                        self._stats_requested_scope is not None
+                        and previous_request != self._stats_requested_scope
+                    ):
+                        show_loading()
+                    return
+                if self.demo or path == ":memory:":
+                    try:
+                        stats = self.history.statistics(hours=selected_hours)
+                    except sqlite3.Error as exc:
+                        self.show_statistics_error(exc, selected_hours)
+                    else:
+                        self.apply_statistics(stats, selected_hours)
+                    return
+
+                owner = object()
+                self._stats_pending = True
+                self._stats_pending_token = owner
+                self._stats_pending_scope = scope
+                self._stats_requested_scope = None
+                show_loading()
+
+                def current_scope() -> bool:
+                    return (
+                        getattr(self, "_stats_pending_token", None) is owner
+                        and self.pages.currentIndex() == 6
+                        and (self.history.path, float(self.monitor_range.currentData())) == scope
+                    )
+
+                def statistics_succeeded(data: dict[str, Any]) -> None:
+                    if current_scope():
+                        self.apply_statistics(data, selected_hours)
 
                 def statistics_failed(error: str) -> None:
-                    self.show_statistics_error(error, hours)
+                    if current_scope():
+                        self.show_statistics_error(error, selected_hours)
+
+                def statistics_finished() -> None:
+                    if getattr(self, "_stats_pending_token", None) is not owner:
+                        return
+                    latest = getattr(self, "_stats_requested_scope", None)
+                    self._stats_pending = False
+                    self._stats_pending_token = None
+                    self._stats_pending_scope = None
+                    self._stats_requested_scope = None
+                    if (
+                        latest is not None
+                        and self.pages.currentIndex() == 6
+                        and self.isVisible()
+                        and not getattr(self, "_shutdown_pending", False)
+                        and (self.history.path, float(self.monitor_range.currentData())) == latest
+                    ):
+                        request_statistics(latest[1])
 
                 self.submit(
-                    lambda: statistics_from_file(path, hours=hours),
-                    lambda data: self.apply_statistics(data, hours),
+                    lambda: statistics_from_file(path, hours=selected_hours),
+                    statistics_succeeded,
                     statistics_failed,
-                    on_done=lambda: setattr(self, "_stats_pending", False),
+                    on_done=statistics_finished,
                 )
+
+            request_statistics(hours)
         except sqlite3.Error as exc:
             if page_index == 0 and hasattr(self, "overview_history_warning"):
                 message = str(exc)[:150]
@@ -554,7 +671,7 @@ class MonitoringMixin:
             self._chart_history_error = None
             self.stats_label.setToolTip("")
             if getattr(self, "_stats_cache_range", None) == hours:
-                self.apply_statistics(self._last_monitor_stats, hours)
+                self.apply_statistics(self._last_monitor_stats, hours, observed=False)
 
     def chart_history_warning(self: Any, hours: float, language: str) -> str:
         chart_error = getattr(self, "_chart_history_error", None)
@@ -570,6 +687,7 @@ class MonitoringMixin:
         if self.pages.currentIndex() != 6 or float(self.monitor_range.currentData()) != hours:
             return
         message = str(error)[:140]
+        self._stats_display_scope = (self.history.path, hours)
         warning_en = self.chart_history_warning(hours, "en")
         warning_cs = self.chart_history_warning(hours, "cs")
         set_localized_text(
@@ -593,12 +711,20 @@ class MonitoringMixin:
             ).format(error=message)
         )
 
-    def apply_statistics(self: Any, stats: dict[str, Any], hours: float) -> None:
+    def apply_statistics(
+        self: Any, stats: dict[str, Any], hours: float, *, observed: bool = True
+    ) -> None:
         if self.pages.currentIndex() != 6 or float(self.monitor_range.currentData()) != hours:
             return  # Ignore an outdated result from another selected interval.
-        self._stats_cache_at = time.monotonic()
-        self._stats_cache_range = hours
-        self._last_monitor_stats = stats
+        path = self.history.path
+        if not observed and getattr(self, "_stats_cache_path", path) != path:
+            return  # Never re-render a cache for a different history source.
+        if observed:
+            self._stats_cache_at = time.monotonic()
+            self._stats_cache_range = hours
+            self._stats_cache_path = path
+            self._last_monitor_stats = stats
+        self._stats_display_scope = (path, hours)
 
         def fmt(field: str, unit: str) -> str:
             values = stats["fields"][field]
@@ -820,33 +946,76 @@ class MonitoringMixin:
         )
 
     def send_test_alert(self: Any) -> tuple[bool, str]:
-        """Trigger an immediate test alert to verify notification paths and in-app display."""
+        """Request a test notification without replacing live resource observations."""
         test_msg = "Test resource limit notification (CPU: 95%, RAM: 2.1 GB)"
-        self.active_resource_alert = test_msg
-        self._active_resource_alert_messages = [test_msg]
-        self._test_resource_alert_active = True
         self.add_log("TEST ALERT: " + test_msg)
-        display_message = _localized_resource_alert(
-            test_msg, getattr(self, "ui_language", active_language())
-        )
-        MonitoringMixin.refresh_resource_alert_label(self)
-        can_deliver = bool(self.conf.get("alerts", True)) and self.tray.isVisible()
-        is_quiet = quiet_hours_active(
+
+        def outcome(requested: bool, english: str, czech: str) -> tuple[bool, str]:
+            result = getattr(self, "alert_test_result", None)
+            if result is not None:
+                set_localized_text(result, english, czech=czech)
+            return requested, english
+
+        if not bool(self.conf.get("alerts", True)):
+            return outcome(
+                False,
+                "Test logged in Action History only "
+                "(desktop notifications disabled in saved settings).",
+                "Test zaznamenán pouze v Historii akcí "
+                "(oznámení jsou v uloženém nastavení vypnuta).",
+            )
+        if quiet_hours_active(
             datetime.now(),
             enabled=bool(self.conf.get("quiet_hours_enabled", False)),
             start=str(self.conf.get("quiet_hours_start", "22:00")),
             end=str(self.conf.get("quiet_hours_end", "07:00")),
-        )
-        if can_deliver and not is_quiet:
-            self.tray.showMessage(
+        ):
+            return outcome(
+                False,
+                "Test logged in Action History only (quiet hours active).",
+                "Test zaznamenán pouze v Historii akcí (probíhají klidové hodiny).",
+            )
+        tray = getattr(self, "tray", None)
+        try:
+            if not QSystemTrayIcon.isSystemTrayAvailable():
+                return outcome(
+                    False,
+                    "Test logged in Action History only (system tray unavailable).",
+                    "Test zaznamenán pouze v Historii akcí (systémová oblast je nedostupná).",
+                )
+            if not QSystemTrayIcon.supportsMessages():
+                return outcome(
+                    False,
+                    "Test logged in Action History only (desktop notifications unsupported).",
+                    "Test zaznamenán pouze v Historii akcí (oznámení nejsou podporována).",
+                )
+            if tray is None or not tray.isVisible():
+                return outcome(
+                    False,
+                    "Test logged in Action History only (tray icon hidden).",
+                    "Test zaznamenán pouze v Historii akcí (ikona v systémové oblasti je skrytá).",
+                )
+            display_message = _localized_resource_alert(
+                test_msg, getattr(self, "ui_language", active_language())
+            )
+            tray.showMessage(
                 translate_text("Mutagen Control — Limit (Test)", active_language()),
                 display_message,
                 QSystemTrayIcon.MessageIcon.Warning,
                 5000,
             )
-            return True, "Delivered to system tray and logged in application."
-        reason = "quiet hours active" if is_quiet else "tray icon hidden or notifications disabled"
-        return False, f"Logged in application only ({reason})."
+        except RuntimeError:
+            return outcome(
+                False,
+                "Test logged in Action History only (notification request failed).",
+                "Test zaznamenán pouze v Historii akcí (požadavek na oznámení selhal).",
+            )
+        # Qt submits a request, but the OS may suppress the actual display.
+        return outcome(
+            True,
+            "Test notification requested; check your desktop. Test logged in Action History.",
+            "Testovací oznámení vyžádáno; zkontrolujte plochu. Test zaznamenán v Historii akcí.",
+        )
 
     def export_monitor_png(self: Any) -> None:
         path, _ = QFileDialog.getSaveFileName(

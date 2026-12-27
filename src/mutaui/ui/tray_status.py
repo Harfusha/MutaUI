@@ -16,18 +16,31 @@ def update_tray_status(
     snapshot: Any,
     states: Mapping[tuple[str, str], str],
 ) -> None:
-    status = worst_tray_status(
-        daemon_online=bool(snapshot.daemon),
-        sessions_stale=bool(getattr(snapshot, "sessions_stale", False)),
-        states=states.values(),
-    )
+    daemon_online = bool(snapshot.daemon)
+    daemon_state = getattr(snapshot, "daemon_state", None)
+    tooltip = None
+    if not daemon_online and daemon_state != "stopped":
+        # Unconfigured, checking or failed/unknown observations do not prove
+        # that the daemon is stopped. Keep the existing confirmed-state reducer.
+        status = "unknown"
+        tooltip = {
+            "checking": "Checking daemon status…",
+            "unconfigured": "●  Mutagen CLI not found",
+        }.get(daemon_state, "Connection unverified")
+    else:
+        status = worst_tray_status(
+            daemon_online=daemon_online,
+            sessions_stale=bool(getattr(snapshot, "sessions_stale", False)),
+            states=states.values(),
+        )
     set_localized_tooltip(
         tray,
-        {
+        tooltip or {
             "issue": "Status: session needs attention",
             "paused": "Status: session paused",
             "busy": "Status: connecting or scanning",
             "healthy": "Status: sessions active",
+            "disconnected": "Status: one or more sessions disconnected",
             "idle": "Status: no sessions",
             "offline": "Status: Mutagen daemon offline",
             "unknown": "Status: session state unknown",
