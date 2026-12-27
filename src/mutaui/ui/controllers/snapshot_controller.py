@@ -357,7 +357,7 @@ class SnapshotLifecycleMixin:
             snap.command_durations = dict(snap.command_durations)
         self.snapshot = snap
         if hasattr(self, "diagnostics_view"):
-            self.update_diagnostics(snap)
+            self.update_diagnostics(snap, render=self.pages.currentIndex() == 7)
         self.adaptive_policy.observe(snap)
         self.update_polling_mode()
         if snap.version and snap.binary and snap.version_status in ("fresh", "unknown"):
