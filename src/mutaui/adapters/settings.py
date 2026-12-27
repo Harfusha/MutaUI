@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import math
 import os
 import shutil
 import sqlite3
@@ -705,14 +706,7 @@ def _validate_settings(raw: Any, *, allow_legacy: bool) -> SettingsLoad:
     return SettingsLoad(values, tuple(dict.fromkeys(warnings)))
 
 
-def load_settings(path: str | Path) -> SettingsLoad:
-    path = Path(path)
-    try:
-        source = read_private_bytes(path, limit=MAX_SETTINGS_BYTES)
-    except OSError:
-        return SettingsLoad(
-            copy.deepcopy(DEFAULT_SETTINGS), ("Settings file is unreadable; safe defaults loaded.",)
-        )
+def _decode_settings_source(source: bytes | None) -> SettingsLoad:
     if source is None:
         return SettingsLoad(copy.deepcopy(DEFAULT_SETTINGS))
     try:
@@ -722,6 +716,104 @@ def load_settings(path: str | Path) -> SettingsLoad:
             copy.deepcopy(DEFAULT_SETTINGS), ("Settings file is unreadable; safe defaults loaded.",)
         )
     return _validate_settings(raw, allow_legacy=False)
+
+
+def _read_settings_source(path: str | Path) -> tuple[bytes | None, SettingsLoad | None]:
+    try:
+        return read_private_bytes(Path(path), limit=MAX_SETTINGS_BYTES), None
+    except OSError:
+        return None, SettingsLoad(
+            copy.deepcopy(DEFAULT_SETTINGS), ("Settings file is unreadable; safe defaults loaded.",)
+        )
+
+
+def load_settings(path: str | Path) -> SettingsLoad:
+    source, unavailable = _read_settings_source(path)
+    return unavailable if unavailable is not None else _decode_settings_source(source)
+
+
+def _unique_reviewed_settings_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("Duplicate reviewed settings field.")
+        result[key] = value
+    return result
+
+
+def _reject_reviewed_settings_constant(_value: str) -> Any:
+    raise ValueError("Non-finite reviewed settings number.")
+
+
+def _finite_reviewed_settings_float(value: str) -> float:
+    result = float(value)
+    if not math.isfinite(result):
+        raise ValueError("Non-finite reviewed settings number.")
+    return result
+
+
+def _discards_settings_fields(raw: Any, normalized: Any) -> bool:
+    # Current settings have nested dictionaries for favorites, preferences
+    # and proposals. Preserve unknown fields by refusing a reviewed overwrite
+    # rather than normalizing them away. Lists of known scalar values keep
+    # ordinary validation/normalization (for example duplicate favorites).
+    if isinstance(raw, dict):
+        if not isinstance(normalized, dict):
+            return bool(raw)
+        return any(
+            key not in normalized or _discards_settings_fields(value, normalized[key])
+            for key, value in raw.items()
+        )
+    if isinstance(raw, list):
+        return any(
+            isinstance(value, (dict, list))
+            and (
+                not isinstance(normalized, list)
+                or index >= len(normalized)
+                or _discards_settings_fields(value, normalized[index])
+            )
+            for index, value in enumerate(raw)
+        )
+    return False
+
+
+def validate_settings_for_review(raw: Any) -> SettingsLoad:
+    """Reject silent field loss for reviewed writes, not ordinary settings reads."""
+    try:
+        loaded = validate_settings(raw)
+        if _discards_settings_fields(raw, loaded.values):
+            return SettingsLoad(
+                loaded.values,
+                (*loaded.warnings, "Reviewed settings contain unknown fields; no changes were saved."),
+            )
+        return loaded
+    except (RecursionError, OverflowError):
+        return SettingsLoad(
+            copy.deepcopy(DEFAULT_SETTINGS), ("Settings file is unreadable; safe defaults loaded.",)
+        )
+
+
+def load_settings_with_revision(path: str | Path) -> tuple[SettingsLoad, str | None]:
+    """Read an unambiguous reviewed settings snapshot and CAS revision from one read."""
+    source, unavailable = _read_settings_source(path)
+    if unavailable is not None:
+        return unavailable, None
+    if source is None:
+        return _decode_settings_source(None), None
+    revision = hashlib.sha256(source).hexdigest()
+    try:
+        raw = json.loads(
+            source.decode("utf-8"),
+            object_pairs_hook=_unique_reviewed_settings_object,
+            parse_constant=_reject_reviewed_settings_constant,
+            parse_float=_finite_reviewed_settings_float,
+        )
+        loaded = validate_settings_for_review(raw)
+    except (UnicodeError, ValueError, RecursionError, OverflowError):
+        loaded = SettingsLoad(
+            copy.deepcopy(DEFAULT_SETTINGS), ("Settings file is unreadable; safe defaults loaded.",)
+        )
+    return loaded, revision
 
 
 def write_settings(path: str | Path, data: dict[str, Any]) -> None:
@@ -745,10 +837,18 @@ def write_settings_if_unchanged(
             raise ConcurrentSettingsChange(
                 "Settings changed after review; reload them and prepare a new update."
             )
-        _write_settings_locked(path, data)
+        _write_settings_locked(path, data, reviewed_source=current)
 
 
-def _write_settings_locked(path: Path, data: dict[str, Any]) -> None:
+_UNREVIEWED_SETTINGS_SOURCE = object()
+
+
+def _write_settings_locked(
+    path: Path,
+    data: dict[str, Any],
+    *,
+    reviewed_source: object = _UNREVIEWED_SETTINGS_SOURCE,
+) -> None:
     if not isinstance(data, dict):
         raise SettingsValidationError("Settings must be a JSON object.")
     if (
@@ -770,6 +870,10 @@ def _write_settings_locked(path: Path, data: dict[str, Any]) -> None:
 
     path.parent.mkdir(parents=True, exist_ok=True)
     previous_bytes = read_private_bytes(path)
+    if reviewed_source is not _UNREVIEWED_SETTINGS_SOURCE and previous_bytes != reviewed_source:
+        raise ConcurrentSettingsChange(
+            "Settings changed after review; reload them and prepare a new update."
+        )
     if previous_bytes is not None:
         try:
             raw = json.loads(previous_bytes)
