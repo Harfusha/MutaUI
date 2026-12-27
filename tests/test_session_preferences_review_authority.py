@@ -131,6 +131,7 @@ def test_reviewed_cas_rejects_external_change_at_existing_final_read(tmp_path, m
     reads.clear()
     settings.write_settings(path, desired)
     assert reads == [path]
+    monkeypatch.setattr(settings, "read_private_bytes", initial_read)
     assert settings.load_settings(path).values == desired
 
 
