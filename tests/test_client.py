@@ -1063,6 +1063,8 @@ def test_process_sampler_tracks_only_mutagen_and_ignores_counter_resets(
     second = sampler.sample_detailed()
 
     assert first["processes"] == 1
+    assert first["cpu"] is None and first["gui_cpu"] is None
+    assert first["memory"] == 200 and first["gui_memory"] == 500
     assert first["read_rate"] is None and first["write_rate"] is None
     assert second["cpu"] == 50.0
     assert second["read_rate"] == expected_read_rate
@@ -1112,10 +1114,11 @@ def test_process_sampler_handles_unavailable_os_counters_and_memory(monkeypatch)
 
     result = sampler.sample_detailed()
 
-    assert result["processes"] == 1
-    assert result["memory"] == 0
-    assert result["gui_cpu"] == 0.0
-    assert result["gui_memory"] == 0
+    assert result["processes"] is None
+    assert result["cpu"] is None
+    assert result["memory"] is None
+    assert result["gui_cpu"] is None
+    assert result["gui_memory"] is None
     assert result["read_rate"] is None and result["write_rate"] is None
     assert sampler.last_processes[0]["read_rate"] is None
 

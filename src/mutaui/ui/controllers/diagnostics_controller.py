@@ -969,13 +969,16 @@ class DiagnosticsMixin:
             return
 
         if self.demo:
+            demo_count = str(snap.processes) if snap.processes is not None else "—"
+            demo_cpu = f"{snap.cpu:.1f} %" if snap.cpu is not None else "—"
+            demo_ram = human_bytes(snap.memory) if snap.memory is not None else "—"
             summary = (
                 "Demo values are simulated; no daemon is connected.\n"
                 f"Mutagen: {snap.binary or 'not found'} (simulated)\n"
                 f"Version: {snap.version or 'unknown'} (simulated)\n"
                 "Daemon: not connected\n"
-                f"Mutagen processes: {snap.processes} (simulated) | CPU: {snap.cpu:.1f} % | "
-                f"RAM: {human_bytes(snap.memory)}\n"
+                f"Mutagen processes: {demo_count} (simulated) | CPU: {demo_cpu} | "
+                f"RAM: {demo_ram}\n"
                 f"Sync sessions: {len(snap.sync)} | Forwarding: {len(snap.forward)} (simulated)\n"
                 "Daemon autostart: simulated"
             )
@@ -984,16 +987,20 @@ class DiagnosticsMixin:
                 f"Mutagen: {snap.binary or 'nenalezen'} (simulované)\n"
                 f"Verze: {snap.version or 'neznámá'} (simulovaná)\n"
                 "Démon: není připojen\n"
-                f"Procesy Mutagenu: {snap.processes} (simulované) | CPU: {snap.cpu:.1f} % | "
-                f"RAM: {human_bytes(snap.memory)}\n"
+                f"Procesy Mutagenu: {demo_count} (simulované) | CPU: {demo_cpu} | "
+                f"RAM: {demo_ram}\n"
                 f"Synchronizace: {len(snap.sync)} | Přesměrování: {len(snap.forward)} "
                 "(simulované)\nAutomatické spuštění démona: simulované"
             )
         else:
+            observed = snap.resource_observed_at is not None
+            process_count = str(snap.processes) if observed and snap.processes is not None else "—"
+            cpu = f"{snap.cpu:.1f} %" if observed and snap.cpu is not None else "—"
+            ram = human_bytes(snap.memory) if observed and snap.memory is not None else "—"
             summary = (
                 f"Mutagen: {snap.binary or 'not found'}\nVersion: {snap.version or 'unknown'}\n"
                 f"Daemon: {'online' if snap.daemon else 'offline'}\n"
-                f"Mutagen processes: {snap.processes} | CPU: {snap.cpu:.1f} % | RAM: {human_bytes(snap.memory)}\n"
+                f"Mutagen processes: {process_count} | CPU: {cpu} | RAM: {ram}\n"
                 f"Sync sessions: {len(snap.sync)} | Forwarding: {len(snap.forward)}\n"
                 f"Daemon autostart: {snap.registration}"
             )

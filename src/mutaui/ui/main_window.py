@@ -157,12 +157,12 @@ class MainWindow(
         self.traffic_meter = ForwardTrafficMeter()
         self.traffic_rates = (0.0, 0.0) if demo else (None, None)
         self._traffic_sample_pending = False
-        self.last_metrics = {
-            "cpu": 0,
-            "memory": 0,
-            "read_rate": 0,
-            "write_rate": 0,
-            "processes": 0,
+        self.last_metrics: dict[str, float | int | None] = {
+            "cpu": None,
+            "memory": None,
+            "read_rate": None,
+            "write_rate": None,
+            "processes": None,
         }
         self.previous_states = None
         self.previous_daemon = None

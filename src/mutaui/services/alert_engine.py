@@ -16,6 +16,16 @@ def _number(value: Any) -> float:
         return 0.0
 
 
+def observed_metric(value: object) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    try:
+        numeric = float(value)
+        return numeric if math.isfinite(numeric) and numeric >= 0 else None
+    except (ValueError, TypeError, OverflowError):
+        return None
+
+
 @dataclass(frozen=True)
 class ResourceAlert:
     key: str
@@ -36,8 +46,8 @@ class AlertEngine:
 
     def evaluate(
         self,
-        cpu: float,
-        ram_bytes: float,
+        cpu: float | None,
+        ram_bytes: float | None,
         *,
         cpu_limit: float = 90.0,
         ram_limit_mb: float = 1024,
@@ -47,12 +57,13 @@ class AlertEngine:
         now: float | None = None,
     ) -> list[ResourceAlert]:
         now = time.monotonic() if now is None else now
+        ram = observed_metric(ram_bytes)
         limits = (
-            ("cpu", enabled_cpu, _number(cpu), max(1, _number(cpu_limit)), "CPU", "%"),
+            ("cpu", enabled_cpu, observed_metric(cpu), max(1, _number(cpu_limit)), "CPU", "%"),
             (
                 "ram",
                 enabled_ram,
-                _number(ram_bytes) / 1024**2,
+                ram / 1024**2 if ram is not None else None,
                 max(1, _number(ram_limit_mb)),
                 "RAM",
                 "MB",
@@ -60,7 +71,12 @@ class AlertEngine:
         )
         alerts = []
         for key, enabled, value, threshold, name, unit in limits:
-            if not enabled or value < threshold:
+            if enabled and value is None:
+                # Missing observations break a pending continuous hold, but
+                # cannot prove recovery or re-arm an already fired incident.
+                self.started.pop(key, None)
+                continue
+            if not enabled or value is None or value < threshold:
                 self.started.pop(key, None)
                 self.fired.discard(key)
                 continue

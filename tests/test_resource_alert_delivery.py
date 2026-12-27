@@ -93,3 +93,20 @@ def test_only_still_active_cpu_or_ram_incident_is_delivered_after_suppression(mo
     assert len(notifications) == 1 and len(logs) == 2
     assert notifications[0][1] == "Mutagen RAM: 200.0 MB (limit 100.0 MB)"
     assert target.active_resource_alert == "Mutagen RAM: 200.0 MB (limit 100.0 MB)"
+
+
+def test_missing_metric_does_not_deliver_or_rearm_a_previous_incident(monkeypatch):
+    target, state, notifications, logs = _target(monkeypatch, quiet=True)
+    _apply(target, cpu=90)
+    state["quiet"] = False
+    _apply(target, cpu=None)
+    assert len(logs) == 1 and not notifications
+    assert target.active_resource_alert == "Mutagen CPU: 90.0 % (limit 50.0 %)"
+    _apply(target, cpu=95)
+    assert len(notifications) == len(logs) == 1
+    _apply(target, cpu=None)
+    _apply(target, cpu=98)
+    assert len(notifications) == len(logs) == 1
+    _apply(target, cpu=0)
+    _apply(target, cpu=90)
+    assert len(notifications) == len(logs) == 2

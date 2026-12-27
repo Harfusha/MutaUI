@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
 )
 
 from mutaui.adapters.mutagen_client import human_bytes
+from mutaui.services.alert_engine import observed_metric
 from mutaui.services.health_network_monitor import (
     attach_health_network_monitor,
     health_network_changed,
@@ -70,6 +71,14 @@ class _ProcessNumberItem(QTableWidgetItem):
 
 def _format_process_io_rate(value: float | int | None) -> str:
     return human_bytes(value) + "/s" if value is not None else "—"
+
+
+def _format_process_cpu(value: float | int | None) -> str:
+    return f"{value:.1f} %" if value is not None else "—"
+
+
+def _format_process_memory(value: float | int | None) -> str:
+    return human_bytes(value) if value is not None else "—"
 
 
 def _localized_resource_alert(message: str, language: str) -> str:
@@ -245,10 +254,14 @@ class MonitoringMixin:
             # deliver it now. An incident that recovers before delivery is
             # discarded; an active incident is delivered at most once.
             resource_alert_delivered.intersection_update(resource_alert_incidents)
+            observed_metrics = {
+                "cpu": observed_metric(cpu) is not None,
+                "ram": observed_metric(ram) is not None,
+            }
             pending_notifications = [
                 (key, message)
                 for key, message in resource_alert_incidents.items()
-                if key not in resource_alert_delivered
+                if key not in resource_alert_delivered and observed_metrics.get(key, False)
             ]
             if (
                 pending_notifications
@@ -296,13 +309,16 @@ class MonitoringMixin:
             language = self.ui_language
             self.gui_usage_label.setText(
                 f"{translate_text('Application load', language)}: CPU "
-                f"{data.get('gui_cpu', 0):.1f} %  ·  "
-                f"RAM {human_bytes(data.get('gui_memory', 0))}  ·  "
+                f"{_format_process_cpu(data.get('gui_cpu'))}  ·  "
+                f"RAM {_format_process_memory(data.get('gui_memory'))}  ·  "
                 f"{translate_text('measured for the UI process, not Mutagen', language)}"
             )
         if hasattr(self, "snapshot"):
             self.snapshot.cpu, self.snapshot.memory, self.snapshot.processes = cpu, ram, count
-            self.snapshot.resource_observed_at = datetime.now().astimezone()
+            self.snapshot.resource_observed_at = (
+                datetime.now().astimezone()
+                if any(value is not None for value in (cpu, ram, count)) else None
+            )
         if not hasattr(self, "session_counts"):
             return
         # State changes only on CLI polls, not on each CPU sample.
@@ -377,12 +393,12 @@ class MonitoringMixin:
         if recorded:
             self._last_recorded_cli_launch_count = cli_launch_count
             self.commit_tray_idle_sample()
-        self.cpu_value.setText(f"{cpu:.1f} %")
-        self.mem_value.setText(human_bytes(ram))
+        self.cpu_value.setText(_format_process_cpu(cpu))
+        self.mem_value.setText(_format_process_memory(ram))
         if hasattr(self, "monitor_labels"):
             outbound_rate, inbound_rate = self.traffic_rates
-            self.monitor_labels["cpu"].setText(f"{cpu:.1f} %")
-            self.monitor_labels["memory"].setText(human_bytes(ram))
+            self.monitor_labels["cpu"].setText(_format_process_cpu(cpu))
+            self.monitor_labels["memory"].setText(_format_process_memory(ram))
             self.monitor_labels["disk"].setText(
                 f"↓ {_format_process_io_rate(data['read_rate'])} · "
                 f"↑ {_format_process_io_rate(data['write_rate'])}"
@@ -438,8 +454,8 @@ class MonitoringMixin:
                 cells = [
                     str(proc["pid"]),
                     proc["name"],
-                    f"{proc['cpu']:.1f} %",
-                    human_bytes(proc["memory"]),
+                    _format_process_cpu(proc["cpu"]),
+                    _format_process_memory(proc["memory"]),
                     _format_process_io_rate(proc["read_rate"]),
                     _format_process_io_rate(proc["write_rate"]),
                 ]
@@ -986,9 +1002,12 @@ class MonitoringMixin:
         ]
         prefix = f"⚠️ {'; '.join(localized)}  ·  " if localized else ""
         cpu, ram, count = metrics["cpu"], metrics["memory"], metrics["processes"]
+        count_text = translate_text("Processes: {count}", language).format(
+            count=count if count is not None else "—"
+        )
         self.alert_runtime_label.setText(
-            f"{prefix}CPU: {cpu:.1f} %  ·  RAM: {human_bytes(ram)}  ·  "
-            f"{translate_text('Processes: {count}', language).format(count=count)}"
+            f"{prefix}CPU: {_format_process_cpu(cpu)}  ·  RAM: {_format_process_memory(ram)}  ·  "
+            f"{count_text}"
         )
 
     def send_test_alert(self: Any) -> tuple[bool, str]:

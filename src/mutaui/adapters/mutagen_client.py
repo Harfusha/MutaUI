@@ -577,9 +577,9 @@ class Snapshot:
     daemon: bool = False
     sync: list[dict[str, Any]] = field(default_factory=list)
     forward: list[dict[str, Any]] = field(default_factory=list)
-    cpu: float = 0.0
-    memory: int = 0
-    processes: int = 0
+    cpu: float | None = None
+    memory: int | None = None
+    processes: int | None = None
     error: str = ""
     sessions_stale: bool = False
     version: str = ""
@@ -1484,107 +1484,162 @@ class MutagenClient:
 
 
 class ProcessSampler:
-    """Aggregate local Mutagen CPU/RAM and disk activity (never per-session).
+    """Aggregate observed local Mutagen processes, without inventing missing metrics.
 
     Disk counters measure process I/O reported by the OS, not necessarily
     physical disk throughput. CPU percentage can exceed 100 on multi-core PCs.
     """
 
     def __init__(self) -> None:
-        self._previous: dict[int, tuple[float, float, float, int | None, int | None]] = {}
+        self._previous: dict[
+            int, tuple[float, float, float | None, int | None, int | None]
+        ] = {}
         self.last_processes: list[dict[str, Any]] = []
         self._gui_process = psutil.Process(os.getpid())
+        self._gui_cpu_ready = False
 
     def sample_detailed(self) -> dict[str, float | int | None]:
         import time
 
-        now = time.monotonic()
-        current: dict[int, tuple[float, float, float, int | None, int | None]] = {}
-        cpu = read_rate = write_rate = 0.0
-        known_read = known_write = True
-        rss = count = 0
-        details = []
-        # Asking the OS for RSS of *every* running process is expensive on Windows.
-        # Read only names first, then query memory for actual Mutagen matches.
-        for process in psutil.process_iter(["pid", "name"]):
+        def measured_number(value: object) -> float | None:
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                return None
             try:
-                name = (process.info.get("name") or "").lower()
+                number = float(value)
+                return number if math.isfinite(number) and number >= 0 else None
+            except (TypeError, ValueError, OverflowError):
+                return None
+
+        def measured_bytes(value: object) -> int | None:
+            return value if type(value) is int and value >= 0 else None
+
+        now = time.monotonic()
+        current: dict[int, tuple[float, float, float | None, int | None, int | None]] = {}
+        cpu = read_rate = write_rate = 0.0
+        known_cpu = known_memory = known_read = known_write = known_count = True
+        rss = count = 0
+        details: list[dict[str, Any]] = []
+        # Read only names for unrelated processes. Query the actual metrics only
+        # for Mutagen matches; an inaccessible metric must not become zero.
+        try:
+            for process in psutil.process_iter(["pid", "name"]):
+                raw_name = process.info.get("name")
+                name = raw_name.lower() if isinstance(raw_name, str) else ""
                 if name not in {"mutagen.exe", "mutagen", "mutagen-agent.exe", "mutagen-agent"}:
                     continue
-                identity = float(process.create_time())
-                times = process.cpu_times()
-                total_cpu = times.user + times.system
+                pid = getattr(process, "pid", None)
+                try:
+                    identity = measured_number(process.create_time())
+                except psutil.NoSuchProcess:
+                    continue
+                except (psutil.Error, OSError, AttributeError, KeyError, TypeError, ValueError):
+                    identity = None
+                if identity is None or type(pid) is not int:
+                    # An observed matching name without a stable identity is
+                    # not a complete process inventory or aggregate sample.
+                    known_cpu = known_memory = known_read = known_write = known_count = False
+                    if type(pid) is int:
+                        details.append({
+                            "pid": pid, "name": name, "cpu": None, "memory": None,
+                            "read_rate": None, "write_rate": None,
+                        })
+                    continue
+
+                count += 1
+                try:
+                    times = process.cpu_times()
+                    user = measured_number(times.user)
+                    system = measured_number(times.system)
+                    total_cpu = (
+                        measured_number(user + system)
+                        if user is not None and system is not None else None
+                    )
+                except (psutil.Error, OSError, AttributeError, KeyError, TypeError, ValueError):
+                    total_cpu = None
                 try:
                     io = getattr(process, "io_counters")()
                 except (AttributeError, OSError, NotImplementedError, TypeError, psutil.Error):
                     io = None
-                raw_read = getattr(io, "read_bytes", None)
-                raw_write = getattr(io, "write_bytes", None)
-                read_bytes = raw_read if type(raw_read) is int and raw_read >= 0 else None
-                write_bytes = raw_write if type(raw_write) is int and raw_write >= 0 else None
-                previous_cpu = 0.0
+                read_bytes = measured_bytes(getattr(io, "read_bytes", None))
+                write_bytes = measured_bytes(getattr(io, "write_bytes", None))
+                previous_cpu: float | None = None
                 previous_read: float | None = None
                 previous_write: float | None = None
-                prev = self._previous.get(process.pid)
+                prev = self._previous.get(pid)
                 if prev and prev[0] == identity and now > prev[1]:
                     elapsed = now - prev[1]
-                    previous_cpu = max(0, (total_cpu - prev[2]) / elapsed * 100)
-                    cpu += previous_cpu
+                    if total_cpu is not None and prev[2] is not None and total_cpu >= prev[2]:
+                        previous_cpu = measured_number((total_cpu - prev[2]) / elapsed * 100)
+                        if previous_cpu is not None:
+                            cpu += previous_cpu
                     if read_bytes is not None and prev[3] is not None and read_bytes >= prev[3]:
-                        previous_read = (read_bytes - prev[3]) / elapsed
-                        read_rate += previous_read
+                        previous_read = measured_number((read_bytes - prev[3]) / elapsed)
+                        if previous_read is not None:
+                            read_rate += previous_read
                     if write_bytes is not None and prev[4] is not None and write_bytes >= prev[4]:
-                        previous_write = (write_bytes - prev[4]) / elapsed
-                        write_rate += previous_write
-                # Missing/reset/new counters are not measured zero rates. Retain
-                # no synthetic baseline that could turn recovery into a lifetime spike.
+                        previous_write = measured_number((write_bytes - prev[4]) / elapsed)
+                        if previous_write is not None:
+                            write_rate += previous_write
+                known_cpu = known_cpu and previous_cpu is not None
                 known_read = known_read and previous_read is not None
                 known_write = known_write and previous_write is not None
-                current[process.pid] = (identity, now, total_cpu, read_bytes, write_bytes)
-                count += 1
-                memory_info = process.info.get("memory_info")
-                if memory_info is None:
-                    try:
+                current[pid] = (identity, now, total_cpu, read_bytes, write_bytes)
+
+                try:
+                    memory_info = process.info.get("memory_info")
+                    if memory_info is None:
                         memory_info = process.memory_info()
-                    except (AttributeError, psutil.Error, OSError):
-                        memory_info = None
-                proc_memory = int(memory_info.rss) if memory_info else 0
-                rss += proc_memory
-                details.append(
-                    {
-                        "pid": process.pid,
-                        "name": name,
-                        "cpu": previous_cpu,
-                        "memory": proc_memory,
-                        "read_rate": previous_read,
-                        "write_rate": previous_write,
-                    }
-                )
-            except (psutil.Error, OSError, KeyError, TypeError):
-                continue
+                    proc_memory = measured_bytes(getattr(memory_info, "rss", None))
+                except (AttributeError, psutil.Error, OSError, TypeError, ValueError):
+                    proc_memory = None
+                known_memory = known_memory and proc_memory is not None
+                if proc_memory is not None:
+                    rss += proc_memory
+                details.append({
+                    "pid": pid, "name": name, "cpu": previous_cpu, "memory": proc_memory,
+                    "read_rate": previous_read, "write_rate": previous_write,
+                })
+        except (
+            psutil.Error, OSError, AttributeError, KeyError, TypeError, ValueError, OverflowError
+        ):
+            # An interrupted enumeration cannot prove an aggregate or zero.
+            known_cpu = known_memory = known_read = known_write = known_count = False
         self._previous = current
-        self.last_processes = sorted(details, key=lambda v: v["cpu"], reverse=True)
-        # Measure GUI overhead separately, without a second sampler or timer.
+        self.last_processes = sorted(
+            details, key=lambda row: (row["cpu"] is not None, row["cpu"] or 0), reverse=True
+        )
+        # CPU percent without an earlier successful reading is just a baseline.
+        # The GUI RAM observation is independent of CPU availability.
         try:
-            gui_cpu = float(self._gui_process.cpu_percent(interval=None))
-            gui_memory = int(self._gui_process.memory_info().rss)
-        except (psutil.Error, OSError):
-            gui_cpu, gui_memory = 0.0, 0
+            gui_sample = measured_number(self._gui_process.cpu_percent(interval=None))
+        except (psutil.Error, OSError, TypeError, ValueError):
+            gui_sample = None
+        gui_cpu = gui_sample if self._gui_cpu_ready else None
+        self._gui_cpu_ready = gui_sample is not None
+        try:
+            gui_memory = measured_bytes(self._gui_process.memory_info().rss)
+        except (AttributeError, psutil.Error, OSError, TypeError, ValueError):
+            gui_memory = None
         return {
-            "cpu": round(cpu, 2),
-            "memory": rss,
-            "processes": count,
-            "read_rate": round(read_rate, 2) if known_read else None,
-            "write_rate": round(write_rate, 2) if known_write else None,
+            "cpu": round(cpu, 2) if known_cpu and math.isfinite(cpu) else None,
+            "memory": rss if known_memory else None,
+            "processes": count if known_count else None,
+            "read_rate": round(read_rate, 2) if known_read and math.isfinite(read_rate) else None,
+            "write_rate": (
+                round(write_rate, 2) if known_write and math.isfinite(write_rate) else None
+            ),
             "gui_cpu": gui_cpu,
             "gui_memory": gui_memory,
         }
 
-    def sample(self) -> tuple[float, int, int]:
+    def sample(self) -> tuple[float | None, int | None, int | None]:
         metrics = self.sample_detailed()
         cpu, memory, processes = metrics["cpu"], metrics["memory"], metrics["processes"]
-        assert cpu is not None and memory is not None and processes is not None
-        return float(cpu), int(memory), int(processes)
+        return (
+            float(cpu) if cpu is not None else None,
+            int(memory) if memory is not None else None,
+            int(processes) if processes is not None else None,
+        )
 
 
 def example_snapshot() -> Snapshot:

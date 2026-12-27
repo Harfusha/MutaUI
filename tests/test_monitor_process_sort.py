@@ -126,3 +126,18 @@ def test_process_refresh_keeps_selected_pid_not_reused_row(view):
     assert table.selectionModel().selectedRows(0) == []
     _fill(view, [])
     assert table.rowCount() == 0
+
+
+def test_unknown_cpu_and_memory_are_not_sorted_or_rendered_as_measured_zero(view):
+    table = view.process_table
+    a, b, _c = _sample()
+    a["cpu"], a["memory"] = None, None
+    b["cpu"], b["memory"] = 0.0, 0
+    _fill(view, [a, b])
+    for column, zero_text in ((2, "0.0 %"), (3, "0 B")):
+        table.sortItems(column, Qt.SortOrder.AscendingOrder)
+        assert _pids(table) == [100, 9]
+        assert table.item(0, column).text() == zero_text
+        assert table.item(1, column).text() == "—"
+        assert table.item(0, column).data(Qt.ItemDataRole.UserRole) == 0
+        assert table.item(1, column).data(Qt.ItemDataRole.UserRole) is None
