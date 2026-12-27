@@ -222,6 +222,15 @@ class TrayMixin:
             refresh_cancel_event = getattr(self, "_refresh_cancel_event", None)
             if refresh_cancel_event is not None:
                 refresh_cancel_event.set()
+            # This is a true close, not hide-to-tray. The dispatcher will
+            # suppress callbacks while closing, so retire the read owner now;
+            # worker IDs remain tracked until actual completion.
+            self._snapshot_poll_owner = None
+            self.pending_poll = False
+            self._refresh_again = False
+            pending_launches = getattr(self, "_pending_launch_requests", None)
+            if isinstance(pending_launches, list):
+                pending_launches.clear()
             self.tail_timer.stop()
             if hasattr(self, "metric_timer"):
                 self.metric_timer.stop()

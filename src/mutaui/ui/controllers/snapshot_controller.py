@@ -107,6 +107,11 @@ class SnapshotLifecycleMixin:
             notify_failure()
 
     def refresh(self: Any, *, force: bool = False) -> None:
+        cancel_event = getattr(self, "_refresh_cancel_event", None)
+        if getattr(self, "_shutdown_pending", False) or (
+            cancel_event is not None and cancel_event.is_set()
+        ):
+            return
         traffic_binary = getattr(self, "_traffic_observation_binary", None)
         if not self.demo and traffic_binary is not None and traffic_binary != self.client.binary:
             # Even a deferred/invalidated poll must not preserve the old CLI's baseline.
@@ -129,16 +134,13 @@ class SnapshotLifecycleMixin:
             return
         if self.pending_action:
             return
+        owner = object()
+        self._snapshot_poll_owner = owner
         self.pending_poll = True
         self._refresh_generation += 1
         generation = self._refresh_generation
         self._poll_started_at = time.monotonic()
         binary = self.client.binary
-        client = MutagenClient(
-            binary, readonly_cancel_event=getattr(self, "_refresh_cancel_event", None)
-        )
-        cached_version, cache_at, cache_binary = self._version_cache
-        version_valid = cache_binary == binary and time.monotonic() - cache_at < 600
 
         def work() -> Snapshot:
             snap = Snapshot(binary=client.binary)
@@ -269,31 +271,90 @@ class SnapshotLifecycleMixin:
                     snap.version = cached_version if cache_binary == binary else ""
             return snap
 
+        def owns_poll() -> bool:
+            return getattr(self, "_snapshot_poll_owner", None) is owner
+
         def read_is_current() -> bool:
-            return generation == self._refresh_generation and binary == self.client.binary
+            return (
+                owns_poll()
+                and not getattr(self, "_shutdown_pending", False)
+                and (cancel_event is None or not cancel_event.is_set())
+                and generation == self._refresh_generation
+                and binary == self.client.binary
+            )
+
+        def mark_unavailable(message: str, *, render: bool = True) -> None:
+            if not read_is_current():
+                return
+            # A failed read is not an authoritative empty list. Retain the old
+            # same-binary rows through the usual stale-snapshot projection.
+            self.snapshot.sessions_stale = True
+            failed = Snapshot(
+                binary=binary,
+                daemon_state="unavailable" if binary else "unconfigured",
+                sync_status="unavailable",
+                forward_status="unavailable",
+                sessions_stale=True,
+                error=message,
+            )
+            if render:
+                try:
+                    self.apply_snapshot(failed, generation=generation)
+                except Exception:
+                    render = False
+            if not render and read_is_current():
+                # Do not recursively re-render after a presentation exception.
+                # The previous data is now historical, not current authority.
+                current = self.snapshot
+                current.sessions_stale = True
+                current.daemon = False
+                current.daemon_state = failed.daemon_state
+                current.error = message
+                for kind in ("sync", "forward"):
+                    known = (
+                        getattr(current, f"{kind}_observed_at", None) is not None
+                        or bool(getattr(current, kind, ()))
+                    )
+                    setattr(current, f"{kind}_status", "stale" if known else "unavailable")
+            if read_is_current():
+                self.report_refresh_error(message)
 
         def apply_if_current(snap: Snapshot) -> None:
             if read_is_current():
-                self.apply_snapshot(snap, generation=generation)
+                try:
+                    self.apply_snapshot(snap, generation=generation)
+                except Exception as exc:
+                    mark_unavailable(str(exc), render=False)
 
         def finish_poll() -> None:
+            if not owns_poll():
+                return
+            current = read_is_current()
+            self._snapshot_poll_owner = None
             self.pending_poll = False
+            if getattr(self, "_shutdown_pending", False) or (
+                cancel_event is not None and cancel_event.is_set()
+            ):
+                self._refresh_again = False
+                return
             if self._refresh_again or binary != self.client.binary:
                 self._refresh_again = False
                 self.refresh(force=True)
-            elif read_is_current():
+            elif current:
                 self._complete_pending_launch_requests()
 
-        self.submit(
-            work,
-            apply_if_current,
-            on_error=lambda message: (
-                self.report_refresh_error(message)
-                if read_is_current()
-                else None
-            ),
-            on_done=finish_poll,
-        )
+        try:
+            client = MutagenClient(binary, readonly_cancel_event=cancel_event)
+            cached_version, cache_at, cache_binary = self._version_cache
+            version_valid = cache_binary == binary and time.monotonic() - cache_at < 600
+            self.submit(work, apply_if_current, on_error=mark_unavailable, on_done=finish_poll)
+        except Exception as exc:
+            # Dispatcher construction/start failed before it could deliver a
+            # terminal callback. Release the same owner, never a successor.
+            try:
+                mark_unavailable(str(exc))
+            finally:
+                finish_poll()
 
     def apply_snapshot(self: Any, snap: Snapshot, *, generation: int | None = None) -> None:
         if generation is not None and generation != self._refresh_generation:
