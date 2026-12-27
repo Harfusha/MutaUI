@@ -1016,7 +1016,9 @@ class PagesMixin:
         )
         if not filename:
             return
-        self.tail_file = FileTail(filename, annotate_gaps=True)
+        self.tail_file = FileTail(
+            filename, annotate_gaps=True, max_visible_lines=self.tail_lines.capacity
+        )
         self.tail_timer.start(900)
         self.clear_tail()
         set_localized_text(
@@ -1046,10 +1048,13 @@ class PagesMixin:
             if self.tail_file is not tail:
                 return
             if tail.last_poll_status == "readable":
-                set_localized_text(
-                    self.tail_info, f"Monitoring read-only: {tail.path}",
-                    czech=f"Sledování pouze ke čtení: {tail.path}",
-                )
+                omitted = tail.last_omitted_lines if self.tail_lines.epoch == epoch else 0
+                en = f"Monitoring read-only: {tail.path}"
+                cs = f"Sledování pouze ke čtení: {tail.path}"
+                if omitted:
+                    en += f" · Complete log lines omitted from this view in the latest read: {omitted}."
+                    cs += f" · Úplné řádky protokolu vynechané ze zobrazení při posledním čtení: {omitted}."
+                set_localized_text(self.tail_info, en, czech=cs)
             elif tail.last_poll_status == "unavailable":
                 set_localized_text(
                     self.tail_info,

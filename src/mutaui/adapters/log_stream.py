@@ -6,6 +6,7 @@ import os
 import stat
 from collections import deque
 from collections.abc import Iterable, Iterator
+from itertools import islice
 from pathlib import Path
 
 _MAX_LOG_LINE_BYTES = 4096
@@ -25,6 +26,7 @@ class FileTail:
         *,
         max_chunk: int = 128 * 1024,
         annotate_gaps: bool = False,
+        max_visible_lines: int | None = None,
     ) -> None:
         self.path = Path(path)
         self.offset = 0
@@ -36,7 +38,13 @@ class FileTail:
         self._prefix_sample = b""
         self._anchor_sample = b""
         self.annotate_gaps = annotate_gaps
+        if max_visible_lines is not None and (
+            type(max_visible_lines) is not int or max_visible_lines < 4 or not annotate_gaps
+        ):
+            raise ValueError("A visible line cap requires gap annotations and capacity of at least four.")
+        self.max_visible_lines = max_visible_lines
         self.last_skipped_bytes = 0
+        self.last_omitted_lines = 0
         self.last_poll_status = "unchecked"
         self.gaps: deque[str] = deque(maxlen=128)
 
@@ -122,6 +130,7 @@ class FileTail:
             self.last_poll_status = "unavailable"
             return gap_lines
         self.last_poll_status = "readable"
+        self.last_omitted_lines = 0
         for message in source_gaps:
             self._gap(message, gap_lines)
         if discard_no_line:
@@ -137,17 +146,63 @@ class FileTail:
                 self._gap("[... long log line truncated to its last 4096 bytes ...]", gap_lines)
             return gap_lines
         pending_truncated = self._pending_truncated
-        *lines, self._pending = incoming.split(b"\n")
+        omitted = 0
+        cap = self.max_visible_lines
+        if cap is None:
+            *lines, self._pending = incoming.split(b"\n")
+        else:
+            # The UI ring can only retain a suffix. Count delimiters in C and
+            # locate at most cap complete rows from the end without allocating
+            # a Python bytes/string object for every discarded row.
+            last_break = incoming.rfind(b"\n")
+            self._pending = incoming[last_break + 1 :]
+            count = incoming.count(b"\n", 0, last_break + 1)
+            retained = min(count, cap)
+            start = 0
+            if count > retained:
+                cursor = last_break
+                for _ in range(retained):
+                    cursor = incoming.rfind(b"\n", 0, cursor)
+                start = cursor + 1
+            omitted = count - retained
+            lines = incoming[start:last_break].split(b"\n")
+
         self._pending_truncated = False
         if len(self._pending) > _MAX_LOG_LINE_BYTES:
             self._pending = _bounded_utf8_suffix(self._pending)
             self._pending_truncated = True
             self._gap("[... long log line truncated to its last 4096 bytes ...]", gap_lines)
+
+        if cap is not None:
+            # Reserve slots for the existing source/pending markers and each
+            # retained row's possible truncation marker. The omitted-lines
+            # marker is part of the output cap, not an extra evicted row.
+            costs = [
+                1 + (
+                    len(line) > _MAX_LOG_LINE_BYTES
+                    and (omitted + index != 0 or not pending_truncated)
+                )
+                for index, line in enumerate(lines)
+            ]
+            if len(gap_lines) + sum(costs) + bool(omitted) > cap:
+                available = cap - len(gap_lines) - 1
+                retained = 0
+                for cost in reversed(costs):
+                    if cost > available:
+                        break
+                    available -= cost
+                    retained += 1
+                omitted += len(lines) - retained
+                lines = lines[-retained:] if retained else []
+            if omitted:
+                self.last_omitted_lines = omitted
+                self._gap(f"[... omitted {omitted} complete log lines from the live view ...]", gap_lines)
+
         decoded = []
         for index, line in enumerate(lines):
             if len(line) > _MAX_LOG_LINE_BYTES:
                 line = _bounded_utf8_suffix(line)
-                if index != 0 or not pending_truncated:
+                if omitted + index != 0 or not pending_truncated:
                     self._gap("[... long log line truncated to its last 4096 bytes ...]", gap_lines)
             decoded.append(line.decode("utf-8", "replace").rstrip("\r"))
         return gap_lines + decoded
@@ -162,6 +217,12 @@ class TrackedLogLines:
         self.lines: deque[str] = deque(maxlen=maxlen)
         self.total = 0
         self.epoch = 0
+
+    @property
+    def capacity(self) -> int:
+        maximum = self.lines.maxlen
+        assert maximum is not None
+        return maximum
 
     def append(self, line: str) -> None:
         self.lines.append(str(line))
@@ -185,4 +246,6 @@ class TrackedLogLines:
     def since(self, count: int) -> list[str]:
         if count >= self.total:
             return []
-        return list(self.lines)[-min(self.total - count, len(self.lines)) :]
+        result = list(islice(reversed(self.lines), min(self.total - count, len(self.lines))))
+        result.reverse()
+        return result

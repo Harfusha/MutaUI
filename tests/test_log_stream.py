@@ -321,3 +321,120 @@ def test_tail_missing_first_observation_is_not_readable_until_file_appears(tmp_p
     path.write_bytes(b"")
     assert tail.poll() == []
     assert tail.last_poll_status == "readable"
+
+
+def test_visible_cap_retains_exact_suffix_and_reports_omitted_complete_rows(tmp_path):
+    path = tmp_path / "synthetic.log"
+    rows = [f"row-{index}" for index in range(3000)]
+    payload = ("\n".join(rows) + "\n").encode()
+    path.write_bytes(payload)
+    tail = FileTail(path, annotate_gaps=True, max_visible_lines=1200)
+    found = tail.poll()
+    assert len(found) == 1200
+    assert found[0] == "[... omitted 1801 complete log lines from the live view ...]"
+    assert found[1:] == rows[-1199:]
+    assert tail.last_omitted_lines == 1801
+    assert tail.last_skipped_bytes == 0 and tail.offset == len(payload)
+    assert tail.poll() == [] and tail.last_omitted_lines == 0
+
+
+def test_visible_cap_bounds_maximum_empty_line_chunk_without_losing_next_line(tmp_path):
+    path = tmp_path / "synthetic.log"
+    path.write_bytes(b"\n" * 1_048_576)
+    tail = FileTail(path, max_chunk=1_048_576, annotate_gaps=True, max_visible_lines=1200)
+    lines = tail.poll()
+    assert lines == [
+        "[... omitted 1047377 complete log lines from the live view ...]",
+        *[""] * 1199,
+    ]
+    assert tail.offset == 1_048_576 and tail.last_omitted_lines == 1_047_377
+    with path.open("ab") as stream:
+        stream.write(b"next\n")
+    assert tail.poll() == ["next"]
+    assert tail.last_omitted_lines == 0
+
+
+def test_visible_cap_preserves_pending_utf8_bytes_and_exact_future_lines(tmp_path):
+    path = tmp_path / "synthetic.log"
+    word = "příští".encode("utf-8")
+    initial = b"old\n" * 20 + word[:3]
+    path.write_bytes(initial)
+    tail = FileTail(path, annotate_gaps=True, max_visible_lines=4)
+    assert tail.poll() == [
+        "[... omitted 17 complete log lines from the live view ...]", "old", "old", "old",
+    ]
+    assert tail._pending == word[:3] and tail.offset == len(initial)
+    with path.open("ab") as stream:
+        stream.write(word[3:] + b"\nnext\n")
+    assert tail.poll() == ["příští", "next"]
+    assert tail.last_omitted_lines == 0
+
+
+def test_visible_cap_reserves_retained_long_line_marker_within_capacity(tmp_path):
+    path = tmp_path / "synthetic.log"
+    path.write_bytes(b"old1\nold2\nold3\n" + b"x" * 5000 + b"\nend\n")
+    tail = FileTail(path, annotate_gaps=True, max_visible_lines=4)
+    lines = tail.poll()
+    assert lines == [
+        "[... omitted 3 complete log lines from the live view ...]",
+        "[... long log line truncated to its last 4096 bytes ...]",
+        "x" * 4096,
+        "end",
+    ]
+    assert tail.last_omitted_lines == 3
+
+
+def test_visible_cap_retains_rotation_and_byte_skip_markers(tmp_path):
+    path = tmp_path / "synthetic.log"
+    path.write_bytes(b"first\n")
+    tail = FileTail(path, max_chunk=4096, annotate_gaps=True, max_visible_lines=4)
+    assert tail.poll() == ["first"]
+    replacement = tmp_path / "replacement.log"
+    replacement.write_bytes(b"new\n" * 10)
+    replacement.replace(path)
+    assert tail.poll() == [
+        "[Log file rotated / replaced; resuming from start]",
+        "[... omitted 8 complete log lines from the live view ...]",
+        "new", "new",
+    ]
+    path2 = tmp_path / "skipped.log"
+    path2.write_bytes(b"a\n" * 4000)
+    tail2 = FileTail(path2, max_chunk=4096, annotate_gaps=True, max_visible_lines=4)
+    assert tail2.poll() == [
+        "[... skipped 3904 bytes ...]",
+        "[... omitted 2046 complete log lines from the live view ...]",
+        "a", "a",
+    ]
+    assert tail2.last_skipped_bytes == 3904
+    assert tail2.offset == 8000 and tail2.last_omitted_lines == 2046
+
+
+def test_visible_cap_requires_annotations_and_room_for_source_markers(tmp_path):
+    for limit, annotate in ((3, True), (False, True), (1200, False)):
+        with pytest.raises(ValueError):
+            FileTail(tmp_path / "unused", annotate_gaps=annotate, max_visible_lines=limit)
+
+
+def test_ring_since_visits_only_requested_suffix():
+    from collections import deque
+    from mutaui.adapters.log_stream import TrackedLogLines
+
+    class CountingDeque(deque):
+        visited = 0
+
+        def __iter__(self):
+            raise AssertionError("incremental since must not copy the whole ring")
+
+        def __reversed__(self):
+            for value in super().__reversed__():
+                self.visited += 1
+                yield value
+
+    ring = TrackedLogLines(maxlen=1200)
+    ring.extend(str(index) for index in range(2000))
+    assert ring.capacity == 1200
+    ring.lines = CountingDeque(ring.lines, maxlen=1200)
+    assert ring.since(1999) == ["1999"]
+    assert ring.lines.visited == 1
+    assert ring.since(1997) == ["1997", "1998", "1999"]
+    assert ring.lines.visited == 4

@@ -13,9 +13,11 @@ from mutaui.ui.preferences import active_language, translate_text
 
 
 class _Tail:
-    def __init__(self, path, **_kwargs):
+    def __init__(self, path, **kwargs):
         self.path = Path(path)
         self.last_poll_status = "unchecked"
+        self.last_omitted_lines = 0
+        self.max_visible_lines = kwargs.get("max_visible_lines")
 
     def poll(self):
         raise AssertionError("This regression never reads a real log")
@@ -84,6 +86,7 @@ def test_selecting_quiet_log_immediately_removes_previous_view(view):
     assert holder.tail_view.toPlainText() == "old error"
     holder.choose_tail_file()
     assert holder.tail_file.path == Path("new.log")
+    assert holder.tail_file.max_visible_lines == holder.tail_lines.capacity
     assert holder.tail_view.toPlainText() == ""
     assert holder.tail_count_label.text() == _count(0)
     assert holder.tail_filter.text() == "error"
