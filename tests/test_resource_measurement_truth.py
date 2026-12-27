@@ -231,9 +231,16 @@ def test_unknown_alert_breaks_hold_without_proving_recovery_or_rearming_fired_in
 class _Label:
     def __init__(self):
         self.text = ""
+        self.tooltip = ""
 
     def setText(self, value):
         self.text = value
+
+    def setToolTip(self, value):
+        self.tooltip = value
+
+    def toolTip(self):
+        return self.tooltip
 
 
 def _monitor_scope():
@@ -251,7 +258,7 @@ def _monitor_scope():
     cls = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "MonitoringMixin")
     cls.body = [
         n for n in cls.body if not isinstance(n, ast.FunctionDef)
-        or n.name in {"apply_resource_metrics", "refresh_resource_alert_label"}
+        or n.name in {"refresh_resources", "apply_resource_metrics", "refresh_resource_alert_label"}
     ]
     helpers = [
         n for n in tree.body if isinstance(n, ast.FunctionDef)
@@ -373,3 +380,201 @@ def test_full_diagnostics_summary_does_not_render_unknown_or_unobserved_metrics_
     snap.cpu, snap.memory, snap.processes = 4.8, 126877696, 2
     _compile([block], scope)
     assert "CPU: 4.8 %" in scope["summary"] and "(simulated)" in scope["summary"]
+
+
+
+def _resource_poll_host():
+    scope = _monitor_scope()
+    mixin = scope["MonitoringMixin"]
+    state = SimpleNamespace(tasks=[], submit_failure=False, calls=[], draws=[], logs=[])
+    host = SimpleNamespace(
+        demo=False, ui_language="en", conf={"cpu_alert_on": True, "cpu_alert_limit": 50,
+                                            "alert_hold": 10},
+        alert_engine=alert_engine.AlertEngine(), tray=SimpleNamespace(
+            isVisible=lambda: True, showMessage=lambda *args: state.logs.append(args),
+        ), add_log=state.logs.append, snapshot=_snapshot(),
+        session_counts=(2, 1), traffic_rates=(8.0, 9.0), _traffic_sample_pending=False,
+        client=SimpleNamespace(total_cli_launches=lambda: state.calls.append("cli") or 10),
+        recorder=None, history=HistoryStore(":memory:"), _last_recorded_cli_launch_count=0,
+        tray_idle_seconds=lambda: 1, commit_tray_idle_sample=lambda: state.calls.append("commit"),
+        cpu_value=_Label(), mem_value=_Label(), gui_usage_label=_Label(), footer=_Label(),
+        alert_runtime_label=_Label(),
+        monitor_labels={k: _Label() for k in ("cpu", "memory", "disk", "traffic", "sessions")},
+        refresh_charts=lambda: state.calls.append("chart"),
+        process_table=object(), pages=SimpleNamespace(currentIndex=lambda: state.page),
+        fill_processes=lambda rows: state.draws.append(list(rows)),
+        sampler=SimpleNamespace(last_processes=[{"pid": 42}], sample_detailed=lambda: {}),
+        _shutdown_pending=False, _resource_pending=False, _resource_refresh_owner=None,
+        _resource_error_tooltip=None,
+    )
+    state.page = 6
+
+    def submit(work, result, on_error, on_done):
+        state.tasks.append((work, result, on_error, on_done))
+        if state.submit_failure:
+            raise RuntimeError("pool start failed")
+
+    host.submit = submit
+    host.apply_resource_metrics = lambda data, **kwargs: mixin.apply_resource_metrics(
+        host, data, **kwargs
+    )
+    host.refresh = lambda: mixin.refresh_resources(host)
+    return host, state
+
+
+def _sample(cpu=90.0):
+    return {"cpu": cpu, "memory": 200, "processes": 1, "read_rate": 11,
+            "write_rate": 22, "gui_cpu": 3.0, "gui_memory": 400}
+
+
+def _complete(task, cpu=90.0):
+    task[1](_sample(cpu))
+    task[3]()
+
+
+def test_resource_dispatch_failure_releases_owner_without_fake_history_or_accounting():
+    host, state = _resource_poll_host()
+    try:
+        host.refresh()
+        _complete(state.tasks[-1])
+        assert host.snapshot.cpu == 90.0 and host.alert_engine.started
+        assert host.history.db.execute("SELECT COUNT(*) FROM metrics").fetchone()[0] == 1
+        host._traffic_sample_pending = True
+        state.submit_failure = True
+        expected_calls = list(state.calls)
+
+        host.refresh()
+
+        assert not host._resource_pending and host._resource_refresh_owner is None
+        assert host.snapshot.cpu is None and host.snapshot.resource_observed_at is None
+        assert host.cpu_value.text == "—" and host.mem_value.text == "—"
+        assert "Processes: —" in host.alert_runtime_label.text
+        assert all(value is None for value in host.last_metrics.values())
+        assert not host.alert_engine.started and not host.alert_engine.fired
+        assert host._traffic_sample_pending and host._last_recorded_cli_launch_count == 10
+        assert state.calls == expected_calls
+        assert host.history.db.execute("SELECT COUNT(*) FROM metrics").fetchone()[0] == 1
+        assert state.draws[-1] == [] and host.sampler.last_processes == [{"pid": 42}]
+        assert host.footer.toolTip() == "Process monitoring: pool start failed"
+        assert len(state.tasks) == 2  # no immediate retry
+
+        state.submit_failure = False
+        host.refresh()
+        _complete(state.tasks[-1], 0.0)
+        assert not host._resource_pending and len(state.tasks) == 3
+        assert host.cpu_value.text == "0.0 %" and host.footer.toolTip() == ""
+        assert host.history.db.execute(
+            "SELECT COUNT(*), SUM(forward_out_rate) FROM metrics"
+        ).fetchone() == (2, 8.0)
+    finally:
+        host.history.close()
+
+
+def test_resource_failure_and_old_callbacks_cannot_release_or_overwrite_new_poll():
+    host, state = _resource_poll_host()
+    try:
+        host.refresh()
+        old = state.tasks[-1]
+        host.refresh()
+        assert len(state.tasks) == 1
+        old[2]("access unavailable")
+        assert host._resource_pending and host.snapshot.resource_observed_at is None
+        old[3]()
+        assert not host._resource_pending
+        assert host.footer.toolTip() == "Process monitoring: access unavailable"
+
+        host.refresh()
+        new = state.tasks[-1]
+        host.footer.setToolTip("new unrelated warning")
+        old[1](_sample())
+        old[2]("obsolete error")
+        old[3]()
+        assert host._resource_pending and host.snapshot.cpu is None
+        assert host.footer.toolTip() == "new unrelated warning"
+        assert host.history.db.execute("SELECT COUNT(*) FROM metrics").fetchone()[0] == 0
+
+        _complete(new, 0.0)
+        assert host.snapshot.cpu == 0.0 and not host._resource_pending
+        assert host.footer.toolTip() == "new unrelated warning"
+        assert host.history.db.execute("SELECT COUNT(*) FROM metrics").fetchone()[0] == 1
+        assert host._resource_error_tooltip is None
+    finally:
+        host.history.close()
+
+
+def test_failed_hidden_sample_cannot_repopulate_previous_processes_on_page_open():
+    host, state = _resource_poll_host()
+    source = ROOT / "src/mutaui/ui/main_window.py"
+    tree = ast.parse(source.read_text(encoding="utf-8"))
+    set_page = next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)
+                    and n.name == "set_page")
+    block = next(n for n in set_page.body if isinstance(n, ast.If)
+                 and ast.unparse(n.test) == "index == 6 and hasattr(self, 'process_table')")
+    try:
+        state.page = 1
+        host.refresh()
+        state.tasks[-1][2]("sample unavailable")
+        state.tasks[-1][3]()
+        assert state.draws == []
+        state.page = 6
+        _compile([block], {"self": host, "index": 6})
+        assert state.draws == [[]]
+
+        host.refresh()
+        _complete(state.tasks[-1], 0.0)
+        _compile([block], {"self": host, "index": 6})
+        assert state.draws[-2:] == [[{"pid": 42}], [{"pid": 42}]]
+    finally:
+        host.history.close()
+
+
+def test_resource_poll_shutdown_denies_new_work_and_ignores_late_results():
+    host, state = _resource_poll_host()
+    try:
+        host.refresh()
+        old = state.tasks[-1]
+        host._shutdown_pending = True
+        host.refresh()
+        assert len(state.tasks) == 1
+        old[1](_sample())
+        old[2]("late error")
+        old[3]()
+        assert host.snapshot.resource_observed_at is None and not state.draws
+        assert host.footer.toolTip() == ""
+        assert host.history.db.execute("SELECT COUNT(*) FROM metrics").fetchone()[0] == 0
+        host.refresh()
+        assert len(state.tasks) == 1
+    finally:
+        host.history.close()
+
+
+def test_resource_failed_sample_breaks_hold_but_never_rearms_known_incident():
+    host, state = _resource_poll_host()
+    try:
+        now = [0.0]
+        with patch.object(alert_engine.time, "monotonic", lambda: now[0]):
+            host.refresh()
+            _complete(state.tasks[-1])
+            assert host.alert_engine.started == {"cpu": 0.0}
+            now[0] = 9.0
+            host.refresh()
+            state.tasks[-1][2]("sample unavailable")
+            state.tasks[-1][3]()
+            now[0] = 11.0
+            host.refresh()
+            _complete(state.tasks[-1])
+            assert not state.logs and host.alert_engine.started == {"cpu": 11.0}
+            now[0] = 21.0
+            host.refresh()
+            _complete(state.tasks[-1])
+            assert len(state.logs) == 2 and host.alert_engine.fired == {"cpu"}
+            now[0] = 22.0
+            host.refresh()
+            state.tasks[-1][2]("sample unavailable")
+            state.tasks[-1][3]()
+            now[0] = 23.0
+            host.refresh()
+            _complete(state.tasks[-1])
+            assert len(state.logs) == 2 and host.alert_engine.fired == {"cpu"}
+    finally:
+        host.history.close()

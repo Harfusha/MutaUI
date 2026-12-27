@@ -193,6 +193,8 @@ class MonitoringMixin:
     _stats_cache_range: float | None = None
 
     def refresh_resources(self: Any) -> None:
+        if getattr(self, "_shutdown_pending", False):
+            return
         if self.demo:
             self.apply_resource_metrics(
                 {
@@ -208,19 +210,59 @@ class MonitoringMixin:
             return
         if self._resource_pending:
             return
+        owner = object()
+        self._resource_refresh_owner = owner
         self._resource_pending = True
-        self.submit(
-            self.sampler.sample_detailed,
-            self.apply_resource_metrics,
-            on_error=lambda message: self.footer.setToolTip(
-                translate_text("Process monitoring: {message}", active_language()).format(
-                    message=message
-                )
-            ),
-            on_done=lambda: setattr(self, "_resource_pending", False),
-        )
 
-    def apply_resource_metrics(self: Any, data: dict[str, Any]) -> None:
+        def is_current() -> bool:
+            return (
+                self._resource_refresh_owner is owner
+                and not getattr(self, "_shutdown_pending", False)
+            )
+
+        def result(data: dict[str, Any]) -> None:
+            if not is_current():
+                return
+            previous = getattr(self, "_resource_error_tooltip", None)
+            if previous is not None and self.footer.toolTip() == previous:
+                self.footer.setToolTip("")
+            self._resource_error_tooltip = None
+            self.apply_resource_metrics(data)
+
+        def error(message: str) -> None:
+            if not is_current():
+                return
+            tooltip = translate_text("Process monitoring: {message}", active_language()).format(
+                message=message
+            )
+            self._resource_error_tooltip = tooltip
+            self.footer.setToolTip(tooltip)
+            # Failure is not a measurement. Revoke current resource observations and
+            # break unverified alert holds, but do not record or consume history input.
+            self.apply_resource_metrics(
+                dict.fromkeys((
+                    "cpu", "memory", "processes", "read_rate", "write_rate",
+                    "gui_cpu", "gui_memory",
+                )),
+                record_sample=False,
+            )
+
+        def finish() -> None:
+            if self._resource_refresh_owner is owner:
+                self._resource_refresh_owner = None
+                self._resource_pending = False
+
+        try:
+            self.submit(self.sampler.sample_detailed, result, on_error=error, on_done=finish)
+        except Exception as exc:
+            try:
+                error(str(exc))
+            finally:
+                finish()
+
+    def apply_resource_metrics(
+        self: Any, data: dict[str, Any], *, record_sample: bool = True
+    ) -> None:
         # Runs in the GUI thread; psutil enumeration itself happens in QThreadPool.
         self.last_metrics = data
         cpu, ram, count = data["cpu"], data["memory"], data["processes"]
@@ -323,76 +365,77 @@ class MonitoringMixin:
             return
         # State changes only on CLI polls, not on each CPU sample.
         active, problems = self.session_counts
-        forward_rates = (
-            self.traffic_rates if self.demo or self._traffic_sample_pending else (None, None)
-        )
-        self._traffic_sample_pending = False
-        cli_launch_count = (
-            self.client.total_cli_launches()
-            if hasattr(self.client, "total_cli_launches")
-            else self.client.cli_launch_count
-        )
-        sample = Sample(
-            ts=time.time(),
-            cpu=cpu,
-            memory=ram,
-            read_rate=data["read_rate"],
-            write_rate=data["write_rate"],
-            forward_out_rate=forward_rates[0],
-            forward_in_rate=forward_rates[1],
-            processes=count,
-            active_sessions=active,
-            problem_sessions=problems,
-            tray_idle_seconds=self.tray_idle_seconds(),
-            cli_launches=max(0, cli_launch_count - self._last_recorded_cli_launch_count),
-        )
-        recorded = False
-        if self.recorder is not None:
-            recorded = self.recorder.add(sample)
-            if hasattr(self, "writer_status"):
-                lost = self.recorder.dropped + self.recorder.failed
+        if record_sample:
+            forward_rates = (
+                self.traffic_rates if self.demo or self._traffic_sample_pending else (None, None)
+            )
+            self._traffic_sample_pending = False
+            cli_launch_count = (
+                self.client.total_cli_launches()
+                if hasattr(self.client, "total_cli_launches")
+                else self.client.cli_launch_count
+            )
+            sample = Sample(
+                ts=time.time(),
+                cpu=cpu,
+                memory=ram,
+                read_rate=data["read_rate"],
+                write_rate=data["write_rate"],
+                forward_out_rate=forward_rates[0],
+                forward_in_rate=forward_rates[1],
+                processes=count,
+                active_sessions=active,
+                problem_sessions=problems,
+                tray_idle_seconds=self.tray_idle_seconds(),
+                cli_launches=max(0, cli_launch_count - self._last_recorded_cli_launch_count),
+            )
+            recorded = False
+            if self.recorder is not None:
+                recorded = self.recorder.add(sample)
+                if hasattr(self, "writer_status"):
+                    lost = self.recorder.dropped + self.recorder.failed
+                    if not recorded:
+                        key = (
+                            "History: last record not accepted; {count} reported drops or failures"
+                            if lost
+                            else "History: last record not accepted"
+                        )
+                        self.writer_status.setText(
+                            translate_text(key, active_language()).format(count=lost)
+                            if lost
+                            else translate_text(key, active_language())
+                        )
+                        self.writer_status.setToolTip(self.recorder.last_error)
+                    elif self.recorder.last_error:
+                        set_localized_text(self.writer_status, "History: write error")
+                        self.writer_status.setToolTip(self.recorder.last_error)
+                    elif lost:
+                        self.writer_status.setText(
+                            translate_text(
+                                "History: {count} records reported dropped or failed", active_language()
+                            ).format(count=lost)
+                        )
+                        self.writer_status.setToolTip("")
+                    else:
+                        set_localized_text(self.writer_status, "History: saving continuously")
+                        self.writer_status.setToolTip("")
                 if not recorded:
-                    key = (
-                        "History: last record not accepted; {count} reported drops or failures"
-                        if lost
-                        else "History: last record not accepted"
+                    _update_history_footer_tooltip(
+                        self, "History record was not accepted", localized=True
                     )
-                    self.writer_status.setText(
-                        translate_text(key, active_language()).format(count=lost)
-                        if lost
-                        else translate_text(key, active_language())
-                    )
-                    self.writer_status.setToolTip(self.recorder.last_error)
                 elif self.recorder.last_error:
-                    set_localized_text(self.writer_status, "History: write error")
-                    self.writer_status.setToolTip(self.recorder.last_error)
-                elif lost:
-                    self.writer_status.setText(
-                        translate_text(
-                            "History: {count} records reported dropped or failed", active_language()
-                        ).format(count=lost)
-                    )
-                    self.writer_status.setToolTip("")
+                    _update_history_footer_tooltip(self, "History: " + self.recorder.last_error)
                 else:
-                    set_localized_text(self.writer_status, "History: saving continuously")
-                    self.writer_status.setToolTip("")
-            if not recorded:
-                _update_history_footer_tooltip(
-                    self, "History record was not accepted", localized=True
-                )
-            elif self.recorder.last_error:
-                _update_history_footer_tooltip(self, "History: " + self.recorder.last_error)
+                    _update_history_footer_tooltip(self, None)
             else:
-                _update_history_footer_tooltip(self, None)
-        else:
-            try:
-                self.history.add(sample)
-                recorded = True
-            except sqlite3.Error as exc:
-                self.footer.setToolTip(str(exc))
-        if recorded:
-            self._last_recorded_cli_launch_count = cli_launch_count
-            self.commit_tray_idle_sample()
+                try:
+                    self.history.add(sample)
+                    recorded = True
+                except sqlite3.Error as exc:
+                    self.footer.setToolTip(str(exc))
+            if recorded:
+                self._last_recorded_cli_launch_count = cli_launch_count
+                self.commit_tray_idle_sample()
         self.cpu_value.setText(_format_process_cpu(cpu))
         self.mem_value.setText(_format_process_memory(ram))
         if hasattr(self, "monitor_labels"):
@@ -434,10 +477,11 @@ class MonitoringMixin:
                     },
                 ]
                 if self.demo
-                else self.sampler.last_processes
+                else (self.sampler.last_processes if record_sample else [])
             )
             self.fill_processes(detail)
-        self.refresh_charts()
+        if record_sample:
+            self.refresh_charts()
 
     def fill_processes(self: Any, processes: list[dict[str, Any]]) -> None:
         table = self.process_table

@@ -214,6 +214,8 @@ class MainWindow(
         self.pool = QThreadPool.globalInstance()
         self.pool.setMaxThreadCount(4)
         self._resource_pending = False
+        self._resource_refresh_owner: object | None = None
+        self._resource_error_tooltip: str | None = None
         self._version_cache = ("", 0.0, "")
         self._version_label_text = "Version: not detected"
         self._release_check_running = False
@@ -712,7 +714,10 @@ class MainWindow(
         if index in (0, 6):
             self.refresh_charts(force=True)
         if index == 6 and hasattr(self, "process_table"):
-            self.fill_processes(self.sampler.last_processes if not self.demo else [])
+            self.fill_processes(
+                self.sampler.last_processes
+                if not self.demo and self._resource_error_tooltip is None else []
+            )
         if index == 9 and hasattr(self, "endpoint_combo"):
             self.update_endpoint_details()
         if index == 7 and hasattr(self, "diagnostics_view"):
