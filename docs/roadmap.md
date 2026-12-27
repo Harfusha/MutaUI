@@ -1,5 +1,16 @@
 # MutaUI roadmap
 
+## Latest verified source checkpoint — 27 Dec 2026, 23:43 CET
+
+Remote master `4583c729`, local AdamPC last clean `a5339c52`. These commits are source changes, not a new installed release; native Qt and actual daemon/SSH acceptance remain pending.
+
+- `81663ae4`, `be97d4fd`: double-click actions and polling failure ownership, including eight targeted polling and two prior controls; no stale success or stranded pending owner.
+- `9334d397`: portable diagnostics JSON and clipboard share current authorized observation; 22/22 isolated cases. Explicit unavailable/unknown is not verified empty.
+- `e3e478db`, `70756b6b`, `f222dbd9`: settings and onboarding preserve the exact existing client when only cosmetic settings change; a genuine active-owner change is refused. Explicit onboarding Start uses the existing reviewed daemon planner, one dispatch and no automatic retry. Portable checks 8/8, 7/7 and 9/9 respectively.
+- `25e567d1`: a real visible uniquely identified session must be selected before exposing its actions. Missing/hidden/duplicate/stale selection clears authority rather than selecting a neighboring row; 9/9 portable source checks.
+- `4583c729`: chart queries coalesce exact current ranges, owner and paused state respected, failed setup releases ownership. Synthetic SQLite case of 172,800 rows, 20 pending ticks and Pause: two scans (230.6 ms) reduced to one (125.8 ms), identical 440 bins; 18/18 portable controls. No native latency claim.
+- The next source review concerns missing process telemetry versus genuine zero values. Do not equate inaccessible process metrics with zero CPU/RAM. Local synchronization, native Qt fixtures, packaging and actual isolated daemon acceptance remain open. No user sessions or settings were modified while AdamPC was disconnected.
+
 ## Cloud source follow-up — 27 Dec 2026
 
 - The source at `a5339c52` (the additional seven-stage, 18-path cohort) was synchronized to the clean AdamPC checkout and remote master before the computer was turned off. Subsequent commits below are on remote master; AdamPC fast-forward is pending.
