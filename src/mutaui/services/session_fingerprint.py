@@ -39,12 +39,27 @@ RUNTIME_SESSION_FIELDS = frozenset(
 
 
 def without_runtime_session_fields(value: Any) -> Any:
+    return _strip_runtime_fields(value, session_root=True)
+
+
+def _strip_runtime_fields(value: Any, *, session_root: bool = False) -> Any:
     if isinstance(value, Mapping):
-        return {
-            key: without_runtime_session_fields(child)
-            for key, child in value.items()
-            if key not in RUNTIME_SESSION_FIELDS
-        }
+        stable = {}
+        for key, child in value.items():
+            if key in RUNTIME_SESSION_FIELDS:
+                continue
+            if (
+                session_root
+                and key == "labels"
+                and isinstance(child, Mapping)
+                and all(isinstance(k, str) and isinstance(v, str) for k, v in child.items())
+            ):
+                # Native label names are user data, not runtime field names.
+                # Preserve them even when a label is called "status" or "files".
+                stable[key] = dict(child)
+            else:
+                stable[key] = _strip_runtime_fields(child)
+        return stable
     if isinstance(value, (list, tuple)):
-        return [without_runtime_session_fields(child) for child in value]
+        return [_strip_runtime_fields(child) for child in value]
     return value

@@ -1,5 +1,13 @@
 # MutaUI roadmap
 
+## Cloud source follow-up — 27 Dec 2026
+
+- The source at `a5339c52` (the additional seven-stage, 18-path cohort) was synchronized to the clean AdamPC checkout and remote master before the computer was turned off. Subsequent commits below are on remote master; AdamPC fast-forward is pending.
+- `401acb92`: native user-label fingerprints preserve exact top-level string labels even when a label name resembles runtime metadata. Five actual isolated Python regression cases passed, with 512 ordinary fingerprint comparisons unchanged. Ambiguous old reviews fail closed; no real session or CLI was used.
+- `756b5730`: hidden Diagnostics no longer writes invisible controls. Current diagnosis, health tracking, recovery admission evidence and open Troubleshooter updates continue; opening Diagnostics immediately renders the current state. Three actual source-derived Python cases passed. In a synthetic 256-session/eight-snapshot sequence, hidden UI writes fell from 112 to 0 and HTML builds from 16 to 0; this is not a native Qt latency measurement.
+- `074ac159`: project-bookmark import indexes exact canonical paths within one apply and re-observes resulting paths before the existing store CAS. Observed alias retargeting or duplicate IDs/paths are refused without partial publication. Six actual isolated CPython/temp-filesystem cases passed (three old failures); at the 1,000-reference limit, canonical path observations fell from 751,000 to 2,500 and normalized saved bytes were identical. Synthetic timing was 3,696 ms versus 27 ms on the Cloud fixture, not a live UI benchmark. External filesystem aliases are not atomically locked.
+- These three newer commits have portable source evidence only, not a new native Qt/Windows acceptance or package. The previously delivered installer, existing native checkpoint and actual user settings/daemon/SSH remain unchanged.
+
 ## Current engineering checkpoint — 27 Dec 2026 (synchronized source)
 
 - Eleven exact Cloud stages were integrated into existing master as `34f4b76` (118 source/test paths; 51 product and 67 test files), preserving all five earlier local commits. Native project snapshot/creation ownership was already implemented and retained byte-for-byte; provenance pre-archive authority and the local exact diff source restriction were preserved while sharing verified streaming inspection.

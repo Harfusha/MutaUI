@@ -129,6 +129,12 @@ def test_safe_report_never_exports_sensitive_fields():
     snapshot = SimpleNamespace(
         binary=r"C:\\private\\bin\\mutagen.exe",
         daemon=True,
+        daemon_state="running",
+        command_durations={"sync list": 0.1, "forward list": 0.1},
+        sync_status="fresh",
+        forward_status="fresh",
+        sync_observed_at=datetime.fromtimestamp(123, UTC),
+        forward_observed_at=datetime.fromtimestamp(123, UTC),
         version="Mutagen version 0.18.1",
         registration="registered",
         cpu=20,
@@ -163,7 +169,7 @@ def test_safe_report_never_exports_sensitive_fields():
             )
         ],
     )
-    data = safe_diagnostic_report(snapshot, now=123.4)
+    data = safe_diagnostic_report(snapshot, now=123.4, received_age=0.4)
     out = json.dumps(data)
     for sensitive in (
         *sensitive_values,
@@ -202,6 +208,10 @@ def test_safe_report_includes_environment_freshness_and_only_safe_problem_codes(
     snapshot = SimpleNamespace(
         binary=r"C:\\private\\mutagen.exe",
         daemon=True,
+        daemon_state="running",
+        command_durations={"sync list": 0.1, "forward list": 0.1},
+        sync_status="fresh",
+        forward_status="unavailable",
         version="Mutagen version 0.18.1",
         registration="registered",
         cpu=20,
@@ -219,6 +229,7 @@ def test_safe_report_includes_environment_freshness_and_only_safe_problem_codes(
     data = safe_diagnostic_report(
         snapshot,
         now=200,
+        received_age=10,
         application_version="8.2.0",
         qt_version="6.8.3",
         problem_codes=("ssh_authentication", r"C:\\private\\host"),
@@ -228,7 +239,7 @@ def test_safe_report_includes_environment_freshness_and_only_safe_problem_codes(
     assert data["application_version"] == "8.2.0"
     assert data["runtime"]["qt_version"] == "6.8.3"
     assert data["freshness"] == {
-        "sessions_stale": False,
+        "sessions_stale": True,
         "sync_age_seconds": 10,
         "forward_age_seconds": None,
         "resource_age_seconds": 20,
@@ -439,3 +450,78 @@ def test_measurement_summary_consumes_single_pass_rows_with_exact_missing_values
     assert result["fields"]["write_rate"]["avg"] is None
     assert result["fields"]["forward_in_rate"]["latest"] is None
     assert measurement_summary(iter(())) == measurement_summary([])
+
+
+def test_safe_report_never_invents_current_daemon_or_empty_list():
+    snapshot = SimpleNamespace(
+        daemon=False, daemon_state="stopped", sync=[], forward=[],
+        sync_status="unavailable", forward_status="unknown", command_durations={},
+    )
+    report = safe_diagnostic_report(snapshot, now=200, received_age=0)
+    assert report["schema"] == "mutagen-control-safe-diagnostics-v2"
+    assert report["daemon_running"] is None
+    assert report["observation"] == {
+        "daemon_state": "unverified",
+        "sync": {"state": "unknown", "known_count": None},
+        "forward": {"state": "unknown", "known_count": None},
+    }
+    assert report["sessions"] == []
+    assert report["freshness"]["sessions_stale"] is True
+
+    snapshot.command_durations = {"sync list": 0.1, "forward list": 0.1}
+    confirmed_offline = safe_diagnostic_report(snapshot, now=200, received_age=0)
+    assert confirmed_offline["daemon_running"] is False
+    assert confirmed_offline["observation"]["daemon_state"] == "offline"
+    stale_offline = safe_diagnostic_report(snapshot, now=200, received_age=61)
+    assert stale_offline["daemon_running"] is None
+    assert stale_offline["observation"]["daemon_state"] == "last_observed_offline"
+
+
+def test_safe_report_keeps_explicit_current_partial_historical_and_demo_scopes():
+    snapshot = SimpleNamespace(
+        daemon=True, daemon_state="running", sync=[], forward=[{"status": "forwarding"}],
+        sync_status="fresh", forward_status="incomplete",
+        sync_observed_at=datetime.fromtimestamp(140, UTC),
+        forward_observed_at=datetime.fromtimestamp(200, UTC),
+        command_durations={"sync list": 0.1, "forward list": 0.1},
+    )
+    report = safe_diagnostic_report(snapshot, now=200, received_age=60)
+    assert report["daemon_running"] is True
+    assert report["observation"]["sync"] == {"state": "current", "known_count": 0}
+    assert report["observation"]["forward"] == {"state": "partial_current", "known_count": 1}
+    assert len(report["sessions"]) == 1
+    assert report["freshness"]["sessions_stale"] is True
+
+    stale = safe_diagnostic_report(snapshot, now=200, received_age=60.01)
+    assert stale["daemon_running"] is None
+    assert stale["observation"]["daemon_state"] == "last_observed_online"
+    assert stale["observation"]["sync"] == {"state": "last_known", "known_count": 0}
+    assert stale["observation"]["forward"] == {"state": "partial_last_known", "known_count": 1}
+    assert stale["sessions"] == report["sessions"]
+
+    demo = safe_diagnostic_report(snapshot, now=200, demo=True)
+    assert demo["daemon_running"] is None
+    assert demo["observation"]["daemon_state"] == "demo"
+    assert demo["observation"]["sync"] == {"state": "current", "known_count": 0}
+
+
+def test_safe_report_does_not_export_unknown_rows_or_future_observations():
+    snapshot = SimpleNamespace(
+        daemon=True, daemon_state="running", sync=[{"status": "watching"}],
+        forward=[{"status": "forwarding"}], sync_status="fresh", forward_status="incomplete",
+        sync_observed_at=datetime.fromtimestamp(201, UTC),
+        forward_observed_at=None,
+        command_durations={"sync list": 0.1, "forward list": 0.1},
+        resource_observed_at=datetime.fromtimestamp(201, UTC), cpu=20, memory=10, processes=2,
+    )
+    report = safe_diagnostic_report(snapshot, now=200, received_age=-1)
+    assert report["daemon_running"] is None
+    assert report["observation"]["sync"] == {"state": "unknown", "known_count": None}
+    assert report["observation"]["forward"] == {"state": "unknown_incomplete", "known_count": None}
+    assert report["sessions"] == []
+    assert report["freshness"]["sync_age_seconds"] is None
+    assert report["freshness"]["resource_age_seconds"] is None
+    assert report["local_processes"] is None
+    assert report["cpu_percent_total"] is None
+    assert report["memory_bytes_total"] is None
+    assert safe_diagnostic_report(None, now=200)["observation"]["daemon_state"] == "unverified"

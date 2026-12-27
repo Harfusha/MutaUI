@@ -14,11 +14,12 @@ import sqlite3
 import time
 from array import array
 from collections.abc import Iterable, Mapping
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from mutaui.adapters.mutagen_client import classify, conflict_count, problem_count
+from mutaui.services.session_doctor import FRESHNESS_SECONDS
 
 SESSION_LOG_EVENT_LIMIT = 500
 SESSION_LOG_LINE_LIMIT = 1200
@@ -169,7 +170,10 @@ def _safe_age_seconds(value: Any, now: float) -> int | None:
     if not isinstance(value, datetime):
         return None
     try:
-        return max(0, round(now - value.timestamp()))
+        if value.tzinfo is None or value.utcoffset() is None:
+            return None
+        age = now - value.timestamp()
+        return round(age) if math.isfinite(age) and age >= 0 else None
     except (OverflowError, OSError, ValueError):
         return None
 
@@ -187,10 +191,76 @@ def _safe_version(value: Any) -> str:
     return "unknown"
 
 
+def safe_snapshot_observation(
+    snapshot: Any,
+    *,
+    received_age: float | None,
+    now: datetime,
+    demo: bool,
+) -> dict[str, Any]:
+    """Shared allowlisted observation scope for safe clipboard and JSON reports."""
+    state = getattr(snapshot, "daemon_state", "unknown")
+    observed = received_age is not None and math.isfinite(received_age) and received_age >= 0
+    latest = observed and received_age is not None and received_age <= FRESHNESS_SECONDS
+    durations = getattr(snapshot, "command_durations", {})
+    probe_completed = all(key in durations for key in ("sync list", "forward list"))
+    running = state == "running" and getattr(snapshot, "daemon", False) and probe_completed
+    stopped = state == "stopped" and not getattr(snapshot, "daemon", False) and probe_completed
+    current = demo or (latest and running)
+    if demo:
+        daemon = "demo"
+    elif state == "unconfigured":
+        daemon = "unconfigured"
+    elif running and latest:
+        daemon = "online"
+    elif stopped and latest:
+        daemon = "offline"
+    elif observed and running:
+        daemon = "last_observed_online"
+    elif observed and stopped:
+        daemon = "last_observed_offline"
+    else:
+        daemon = "unverified"
+
+    def kind_observation(kind: str) -> dict[str, Any]:
+        status = getattr(snapshot, f"{kind}_status", "unknown")
+        rows = getattr(snapshot, kind, ())
+        observed_at = getattr(snapshot, f"{kind}_observed_at", None)
+        try:
+            age = (now - observed_at).total_seconds() if observed_at is not None else -1
+        except (TypeError, ValueError, OverflowError):
+            age = -1
+        known = age >= 0
+        recent = known and age <= FRESHNESS_SECONDS and current
+        if status == "fresh" and recent:
+            scope = "current"
+        elif status == "incomplete":
+            scope = (
+                ("partial_current" if recent else "partial_last_known")
+                if known else "unknown_incomplete"
+            )
+        elif (status == "fresh" and known) or (status == "stale" and (known or rows)):
+            scope = "last_known"
+        else:
+            scope = "unknown"
+        return {
+            "state": scope,
+            "known_count": None if scope in {"unknown", "unknown_incomplete"} else len(rows),
+        }
+
+    return {
+        "daemon_state": daemon,
+        "sync": kind_observation("sync"),
+        "forward": kind_observation("forward"),
+    }
+
+
 def safe_diagnostic_report(
     snapshot: Any,
     *,
     now: float | None = None,
+    received_age: float | None = None,
+    demo: bool = False,
     application_version: str = "unknown",
     qt_version: str = "unknown",
     problem_codes: tuple[str, ...] | list[str] = (),
@@ -213,10 +283,14 @@ def safe_diagnostic_report(
     )
     if build_id is not None and not re.fullmatch(r"[0-9]{1,20}", build_id):
         build_id = None
-    version = str(snapshot.version or "")
+    observation = safe_snapshot_observation(
+        snapshot, received_age=received_age, now=datetime.fromtimestamp(now, UTC), demo=demo
+    )
+    version = str(getattr(snapshot, "version", "") or "")
     version_match = re.search(r"(?:Mutagen version )?([0-9]+(?:\.[0-9]+){1,3})", version)
     os_name = platform.system()
-    resource_observed = getattr(snapshot, "resource_observed_at", None) is not None
+    resource_age = _safe_age_seconds(getattr(snapshot, "resource_observed_at", None), now)
+    resource_observed = resource_age is not None
     cpu_percent = _measured_number(getattr(snapshot, "cpu", None)) if resource_observed else None
     memory_bytes = (
         _measured_number(getattr(snapshot, "memory", None)) if resource_observed else None
@@ -225,7 +299,8 @@ def safe_diagnostic_report(
         _measured_number(getattr(snapshot, "processes", None)) if resource_observed else None
     )
     report: dict[str, Any] = {
-        "schema": "mutagen-control-safe-diagnostics-v1",
+        "schema": "mutagen-control-safe-diagnostics-v2",
+        "observation": observation,
         "timestamp_unix": round(now),
         "application_version": _safe_version(application_version),
         "runtime": {
@@ -236,30 +311,33 @@ def safe_diagnostic_report(
         },
         "ci_build_id": build_id,
         "freshness": {
-            "sessions_stale": bool(getattr(snapshot, "sessions_stale", True)),
+            "sessions_stale": any(
+                observation[kind]["state"] != "current" for kind in ("sync", "forward")
+            ),
             "sync_age_seconds": _safe_age_seconds(getattr(snapshot, "sync_observed_at", None), now),
             "forward_age_seconds": _safe_age_seconds(
                 getattr(snapshot, "forward_observed_at", None), now
             ),
-            "resource_age_seconds": _safe_age_seconds(
-                getattr(snapshot, "resource_observed_at", None), now
-            ),
+            "resource_age_seconds": resource_age,
         },
         "observed_capabilities": {
             "mutagen_version_reported": bool(version_match),
-            "sync_snapshot_available": getattr(snapshot, "sync_observed_at", None) is not None,
-            "forward_snapshot_available": getattr(snapshot, "forward_observed_at", None)
-            is not None,
+            "sync_snapshot_available": observation["sync"]["known_count"] is not None,
+            "forward_snapshot_available": observation["forward"]["known_count"] is not None,
         },
         "problem_codes": codes,
         "event_counts": {
             "recent_events": max(0, min(int(recent_event_count), 500)),
             "capped": bool(event_count_capped),
         },
-        "daemon_running": bool(snapshot.daemon),
+        "daemon_running": (
+            True if observation["daemon_state"] == "online"
+            else False if observation["daemon_state"] == "offline"
+            else None
+        ),
         "mutagen_version": "redacted" if version_match else "unknown",
-        "registration": snapshot.registration
-        if snapshot.registration
+        "registration": getattr(snapshot, "registration", "unknown")
+        if getattr(snapshot, "registration", "unknown")
         in ("registered", "unregistered", "other", "unknown", "unsupported")
         else "unknown",
         "local_processes": int(process_count) if process_count is not None else None,
@@ -267,8 +345,10 @@ def safe_diagnostic_report(
         "memory_bytes_total": int(memory_bytes) if memory_bytes is not None else None,
         "sessions": [],
     }
-    for kind, sessions in (("sync", snapshot.sync), ("forward", snapshot.forward)):
-        for item in sessions:
+    for kind in ("sync", "forward"):
+        if observation[kind]["known_count"] is None:
+            continue
+        for item in getattr(snapshot, kind, ()):
             state, _ = classify(item, kind)
             session = {
                 "kind": kind,

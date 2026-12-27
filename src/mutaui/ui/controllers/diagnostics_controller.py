@@ -62,7 +62,7 @@ from mutaui.services.replacement_journal import (
     pending_replacements,
     recover_replacement,
 )
-from mutaui.services.session_doctor import FRESHNESS_SECONDS, SessionDoctorContext, diagnose_sessions
+from mutaui.services.session_doctor import SessionDoctorContext, diagnose_sessions
 from mutaui.services.session_health_observer import observe_session_health
 from mutaui.ui.conflict_inspector_dialog import ConflictInspectorDialog
 from mutaui.ui.localization import (
@@ -835,42 +835,7 @@ class DiagnosticsMixin:
             "Hide technical details" if visible else "Show technical details",
         )
 
-    def update_diagnostics(self: Any, snap: Snapshot) -> None:
-        if self.demo:
-            summary = (
-                "Demo values are simulated; no daemon is connected.\n"
-                f"Mutagen: {snap.binary or 'not found'} (simulated)\n"
-                f"Version: {snap.version or 'unknown'} (simulated)\n"
-                "Daemon: not connected\n"
-                f"Mutagen processes: {snap.processes} (simulated) | CPU: {snap.cpu:.1f} % | "
-                f"RAM: {human_bytes(snap.memory)}\n"
-                f"Sync sessions: {len(snap.sync)} | Forwarding: {len(snap.forward)} (simulated)\n"
-                "Daemon autostart: simulated"
-            )
-            czech_summary = (
-                "Hodnoty dema jsou simulované; démon není připojen.\n"
-                f"Mutagen: {snap.binary or 'nenalezen'} (simulované)\n"
-                f"Verze: {snap.version or 'neznámá'} (simulovaná)\n"
-                "Démon: není připojen\n"
-                f"Procesy Mutagenu: {snap.processes} (simulované) | CPU: {snap.cpu:.1f} % | "
-                f"RAM: {human_bytes(snap.memory)}\n"
-                f"Synchronizace: {len(snap.sync)} | Přesměrování: {len(snap.forward)} "
-                "(simulované)\nAutomatické spuštění démona: simulované"
-            )
-        else:
-            summary = (
-                f"Mutagen: {snap.binary or 'not found'}\nVersion: {snap.version or 'unknown'}\n"
-                f"Daemon: {'online' if snap.daemon else 'offline'}\n"
-                f"Mutagen processes: {snap.processes} | CPU: {snap.cpu:.1f} % | RAM: {human_bytes(snap.memory)}\n"
-                f"Sync sessions: {len(snap.sync)} | Forwarding: {len(snap.forward)}\n"
-                f"Daemon autostart: {snap.registration}"
-            )
-            czech_summary = None
-        if snap.error:
-            summary += "\nCLI error: " + snap.error
-            if self.demo:
-                czech_summary = (czech_summary or "") + "\nChyba CLI: " + snap.error
-        set_localized_text(self.diag_summary, summary, czech=czech_summary)
+    def update_diagnostics(self: Any, snap: Snapshot, *, render: bool = True) -> None:
         sessions = []
         observed_sessions: tuple[
             tuple[Literal["sync", "forward"], list[dict[str, Any]], datetime | None], ...
@@ -937,7 +902,107 @@ class DiagnosticsMixin:
             prune_missing=report.authoritative,
             uncertain_sessions=uncertain_sessions,
         )
+        snapshot_time_key = (snap.sync_observed_at, snap.forward_observed_at)
+        if report.authoritative and snapshot_time_key != self._doctor_observation_key:
+            if self._doctor_observation_key is not None:
+                self._doctor_previous_issue_count = self._doctor_current_issue_count
+            self._doctor_observation_key = snapshot_time_key
+            self._doctor_current_issue_count = report.issue_count
         language = active_language()
+        auto_safe_notes: list[str] = []
+        if self.health_tracker.policy.mode == "auto_safe":
+            eligible = [
+                health.session_identifier
+                for health in health_results
+                if health.session_identifier in failed_sessions
+                and self.health_tracker.recovery_gate(
+                    health.session_identifier,
+                    action="refresh_status",
+                    now=health_now,
+                    preconditions_stable=report.authoritative,
+                ).allowed
+            ]
+            if eligible:
+                if getattr(self, "pending_poll", False):
+                    auto_safe_notes.append(
+                        "  "
+                        + translate_text(
+                            "[AUTO-SAFE] Status refresh coalesced with active poll for {count} session(s)",
+                            language,
+                        ).format(count=len(eligible))
+                    )
+                elif getattr(self, "pending_action", False):
+                    auto_safe_notes.append(
+                        "  "
+                        + translate_text(
+                            "[AUTO-SAFE] Status refresh deferred: user action pending for {count} session(s)",
+                            language,
+                        ).format(count=len(eligible))
+                    )
+                else:
+                    self._pending_autosafe_sessions = tuple(
+                        self.health_tracker.begin_recovery_attempt(
+                            identifier,
+                            action="refresh_status",
+                            now=health_now,
+                        )
+                        for identifier in eligible
+                    )
+                    auto_safe_notes.append(
+                        "  "
+                        + translate_text(
+                            "[AUTO-SAFE] Scoped status refresh requested for {count} session(s)",
+                            language,
+                        ).format(count=len(eligible))
+                    )
+                    self.refresh(force=True)
+        if (
+            hasattr(self, "_active_troubleshooter")
+            and self._active_troubleshooter is not None
+            and getattr(self._active_troubleshooter, "isVisible", lambda: False)()
+        ):
+            self._active_troubleshooter.update_diagnosis(sessions, report)
+        # Health, support findings, trend, automatic refresh admission and an
+        # open Troubleshooter belong to every observation. Hidden text-browser
+        # rendering does not. Opening Diagnostics renders the current snapshot.
+        if not render:
+            return
+
+        if self.demo:
+            summary = (
+                "Demo values are simulated; no daemon is connected.\n"
+                f"Mutagen: {snap.binary or 'not found'} (simulated)\n"
+                f"Version: {snap.version or 'unknown'} (simulated)\n"
+                "Daemon: not connected\n"
+                f"Mutagen processes: {snap.processes} (simulated) | CPU: {snap.cpu:.1f} % | "
+                f"RAM: {human_bytes(snap.memory)}\n"
+                f"Sync sessions: {len(snap.sync)} | Forwarding: {len(snap.forward)} (simulated)\n"
+                "Daemon autostart: simulated"
+            )
+            czech_summary = (
+                "Hodnoty dema jsou simulované; démon není připojen.\n"
+                f"Mutagen: {snap.binary or 'nenalezen'} (simulované)\n"
+                f"Verze: {snap.version or 'neznámá'} (simulovaná)\n"
+                "Démon: není připojen\n"
+                f"Procesy Mutagenu: {snap.processes} (simulované) | CPU: {snap.cpu:.1f} % | "
+                f"RAM: {human_bytes(snap.memory)}\n"
+                f"Synchronizace: {len(snap.sync)} | Přesměrování: {len(snap.forward)} "
+                "(simulované)\nAutomatické spuštění démona: simulované"
+            )
+        else:
+            summary = (
+                f"Mutagen: {snap.binary or 'not found'}\nVersion: {snap.version or 'unknown'}\n"
+                f"Daemon: {'online' if snap.daemon else 'offline'}\n"
+                f"Mutagen processes: {snap.processes} | CPU: {snap.cpu:.1f} % | RAM: {human_bytes(snap.memory)}\n"
+                f"Sync sessions: {len(snap.sync)} | Forwarding: {len(snap.forward)}\n"
+                f"Daemon autostart: {snap.registration}"
+            )
+            czech_summary = None
+        if snap.error:
+            summary += "\nCLI error: " + snap.error
+            if self.demo:
+                czech_summary = (czech_summary or "") + "\nChyba CLI: " + snap.error
+        set_localized_text(self.diag_summary, summary, czech=czech_summary)
         health_mode = {
             "monitor_only": "Monitor only",
             "assisted": "Assisted — manual recommendations",
@@ -953,12 +1018,6 @@ class DiagnosticsMixin:
             f"{translate_text('Health mode', language)}: {translate_text(health_mode, language)}",
         ]
         trend_label = translate_text("Trend", language)
-        snapshot_time_key = (snap.sync_observed_at, snap.forward_observed_at)
-        if report.authoritative and snapshot_time_key != self._doctor_observation_key:
-            if self._doctor_observation_key is not None:
-                self._doctor_previous_issue_count = self._doctor_current_issue_count
-            self._doctor_observation_key = snapshot_time_key
-            self._doctor_current_issue_count = report.issue_count
         if not report.authoritative:
             notes.append(
                 f"{trend_label}: "
@@ -1191,58 +1250,7 @@ class DiagnosticsMixin:
                         language,
                     )
                 )
-        if self.health_tracker.policy.mode == "auto_safe":
-            eligible = [
-                health.session_identifier
-                for health in health_results
-                if health.session_identifier in failed_sessions
-                and self.health_tracker.recovery_gate(
-                    health.session_identifier,
-                    action="refresh_status",
-                    now=health_now,
-                    preconditions_stable=report.authoritative,
-                ).allowed
-            ]
-            if eligible:
-                if getattr(self, "pending_poll", False):
-                    health_notes.append(
-                        "  "
-                        + translate_text(
-                            "[AUTO-SAFE] Status refresh coalesced with active poll for {count} session(s)",
-                            language,
-                        ).format(count=len(eligible))
-                    )
-                elif getattr(self, "pending_action", False):
-                    health_notes.append(
-                        "  "
-                        + translate_text(
-                            "[AUTO-SAFE] Status refresh deferred: user action pending for {count} session(s)",
-                            language,
-                        ).format(count=len(eligible))
-                    )
-                else:
-                    self._pending_autosafe_sessions = tuple(
-                        self.health_tracker.begin_recovery_attempt(
-                            identifier,
-                            action="refresh_status",
-                            now=health_now,
-                        )
-                        for identifier in eligible
-                    )
-                    health_notes.append(
-                        "  "
-                        + translate_text(
-                            "[AUTO-SAFE] Scoped status refresh requested for {count} session(s)",
-                            language,
-                        ).format(count=len(eligible))
-                    )
-                    self.refresh(force=True)
-        if (
-            hasattr(self, "_active_troubleshooter")
-            and self._active_troubleshooter is not None
-            and getattr(self._active_troubleshooter, "isVisible", lambda: False)()
-        ):
-            self._active_troubleshooter.update_diagnosis(sessions, report)
+        health_notes.extend(auto_safe_notes)
         notes.append(
             f"{translate_text('Per-session finding counts', language)}: "
             + (", ".join(f"{name}={count}" for name, count in affected.items())
@@ -1330,11 +1338,15 @@ class DiagnosticsMixin:
             return
         try:
             events = self.history.events(limit=501)
+            snap, demo, received_age, now = DiagnosticsMixin._safe_diagnostic_source(self)
             data = safe_diagnostic_report(
-                self.snapshot,
+                snap,
+                now=now.timestamp(),
+                received_age=received_age,
+                demo=demo,
                 application_version=APP_VERSION,
                 qt_version=qVersion(),
-                problem_codes=getattr(self, "_safe_problem_codes", ()),
+                problem_codes=getattr(self, "_safe_problem_codes", ()) if snap is not None else (),
                 build_id=os.environ.get("GITHUB_RUN_ID"),
                 recent_event_count=len(events),
                 event_count_capped=len(events) > 500,
@@ -1525,46 +1537,46 @@ class DiagnosticsMixin:
             self.report_error(str(exc))
 
     @staticmethod
+    def _safe_diagnostic_source(self: Any) -> tuple[Snapshot | None, bool, float | None, datetime]:
+        snap = getattr(self, "snapshot", None)
+        demo = bool(getattr(self, "demo", False))
+        selected_binary = getattr(getattr(self, "client", None), "binary", None)
+        if snap is not None and not demo and snap.binary != selected_binary:
+            snap = None
+        now = datetime.now(UTC)
+        received_at = getattr(self, "_last_snapshot_received_monotonic", None)
+        received_age = time.monotonic() - received_at if received_at is not None else None
+        return snap, demo, received_age, now
+
+    @staticmethod
     def _safe_copy_observation_lines(
-        snap: Snapshot | None,
+        observation: dict[str, Any],
         *,
         language: str,
-        received_age: float | None,
-        now: datetime,
-        demo: bool,
     ) -> tuple[str, str]:
         """Only allowlisted status/count labels; never raw probe errors or paths."""
 
         def localized(en: str, cs: str) -> str:
             return cs if language == "cs" else en
 
-        state = getattr(snap, "daemon_state", "unknown")
-        latest = received_age is not None and 0 <= received_age <= FRESHNESS_SECONDS
-        observed = received_age is not None and received_age >= 0
-        durations = getattr(snap, "command_durations", {})
-        probe_completed = all(key in durations for key in ("sync list", "forward list"))
-        running_verified = state == "running" and getattr(snap, "daemon", False) and probe_completed
-        stopped_verified = (
-            state == "stopped" and not getattr(snap, "daemon", False) and probe_completed
-        )
-        current_observation = demo or (latest and running_verified)
-        if demo:
+        state = observation["daemon_state"]
+        if state == "demo":
             daemon = localized(
                 "Daemon status: demo (simulated; no live daemon)",
                 "Stav služby: demo (simulace; bez skutečné služby)",
             )
         elif state == "unconfigured":
             daemon = localized("Daemon status: CLI not configured", "Stav služby: CLI nenastaveno")
-        elif running_verified and latest:
+        elif state == "online":
             daemon = localized("Daemon status: online", "Stav služby: online")
-        elif stopped_verified and latest:
+        elif state == "offline":
             daemon = localized("Daemon status: offline", "Stav služby: offline")
-        elif observed and running_verified:
+        elif state == "last_observed_online":
             daemon = localized(
                 "Daemon status: last observed online; current status unverified",
                 "Stav služby: naposledy online; aktuální stav neověřen",
             )
-        elif observed and stopped_verified:
+        elif state == "last_observed_offline":
             daemon = localized(
                 "Daemon status: last observed offline; current status unverified",
                 "Stav služby: naposledy offline; aktuální stav neověřen",
@@ -1573,31 +1585,25 @@ class DiagnosticsMixin:
             daemon = localized("Daemon status: unverified", "Stav služby: neověřen")
 
         def count(kind: str) -> str:
-            status = getattr(snap, f"{kind}_status", "unknown")
-            rows = getattr(snap, kind, ())
-            observed_at = getattr(snap, f"{kind}_observed_at", None)
-            try:
-                age = (now - observed_at).total_seconds() if observed_at is not None else -1
-            except (TypeError, ValueError, OverflowError):
-                age = -1
-            known = age >= 0
-            recent = known and age <= FRESHNESS_SECONDS and current_observation
-            if status == "fresh" and recent:
-                return localized(f"{len(rows)} (current)", f"{len(rows)} (aktuální)")
-            if status == "incomplete":
-                if not known:
-                    return localized("unknown (incomplete list)", "neznámý (neúplný seznam)")
-                if recent:
-                    return localized(
-                        f"{len(rows)} known (incomplete; not total)",
-                        f"{len(rows)} známých (neúplný; nejde o celkový počet)",
-                    )
+            kind_scope = observation[kind]
+            status = kind_scope["state"]
+            known_count = kind_scope["known_count"]
+            if status == "current":
+                return localized(f"{known_count} (current)", f"{known_count} (aktuální)")
+            if status == "unknown_incomplete":
+                return localized("unknown (incomplete list)", "neznámý (neúplný seznam)")
+            if status == "partial_current":
                 return localized(
-                    f"{len(rows)} last known (incomplete; not total)",
-                    f"{len(rows)} posledních známých (neúplný; nejde o celkový počet)",
+                    f"{known_count} known (incomplete; not total)",
+                    f"{known_count} známých (neúplný; nejde o celkový počet)",
                 )
-            if (status == "fresh" and known) or (status == "stale" and (known or rows)):
-                return localized(f"{len(rows)} (last known)", f"{len(rows)} (poslední známý)")
+            if status == "partial_last_known":
+                return localized(
+                    f"{known_count} last known (incomplete; not total)",
+                    f"{known_count} posledních známých (neúplný; nejde o celkový počet)",
+                )
+            if status == "last_known":
+                return localized(f"{known_count} (last known)", f"{known_count} (poslední známý)")
             return localized("unknown", "neznámý")
 
         sync_count, forward_count = count("sync"), count("forward")
@@ -1610,29 +1616,21 @@ class DiagnosticsMixin:
     def copy_diagnostics(self: Any, *, safe: bool = True) -> None:
         """Copy diagnostic summary to clipboard. Defaults to safe sanitized report without sensitive paths/hosts."""
         if safe:
-            snap = getattr(self, "snapshot", None)
-            demo = bool(getattr(self, "demo", False))
-            selected_binary = getattr(getattr(self, "client", None), "binary", None)
-            if snap is not None and not demo and snap.binary != selected_binary:
-                snap = None
-            now = datetime.now(UTC)
-            received_at = getattr(self, "_last_snapshot_received_monotonic", None)
-            received_age = time.monotonic() - received_at if received_at is not None else None
+            snap, demo, received_age, now = DiagnosticsMixin._safe_diagnostic_source(self)
             language = active_language()
             safe_report = safe_diagnostic_report(
-                snap if snap is not None else Snapshot(),
+                snap,
                 now=now.timestamp(),
+                received_age=received_age,
+                demo=demo,
                 application_version=getattr(self, "application_version", APP_VERSION),
                 qt_version=qVersion(),
             )
             translate = partial(translate_text, language=language)
             mutagen_ver = safe_report["mutagen_version"]
             daemon_status, session_summary = DiagnosticsMixin._safe_copy_observation_lines(
-                snap,
+                safe_report["observation"],
                 language=language,
-                received_age=received_age,
-                now=now,
-                demo=demo,
             )
             procs = safe_report["local_processes"]
             cpu = safe_report["cpu_percent_total"]

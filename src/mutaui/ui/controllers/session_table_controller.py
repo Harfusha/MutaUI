@@ -224,11 +224,33 @@ class SessionTableMixin:
         self.fit_table_to_rows(table, visible_row_indices=visible_row_indices)
 
     def session_double_click(self: Any, kind: str, index: QModelIndex) -> None:
-        if not index.isValid():
+        if kind not in ("sync", "forward") or not index.isValid():
             return
-        identifier = index.siblingAtColumn(0).data(Qt.ItemDataRole.UserRole)
-        if identifier and hasattr(self, "open_session_preferences"):
-            self.open_session_preferences(kind)
+        table = self.sync_table if kind == "sync" else self.forward_table
+        identifier = (
+            index.siblingAtColumn(0).data(Qt.ItemDataRole.UserRole)
+            if index.model() is table.model() and not table.isRowHidden(index.row())
+            else None
+        )
+        matching = (
+            [session for session in getattr(self.snapshot, kind)
+             if session.get("identifier") == identifier]
+            if isinstance(identifier, str) and identifier else []
+        )
+        if len(matching) != 1:
+            QMessageBox.information(
+                self,
+                translate_text("Session Unavailable", active_language()),
+                translate_text(
+                    "The selected session is no longer available in the current snapshot.",
+                    active_language(),
+                ),
+            )
+            return
+        if hasattr(self, "open_session_preferences"):
+            # The clicked row, not whichever row happens to have current focus,
+            # owns this local settings review. Resolve only the current snapshot.
+            self.open_session_preferences(kind, session=matching[0])
 
     def dashboard_select(self: Any, index: QModelIndex, kind: str = "sync") -> None:
         if index.isValid():

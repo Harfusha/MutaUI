@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Literal
@@ -71,12 +72,21 @@ def preview_project_import(
     existing: list[ProjectReference] | tuple[ProjectReference, ...],
     local_paths: dict[str, str] | None = None,
 ) -> tuple[ProjectImportPreview, ...]:
+    return _preview_project_import(incoming, existing, local_paths, _reference_path_key)
+
+
+def _preview_project_import(
+    incoming: object,
+    existing: list[ProjectReference] | tuple[ProjectReference, ...],
+    local_paths: dict[str, str] | None,
+    path_key: Callable[[str], str],
+) -> tuple[ProjectImportPreview, ...]:
     references = parse_portable_project_references(incoming)
     local_paths = local_paths or {}
     if set(local_paths) - {item.id for item in references}:
         raise ProjectStoreError("Project path choices must identify imported references.")
     by_id = {item.id: item for item in existing}
-    by_path = {_reference_path_key(item.path): item for item in existing}
+    by_path = {path_key(item.path): item for item in existing}
     preview = []
     for item in references:
         if item.id in local_paths:
@@ -93,7 +103,7 @@ def preview_project_import(
             )
             continue
         same_id = by_id.get(item.id)
-        same_path = by_path.get(_reference_path_key(item.path))
+        same_path = by_path.get(path_key(item.path))
         if same_path is not None and (same_id is None or same_path.id != same_id.id):
             preview.append(
                 ProjectImportPreview(
@@ -136,10 +146,23 @@ def apply_project_import(
         raise ProjectStoreError(
             "Project references changed after preview; reload and review again."
         )
-    preview = preview_project_import(incoming, store.references, local_paths)
+    # Canonical paths are filesystem observations. Share one observation per
+    # exact spelling during this apply only; never cache across reviews.
+    path_keys: dict[str, str] = {}
+
+    def path_key(path: str) -> str:
+        if path not in path_keys:
+            path_keys[path] = _reference_path_key(path)
+        return path_keys[path]
+
+    preview = _preview_project_import(incoming, store.references, local_paths, path_key)
     if set(choices) - {item.reference.id for item in preview}:
         raise ProjectStoreError("Project choices must identify imported references.")
     result = list(store.references)
+    by_path = {path_key(item.path): item for item in result}
+    if len(by_path) != len(result):
+        raise ProjectStoreError("Project paths changed after preview; reload and review again.")
+    by_id = {item.id: index for index, item in enumerate(result)}
     outcomes = []
     for item in preview:
         choice = choices.get(item.reference.id, "skip")
@@ -154,27 +177,29 @@ def apply_project_import(
             raise ProjectStoreError(
                 "Replace is available only for a conflicting stable project ID."
             )
-        other = next(
-            (
-                reference
-                for reference in result
-                if _reference_path_key(reference.path) == _reference_path_key(item.reference.path)
-            ),
-            None,
-        )
+        key = path_key(item.reference.path)
+        other = by_path.get(key)
         if other is not None and not (choice == "merge" and other.id == item.reference.id):
             raise ProjectStoreError("A project reference for this exact path already exists.")
         if choice == "merge":
-            result = [
-                item.reference if reference.id == item.reference.id else reference
-                for reference in result
-            ]
+            position = by_id[item.reference.id]
+            del by_path[path_key(result[position].path)]
+            reference = item.reference
+            result[position] = reference
         else:
             reference = item.reference
-            if any(existing.id == reference.id for existing in result):
+            if reference.id in by_id:
                 reference = replace(reference, id=uuid4().hex)
+                if reference.id in by_id:
+                    raise ProjectStoreError("Could not allocate a unique project reference ID.")
+            by_id[reference.id] = len(result)
             result.append(reference)
+        by_path[key] = reference
         outcomes.append(choice)
     if result != store.references:
+        # Re-observe the actual paths once before the existing store CAS.
+        # This is not a filesystem-wide lock; reject any observed retargeting.
+        if any(_reference_path_key(item.path) != path_key(item.path) for item in result):
+            raise ProjectStoreError("Project paths changed after preview; reload and review again.")
         store._save(result)
     return tuple(outcomes)

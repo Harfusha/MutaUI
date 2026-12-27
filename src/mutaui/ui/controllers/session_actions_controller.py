@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import copy
 import json
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
@@ -39,6 +41,12 @@ from mutaui.adapters.mutagen_client import (
     session_preflight_fingerprint,
 )
 from mutaui.adapters.mutagen_snapshot import from_session_dict
+from mutaui.adapters.settings import (
+    ConcurrentSettingsChange,
+    load_settings_with_revision,
+    validate_settings_for_review,
+    write_settings_if_unchanged,
+)
 from mutaui.services.action_planner import ACTION_SPECS, ActionRequest
 from mutaui.services.forward_configuration import (
     FORWARD_CONFIG_FIELDS,
@@ -106,6 +114,29 @@ from mutaui.ui.widgets.basic import (
 from mutaui.ui.widgets.flow_layout import FlowLayout
 
 _REGISTRATION_CAN_BE_CONFIGURED = {"registered", "unregistered", "other"}
+
+
+@dataclass(frozen=True)
+class _SessionPreferencesReview:
+    path: Path
+    client: Any
+    binary: str
+    config_owner: dict[str, Any]
+    settings: dict[str, Any]
+    revision: str | None
+    kind: str
+    identifier: str
+    session_fingerprint: str
+    snapshot_binary: str
+    demo: bool
+
+
+def _session_preferences_changed_message() -> str:
+    return (
+        "Nastavení nebo relace se od otevření změnily. Návrh zkopírujte a otevřete nastavení znovu."
+        if active_language().startswith("cs")
+        else "Settings or the session changed after opening. Copy your draft and reopen the review."
+    )
 
 
 class SessionActionsMixin:
@@ -397,6 +428,71 @@ class SessionActionsMixin:
             self.focus_session_from_navigator(kind, session_identifier)
         self.open_session_preferences(kind, session=sess)
 
+    def _session_preferences_review_current(
+        self: Any, review: _SessionPreferencesReview
+    ) -> bool:
+        if (
+            getattr(self, "_shutdown_pending", False)
+            or self.client is not review.client
+            or self.client.binary != review.binary
+            or settings_path() != review.path
+            or self.conf is not review.config_owner
+            or bool(self.demo) != review.demo
+            or self.snapshot.binary != review.snapshot_binary
+            or (not review.demo and review.snapshot_binary != review.binary)
+        ):
+            return False
+        current = validate_settings_for_review(self.conf)
+        if current.warnings or current.values != review.settings:
+            return False
+        matching = [
+            row for row in getattr(self.snapshot, review.kind)
+            if row.get("identifier") == review.identifier
+        ]
+        return len(matching) == 1 and (
+            session_preflight_fingerprint(matching) == review.session_fingerprint
+        )
+
+    def _capture_session_preferences_review(
+        self: Any, kind: str, session: dict[str, Any]
+    ) -> _SessionPreferencesReview:
+        identifier = str(session.get("identifier") or "")
+        if kind not in ("sync", "forward") or not identifier:
+            raise ConcurrentSettingsChange(_session_preferences_changed_message())
+        path = settings_path()
+        loaded, revision = load_settings_with_revision(path)
+        memory = validate_settings_for_review(self.conf)
+        # MainWindow marks an upgraded existing deployment as onboarded in
+        # memory before the next settings save. Preserve only that known overlay.
+        disk_values = dict(loaded.values)
+        if (
+            not self.demo and not disk_values.get("onboarding_completed")
+            and memory.values.get("onboarding_completed") is True
+            and memory.values.get("binary")
+        ):
+            disk_values["onboarding_completed"] = True
+        if loaded.warnings or memory.warnings or memory.values != disk_values:
+            raise ConcurrentSettingsChange(_session_preferences_changed_message())
+        review = _SessionPreferencesReview(
+            path, self.client, self.client.binary, self.conf, memory.values,
+            revision, kind, identifier, session_preflight_fingerprint([session]),
+            self.snapshot.binary, bool(self.demo),
+        )
+        if not self._session_preferences_review_current(review):
+            raise ConcurrentSettingsChange(_session_preferences_changed_message())
+        return review
+
+    def _save_session_preferences_review(
+        self: Any, review: _SessionPreferencesReview, preferences: dict[str, Any]
+    ) -> None:
+        if not self._session_preferences_review_current(review):
+            raise ConcurrentSettingsChange(_session_preferences_changed_message())
+        candidate = copy.deepcopy(review.settings)
+        candidate["session_prefs"][review.identifier] = preferences
+        write_settings_if_unchanged(review.path, candidate, expected_sha256=review.revision)
+        self.conf.clear()
+        self.conf.update(candidate)
+
     def open_session_preferences(
         self: Any, kind: str, session: dict[str, Any] | None = None
     ) -> None:
@@ -408,8 +504,13 @@ class SessionActionsMixin:
                 translate_text("First, select a session in the table.", active_language()),
             )
             return
-        identifier = str(sess.get("identifier") or "")
-        prefs = dict(self.conf.get("session_prefs", {}).get(identifier, {}))
+        try:
+            review = self._capture_session_preferences_review(kind, sess)
+        except (OSError, ConcurrentSettingsChange) as exc:
+            self.report_error(str(exc))
+            return
+        identifier = review.identifier
+        prefs = copy.deepcopy(review.settings.get("session_prefs", {}).get(identifier, {}))
         language = active_language()
         session_name = str(sess.get("name") or translate_text("Unnamed session", language))
         dialog = QDialog(self)
@@ -652,57 +753,64 @@ class SessionActionsMixin:
         set_localized_text(save, "Save local settings")
         set_localized_text(controls.button(QDialogButtonBox.StandardButton.Cancel), "Cancel")
 
+        saving = False
+        saved = False
+
         def accept_dialog() -> None:
-            if kind in ("sync", "forward"):
-                try:
-                    proposal_values = {
-                        row.key: cast(QTableWidgetItem, config_table.item(row_index, 5)).text()
-                        for row_index, row in enumerate(config_rows)
-                    }
-                    proposal = build_session_configuration_proposal(
-                        kind, sess, fields_by_key, proposal_values
+            nonlocal saving, saved
+            if saving or saved:
+                return
+            saving = True
+            try:
+                if kind in ("sync", "forward"):
+                    try:
+                        proposal_values = {
+                            row.key: cast(QTableWidgetItem, config_table.item(row_index, 5)).text()
+                            for row_index, row in enumerate(config_rows)
+                        }
+                        proposal = build_session_configuration_proposal(
+                            kind, sess, fields_by_key, proposal_values
+                        )
+                    except (ValueError, TypeError, json.JSONDecodeError) as exc:
+                        tabs.setCurrentWidget(config_page)
+                        QMessageBox.warning(
+                            dialog, translate_text("Invalid proposal", active_language()), str(exc)
+                        )
+                        return
+                    proposal_key = (
+                        "configuration_proposal" if kind == "sync" else "forward_configuration_proposal"
                     )
-                except (ValueError, TypeError, json.JSONDecodeError) as exc:
-                    tabs.setCurrentWidget(config_page)
+                    prefs[proposal_key] = proposal
+                preferences = {
+                    "notifications": notifications.isChecked(),
+                    "note": note.text().strip(),
+                    "configuration_proposal": prefs.get("configuration_proposal", {}),
+                    "forward_configuration_proposal": prefs.get("forward_configuration_proposal", {}),
+                }
+                try:
+                    self._save_session_preferences_review(review, preferences)
+                except ConcurrentSettingsChange:
                     QMessageBox.warning(
-                        dialog, translate_text("Invalid proposal", active_language()), str(exc)
+                        dialog, translate_text("Session settings", active_language()),
+                        _session_preferences_changed_message(),
                     )
                     return
-                proposal_key = (
-                    "configuration_proposal" if kind == "sync" else "forward_configuration_proposal"
-                )
-                prefs[proposal_key] = proposal
-            dialog.accept()
+                except OSError as exc:
+                    QMessageBox.warning(
+                        dialog, translate_text("Session settings", active_language()), str(exc)
+                    )
+                    return
+                saved = True
+                dialog.accept()
+            finally:
+                saving = False
 
         controls.accepted.connect(accept_dialog)
         controls.rejected.connect(dialog.reject)
         box.addWidget(controls)
         note.setFocus()
-        if dialog.exec() != QDialog.DialogCode.Accepted:
+        if dialog.exec() != QDialog.DialogCode.Accepted or not saved:
             return
-        candidate = dict(self.conf)
-        candidate["session_prefs"] = dict(self.conf.get("session_prefs", {}))
-        candidate["session_prefs"][identifier] = {
-            "notifications": notifications.isChecked(),
-            "note": note.text().strip(),
-            **(
-                {"configuration_proposal": prefs.get("configuration_proposal", {})}
-                if kind == "sync"
-                else {}
-            ),
-            **(
-                {"forward_configuration_proposal": prefs.get("forward_configuration_proposal", {})}
-                if kind == "forward"
-                else {}
-            ),
-        }
-        try:
-            write_settings(candidate)
-        except OSError as exc:
-            self.report_error(str(exc))
-            return
-        self.conf.clear()
-        self.conf.update(candidate)
         self.refresh_detail(kind)
         self.add_log("Session settings saved")
 

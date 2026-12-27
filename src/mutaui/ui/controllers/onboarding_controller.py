@@ -498,13 +498,32 @@ class OnboardingMixin:
             raise
 
     def complete_onboarding(self: Any) -> bool:
+        candidate = self._onboarding_pending_client
+        binary_changed = candidate is not None and candidate.binary != self.client.binary
+        if binary_changed and (
+            self.pending_action or self.action_planner.has_active_mutations()
+        ):
+            language = active_language()
+            message = (
+                "Před změnou spustitelného souboru Mutagenu dokončete probíhající akci. "
+                "Rozpracovaná nastavení nebyla uložena."
+                if language.startswith("cs")
+                else "Finish the active Mutagen action before changing the executable. "
+                "Your draft settings have not been saved."
+            )
+            self.statusBar().showMessage(message, 10000)
+            error_label = getattr(self, "onboarding_save_error", None)
+            if error_label is not None and isValid(error_label):
+                error_label.setText(message)
+                error_label.show()
+            return False
         staged_conf = dict(self.conf)
         staged_conf["onboarding_completed"] = True
         update_check = getattr(self, "onboarding_update_check", None)
         if update_check is not None:
             staged_conf["check_updates_on_startup"] = update_check.isChecked()
-        if self._onboarding_pending_client is not None:
-            staged_conf["binary"] = self._onboarding_pending_client.binary
+        if candidate is not None:
+            staged_conf["binary"] = candidate.binary
         try:
             write_settings(staged_conf)
         except OSError as exc:
@@ -531,13 +550,13 @@ class OnboardingMixin:
         release_preference = getattr(self, "check_updates_on_startup", None)
         if release_preference is not None and update_check is not None:
             release_preference.setChecked(update_check.isChecked())
-        if self._onboarding_pending_client is not None:
-            previous_binary = self.client.binary
-            self._onboarding_pending_client.action_planner = self.action_planner
-            self.client = self._onboarding_pending_client
+        if candidate is not None:
+            if binary_changed:
+                candidate.action_planner = self.action_planner
+                self.client = candidate
             if hasattr(self, "binary_edit"):
                 self.binary_edit.setText(self.client.binary)
-            if not self.demo and self.client.binary != previous_binary:
+            if not self.demo and binary_changed:
                 # A switch back to the same executable must not reauthorize
                 # observations captured before the intervening selection.
                 self.snapshot.sessions_stale = True
