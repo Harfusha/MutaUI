@@ -270,16 +270,21 @@ def test_m80_release_button_opens_exact_tag_url(qapp: QApplication) -> None:
 
 def test_m82_macos_launchd_registration_detection(tmp_path: Path) -> None:
     """M82: macOS daemon registration detects launchd plist instead of unconditionally failing."""
-    fake_plist = tmp_path / "io.mutagen.mutagen.plist"
-    fake_plist.write_text("<string>/usr/local/bin/mutagen daemon start</string>", encoding="utf-8")
+    import plistlib
 
-    with patch("sys.platform", "darwin"), patch("pathlib.Path.home", return_value=tmp_path.parent):
-        launch_dir = tmp_path.parent / "Library" / "LaunchAgents"
-        launch_dir.mkdir(parents=True, exist_ok=True)
+    binary = str(tmp_path / "mutagen")
+    with patch("sys.platform", "darwin"), patch("pathlib.Path.home", return_value=tmp_path):
+        launch_dir = tmp_path / "Library" / "LaunchAgents"
+        launch_dir.mkdir(parents=True)
         target = launch_dir / "io.mutagen.mutagen.plist"
-        target.write_text("<string>/usr/local/bin/mutagen daemon start</string>", encoding="utf-8")
+        target.write_bytes(plistlib.dumps({
+            "Label": "io.mutagen.mutagen",
+            "LimitLoadToSessionType": "Aqua",
+            "KeepAlive": True,
+            "ProgramArguments": [binary, "daemon", "run"],
+        }))
 
-        status, cmd = read_registration("/usr/local/bin/mutagen")
+        status, cmd = read_registration(binary)
         assert status == "registered"
         assert "io.mutagen.mutagen.plist" in cmd
 

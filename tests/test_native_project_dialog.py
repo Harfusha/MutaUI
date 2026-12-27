@@ -2330,9 +2330,15 @@ def test_project_viewer_skips_refresh_and_baseline_without_loaded_project(tmp_pa
     _wait_viewer(dialog)
     assert dialog.current is None
 
+    # A watcher notification retries a failed initial read. Manual refresh
+    # and baseline selection still require a successfully loaded snapshot.
     generation = dialog._load_generation
     dialog._refresh_external_change()
-    assert dialog._load_generation == generation
+    _wait_viewer(dialog)
+    assert dialog._load_generation == generation + 1
+    assert len(calls) == 2
+    assert dialog.current is None
+    generation = dialog._load_generation
     call_count = len(calls)
     dialog.refresh_project()
     dialog.accept_current_baseline()

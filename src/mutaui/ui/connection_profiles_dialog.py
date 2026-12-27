@@ -229,6 +229,7 @@ class ConnectionProfilesDialog(QDialog):
         set_localized_placeholder(self.search_input, "Search name or tag")
         set_localized_accessible_name(self.search_input, "Search name or tag")
         self.kind_filter = QComboBox()
+        set_localized_accessible_name(self.kind_filter, "Type")
         add_localized_item(self.kind_filter, "All types", None)
         add_localized_item(self.kind_filter, "Sync", "sync")
         add_localized_item(self.kind_filter, "Forward", "forward")

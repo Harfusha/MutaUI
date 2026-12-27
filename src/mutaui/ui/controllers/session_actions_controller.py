@@ -93,6 +93,7 @@ from mutaui.ui.preferences import active_language, translate_text
 from mutaui.ui.session_configuration_table import fill_session_configuration_table
 from mutaui.ui.theme_constants import AMBER, BLUE, RED, TEAL
 from mutaui.ui.widgets.basic import (
+    SaveActionBox,
     add_localized_row,
     button,
     dialog_heading,
@@ -457,6 +458,7 @@ class SessionActionsMixin:
             tabs.addTab(config_page, translate_text("Configuration", language))
 
             config_table = QTableWidget(0, 6)
+            set_localized_accessible_name(config_table, "Configuration")
             headers = ("Field", "Native value", "Origin", "Impact", "Capability", "Proposed value")
             config_table.setHorizontalHeaderLabels(
                 [translate_text(text, language) for text in headers]
@@ -644,9 +646,7 @@ class SessionActionsMixin:
             config_table.resizeRowsToContents()
             config_layout.addWidget(config_table, 1)
             config_layout.addLayout(actions)
-        controls = QDialogButtonBox(
-            QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel
-        )
+        controls = SaveActionBox()
         save = controls.button(QDialogButtonBox.StandardButton.Save)
         save.setObjectName("primary")
         set_localized_text(save, "Save local settings")

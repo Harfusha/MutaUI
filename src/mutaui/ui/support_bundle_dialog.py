@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (
 from mutaui.services.insights import SESSION_LOG_EVENT_LIMIT, SESSION_LOG_LINE_LIMIT
 from mutaui.ui.formatters import get_active_language as active_language
 from mutaui.ui.localization import announce_accessible_message
-from mutaui.ui.widgets.basic import card, label, titled_dialog_layout
+from mutaui.ui.widgets.basic import SaveActionBox, card, label, titled_dialog_layout
 
 
 class SupportBundleDialog(QDialog):
@@ -113,9 +113,7 @@ class SupportBundleDialog(QDialog):
         self._event_count = max(0, int(event_count))
         self._monitored_line_count = max(0, int(monitored_line_count))
         self._copy = copy
-        self.button_box = QDialogButtonBox(
-            QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel
-        )
+        self.button_box = SaveActionBox()
         save = self.button_box.button(QDialogButtonBox.StandardButton.Save)
         save.setText(copy["save"])
         save.setObjectName("primary")

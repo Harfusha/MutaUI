@@ -151,6 +151,8 @@ class SessionDialog(QDialog):
         set_localized_placeholder(self.name, "e.g. my-project")
         self.a = QLineEdit()
         self.b = QLineEdit()
+        for field in (self.name, self.a, self.b):
+            field.setClearButtonEnabled(True)
         self.socket_overwrite_source: QComboBox | None = None
         self.socket_overwrite_destination: QComboBox | None = None
         self.socket_owner_source: QLineEdit | None = None
@@ -207,6 +209,7 @@ class SessionDialog(QDialog):
                 self.b, "Destination: remote address to which traffic is forwarded (SSH or Docker)."
             )
         rowa = QHBoxLayout()
+        rowa.setSpacing(8)
         rowa.addWidget(self.a)
         if kind == "sync":
             browse_alpha = button("Browse…", self.browse_alpha)
@@ -220,6 +223,7 @@ class SessionDialog(QDialog):
         set_localized_accessible_name(self.b, destination_label)
         if kind == "sync":
             rowb = QHBoxLayout()
+            rowb.setSpacing(8)
             rowb.addWidget(self.b)
             browse_beta = button("Browse…", self.browse_beta)
             set_localized_accessible_name(browse_beta, "Browse BETA folder")
@@ -472,13 +476,11 @@ class SessionDialog(QDialog):
         self._manual_profile_draft: dict[str, Any] | None = None
         self._profile_selection_generation = 0
         self.update_command_preview()
-        controls = QDialogButtonBox(
-            QDialogButtonBox.StandardButton.Cancel | QDialogButtonBox.StandardButton.Ok
-        )
-        review_button = controls.button(QDialogButtonBox.StandardButton.Ok)
+        controls = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
+        # Standard OK captions can be reset by Qt on a language change.
+        review_button = button("Review session…", kind="primary")
+        controls.addButton(review_button, QDialogButtonBox.ButtonRole.AcceptRole)
         self.review_session_button = review_button
-        review_button.setObjectName("primary")
-        set_localized_text(review_button, "Review session…")
         set_localized_text(controls.button(QDialogButtonBox.StandardButton.Cancel), "Cancel")
         controls.accepted.connect(self.validate)
         controls.rejected.connect(self.reject)

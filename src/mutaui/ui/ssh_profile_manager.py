@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
     QHBoxLayout,
+    QLineEdit,
     QMessageBox,
     QPlainTextEdit,
     QVBoxLayout,
@@ -76,13 +77,20 @@ class SSHProfileManagerDialog(QDialog):
                 muted=True,
             )
         )
-        self.config_status = label(str(self.config_path), muted=True)
+        self.config_status = label("", muted=True)
         self.config_status.setTextFormat(Qt.TextFormat.PlainText)
         self.config_status.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.config_status.setWordWrap(True)
         self.config_status.setMinimumWidth(1)
+        layout.addWidget(self.config_status)
         config_row = QHBoxLayout()
-        config_row.addWidget(self.config_status, 1)
+        self.config_path_field = QLineEdit(str(self.config_path))
+        self.config_path_field.setReadOnly(True)
+        self.config_path_field.setCursorPosition(0)
+        self.config_path_field.setAccessibleName(
+            "Cesta ke konfiguraci SSH" if active_language() == "cs" else "SSH configuration path"
+        )
+        config_row.addWidget(self.config_path_field, 1)
         self.reload_button = button("Reload config", self.reload_config)
         config_row.addWidget(self.reload_button)
         layout.addLayout(config_row)
@@ -241,9 +249,14 @@ class SSHProfileManagerDialog(QDialog):
             else "Config could not be read safely. SSH operations are disabled.",
             language,
         )
-        self.config_status.setText(f"{status} · {self.config_path}")
-        self.config_notices.setPlainText("\n".join(result.warnings))
-        self.config_notices.setVisible(bool(result.warnings))
+        self.config_status.setText(status)
+        # The status and selectable path already identify the missing file.
+        notices = [
+            warning for warning in result.warnings
+            if warning != f"SSH config not found: {self.config_path}"
+        ]
+        self.config_notices.setPlainText("\n".join(notices))
+        self.config_notices.setVisible(bool(notices))
         self._config_valid = result.valid
         self._selection_changed()
 

@@ -95,6 +95,9 @@ class SessionTableMixin:
             else:
                 summary_en = "Showing the last available session list."
                 summary_cs = "Zobrazuji poslední dostupný seznam relací."
+            if getattr(self, "demo", False):
+                summary_en += " · Simulated data"
+                summary_cs += " · Simulovaná data"
             set_localized_text(summary, summary_en, czech=summary_cs)
         summary.setVisible(bool(sessions))
         if authoritative:

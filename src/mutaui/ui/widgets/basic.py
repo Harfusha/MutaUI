@@ -3,10 +3,11 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QEvent, Qt
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
+    QDialogButtonBox,
     QFormLayout,
     QFrame,
     QLabel,
@@ -21,6 +22,22 @@ from PySide6.QtWidgets import (
 
 from mutaui.ui.localization import _LOCALIZED_ITEM_ROLE, set_localized_text
 from mutaui.ui.preferences import active_language, theme_stylesheet, translate_text
+
+
+class SaveActionBox(QDialogButtonBox):
+    """Keep the dialog's specific action caption when Qt retranslates Save."""
+
+    def __init__(self) -> None:
+        super().__init__(self.StandardButton.Save | self.StandardButton.Cancel)
+
+    def event(self, event: QEvent) -> bool:
+        if event.type() != QEvent.Type.LanguageChange:
+            return super().event(event)
+        save = self.button(self.StandardButton.Save)
+        caption = save.text()
+        handled = super().event(event)
+        save.setText(caption)
+        return handled
 
 
 def card(*, layout: QLayout | None = None) -> tuple[QFrame, QVBoxLayout]:

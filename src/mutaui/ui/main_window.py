@@ -555,14 +555,14 @@ class MainWindow(
         topline.setSpacing(10)
         titlearea = QVBoxLayout()
         titlearea.setSpacing(3)
-        self.page_name = label("Overview", size=34, bold=True)
+        self.page_name = label("Overview", size=29, bold=True)
         self.page_caption = label("Manage Mutagen in one place", muted=True)
         self.page_caption.setWordWrap(True)
         titlearea.addWidget(self.page_name)
         titlearea.addWidget(self.page_caption)
         topline.addLayout(titlearea, 1)
         header_actions = QHBoxLayout()
-        header_actions.setSpacing(10)
+        header_actions.setSpacing(6)
         header_actions.setAlignment(Qt.AlignmentFlag.AlignRight)
         self.mode_selector = QComboBox()
         set_localized_accessible_name(self.mode_selector, "Interface mode")
@@ -577,11 +577,11 @@ class MainWindow(
         self.updated.setTextFormat(Qt.TextFormat.PlainText)
         self.updated.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self.updated.setVisible(not self.demo)
-        nav_btn = button("Go to…", self.open_navigator, kind="quiet")
+        nav_btn = button("Go to…", self.open_navigator)
         set_stroke_icon(nav_btn, "search")
         set_localized_tooltip(nav_btn, "Ctrl+K — Quick navigation: go to any page")
         header_actions.addWidget(nav_btn)
-        self.refresh_btn = button("Refresh status", lambda: self.refresh(force=True), kind="quiet")
+        self.refresh_btn = button("Refresh status", lambda: self.refresh(force=True))
         set_stroke_icon(self.refresh_btn, "refresh")
         set_localized_tooltip(
             self.refresh_btn, "Ctrl+R or F5 — Force immediate status refresh from Mutagen"
@@ -659,10 +659,10 @@ class MainWindow(
                 QBoxLayout.Direction.TopToBottom if compact else QBoxLayout.Direction.LeftToRight
             )
             margins = (
-                (10, 12, 10, 10) if narrow else (18, 18, 18, 14) if compact else (28, 24, 28, 16)
+                (10, 12, 10, 10) if narrow else (18, 18, 18, 14) if compact else (24, 20, 24, 14)
             )
             self.content_layout.setContentsMargins(*margins)
-            self.content_layout.setSpacing(8 if narrow else 12 if compact else 16)
+            self.content_layout.setSpacing(8 if narrow else 12 if compact else 14)
             wide_overview = w >= 1280
             horizontal = QBoxLayout.Direction.LeftToRight
             vertical = QBoxLayout.Direction.TopToBottom

@@ -33,7 +33,7 @@ PAGE_ROUTES = (
     PageRoute(
         "sync",
         "Sync",
-        "Monitor, create and manage sync sessions",
+        "Create sync sessions and track file changes",
         "Manage sync sessions",
         "⇄",
         "Ctrl+2 · Manage sync sessions",
@@ -41,7 +41,7 @@ PAGE_ROUTES = (
     PageRoute(
         "forwarding",
         "Forwarding",
-        "Manage port-forwarding sessions and transferred data",
+        "Forward ports and track data transfers",
         "Manage port-forwarding sessions",
         "↗",
         "Ctrl+3 · Manage port-forwarding sessions",
@@ -49,7 +49,7 @@ PAGE_ROUTES = (
     PageRoute(
         "action-history",
         "Action History",
-        "Records of commands run through this application",
+        "Review app events and search logs",
         "Records of commands run through the application",
         "≡",
         "Ctrl+4 · Action records",
@@ -58,7 +58,7 @@ PAGE_ROUTES = (
     PageRoute(
         "daemon",
         "Daemon",
-        "Daemon run control and Windows registration",
+        "Start or stop the Mutagen daemon",
         "Mutagen daemon control and registration",
         "◉",
         "Ctrl+5 · Daemon — start / stop / register",
@@ -66,7 +66,7 @@ PAGE_ROUTES = (
     PageRoute(
         "settings",
         "Settings",
-        "CLI path, data refresh and application behaviour",
+        "Configure appearance, refresh intervals and the CLI",
         "CLI path, intervals and application behaviour",
         "⚙",
         "Ctrl+6 · Application settings",
@@ -74,7 +74,7 @@ PAGE_ROUTES = (
     PageRoute(
         "monitoring",
         "Monitoring",
-        "Historical CPU, RAM, disk I/O and traffic graphs",
+        "Explore CPU, memory, disk and network activity",
         "Historical CPU, RAM and traffic graphs",
         "▥",
         "Ctrl+7 · Monitoring – historical graphs",
@@ -82,7 +82,7 @@ PAGE_ROUTES = (
     PageRoute(
         "diagnostics",
         "Diagnostics",
-        "Session issues and safe export of diagnostic data",
+        "Investigate session issues and export diagnostics",
         "Session issues and diagnostics export",
         "⚕",
         "Ctrl+8 · Diagnostics and export",
@@ -90,7 +90,7 @@ PAGE_ROUTES = (
     PageRoute(
         "alerts",
         "Alerts",
-        "Resource limits and alerting rules",
+        "Set resource limits and session alerts",
         "Resource limits and alert rules",
         "♢",
         "Ctrl+9 · Resource alerts",
@@ -107,7 +107,7 @@ PAGE_ROUTES = (
     PageRoute(
         "servers",
         "Servers",
-        "Group sessions by remote hosts and bulk actions",
+        "Manage sessions by remote host",
         "Server groups and bulk actions",
         "▣",
         "Ctrl+Shift+1 · Server groups and bulk actions",

@@ -58,6 +58,38 @@ def test_file_picker_lists_use_the_selected_theme(qapp, tmp_path, theme):
             assert view.palette().color(color_role).name().upper() == expected
 
 
+@pytest.mark.parametrize("language,expected", [("en", "Review session…"), ("cs", "Zkontrolovat relaci…")])
+def test_review_action_survives_qt_retranslation(qapp, language, expected):
+    from PySide6.QtCore import QEvent
+
+    previous_language = active_language()
+    try:
+        set_active_language(language)
+        dialog = SessionDialog("sync")
+        controls = dialog.findChild(QDialogButtonBox)
+        qapp.sendEvent(controls, QEvent(QEvent.Type.LanguageChange))
+        assert dialog.review_session_button.text() == expected
+        assert controls.buttonRole(dialog.review_session_button) == QDialogButtonBox.ButtonRole.AcceptRole
+        dialog.deleteLater()
+    finally:
+        set_active_language(previous_language)
+
+
+def test_self_check_keeps_its_action_after_qt_retranslation(qapp):
+    from PySide6.QtCore import QEvent
+
+    from mutaui.ui.support_bundle_dialog import SupportBundleDialog
+
+    dialog = SupportBundleDialog(snapshot_preview="", event_count=0, monitored_line_count=0)
+    dialog.mode.setCurrentIndex(dialog.mode.findData("self_check"))
+    save = dialog.button_box.button(QDialogButtonBox.StandardButton.Save)
+    expected = save.text()
+    assert expected in {"Run self-check", "Spustit kontrolu"}
+    qapp.sendEvent(dialog.button_box, QEvent(QEvent.Type.LanguageChange))
+    assert save.text() == expected
+    dialog.deleteLater()
+
+
 def test_standard_dialog_buttons_follow_the_application_language(qapp):
     previous_language = active_language()
     button = QDialogButtonBox.StandardButton
@@ -150,7 +182,7 @@ def test_ignore_import_error_message_is_localized(qapp, tmp_path, monkeypatch, l
     )
     monkeypatch.setattr(
         session_dialog_module,
-        "parse_ignore_file",
+        "load_ignore_file",
         lambda *_args, **_kwargs: (_ for _ in ()).throw(IgnorePresetError("fixture parse failure")),
     )
     warnings = []

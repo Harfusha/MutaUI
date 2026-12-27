@@ -33,6 +33,9 @@ def test_missing_ssh_config_guides_user_until_reload(qapp, tmp_path, monkeypatch
     config = tmp_path / "ssh_config"
     dialog = module.SSHProfileManagerDialog(config_path=config)
     assert "not found" in dialog.config_status.text()
+    assert dialog.config_path_field.isReadOnly()
+    assert dialog.config_path_field.text() == str(config)
+    assert not dialog.config_notices.toPlainText()
     assert "Create an OpenSSH config" in dialog.details.toPlainText()
     assert not dialog.test_button.isEnabled()
     config.write_text("Host *\n  User deploy\n", encoding="utf-8")

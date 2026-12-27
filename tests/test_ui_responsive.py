@@ -364,6 +364,7 @@ def test_bulk_confirmation_names_its_scope_under_a_table_filter(demo_window, mon
     window.set_page(1)
     window.sync_search.setText("web-project")
     window.demo = False
+    monkeypatch.setattr(window.client, "binary", window.snapshot.binary)
     prompts = []
     monkeypatch.setattr(
         QMessageBox,
@@ -394,8 +395,9 @@ def test_dark_onboarding_pages_use_dark_canvas(demo_window):
         wizard.reject()
 
 
-def test_onboarding_does_not_claim_untested_local_sync_is_ready(demo_window):
+def test_onboarding_does_not_claim_untested_local_sync_is_ready(demo_window, monkeypatch):
     _, window = demo_window
+    monkeypatch.setattr(window.client, "binary", window.snapshot.binary)
     window.open_onboarding()
     try:
         assert window.onboarding_test_status.text() == "Místní test zatím neproběhl."
@@ -821,6 +823,7 @@ def test_troubleshooter_summary_includes_details_and_optional_remedy_commands(
     dialog._sessions = [SimpleNamespace(identity=identity, state="watching", stale_reason=None)]
     dialog.session_combo.clear()
     dialog.session_combo.addItem("Important sync", "session-1")
+    dialog.session_combo.setCurrentIndex(0)
     issues = [
         SimpleNamespace(
             severity="error", certainty="confirmed",

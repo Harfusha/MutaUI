@@ -42,16 +42,16 @@ _ROUTE_CATALOG = {
     "sync": {
         "title": ("Sync", "Synchronizace"),
         "caption": (
-            "Monitor, create and manage sync sessions",
-            "Sledování a správa synchronizačních relací",
+            "Create sync sessions and track file changes",
+            "Vytvářejte relace a sledujte průběh synchronizace",
         ),
         "tooltip": ("Ctrl+2 · Manage sync sessions", "Ctrl+2 · Správa synchronizačních relací"),
     },
     "forwarding": {
         "title": ("Forwarding", "Přesměrování"),
         "caption": (
-            "Manage port-forwarding sessions and transferred data",
-            "Správa přesměrování portů a přenesených dat",
+            "Forward ports and track data transfers",
+            "Přesměrujte porty a sledujte přenos dat",
         ),
         "tooltip": (
             "Ctrl+3 · Manage port-forwarding sessions",
@@ -61,16 +61,16 @@ _ROUTE_CATALOG = {
     "action-history": {
         "title": ("Action History", "Historie akcí"),
         "caption": (
-            "Records of commands run through this application",
-            "Záznam příkazů spuštěných touto aplikací",
+            "Review app events and search logs",
+            "Procházejte události a hledejte v protokolech",
         ),
         "tooltip": ("Ctrl+4 · Action records", "Ctrl+4 · Záznamy akcí"),
     },
     "daemon": {
         "title": ("Daemon", "Služba Mutagen"),
         "caption": (
-            "Daemon run control and Windows registration",
-            "Ovládání služby Mutagen a její registrace ve Windows",
+            "Start or stop the Mutagen daemon",
+            "Spusťte nebo zastavte službu Mutagen",
         ),
         "tooltip": (
             "Ctrl+5 · Daemon — start / stop / register",
@@ -80,32 +80,32 @@ _ROUTE_CATALOG = {
     "settings": {
         "title": ("Settings", "Nastavení"),
         "caption": (
-            "CLI path, data refresh and application behaviour",
-            "Cesta k CLI, aktualizace dat a chování aplikace",
+            "Configure appearance, refresh intervals and the CLI",
+            "Nastavte vzhled, intervaly obnovy a cestu k CLI",
         ),
         "tooltip": ("Ctrl+6 · Application settings", "Ctrl+6 · Nastavení aplikace"),
     },
     "monitoring": {
         "title": ("Monitoring", "Monitorování"),
         "caption": (
-            "Historical CPU, RAM, disk I/O and traffic graphs",
-            "Historické grafy procesoru, paměti, disku a síťového provozu",
+            "Explore CPU, memory, disk and network activity",
+            "Sledujte vytížení procesoru, paměti, disku a sítě",
         ),
         "tooltip": ("Ctrl+7 · Monitoring – historical graphs", "Ctrl+7 · Historické grafy"),
     },
     "diagnostics": {
         "title": ("Diagnostics", "Diagnostika"),
         "caption": (
-            "Session issues and safe export of diagnostic data",
-            "Problémy relací a bezpečný export diagnostiky",
+            "Investigate session issues and export diagnostics",
+            "Prověřte problémy relací a exportujte diagnostiku",
         ),
         "tooltip": ("Ctrl+8 · Diagnostics and export", "Ctrl+8 · Diagnostika a export"),
     },
     "alerts": {
         "title": ("Alerts", "Upozornění"),
         "caption": (
-            "Resource limits and alerting rules",
-            "Limity prostředků a pravidla upozornění",
+            "Set resource limits and session alerts",
+            "Nastavte limity využití prostředků a upozornění na stav relací",
         ),
         "tooltip": ("Ctrl+9 · Resource alerts", "Ctrl+9 · Upozornění na prostředky"),
     },
@@ -123,8 +123,8 @@ _ROUTE_CATALOG = {
     "servers": {
         "title": ("Servers", "Servery"),
         "caption": (
-            "Group sessions by remote hosts and bulk actions",
-            "Skupiny relací podle vzdálených hostitelů a hromadné akce",
+            "Manage sessions by remote host",
+            "Spravujte relace podle vzdáleného serveru",
         ),
         "tooltip": (
             "Ctrl+Shift+1 · Server groups and bulk actions",
@@ -1031,7 +1031,7 @@ _TEXT_CATALOG = {
     "Number of recovered sessions: {count}": "Počet obnovených relací: {count}",
     "Quiet hours": "Tiché hodiny",
     "Quiet Hours": "Tiché hodiny",
-    "Suppress notifications during quiet hours": "Potlačit oznámení během tichých hodin",
+    "Suppress notifications during quiet hours": "Ztišit oznámení v tichých hodinách",
     "Quiet Hours Start": "Začátek tichých hodin",
     "Quiet Hours End": "Konec tichých hodin",
     "Power Saving Mode": "Režim úspory energie",
@@ -1072,8 +1072,8 @@ _TEXT_CATALOG = {
     "Could not read ignore rules: {error}": "Pravidla ignorování nelze načíst: {error}",
     "Could not explain this ignore path: {error}": "Pravidlo pro tuto cestu nelze vysvětlit: {error}",
     "Follow log end": "Posouvat na konec protokolu",
-    "Alert on Sustained High CPU": "Upozornit na dlouhodobě vysoké využití CPU",
-    "Alert on Sustained High RAM": "Upozornit na dlouhodobě vysoké využití RAM",
+    "Alert on Sustained High CPU": "Hlásit trvale vysoké využití CPU",
+    "Alert on Sustained High RAM": "Hlásit trvale vysoké využití RAM",
     "Increase polling frequency during activity and reduce it when idle": "Při aktivitě zvýšit četnost kontrol a při nečinnosti ji snížit",
     "Reduce measurement and session refresh frequency in the notification area": "Snížit četnost měření a obnovování relací v oznamovací oblasti",
     "Minimize to the notification area when closing the window": "Při zavření okna minimalizovat do oznamovací oblasti",
