@@ -112,7 +112,7 @@ def test_support_log_export_freezes_previewed_input_and_keeps_raw_consent(tmp_pa
         return str(destination), "JSON (*.json)"
 
     host = SimpleNamespace(
-        history=SimpleNamespace(events=history_events),
+        history=SimpleNamespace(events=history_events, path=":memory:"),
         tail_lines=monitored_lines,
         _full_snapshot_payload=lambda: {},
         add_log=lambda _message: None,
@@ -189,7 +189,7 @@ def test_direct_session_log_export_keeps_live_read_and_raw_decline(
         return str(destination), "JSON (*.json)"
 
     host = SimpleNamespace(
-        history=SimpleNamespace(events=history_events),
+        history=SimpleNamespace(events=history_events, path=":memory:"),
         tail_lines=["raw-line"],
         add_log=lambda _message: None,
         report_error=lambda message: pytest.fail(str(message)),

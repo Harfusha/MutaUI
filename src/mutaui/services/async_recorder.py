@@ -17,6 +17,13 @@ from typing import Any
 from mutaui.services.monitoring import METRIC_COLUMNS, REMOTE_COLUMNS, HistoryStore, Sample
 
 
+def _has_out_of_range_sqlite_integer(values: tuple[Any, ...]) -> bool:
+    # sqlite3 cannot bind an exact Python integer outside signed 64 bits.
+    return any(
+        type(value) is int and not -(1 << 63) <= value < (1 << 63) for value in values
+    )
+
+
 class AsyncRecorder:
     """A single-writer, bounded, ordered, best-effort metrics/event recorder.
 
@@ -239,6 +246,7 @@ class AsyncRecorder:
                         self._queue.popleft() for _ in range(min(self.batch_size, len(self._queue)))
                     ]
                     self._busy = True
+                rejected_metrics: list[tuple[str, Any]] = []
                 try:
                     with store.db:
                         for kind, value in batch:
@@ -246,6 +254,9 @@ class AsyncRecorder:
                                 fields = (value.ts,) + tuple(
                                     getattr(value, col) for col in METRIC_COLUMNS
                                 )
+                                if _has_out_of_range_sqlite_integer(fields):
+                                    rejected_metrics.append((kind, value))
+                                    continue
                                 store.db.execute(
                                     f"INSERT OR REPLACE INTO metrics ({', '.join(metric_columns)}) VALUES ("
                                     + ",".join("?" for _ in fields)
@@ -255,6 +266,9 @@ class AsyncRecorder:
                             elif kind == "remote":
                                 host, ts, data = value
                                 fields = (host, ts) + tuple(data.get(col) for col in REMOTE_COLUMNS)
+                                if _has_out_of_range_sqlite_integer(fields):
+                                    rejected_metrics.append((kind, value))
+                                    continue
                                 columns = ("host", "ts") + REMOTE_COLUMNS
                                 store.db.execute(
                                     "INSERT OR REPLACE INTO remote_metrics ("
@@ -278,12 +292,23 @@ class AsyncRecorder:
                         self._fail_records(batch)
                         self.last_error = str(exc)[:250]
                 else:
-                    self.last_error = ""
+                    # Only account for isolated binding-invalid measurements after
+                    # the transaction committed. On a database/commit error above,
+                    # the original entire batch is already counted exactly once.
+                    if rejected_metrics:
+                        with self._condition:
+                            self._fail_records(rejected_metrics)
+                            self.last_error = "Metric value exceeds the SQLite integer range."
+                    else:
+                        self.last_error = ""
                     for kind, value in batch:
                         if kind == "clear_events" and isinstance(value, dict):
                             value["succeeded"] = True
                             value["done"].set()
-                    if time.monotonic() - last_prune >= 600:
+                    if (
+                        len(rejected_metrics) < len(batch)
+                        and time.monotonic() - last_prune >= 600
+                    ):
                         try:
                             store.prune()
                         except (sqlite3.Error, OSError) as exc:

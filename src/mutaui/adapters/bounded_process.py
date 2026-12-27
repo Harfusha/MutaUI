@@ -9,6 +9,7 @@ import tempfile
 import time
 from collections.abc import Mapping, Sequence
 from threading import Event
+from typing import BinaryIO
 
 
 class CommandOutputLimitError(RuntimeError):
@@ -17,6 +18,29 @@ class CommandOutputLimitError(RuntimeError):
 
 class CommandCancelledError(RuntimeError):
     """The caller cancelled the subprocess before it completed."""
+
+
+def _read_capture(stream: BinaryIO, limit: int) -> bytes:
+    """Read at most limit bytes without allocating the cap for a tiny capture."""
+    if limit <= 0:
+        return b""
+    # The CLI has exited, but an inherited handle may still append. Read one
+    # byte beyond the observed size and continue only if it was actually filled.
+    initial = min(limit, os.fstat(stream.fileno()).st_size + 1)
+    first = stream.read(initial)
+    if len(first) < initial or initial == limit:
+        return first
+    parts = [first]
+    remaining = limit - len(first)
+    while remaining:
+        requested = min(remaining, 64 * 1024)
+        chunk = stream.read(requested)
+        if chunk:
+            parts.append(chunk)
+        if len(chunk) < requested:
+            break
+        remaining -= len(chunk)
+    return b"".join(parts)
 
 
 def run_bounded_command(
@@ -81,8 +105,8 @@ def run_bounded_command(
                     continue
             output.seek(0)
             errors.seek(0)
-            stdout = output.read(max_output_bytes + 1)
-            stderr = errors.read(max(0, max_output_bytes + 1 - len(stdout)))
+            stdout = _read_capture(output, max_output_bytes + 1)
+            stderr = _read_capture(errors, max_output_bytes + 1 - len(stdout))
             if len(stdout) + len(stderr) > max_output_bytes:
                 raise CommandOutputLimitError(
                     f"CLI output exceeded the {max_output_bytes} byte limit; result is incomplete."

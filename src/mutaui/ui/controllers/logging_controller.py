@@ -5,7 +5,6 @@ from __future__ import annotations
 import sqlite3
 from contextlib import suppress
 from datetime import datetime
-from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import QTimer
@@ -14,6 +13,7 @@ from PySide6.QtWidgets import QFileDialog, QMessageBox
 from mutaui.ui.formatters import _czech_plural
 from mutaui.ui.localization import set_localized_text
 from mutaui.ui.preferences import active_language, translate_text
+from mutaui.ui.text_export import write_text_export
 from mutaui.ui.widgets.basic import append_plain_text_preserving_view
 
 
@@ -163,6 +163,6 @@ class LoggingMixin:
         if not path:
             return
         try:
-            Path(path).write_text("\n".join(self.logs) + "\n", encoding="utf-8")
-        except OSError as exc:
+            write_text_export(path, "\n".join(self.logs) + "\n", history_path=self.history.path)
+        except (OSError, ValueError) as exc:
             QMessageBox.critical(self, translate_text("Write Error", active_language()), str(exc))

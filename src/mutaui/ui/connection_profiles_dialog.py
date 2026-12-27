@@ -167,12 +167,47 @@ def _add_editor_actions(
     form.addRow(controls)
 
 
+_PROFILE_PAGE_SIZE = 200
+
+
+def _profile_page_window(
+    profiles: tuple[ConnectionProfile, ...],
+    selected_id: str | None,
+    current_page: int,
+    requested_page: int | None,
+    filter_changed: bool,
+) -> tuple[int, int, int, tuple[ConnectionProfile, ...], str | None]:
+    """Keep the complete filtered inventory; bound only the rendered rows."""
+    page_count = max(1, (len(profiles) + _PROFILE_PAGE_SIZE - 1) // _PROFILE_PAGE_SIZE)
+    if requested_page is not None:
+        page = requested_page
+        selected_id = None  # Explicit navigation never leaves a hidden selection.
+    else:
+        page = 0 if filter_changed else current_page
+        if selected_id is not None:
+            index = next(
+                (i for i, profile in enumerate(profiles) if profile.id == selected_id), None
+            )
+            if index is None:
+                selected_id = None
+            else:
+                page = index // _PROFILE_PAGE_SIZE
+    page = max(0, min(page, page_count - 1))
+    start = page * _PROFILE_PAGE_SIZE
+    return page, page_count, start, profiles[start : start + _PROFILE_PAGE_SIZE], selected_id
+
+
 class ConnectionProfilesDialog(QDialog):
     """Manage versioned local connection profiles without touching Mutagen sessions."""
 
     def __init__(self, parent: QWidget | None, store: ConnectionProfileStore) -> None:
         super().__init__(parent)
         self.store = store
+        self._profile_page = 0
+        self._profile_page_count = 1
+        self._profile_filter_key: tuple[object, ...] | None = None
+        self._requested_profile_page: int | None = None
+        self._preferred_profile_id: str | None = None
         set_localized_title(self, "Connection Profiles")
         self.resize(980, 560)
         layout = QVBoxLayout(self)
@@ -239,6 +274,22 @@ class ConnectionProfilesDialog(QDialog):
         self.profile_view.addWidget(self.empty_state)
         layout.addWidget(self.profile_view, 1)
 
+        self.page_controls = QWidget()
+        page_layout = QHBoxLayout(self.page_controls)
+        page_layout.setContentsMargins(0, 0, 0, 0)
+        self.page_previous = button("Previous", lambda: self._change_page(-1))
+        set_localized_text(self.page_previous, "Previous", czech="Předchozí")
+        self.page_next = button("Next", lambda: self._change_page(1))
+        self.page_previous.setAutoDefault(False)
+        self.page_next.setAutoDefault(False)
+        self.page_summary = label("", muted=True)
+        self.page_summary.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        page_layout.addWidget(self.page_previous)
+        page_layout.addWidget(self.page_summary, 1)
+        page_layout.addWidget(self.page_next)
+        self.page_controls.hide()
+        layout.addWidget(self.page_controls)
+
         controls = FlowLayout()
         self.edit_button = button("Edit…", self.edit_selected)
         self.duplicate_button = button("Duplicate", self.duplicate_selected)
@@ -292,34 +343,57 @@ class ConnectionProfilesDialog(QDialog):
             "Remove from favorites" if profile and profile.favorite else "Add to favorites",
         )
 
+    def _change_page(self, delta: int) -> None:
+        requested = self._profile_page + delta
+        if not 0 <= requested < self._profile_page_count:
+            return
+        self._requested_profile_page = requested
+        self.refresh()
+
     def refresh(self, *_args: object) -> None:
+        requested_page, self._requested_profile_page = self._requested_profile_page, None
+        preferred_id, self._preferred_profile_id = self._preferred_profile_id, None
+        query = self.search_input.text()
         kind = self.kind_filter.currentData()
-        profiles = self.store.search(
-            self.search_input.text(),
-            kind=kind,
-            favorites_only=self.favorites_only.isChecked(),
-        )
+        favorites_only = self.favorites_only.isChecked()
+        filter_key = (query, kind, favorites_only)
+        profiles = self.store.search(query, kind=kind, favorites_only=favorites_only)
         selected = self.selected_profile()
-        selected_id = selected.id if selected else None
-        self.table.clearSelection()
-        self.table.setRowCount(len(profiles))
-        for row, profile in enumerate(profiles):
-            values = (
-                profile.name,
-                translate_text(profile.kind.title(), active_language()),
-                profile.endpoint_a,
-                profile.endpoint_b,
-                ", ".join(profile.tags),
-                translate_text("Yes", active_language()) if profile.favorite else "",
-            )
-            for column, value in enumerate(values):
-                item = QTableWidgetItem(value)
-                item.setToolTip(f"<p>{escape(value)}</p>" if value else "")
-                if column == 0:
-                    item.setData(Qt.ItemDataRole.UserRole, profile)
-                self.table.setItem(row, column, item)
-            if profile.id == selected_id:
-                self.table.selectRow(row)
+        selected_id = (
+            preferred_id if preferred_id is not None else selected.id if selected else None
+        )
+        page, count, start, visible, selected_id = _profile_page_window(
+            profiles, selected_id, self._profile_page, requested_page,
+            filter_key != self._profile_filter_key,
+        )
+        self._profile_page = page
+        self._profile_page_count = count
+        self._profile_filter_key = filter_key
+        with QSignalBlocker(self.table):
+            self.table.clearSelection()
+            self.table.setCurrentCell(-1, -1)
+            self.table.setRowCount(len(visible))
+            language = active_language()
+            for row, profile in enumerate(visible):
+                values = (
+                    profile.name,
+                    translate_text(profile.kind.title(), language),
+                    profile.endpoint_a,
+                    profile.endpoint_b,
+                    ", ".join(profile.tags),
+                    translate_text("Yes", language) if profile.favorite else "",
+                )
+                for column, value in enumerate(values):
+                    item = QTableWidgetItem(value)
+                    item.setToolTip(f"<p>{escape(value)}</p>" if value else "")
+                    if column == 0:
+                        item.setData(Qt.ItemDataRole.UserRole, profile)
+                    self.table.setItem(row, column, item)
+                if profile.id == selected_id:
+                    self.table.setCurrentCell(row, 0)
+                    self.table.selectRow(row)
+                    if preferred_id is not None:
+                        self.table.scrollToItem(self.table.item(row, 0))
         if not profiles:
             set_localized_text(
                 self.empty_state,
@@ -328,6 +402,24 @@ class ConnectionProfilesDialog(QDialog):
                 else "No saved profiles yet. Choose New… to create one.",
             )
         self.profile_view.setCurrentWidget(self.table if profiles else self.empty_state)
+        previous_focus = self.page_previous.hasFocus()
+        next_focus = self.page_next.hasFocus()
+        self.page_previous.setEnabled(page > 0)
+        self.page_next.setEnabled(page + 1 < count)
+        self.page_controls.setVisible(count > 1)
+        if count > 1:
+            end = start + len(visible)
+            set_localized_text(
+                self.page_summary,
+                f"Profiles {start + 1}–{end} of {len(profiles)}",
+                czech=f"Profily {start + 1}–{end} z {len(profiles)}",
+            )
+            if previous_focus and page == 0:
+                self.page_next.setFocus()
+            elif next_focus and page + 1 == count:
+                self.page_previous.setFocus()
+        else:
+            set_localized_text(self.page_summary, "")
         self._selection_changed()
 
     def _select_saved_profile(self, identifier: str) -> None:
@@ -346,13 +438,8 @@ class ConnectionProfilesDialog(QDialog):
                     self.kind_filter.setCurrentIndex(0)  # All types
                 if self.favorites_only.isChecked() and not profile.favorite:
                     self.favorites_only.setChecked(False)
+        self._preferred_profile_id = identifier
         self.refresh()
-        for row in range(self.table.rowCount()):
-            item = self.table.item(row, 0)
-            if item and item.data(Qt.ItemDataRole.UserRole).id == identifier:
-                self.table.selectRow(row)
-                self.table.scrollToItem(item)
-                break
 
     def new_profile(self) -> None:
         dialog = QDialog(self)

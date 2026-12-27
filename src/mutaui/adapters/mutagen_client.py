@@ -6,6 +6,7 @@ import hashlib
 import json
 import math
 import os
+import plistlib
 import re
 import shutil
 import subprocess
@@ -17,10 +18,12 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal
+from xml.parsers.expat import ExpatError
 
 import psutil
 
 from mutaui.adapters.bounded_process import CommandOutputLimitError, run_bounded_command
+from mutaui.adapters.private_files import read_private_bytes
 from mutaui.domain.models import SYNC_ROOT_HALT_DETAILS
 from mutaui.services.action_planner import (
     ActionPlan,
@@ -666,6 +669,62 @@ class Snapshot:
         return "fresh"
 
 
+_MACOS_REGISTRATION_MAX_BYTES = 64 * 1024
+_MACOS_REGISTRATION_FIELDS = {
+    "Label", "ProgramArguments", "LimitLoadToSessionType", "KeepAlive",
+}
+
+
+class _UniqueRegistrationPlist(dict[str, Any]):
+    def __setitem__(self, key: Any, value: Any) -> None:
+        if key in self:
+            raise ValueError("Duplicate registration property")
+        super().__setitem__(key, value)
+
+
+def _read_macos_registration(
+    binary: str, *, include_identity: bool = False,
+) -> tuple[str, str, str | None]:
+    """Observe the native job and optionally bind the same bytes to a review."""
+    try:
+        plist_path = Path.home() / "Library" / "LaunchAgents" / "io.mutagen.mutagen.plist"
+        payload = read_private_bytes(plist_path, limit=_MACOS_REGISTRATION_MAX_BYTES)
+    except (OSError, RuntimeError, ValueError):
+        return "unknown", "", None
+    if payload is None:
+        return "unregistered", str(plist_path), "absent" if include_identity else None
+    identity = hashlib.sha256(payload).hexdigest() if include_identity else None
+    try:
+        document = plistlib.loads(payload, dict_type=_UniqueRegistrationPlist)
+        if (
+            not isinstance(document, dict)
+            or set(document) != _MACOS_REGISTRATION_FIELDS
+            or document["Label"] != "io.mutagen.mutagen"
+            or document["LimitLoadToSessionType"] != "Aqua"
+            or document["KeepAlive"] is not True
+        ):
+            return "unknown", "", identity
+        arguments = document["ProgramArguments"]
+        if (
+            not isinstance(arguments, list)
+            or len(arguments) != 3
+            or not isinstance(arguments[0], str)
+            or not os.path.isabs(arguments[0])
+            or "\x00" in arguments[0]
+            or arguments[1:] != ["daemon", "run"]
+            or not binary
+            or "\x00" in binary
+        ):
+            return "unknown", "", identity
+        # Homebrew and other installations may expose a symlink to the
+        # executable. Compare its resolved path, never a substring.
+        if os.path.realpath(arguments[0]) == os.path.realpath(binary):
+            return "registered", str(plist_path), identity
+        return "other", str(plist_path), identity
+    except (OSError, RuntimeError, plistlib.InvalidFileException, ExpatError, ValueError, TypeError):
+        return "unknown", "", identity
+
+
 def read_registration(binary: str) -> tuple[str, str]:
     r"""Official Windows daemon registration lives in HKCU\...\Run\Mutagen.
 
@@ -675,16 +734,8 @@ def read_registration(binary: str) -> tuple[str, str]:
     """
     if sys.platform != "win32":
         if sys.platform == "darwin":
-            plist_path = Path.home() / "Library" / "LaunchAgents" / "io.mutagen.mutagen.plist"
-            if plist_path.is_file():
-                try:
-                    content = plist_path.read_text(encoding="utf-8", errors="replace")
-                    if binary and binary in content:
-                        return "registered", str(plist_path)
-                    return "other", str(plist_path)
-                except OSError:
-                    return "unknown", ""
-            return "unregistered", str(plist_path)
+            status, command, _identity = _read_macos_registration(binary)
+            return status, command
         return "unsupported", ""
     try:
         import winreg
@@ -797,7 +848,17 @@ class MutagenClient:
                 running = self._daemon_state()
             except MutagenError:
                 running = False
-        registration, registration_command = read_registration(self.binary)
+        registration_identity = None
+        if sys.platform == "darwin":
+            registration, registration_command, registration_identity = _read_macos_registration(
+                self.binary, include_identity=True
+            )
+            if registration_identity is None:
+                raise MutagenError(
+                    "macOS daemon registration could not be verified; review the LaunchAgent before trying again."
+                )
+        else:
+            registration, registration_command = read_registration(self.binary)
         payload = {
             "binary": os.path.normcase(os.path.realpath(self.binary)),
             "action": action,
@@ -805,6 +866,8 @@ class MutagenClient:
             "registration": registration,
             "registration_command": registration_command,
         }
+        if registration_identity is not None:
+            payload["registration_identity"] = registration_identity
         return hashlib.sha256(
             json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
         ).hexdigest()
@@ -819,6 +882,7 @@ class MutagenClient:
             raise MutagenError("Invalid daemon command.")
         if (
             action in {"register", "unregister"}
+            and sys.platform != "darwin"
             and read_registration(self.binary)[0] == "unsupported"
         ):
             raise MutagenError("Mutagen daemon registration is unsupported on this platform.")

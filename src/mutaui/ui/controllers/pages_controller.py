@@ -53,6 +53,7 @@ from mutaui.ui.localization import (
     set_localized_tooltip,
 )
 from mutaui.ui.preferences import active_language, translate_text
+from mutaui.ui.text_export import write_text_export
 from mutaui.ui.quick_navigator import QuickNavigator
 from mutaui.ui.settings_registry import setting_tooltip
 from mutaui.ui.theme_constants import AMBER, BLUE, BORDER, RED, TEAL, TEXT
@@ -1150,8 +1151,10 @@ class PagesMixin:
         if not path:
             return
         try:
-            Path(path).write_text(self.tail_view.toPlainText() + "\n", encoding="utf-8")
-        except OSError as exc:
+            write_text_export(
+                path, self.tail_view.toPlainText() + "\n", history_path=self.history.path
+            )
+        except (OSError, ValueError) as exc:
             self.report_error(str(exc))
 
     def daemon_page(self: Any) -> QScrollArea:

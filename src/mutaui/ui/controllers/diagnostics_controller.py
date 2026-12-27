@@ -73,6 +73,7 @@ from mutaui.ui.localization import (
 from mutaui.ui.preferences import active_language, theme_color, translate_text
 from mutaui.ui.replacement_recovery_dialog import ReplacementRecoveryDialog
 from mutaui.ui.support_bundle_dialog import SupportBundleDialog
+from mutaui.ui.text_export import write_text_export
 from mutaui.ui.theme_constants import AMBER, BG, BLUE, BORDER, RED, TEAL, TEXT
 from mutaui.ui.troubleshooter_dialog import TroubleshooterDialog
 from mutaui.ui.widgets.basic import (
@@ -1339,9 +1340,11 @@ class DiagnosticsMixin:
                 event_count_capped=len(events) > 500,
             )
             data["resource_summary"] = self.history.statistics(hours=1)
-            Path(path).write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+            write_text_export(
+                path, json.dumps(data, ensure_ascii=False, indent=2), history_path=self.history.path
+            )
             self.add_log("Safe diagnostics report saved (no paths or addresses)")
-        except (OSError, sqlite3.Error) as exc:
+        except (OSError, sqlite3.Error, ValueError) as exc:
             self.report_error(str(exc))
 
     def open_support_bundle(self: Any) -> None:
@@ -1514,9 +1517,11 @@ class DiagnosticsMixin:
                 include_event_messages=include_event_messages,
                 include_monitored_log_lines=include_monitored_log_lines,
             )
-            Path(path).write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+            write_text_export(
+                path, json.dumps(data, ensure_ascii=False, indent=2), history_path=self.history.path
+            )
             self.add_log("Session log snapshot saved locally")
-        except (OSError, sqlite3.Error) as exc:
+        except (OSError, sqlite3.Error, ValueError) as exc:
             self.report_error(str(exc))
 
     @staticmethod
@@ -1726,7 +1731,9 @@ class DiagnosticsMixin:
             return
         data = snapshot_payload if snapshot_payload is not None else self._full_snapshot_payload()
         try:
-            Path(path).write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+            write_text_export(
+                path, json.dumps(data, ensure_ascii=False, indent=2), history_path=self.history.path
+            )
             self.add_log("Diagnostics export complete")
-        except OSError as exc:
+        except (OSError, ValueError) as exc:
             self.report_error(str(exc))

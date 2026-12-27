@@ -11,6 +11,7 @@ import sys
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Literal
+from urllib.parse import unquote_plus, urlsplit
 from uuid import uuid4
 
 from mutaui.adapters.settings import validate_settings
@@ -52,6 +53,48 @@ _LOCAL_PATH = re.compile(r"^(?:[A-Za-z]:[\\/]|/|~[/\\]|\\\\)")
 # Match the credential-bearing authority only, including an empty username
 # and a malformed unescaped @ in a password; never include a path/query.
 _URL_CREDENTIALS = re.compile(r"(://)([^:/@?#\s]*):[^/?#\s]*@")
+
+# Full URL only: do not reinterpret a drive letter, Mutagen host:path, or prose.
+_FULL_URL = re.compile(r"[A-Za-z][A-Za-z0-9+.-]+://[^\s\x00-\x1f\x7f]+\Z")
+_SENSITIVE_URL_QUERY_NAMES = frozenset(
+    {
+        "token", "access_token", "accesstoken", "refresh_token", "refreshtoken",
+        "id_token", "idtoken", "password", "passwd", "passphrase", "secret",
+        "client_secret", "clientsecret", "api_key", "apikey", "authorization",
+        "auth_token", "authtoken", "auth", "signature", "sig", "x_amz_signature",
+        "x_amz_credential", "x_amz_security_token",
+    }
+)
+
+
+def _strip_sensitive_url_query(value: str) -> str:
+    """Remove only known credential-bearing named values in a complete URL query."""
+    if not _FULL_URL.fullmatch(value):
+        return value
+    try:
+        parsed = urlsplit(value)
+    except ValueError:
+        return value
+    if not parsed.netloc or not parsed.query:
+        return value
+    prefix, _, tail = value.partition("?")
+    query, fragment_marker, fragment = tail.partition("#")
+    if query != parsed.query:
+        return value
+    kept: list[str] = []
+    removed = False
+    for part in query.split("&"):
+        name, separator, raw_value = part.partition("=")
+        key = unquote_plus(name).casefold().replace("-", "_")
+        if separator and raw_value and key in _SENSITIVE_URL_QUERY_NAMES:
+            removed = True
+        else:
+            kept.append(part)
+    if not removed:
+        return value
+    remaining = "&".join(kept)
+    # Preserve the exact encoding/order of every unrelated parameter and fragment.
+    return prefix + ("?" + remaining if remaining else "") + fragment_marker + fragment
 
 
 @dataclass(frozen=True, slots=True)
@@ -127,6 +170,10 @@ def _sanitize_records(
             return [clean(item) for item in value]
         if isinstance(value, str):
             value = _URL_CREDENTIALS.sub(r"\1\2:[redacted]@", value)
+            redacted_query = _strip_sensitive_url_query(value)
+            if redacted_query != value:
+                warnings.append("Credential-bearing URL query fields were excluded from export.")
+                value = redacted_query
             if _LOCAL_PATH.match(value) and not include_local_paths:
                 warnings.append("An absolute local path in portable metadata was redacted.")
                 return "[redacted-local-path]"
@@ -150,6 +197,7 @@ def _redact_endpoint(value: str, *, include_local_paths: bool, warnings: list[st
         lambda match: match.group(1) + (match.group(2) + "@" if match.group(2) else ""),
         value,
     )
+    redacted = _strip_sensitive_url_query(redacted)
     if redacted != value:
         warnings.append("Embedded endpoint credentials were removed; review authentication before use.")
     return redacted
@@ -198,6 +246,13 @@ def build_bundle(
                 [] if project_references is None else project_references
             )
         ]
+        # Do not silently rewrite a stable reference identity during redaction.
+        if any(
+            _strip_sensitive_url_query(record[key]) != record[key]
+            for record in project_records
+            for key in ("id", "created_at")
+        ):
+            raise ValueError("Portable project identity contains embedded URL credentials.")
         safe_projects = _sanitize_records(
             project_records, warnings, include_local_paths=include_local_paths
         )
@@ -285,8 +340,10 @@ def load_bundle(source: str | bytes) -> BundleLoad:
             raise PortableBundleError("Portable profile list is invalid or too large.")
         profiles = [_parse_profile(profile) for profile in raw_profiles]
         if any(
-            _URL_CREDENTIALS.search(p.endpoint_a) or _URL_CREDENTIALS.search(p.endpoint_b)
-            for p in profiles
+            _URL_CREDENTIALS.search(endpoint)
+            or _strip_sensitive_url_query(endpoint) != endpoint
+            for profile in profiles
+            for endpoint in (profile.endpoint_a, profile.endpoint_b)
         ):
             raise PortableBundleError(
                 "Portable profile contains embedded credentials; redact them before import."
@@ -316,6 +373,12 @@ def load_bundle(source: str | bytes) -> BundleLoad:
             ):
                 raise PortableBundleError(f"Portable {list_key} must be a bounded list of objects.")
         project_refs = parse_portable_project_references(items["project_references"])
+        if any(
+            _strip_sensitive_url_query(value) != value
+            for reference in project_refs
+            for value in project_reference_record(reference).values()
+        ):
+            raise PortableBundleError("Portable project metadata contains embedded URL credentials.")
         if not payload["machine_paths_included"] and any(
             item.path != REDACTED_PROJECT_PATH for item in project_refs
         ):

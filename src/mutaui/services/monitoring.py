@@ -301,7 +301,7 @@ class HistoryStore:
 
     def export_csv(self, path: Path | str, hours: float = 24.0, now: float | None = None) -> None:
         """Export atomically on this connection's thread; workers use the file API."""
-        _check_export_destination(self.path, path)
+        check_history_export_destination(self.path, path)
         now = time.time() if now is None else now
         hours = max(1 / 60, min(float(hours), self.retention_hours))
         write_metrics_csv(path, _csv_cursor(self.db, hours, now))
@@ -407,20 +407,37 @@ def _csv_cursor(db: sqlite3.Connection, hours: float, now: float) -> sqlite3.Cur
     )
 
 
-def _check_export_destination(source: Path | str, target: Path | str) -> None:
+def check_history_export_destination(source: Path | str, target: Path | str) -> None:
+    """Never export over the active database or any of its SQLite sidecars."""
     if str(source) == ":memory:":
         return
-    source_path, target_path = Path(source).resolve(), Path(target).resolve()
-    protected = {
-        source_path,
-        Path(f"{source_path}-wal"),
-        Path(f"{source_path}-shm"),
-        Path(f"{source_path}-journal"),
-    }
-    if target_path in protected or (
-        target_path.exists() and source_path.exists() and target_path.samefile(source_path)
-    ):
-        raise ValueError("CSV export cannot overwrite the history database or its journal.")
+    try:
+        # Keep both the supplied and resolved database names: SQLite sidecar
+        # files may be named from either when a database path is an alias.
+        source_path = Path(source).absolute()
+        source_names = {source_path, source_path.resolve()}
+        target_path = Path(target).resolve()
+        protected = {
+            Path(f"{name}{suffix}").resolve()
+            for name in source_names
+            for suffix in ("", "-wal", "-shm", "-journal")
+        }
+    except RuntimeError as exc:
+        raise ValueError("Could not verify the export destination.") from exc
+    message = "Export cannot overwrite the history database or its journal."
+    if target_path in protected:
+        raise ValueError(message)
+    try:
+        target_info = target_path.stat()
+    except FileNotFoundError:
+        return
+    for protected_path in protected:
+        try:
+            protected_info = protected_path.stat()
+        except FileNotFoundError:
+            continue
+        if os.path.samestat(target_info, protected_info):
+            raise ValueError(message)
 
 
 def write_metrics_csv(path: Path | str, rows: Iterable[tuple[Any, ...]]) -> None:
@@ -450,7 +467,7 @@ def export_metrics_csv_from_file(
     """Stream a consistent read-only snapshot using a connection owned by this worker."""
     if str(source) == ":memory:":
         raise ValueError("Snapshot in-memory history on its originating thread.")
-    _check_export_destination(source, target)
+    check_history_export_destination(source, target)
     now = time.time() if now is None else now
     hours = max(1 / 60, min(float(hours), retention_hours))
     connection = sqlite3.connect(Path(source).resolve().as_uri() + "?mode=ro", uri=True, timeout=5)
