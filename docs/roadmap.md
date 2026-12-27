@@ -145,3 +145,10 @@ The following twelve source/test paths were integrated atomically in the existin
 ### Nativní ověření oprav tvorby relací, projektů a importu ignore
 
 - Skutečné cílené Windows pytest ve stávající venv: `test_create_receipt_authority.py`, `test_native_project_creation_temp_cleanup.py`, `test_project_reference_snapshot_authority.py`, `test_native_project.py`, `test_ignore_presets.py` a `test_ignore_conversion_budget.py` prošly společně **113 testů a 9 subtestů za 2,63 s** (celý běh 3,12 s, pozorovaný vrchol vlastní skupiny 77,3 MiB, minimum RAM 15,593 GiB a commit headroom 31,093 GiB; bez stderr). Tím je nativní pytest dříve označený jako čekající dokončen; skutečné dočasné soubory, offscreen Qt a simulované odpovědi. Žádné skutečné uživatelské soubory, konfigurace, SSH, daemon, instalace ani balení.
+
+### Zápis profilů: uvolnění lokálního zámku i po chybě zavření
+
+- Pokud selže nativní zavření deskriptoru zámku profilu, vnitřní `finally` přesto uvolní pouze procesový RLock. Původní chyba se stále předává; žádné opakované zavření ani předpoklad uvolněného OS zámku. Další zápis musí projít původní nativní akvizicí. Existující souborové zámky, deník a pravidla zápisu beze změny.
+- Přesná samostatná oprava a skutečné syntetické vlákna s falešnými OS deskriptory v Cloud: 4/12 → 12/12, celý modul a test zkompilován/importován. Nativní Windows pytest zatím čeká na ověřený volný slot; žádná skutečná konfigurace, profil, daemon ani balení.
+
+- Navazující nativní Windows ověření: `test_profile_lock_close_failure.py` a `test_private_persistence.py` společně 38/38 za 0,83 s. Předchozí čekání na ověření je tím uzavřeno; syntetické deskriptory/vlákna a izolované dočasné soubory, bez skutečných profilů, daemonu nebo SSH.

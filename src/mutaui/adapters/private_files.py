@@ -167,6 +167,11 @@ def profile_lock(directory: Path) -> Iterator[None]:
         finally:
             held.remove(key)
     finally:
-        if descriptor is not None:
-            os.close(descriptor)
-        mutex.release()
+        try:
+            if descriptor is not None:
+                os.close(descriptor)
+        finally:
+            # A native close failure must not strand the process-local lock.
+            # Do not retry closing the descriptor or assume the OS lock is gone.
+            # A later writer must acquire the OS lock in the usual way.
+            mutex.release()
