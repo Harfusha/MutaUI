@@ -1,5 +1,16 @@
 # MutaUI roadmap
 
+## Current engineering checkpoint — 27 Dec 2026, 11:09 CET
+
+Published base `88932d44`. Earlier delivered 10.2.6 installer was separately built and verified; it is not these newer source candidates. Current exact variants remain conditional on actual local predecessor pins; avoid replaying multiple alternatives.
+
+Important source candidates include exact remote UTF-8 transfer stream and short-write handling, no misleading process I/O rate when samples are unavailable (unknown vs 0), adaptive fresh polling and retained log ownership, and server details that distinguish per-kind observed/current from stale/partial/unknown/verified empty. One healthy sibling remains operable while invalid controls stay unavailable (6/6 synthetic UI controls, 10/10 prior selector). Forwarding throughput now uses actual worker observation time rather than arbitrary GUI delivery time, so synthetic exact100 B/s previously displayed as 1000 then33.33 B/s becomes 100/100. Existing CLI calls and worker clock reads unchanged; three new controls plus five prior meter checks, public JSON unchanged. Other prepared profile/session selection, confirmation and export/read ownership boundaries preserved.
+
+Additional MCP correctness: the default event-history read previously selected private raw text before redaction and could combine a count from one SQLite WAL snapshot with rows from another. The isolated candidate requests only timestamp/severity by default, uses one read transaction for count and page, closes on all paths; raw text remains explicit opt-in with its existing bound. Actual synthetic WAL controls 3/3, fresh reads and two SQL queries preserved. Resource snapshot/recovery freshness checks separately passed 4/4 + 4/4 + 5/5, no real logs accessed.
+
+Next: integrate current exact changes without replacing active profiles, actual PySide/Qt and Windows packaging tests, observe real CLI only in the explicitly isolated fixture/safe scope, then verify local tray and navigation, daemon/freshness, delayed/absent reads and real screen size. No real SSH session, remote command, user configuration or new installer activation occurred in this checkpoint.
+
+
 ## Current priorities - 25 Dec 2026
 
 - **Done in source after the delivered 10.2.6 candidate:** SSH profile discovery now accepts the OpenSSH single optional equals separator between keyword and value, including spaces around it. The parser preserves quoted paths, embedded ProxyCommand equals, comments and include bounds, and does not invent an alias or extend the previous scope across a malformed repeated delimiter. Actual focused synthetic parser and English/Czech offscreen manager tests reproduced seven failures (1/8 -> 8/8); ordinary whitespace syntax remains valid. Temporary fixture files only; no real user SSH configuration, SSH process, connection, network or package action.
