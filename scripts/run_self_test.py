@@ -25,14 +25,55 @@ def _log_path() -> Path:
 
 
 def run_self_test(
-    executable: Path, *, timeout_seconds: float = 120.0, require_project_hooks: bool = False
+    executable: Path,
+    *,
+    timeout_seconds: float = 120.0,
+    require_project_hooks: bool = False,
+    isolated_profile: bool = False,
 ) -> int:
-    log_path = _log_path()
+    environment = os.environ.copy()
+    if isolated_profile:
+        # Ordinary build smoke must not inherit the operator's profile or
+        # installer/recovery fixture paths. The app creates its own temporary
+        # profile when these overrides are absent; use a separate fresh log.
+        for key in (
+            "MUTAGEN_CONTROL_CONFIG_DIR",
+            "MUTAUI_SELF_TEST_HISTORY_PATH",
+            "MUTAUI_SELF_TEST_EXPECT_RECOVERED_THEME",
+            "MUTAUI_SELF_TEST_LOG",
+        ):
+            environment.pop(key, None)
+        environment["QT_QPA_PLATFORM"] = "offscreen"
+        with tempfile.TemporaryDirectory(prefix="mutaui-build-smoke-") as directory:
+            return _run_self_test(
+                executable,
+                Path(directory) / "self-test.log",
+                environment,
+                timeout_seconds=timeout_seconds,
+                require_project_hooks=require_project_hooks,
+            )
+    # Explicit installer/profile recovery acceptance deliberately uses its
+    # provided synthetic fixture paths; preserve that existing mode.
+    environment.setdefault("QT_QPA_PLATFORM", "offscreen")
+    return _run_self_test(
+        executable,
+        _log_path(),
+        environment,
+        timeout_seconds=timeout_seconds,
+        require_project_hooks=require_project_hooks,
+    )
+
+
+def _run_self_test(
+    executable: Path,
+    log_path: Path,
+    environment: dict[str, str],
+    *,
+    timeout_seconds: float,
+    require_project_hooks: bool,
+) -> int:
     log_path.parent.mkdir(parents=True, exist_ok=True)
     log_path.unlink(missing_ok=True)
-
-    environment = os.environ.copy()
-    environment.setdefault("QT_QPA_PLATFORM", "offscreen")
     environment["MUTAUI_SELF_TEST_LOG"] = str(log_path)
     creation_flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
@@ -87,6 +128,11 @@ def main() -> int:
     parser.add_argument("executable", type=Path)
     parser.add_argument("--timeout", type=float, default=120.0)
     parser.add_argument("--require-project-hooks", action="store_true")
+    parser.add_argument(
+        "--isolated-profile",
+        action="store_true",
+        help="Use a fresh smoke profile and log, ignoring inherited fixture paths.",
+    )
     arguments = parser.parse_args()
     if arguments.timeout <= 0:
         parser.error("--timeout must be positive")
@@ -94,6 +140,7 @@ def main() -> int:
         arguments.executable,
         timeout_seconds=arguments.timeout,
         require_project_hooks=arguments.require_project_hooks,
+        isolated_profile=arguments.isolated_profile,
     )
 
 

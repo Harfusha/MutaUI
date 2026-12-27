@@ -40,7 +40,7 @@ if errorlevel 1 goto :error
 if not exist "dist-fast\MutagenControl\MutagenControl.exe" goto :error
 echo [SELF-TEST] Checking the packaged EXE without connecting to Mutagen...
 set "QT_QPA_PLATFORM=offscreen"
-"dist-fast\MutagenControl\MutagenControl.exe" --self-test
+".venv\Scripts\python.exe" scripts\run_self_test.py "dist-fast\MutagenControl\MutagenControl.exe" --isolated-profile --require-project-hooks
 if errorlevel 1 goto :error
 set "QT_QPA_PLATFORM="
 

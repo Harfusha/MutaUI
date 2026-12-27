@@ -24,7 +24,7 @@ set "QT_QPA_PLATFORM="
 if errorlevel 1 goto :error
 echo.
 set "QT_QPA_PLATFORM=offscreen"
-"dist-debug\MutagenControl-Debug\MutagenControl-Debug.exe" --self-test
+".venv\Scripts\python.exe" scripts\run_self_test.py "dist-debug\MutagenControl-Debug\MutagenControl-Debug.exe" --isolated-profile --require-project-hooks
 if errorlevel 1 goto :error
 set "QT_QPA_PLATFORM="
 echo DONE: dist-debug\MutagenControl-Debug\MutagenControl-Debug.exe
