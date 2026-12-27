@@ -537,6 +537,20 @@ class SettingsBundleMixin:
                 ),
             )
             return
+        binary_changed = client.binary != self.client.binary
+        if binary_changed and (
+            self.pending_action or self.action_planner.has_active_mutations()
+        ):
+            language = active_language()
+            message = (
+                "Před změnou spustitelného souboru Mutagenu dokončete probíhající akci. "
+                "Rozpracovaná nastavení nebyla uložena."
+                if language.startswith("cs")
+                else "Finish the active Mutagen action before changing the executable. "
+                "Your draft settings have not been saved."
+            )
+            QMessageBox.warning(self, translate_text("Save Failed", language), message)
+            return
         # Prepare candidate dictionary without mutating active in-memory configuration (M30)
         candidate_conf = dict(self.conf)
         candidate_conf.update(
@@ -565,9 +579,9 @@ class SettingsBundleMixin:
         self.adaptive_policy.fast = self.fast_interval_input.value()
         self.adaptive_policy.idle = self.idle_interval_input.value()
         self.adaptive_policy.quiet_after = self.quiet_after_input.value()
-        previous_binary = self.client.binary
-        self.client = client
-        if not self.demo and self.client.binary != previous_binary:
+        if binary_changed:
+            self.client = client
+        if not self.demo and binary_changed:
             # Even A → B → A must await a new authoritative observation.
             self.snapshot.sessions_stale = True
         self.apply_theme(self.conf["theme"])

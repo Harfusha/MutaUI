@@ -212,6 +212,16 @@ class ActionPlanner:
         with self._lock:
             return tuple(self._audit)
 
+    def has_active_mutations(self) -> bool:
+        """Check exact planner leases before changing the GUI's executable authority."""
+        with self._lock:
+            self._expire(self._checked_now())
+            return any(
+                plan.state in ("planned", "consented", "executing")
+                and ACTION_SPECS[plan.action].mutates
+                for plan in self._plans.values()
+            )
+
     def prepare(self, request: ActionRequest) -> ActionPlan:
         with self._lock:
             return self._prepare(request)
