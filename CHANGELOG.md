@@ -1,5 +1,12 @@
 # MutaUI changelog
 
+## [10.3.0] - 2026-12-27
+
+- Refresh navigation, page headers, tables and dialog styling across themes.
+- Improve English and Czech captions, session forms and SSH configuration display.
+- Preserve specific action captions during Qt language changes.
+- Include the operational reliability fixes integrated since 10.2.6.
+
 ## [10.2.6] - next candidate (not released)
 
 - Keep the interrupted replacement review open when recovery has not started, so the exact selection and command details remain available for retry. Distinguish an uncertain saved operation from an unchecked current state.
