@@ -1,5 +1,12 @@
 # MutaUI roadmap
 
+## Current engineering checkpoint — 27 Dec 2026 (synchronized source)
+
+- Eleven exact Cloud stages were integrated into existing master as `34f4b76` (118 source/test paths; 51 product and 67 test files), preserving all five earlier local commits. Native project snapshot/creation ownership was already implemented and retained byte-for-byte; provenance pre-archive authority and the local exact diff source restriction were preserved while sharing verified streaming inspection.
+- Actual Windows PySide6 6.8.3 / pytest 9.2: 987 passed, 6 platform skips and 49 subtests in 48.46 s across 66 revised modules, 17 precisely targeted MainWindow test names and prior provenance tests; all 118 staged Git/workfile pins and Python AST verified. Three composed fixtures were reconciled without weakening product guards; no real user files, CLI daemon, SSH endpoint, notifications or network service were exercised.
+- Included independent profile-owner lock release correction `90e9da4`, 38/38 native targeted private-persistence tests. Remote-only historical roadmap `8e393626` was merged without replacing either history.
+- The previously delivered 10.2.6 installer remains a different package. These changes are source + targeted native offscreen/temporary-fixture verification only; fresh packaging, installer acceptance and live isolated GUI/CLI acceptance remain pending.
+
 ## Current engineering checkpoint — 27 Dec 2026, 11:09 CET
 
 Published base `88932d44`. Earlier delivered 10.2.6 installer was separately built and verified; it is not these newer source candidates. Current exact variants remain conditional on actual local predecessor pins; avoid replaying multiple alternatives.
