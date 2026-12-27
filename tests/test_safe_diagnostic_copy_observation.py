@@ -1,6 +1,7 @@
 """Copied safe diagnostics distinguish observations from inferred defaults."""
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
@@ -191,3 +192,104 @@ def test_full_copy_delegation_unchanged():
         SimpleNamespace(copy_full_diagnostics=lambda: called.append("full")), safe=False
     )
     assert called == ["full"]
+
+
+def _export(monkeypatch, snap, *, received=1000.0, binary=_CLI, demo=False, after_dialog=None):
+    exports = []
+    errors = []
+    reads = []
+    holder = SimpleNamespace(
+        snapshot=snap,
+        client=SimpleNamespace(binary=binary),
+        demo=demo,
+        _last_snapshot_received_monotonic=received,
+        _safe_problem_codes=("ssh_authentication",),
+        history=SimpleNamespace(
+            path="synthetic-history-path",
+            events=lambda **kwargs: reads.append(("events", kwargs)) or [],
+            statistics=lambda **kwargs: reads.append(("statistics", kwargs)) or {"samples": 0},
+        ),
+        add_log=lambda message: None,
+        report_error=errors.append,
+    )
+
+    def choose(*_args):
+        if after_dialog is not None:
+            after_dialog(holder)
+        return ("synthetic-export-path", "")
+
+    monkeypatch.setattr(diagnostics, "datetime", _Clock)
+    monkeypatch.setattr(diagnostics, "time", SimpleNamespace(monotonic=lambda: 1000.0))
+    monkeypatch.setattr(diagnostics, "QFileDialog", SimpleNamespace(getSaveFileName=choose))
+    monkeypatch.setattr(
+        diagnostics, "write_text_export",
+        lambda path, contents, **kwargs: exports.append((path, json.loads(contents), kwargs)),
+    )
+    diagnostics.DiagnosticsMixin.export_safe_report(holder)
+    assert errors == []
+    assert reads == [("events", {"limit": 501}), ("statistics", {"hours": 1})]
+    assert len(exports) == 1
+    path, data, options = exports[0]
+    assert path == "synthetic-export-path"
+    assert options == {"history_path": "synthetic-history-path"}
+    assert _SECRET not in json.dumps(data) and _CLI not in json.dumps(data)
+    return data
+
+
+def test_safe_json_export_uses_same_scope_as_safe_copy(monkeypatch):
+    partial = _running(
+        sync=[_row("sync")], forward=[_row("forward")],
+        forward_status="incomplete", forward_incomplete_count=1,
+    )
+    data = _export(monkeypatch, partial)
+    assert data["schema"] == "mutagen-control-safe-diagnostics-v2"
+    assert data["daemon_running"] is True
+    assert data["observation"] == {
+        "daemon_state": "online",
+        "sync": {"state": "current", "known_count": 1},
+        "forward": {"state": "partial_current", "known_count": 1},
+    }
+    assert len(data["sessions"]) == 2
+    assert data["resource_summary"] == {"samples": 0}
+
+    historical = _export(monkeypatch, partial, received=939.99)
+    assert historical["daemon_running"] is None
+    assert historical["observation"]["daemon_state"] == "last_observed_online"
+    assert historical["observation"]["sync"] == {"state": "last_known", "known_count": 1}
+    assert historical["observation"]["forward"] == {
+        "state": "partial_last_known", "known_count": 1,
+    }
+
+
+def test_safe_json_export_drops_foreign_snapshot_after_file_dialog(monkeypatch):
+    snap = _running(
+        sync=[_row("sync")], forward=[_row("forward")],
+        resource_observed_at=_NOW, cpu=99, memory=1000, processes=5,
+        registration="registered",
+    )
+    data = _export(
+        monkeypatch, snap, after_dialog=lambda holder: setattr(holder.client, "binary", "other")
+    )
+    assert data["daemon_running"] is None
+    assert data["observation"]["daemon_state"] == "unverified"
+    assert data["observation"]["sync"]["known_count"] is None
+    assert data["observation"]["forward"]["known_count"] is None
+    assert data["sessions"] == []
+    assert data["problem_codes"] == []
+    assert data["registration"] == "unknown"
+    assert data["local_processes"] is None
+
+
+def test_safe_json_export_distinguishes_confirmed_empty_demo_and_unverified(monkeypatch):
+    empty = _export(monkeypatch, _running())
+    assert empty["daemon_running"] is True
+    assert empty["observation"]["sync"] == {"state": "current", "known_count": 0}
+    assert empty["observation"]["forward"] == {"state": "current", "known_count": 0}
+    assert empty["freshness"]["sessions_stale"] is False
+    unknown = _export(monkeypatch, Snapshot.unobserved(_CLI), received=None)
+    assert unknown["daemon_running"] is None
+    assert unknown["observation"]["sync"]["known_count"] is None
+    assert unknown["freshness"]["sessions_stale"] is True
+    demo = _export(monkeypatch, _running(), demo=True, binary="", received=None)
+    assert demo["daemon_running"] is None
+    assert demo["observation"]["daemon_state"] == "demo"

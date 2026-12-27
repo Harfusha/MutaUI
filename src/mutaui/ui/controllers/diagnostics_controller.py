@@ -62,7 +62,7 @@ from mutaui.services.replacement_journal import (
     pending_replacements,
     recover_replacement,
 )
-from mutaui.services.session_doctor import FRESHNESS_SECONDS, SessionDoctorContext, diagnose_sessions
+from mutaui.services.session_doctor import SessionDoctorContext, diagnose_sessions
 from mutaui.services.session_health_observer import observe_session_health
 from mutaui.ui.conflict_inspector_dialog import ConflictInspectorDialog
 from mutaui.ui.localization import (
@@ -1338,11 +1338,15 @@ class DiagnosticsMixin:
             return
         try:
             events = self.history.events(limit=501)
+            snap, demo, received_age, now = DiagnosticsMixin._safe_diagnostic_source(self)
             data = safe_diagnostic_report(
-                self.snapshot,
+                snap,
+                now=now.timestamp(),
+                received_age=received_age,
+                demo=demo,
                 application_version=APP_VERSION,
                 qt_version=qVersion(),
-                problem_codes=getattr(self, "_safe_problem_codes", ()),
+                problem_codes=getattr(self, "_safe_problem_codes", ()) if snap is not None else (),
                 build_id=os.environ.get("GITHUB_RUN_ID"),
                 recent_event_count=len(events),
                 event_count_capped=len(events) > 500,
@@ -1533,46 +1537,46 @@ class DiagnosticsMixin:
             self.report_error(str(exc))
 
     @staticmethod
+    def _safe_diagnostic_source(self: Any) -> tuple[Snapshot | None, bool, float | None, datetime]:
+        snap = getattr(self, "snapshot", None)
+        demo = bool(getattr(self, "demo", False))
+        selected_binary = getattr(getattr(self, "client", None), "binary", None)
+        if snap is not None and not demo and snap.binary != selected_binary:
+            snap = None
+        now = datetime.now(UTC)
+        received_at = getattr(self, "_last_snapshot_received_monotonic", None)
+        received_age = time.monotonic() - received_at if received_at is not None else None
+        return snap, demo, received_age, now
+
+    @staticmethod
     def _safe_copy_observation_lines(
-        snap: Snapshot | None,
+        observation: dict[str, Any],
         *,
         language: str,
-        received_age: float | None,
-        now: datetime,
-        demo: bool,
     ) -> tuple[str, str]:
         """Only allowlisted status/count labels; never raw probe errors or paths."""
 
         def localized(en: str, cs: str) -> str:
             return cs if language == "cs" else en
 
-        state = getattr(snap, "daemon_state", "unknown")
-        latest = received_age is not None and 0 <= received_age <= FRESHNESS_SECONDS
-        observed = received_age is not None and received_age >= 0
-        durations = getattr(snap, "command_durations", {})
-        probe_completed = all(key in durations for key in ("sync list", "forward list"))
-        running_verified = state == "running" and getattr(snap, "daemon", False) and probe_completed
-        stopped_verified = (
-            state == "stopped" and not getattr(snap, "daemon", False) and probe_completed
-        )
-        current_observation = demo or (latest and running_verified)
-        if demo:
+        state = observation["daemon_state"]
+        if state == "demo":
             daemon = localized(
                 "Daemon status: demo (simulated; no live daemon)",
                 "Stav služby: demo (simulace; bez skutečné služby)",
             )
         elif state == "unconfigured":
             daemon = localized("Daemon status: CLI not configured", "Stav služby: CLI nenastaveno")
-        elif running_verified and latest:
+        elif state == "online":
             daemon = localized("Daemon status: online", "Stav služby: online")
-        elif stopped_verified and latest:
+        elif state == "offline":
             daemon = localized("Daemon status: offline", "Stav služby: offline")
-        elif observed and running_verified:
+        elif state == "last_observed_online":
             daemon = localized(
                 "Daemon status: last observed online; current status unverified",
                 "Stav služby: naposledy online; aktuální stav neověřen",
             )
-        elif observed and stopped_verified:
+        elif state == "last_observed_offline":
             daemon = localized(
                 "Daemon status: last observed offline; current status unverified",
                 "Stav služby: naposledy offline; aktuální stav neověřen",
@@ -1581,31 +1585,25 @@ class DiagnosticsMixin:
             daemon = localized("Daemon status: unverified", "Stav služby: neověřen")
 
         def count(kind: str) -> str:
-            status = getattr(snap, f"{kind}_status", "unknown")
-            rows = getattr(snap, kind, ())
-            observed_at = getattr(snap, f"{kind}_observed_at", None)
-            try:
-                age = (now - observed_at).total_seconds() if observed_at is not None else -1
-            except (TypeError, ValueError, OverflowError):
-                age = -1
-            known = age >= 0
-            recent = known and age <= FRESHNESS_SECONDS and current_observation
-            if status == "fresh" and recent:
-                return localized(f"{len(rows)} (current)", f"{len(rows)} (aktuální)")
-            if status == "incomplete":
-                if not known:
-                    return localized("unknown (incomplete list)", "neznámý (neúplný seznam)")
-                if recent:
-                    return localized(
-                        f"{len(rows)} known (incomplete; not total)",
-                        f"{len(rows)} známých (neúplný; nejde o celkový počet)",
-                    )
+            kind_scope = observation[kind]
+            status = kind_scope["state"]
+            known_count = kind_scope["known_count"]
+            if status == "current":
+                return localized(f"{known_count} (current)", f"{known_count} (aktuální)")
+            if status == "unknown_incomplete":
+                return localized("unknown (incomplete list)", "neznámý (neúplný seznam)")
+            if status == "partial_current":
                 return localized(
-                    f"{len(rows)} last known (incomplete; not total)",
-                    f"{len(rows)} posledních známých (neúplný; nejde o celkový počet)",
+                    f"{known_count} known (incomplete; not total)",
+                    f"{known_count} známých (neúplný; nejde o celkový počet)",
                 )
-            if (status == "fresh" and known) or (status == "stale" and (known or rows)):
-                return localized(f"{len(rows)} (last known)", f"{len(rows)} (poslední známý)")
+            if status == "partial_last_known":
+                return localized(
+                    f"{known_count} last known (incomplete; not total)",
+                    f"{known_count} posledních známých (neúplný; nejde o celkový počet)",
+                )
+            if status == "last_known":
+                return localized(f"{known_count} (last known)", f"{known_count} (poslední známý)")
             return localized("unknown", "neznámý")
 
         sync_count, forward_count = count("sync"), count("forward")
@@ -1618,29 +1616,21 @@ class DiagnosticsMixin:
     def copy_diagnostics(self: Any, *, safe: bool = True) -> None:
         """Copy diagnostic summary to clipboard. Defaults to safe sanitized report without sensitive paths/hosts."""
         if safe:
-            snap = getattr(self, "snapshot", None)
-            demo = bool(getattr(self, "demo", False))
-            selected_binary = getattr(getattr(self, "client", None), "binary", None)
-            if snap is not None and not demo and snap.binary != selected_binary:
-                snap = None
-            now = datetime.now(UTC)
-            received_at = getattr(self, "_last_snapshot_received_monotonic", None)
-            received_age = time.monotonic() - received_at if received_at is not None else None
+            snap, demo, received_age, now = DiagnosticsMixin._safe_diagnostic_source(self)
             language = active_language()
             safe_report = safe_diagnostic_report(
-                snap if snap is not None else Snapshot(),
+                snap,
                 now=now.timestamp(),
+                received_age=received_age,
+                demo=demo,
                 application_version=getattr(self, "application_version", APP_VERSION),
                 qt_version=qVersion(),
             )
             translate = partial(translate_text, language=language)
             mutagen_ver = safe_report["mutagen_version"]
             daemon_status, session_summary = DiagnosticsMixin._safe_copy_observation_lines(
-                snap,
+                safe_report["observation"],
                 language=language,
-                received_age=received_age,
-                now=now,
-                demo=demo,
             )
             procs = safe_report["local_processes"]
             cpu = safe_report["cpu_percent_total"]
