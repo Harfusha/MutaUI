@@ -126,17 +126,21 @@ def test_m02_onboarding_save_failure_keeps_memory_client_intact(qapp: QApplicati
     mixin = OnboardingMixin()
     mixin.conf = {"binary": "original_mutagen.exe", "check_updates_on_startup": False}
     original_client = MutagenClient("original_mutagen.exe")
+    original_client.binary = "synthetic-old-mutagen.exe"
     mixin.client = original_client
+    mixin.action_planner = original_client.action_planner
+    mixin.pending_action = False
     mixin.statusBar = MagicMock(return_value=MagicMock())
 
     new_candidate = MutagenClient("new_mutagen.exe")
+    new_candidate.binary = "synthetic-new-mutagen.exe"
     mixin._onboarding_pending_client = new_candidate
 
     with patch(
         "mutaui.ui.controllers.onboarding_controller.write_settings",
         side_effect=OSError("Disk full"),
     ):
-        mixin.complete_onboarding()
+        assert mixin.complete_onboarding() is False
 
     # Conf and client must remain intact on failure
     assert mixin.client is original_client
