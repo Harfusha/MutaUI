@@ -64,11 +64,23 @@ def check_alerts(
     if updater is not None:
         updater(snapshot, new_states)
     if window.previous_states is not None:
-        for kind, identifier, previous, transition_state in insights.state_transitions(
-            window.previous_states, new_states
-        ):
+        transitions = insights.state_transitions(window.previous_states, new_states)
+        remaining_by_kind: dict[str, set[str]] = {}
+        for kind, identifier, _previous, _state in transitions:
+            remaining_by_kind.setdefault(kind, set()).add(identifier)
+        transition_rows: dict[SessionKey, Any] = {}
+        for kind, remaining in remaining_by_kind.items():
             group = snapshot.sync if kind == "sync" else snapshot.forward
-            sess: Any = next((s for s in group if s.get("identifier") == identifier), {})
+            for row in group:
+                row_identifier = row.get("identifier")
+                if isinstance(row_identifier, str) and row_identifier in remaining:
+                    # Keep the first exact row, as the individual lookup did.
+                    transition_rows[(kind, row_identifier)] = row
+                    remaining.remove(row_identifier)
+                    if not remaining:
+                        break
+        for kind, identifier, previous, transition_state in transitions:
+            sess: Any = transition_rows.get((kind, identifier), {})
             title = sess.get("name") or str(identifier)[:14]
             if transition_state == "error":
                 message = f"WARNING: Session {title} needs attention"

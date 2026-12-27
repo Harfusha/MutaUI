@@ -110,17 +110,23 @@ class OnboardingMixin:
         _update_onboarding_daemon_actions(self)
 
         def finish() -> None:
-            # Release the pending operation even if CLI selection changed; never
-            # let this callback affect a newly opened wizard or a newer operation.
-            if (
-                wizard is not self.onboarding_wizard
-                or self._onboarding_daemon_pending is not token
-            ):
+            # The operation owns the daemon gate across wizard lifetimes.
+            # Only its exact terminal callback may release it.
+            if self._onboarding_daemon_pending is not token:
                 return
             self._onboarding_daemon_pending = None
-            if isValid(wizard) and wizard.isVisible():
+            current_wizard = self.onboarding_wizard
+            if (
+                current_wizard is not None
+                and isValid(current_wizard)
+                and current_wizard.isVisible()
+            ):
                 current_client = self._onboarding_pending_client or self.client
-                if sequence != self._onboarding_test_seq or client is not current_client:
+                if (
+                    wizard is not current_wizard
+                    or sequence != self._onboarding_test_seq
+                    or client is not current_client
+                ):
                     set_localized_text(
                         self.onboarding_test_status,
                         "The local test has not run yet."
@@ -182,7 +188,7 @@ class OnboardingMixin:
             wizard.setButtonText(role, translate_text(text, self.ui_language))
         self.onboarding_wizard = wizard
         self._onboarding_pending_client: MutagenClient | None = None
-        self._onboarding_daemon_pending = None
+        # A previous wizard may have closed while its daemon action is still running.
         self._onboarding_cli_pending = None
         self._onboarding_check_seq += 1
         self._onboarding_test_seq += 1
@@ -261,6 +267,12 @@ class OnboardingMixin:
             if self.client.binary
             else "Select or install the Mutagen CLI before running the local test."
         )
+        if self._onboarding_daemon_pending is not None:
+            set_localized_text(
+                self.onboarding_test_status,
+                "Waiting for the previous onboarding operation to finish…",
+                czech="Čeká se na dokončení předchozí operace průvodce…",
+            )
         self.onboarding_test_status.setWordWrap(True)
         daemon_layout.addWidget(self.onboarding_test_status)
         self.onboarding_local_test_button = localized_button("Run isolated local-only sync test")

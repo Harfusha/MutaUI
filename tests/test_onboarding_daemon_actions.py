@@ -150,7 +150,7 @@ def test_reselected_cli_waits_for_old_terminal_without_applying_old_result(make_
     assert len(host.submissions) == 2
 
 
-def test_old_terminal_cannot_unlock_reopened_wizard_new_pending_action(make_host):
+def test_reopened_wizard_waits_for_exact_old_daemon_terminal(make_host):
     host = make_host(binary="fixture-a.exe")
     local, _ = _daemon_buttons(host)
     local.click()
@@ -160,13 +160,27 @@ def test_old_terminal_cannot_unlock_reopened_wizard_new_pending_action(make_host
     host.onboarding_wizard.next()
     host.onboarding_wizard.next()
     new_local, new_start = _daemon_buttons(host)
+    assert not new_local.isEnabled() and not new_start.isEnabled()
+    assert "Waiting" in host.onboarding_test_status.text()
+    new_start.click()
+    host.start_onboarding_daemon()
+    host.run_onboarding_local_test()
+    assert len(host.submissions) == 1
+    waiting = host.onboarding_test_status.text()
+    old_result("obsolete result")
+    old_failure("obsolete error")
+    assert host.onboarding_test_status.text() == waiting
+    old_done()
+    assert new_local.isEnabled() and new_start.isEnabled()
+    assert host.onboarding_test_status.text() == "The local test has not run yet."
+
     new_start.click()
     assert len(host.submissions) == 2
     assert not new_local.isEnabled() and not new_start.isEnabled()
     new_status = host.onboarding_test_status.text()
     old_result("obsolete result")
     old_failure("obsolete error")
-    old_done()
+    old_done()  # A duplicate old terminal cannot release the new exact token.
     assert host.onboarding_test_status.text() == new_status
     assert not new_local.isEnabled() and not new_start.isEnabled()
     _, new_result, _, new_done = host.submissions[1]
@@ -174,6 +188,44 @@ def test_old_terminal_cannot_unlock_reopened_wizard_new_pending_action(make_host
     new_done()
     assert new_local.isEnabled() and new_start.isEnabled()
     assert host.onboarding_test_status.text() == "Mutagen daemon started successfully."
+
+
+@pytest.mark.parametrize("language", ["en", "cs"])
+def test_terminal_while_closed_releases_gate_for_next_wizard(make_host, language):
+    host = make_host(binary="fixture-a.exe", language=language)
+    local, _ = _daemon_buttons(host)
+    local.click()
+    _, _, _, done = host.submissions[0]
+    host.onboarding_wizard.reject()
+    done()
+    assert host._onboarding_daemon_pending is None
+    host.open_onboarding()
+    host.onboarding_wizard.next()
+    host.onboarding_wizard.next()
+    new_local, new_start = _daemon_buttons(host)
+    assert new_local.isEnabled() and new_start.isEnabled()
+    new_start.click()
+    assert len(host.submissions) == 2
+
+
+def test_reopened_wizard_missing_cli_stays_disabled_after_previous_terminal(make_host):
+    host = make_host(binary="fixture-a.exe")
+    local, _ = _daemon_buttons(host)
+    local.click()
+    _, _, _, done = host.submissions[0]
+    host.onboarding_wizard.reject()
+    host.client = SimpleNamespace(binary="")
+    host.open_onboarding()
+    host.onboarding_wizard.next()
+    host.onboarding_wizard.next()
+    new_local, new_start = _daemon_buttons(host)
+    assert not new_local.isEnabled() and not new_start.isEnabled()
+    assert "Waiting" in host.onboarding_test_status.text()
+    done()
+    assert not new_local.isEnabled() and not new_start.isEnabled()
+    assert host.onboarding_test_status.text() == (
+        "Select or install the Mutagen CLI before running the local test."
+    )
 
 
 def test_synchronous_submit_failure_releases_action_gate(make_host, monkeypatch):

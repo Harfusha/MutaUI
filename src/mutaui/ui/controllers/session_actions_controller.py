@@ -1330,6 +1330,26 @@ class SessionActionsMixin:
         table.scrollTo(name_index)
         self.session_context_menu(kind, table.visualRect(name_index).center())
 
+    def _reviewed_session(
+        self: Any, kind: str, identifier: str, client: Any, binary: str, planner: Any
+    ) -> dict[str, Any] | None:
+        if (
+            getattr(self, "_shutdown_pending", False)
+            or self.client is not client
+            or self.client.binary != binary
+            or self.action_planner is not planner
+        ):
+            return None
+        current = self.selected_session(kind)
+        return current if current and current.get("identifier") == identifier else None
+
+    def _session_review_changed(self: Any) -> None:
+        self.report_error(
+            "Výběr relace nebo kontext akce se změnil. Zkontrolujte akci znovu."
+            if active_language().startswith("cs")
+            else "Session selection or action context changed. Review the action again."
+        )
+
     def session_context_menu(self: Any, kind: str, point: QPoint) -> None:
         table = self.sync_table if kind == "sync" else self.forward_table
         if hasattr(table, "indexAt"):
@@ -1348,62 +1368,104 @@ class SessionActionsMixin:
         if hasattr(self, "on_select"):
             self.on_select(kind)
         sess = self.selected_session(kind)
-        if not sess:
+        identifier = sess.get("identifier") if sess else None
+        if not isinstance(identifier, str) or not identifier:
             return
+        source_client = self.client
+        source_binary = source_client.binary
+        source_planner = self.action_planner
+        reviewed_binary = self.snapshot.binary
+        reviewed_paused = bool(sess.get("paused"))
+        reviewed_registration = self.snapshot.registration
+        reviewed_favorite = identifier in self.favorites[kind]
+
+        def invoke(callback: Any, *, review: str = "") -> None:
+            current = self._reviewed_session(
+                kind, identifier, source_client, source_binary, source_planner
+            )
+            index = table.currentIndex()
+            if (
+                current is None
+                or self.snapshot.binary != reviewed_binary
+                or not index.isValid()
+                or table.isRowHidden(index.row())
+                or not table.selectionModel().hasSelection()
+                or (
+                    review == "favorite"
+                    and (identifier in self.favorites[kind]) != reviewed_favorite
+                )
+                or (
+                    review in {"pause", "startup"}
+                    and bool(current.get("paused")) != reviewed_paused
+                )
+                or (review == "startup" and self.snapshot.registration != reviewed_registration)
+                or (
+                    review in {"pause", "startup", "command"}
+                    and (
+                        self.demo
+                        or self.pending_action
+                        or not source_binary
+                        or reviewed_binary != source_binary
+                    )
+                )
+            ):
+                if not getattr(self, "_shutdown_pending", False):
+                    self._session_review_changed()
+                return
+            callback()
+
         menu = QMenu(table)
         favorite_text = (
-            "★ Remove from Favorites"
-            if sess.get("identifier") in self.favorites[kind]
-            else "☆ Add to Favorites"
+            "★ Remove from Favorites" if reviewed_favorite else "☆ Add to Favorites"
         )
         menu.addAction(
             translate_text(favorite_text, active_language()),
-            lambda: self.toggle_favorite(kind),
+            lambda: invoke(lambda: self.toggle_favorite(kind), review="favorite"),
         )
         menu.addAction(
-            translate_text("Copy ID", active_language()), lambda: self.copy_session_id(kind)
+            translate_text("Copy ID", active_language()),
+            lambda: invoke(lambda: self.copy_session_id(kind)),
         )
         if hasattr(self, "statusBar") and hasattr(self, "copy_session_paths"):
             menu.addAction(
                 translate_text("Copy Path / Endpoints", active_language()),
-                lambda: self.copy_session_paths(kind),
+                lambda: invoke(lambda: self.copy_session_paths(kind)),
             )
         menu.addAction(
             translate_text("Export JSON", active_language()) + "…",
-            lambda: self.export_session_json(kind),
+            lambda: invoke(lambda: self.export_session_json(kind)),
         )
         if hasattr(self, "open_troubleshooter"):
             menu.addAction(
                 translate_text("Troubleshoot…", active_language()),
-                lambda: self.open_troubleshooter(sess.get("identifier")),
+                lambda: invoke(lambda: self.open_troubleshooter(identifier)),
             )
         if not self.demo and not self.pending_action:
             menu.addSeparator()
-            if sess.get("paused"):
+            if reviewed_paused:
                 menu.addAction(
                     translate_text("Resume", active_language()),
-                    lambda: self.session_action(kind, "resume"),
+                    lambda: invoke(lambda: self.session_action(kind, "resume"), review="pause"),
                 )
             else:
                 menu.addAction(
                     translate_text("Pause", active_language()),
-                    lambda: self.session_action(kind, "pause"),
+                    lambda: invoke(lambda: self.session_action(kind, "pause"), review="pause"),
                 )
             if kind == "sync":
                 menu.addAction(
                     translate_text("Sync Now", active_language()),
-                    lambda: self.session_action(kind, "flush"),
+                    lambda: invoke(lambda: self.session_action(kind, "flush"), review="command"),
                 )
-                registration = self.snapshot.registration
-                if registration in _REGISTRATION_CAN_BE_CONFIGURED:
+                if reviewed_registration in _REGISTRATION_CAN_BE_CONFIGURED:
                     startup_text = (
                         "Disable Start at Sign-In (Pause)"
-                        if registration == "registered" and not sess.get("paused")
+                        if reviewed_registration == "registered" and not reviewed_paused
                         else "Enable Start at Sign-In"
                     )
                     menu.addAction(
                         translate_text(startup_text, active_language()),
-                        self.toggle_sync_startup,
+                        lambda: invoke(self.toggle_sync_startup, review="startup"),
                     )
         menu.exec(table.viewport().mapToGlobal(point))
 
@@ -1627,11 +1689,37 @@ class SessionActionsMixin:
         session = self.selected_session("sync")
         if not session:
             return
-        ident = str(session.get("identifier") or "")
-        if not ident:
+        ident = session.get("identifier")
+        if not isinstance(ident, str) or not ident:
             return
-        if not session.get("paused"):
-            if self.snapshot.registration != "registered":
+        source_client = self.client
+        source_binary = source_client.binary
+        source_planner = self.action_planner
+        reviewed_registration = self.snapshot.registration
+        reviewed_paused = bool(session.get("paused"))
+
+        def still_current() -> bool:
+            current = self._reviewed_session(
+                "sync", ident, source_client, source_binary, source_planner
+            )
+            if (
+                current is not None
+                and not self.demo
+                and not self.pending_action
+                and bool(source_binary)
+                and self.snapshot.binary == source_binary
+                and self.snapshot.registration == reviewed_registration
+                and bool(current.get("paused")) == reviewed_paused
+            ):
+                return True
+            if not getattr(self, "_shutdown_pending", False):
+                self._session_review_changed()
+            return False
+
+        if not still_current():
+            return
+        if not reviewed_paused:
+            if reviewed_registration != "registered":
                 answer = QMessageBox.question(
                     self,
                     translate_text("Enable Start at Sign-In?", active_language()),
@@ -1642,7 +1730,7 @@ class SessionActionsMixin:
                     QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                     QMessageBox.StandardButton.No,
                 )
-                if answer == QMessageBox.StandardButton.Yes:
+                if answer == QMessageBox.StandardButton.Yes and still_current():
                     self.run_command("daemon", "register")
                 return
             choice = QMessageBox.question(
@@ -1655,10 +1743,10 @@ class SessionActionsMixin:
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                 QMessageBox.StandardButton.No,
             )
-            if choice == QMessageBox.StandardButton.Yes:
+            if choice == QMessageBox.StandardButton.Yes and still_current():
                 self.run_command("sync", "pause", target=ident)
             return
-        needs_registration = self.snapshot.registration != "registered"
+        needs_registration = reviewed_registration != "registered"
         if needs_registration:
             response = QMessageBox.question(
                 self,
@@ -1672,4 +1760,5 @@ class SessionActionsMixin:
             )
             if response != QMessageBox.StandardButton.Yes:
                 return
-        self.run_command("sync", "resume", target=ident, register_before=needs_registration)
+        if still_current():
+            self.run_command("sync", "resume", target=ident, register_before=needs_registration)
