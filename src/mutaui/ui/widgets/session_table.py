@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -78,6 +78,21 @@ class SessionRowPresentation:
     status: str
     identifier: str
     extra: int
+
+
+def _unique_row_indices(identifiers: Iterable[str]) -> dict[str, int]:
+    """Only unambiguous nonempty native identities may be restored or targeted."""
+    rows: dict[str, int] = {}
+    ambiguous: set[str] = set()
+    for row, identifier in enumerate(identifiers):
+        if not identifier or identifier in ambiguous:
+            continue
+        if identifier in rows:
+            del rows[identifier]
+            ambiguous.add(identifier)
+        else:
+            rows[identifier] = row
+    return rows
 
 
 class SessionTableModel(QAbstractTableModel):
@@ -289,7 +304,7 @@ class SessionTableModel(QAbstractTableModel):
         if stable_rows:
             self.sessions = incoming
             self._presentation_cache = presentation
-            self._id_to_row = {identifier: index for index, identifier in enumerate(new_ids)}
+            self._id_to_row = _unique_row_indices(new_ids)
             if self.columnCount():
                 for index, (before, after) in enumerate(zip(previous, presentation, strict=True)):
                     if before != after:
@@ -338,7 +353,7 @@ class SessionTableModel(QAbstractTableModel):
 
             self.sessions = incoming
             self._presentation_cache = presentation
-            self._id_to_row = {identifier: index for index, identifier in enumerate(new_ids)}
+            self._id_to_row = _unique_row_indices(new_ids)
             if self.columnCount():
                 for index, item in enumerate(presentation):
                     if (
@@ -355,14 +370,14 @@ class SessionTableModel(QAbstractTableModel):
         self.beginResetModel()
         self.sessions = incoming
         self._presentation_cache = presentation
-        self._id_to_row = {identifier: index for index, identifier in enumerate(new_ids)}
+        self._id_to_row = _unique_row_indices(new_ids)
         self.endResetModel()
 
     def _rebuild_indices_and_cache(self) -> None:
         self._filter_cache = None
-        self._id_to_row = {
-            str(session.get("identifier") or ""): row for row, session in enumerate(self.sessions)
-        }
+        self._id_to_row = _unique_row_indices(
+            str(session.get("identifier") or "") for session in self.sessions
+        )
         self._presentation_cache = [self._build_presentation(session) for session in self.sessions]
 
     def row_for_identifier(self, identifier: Any) -> int:
@@ -435,7 +450,5 @@ class SessionTableModel(QAbstractTableModel):
         rows.sort(key=sort_key, reverse=reverse)
         self.sessions = [session for _old, session, _pres in rows]
         self._presentation_cache = [pres for _old, _session, pres in rows]
-        self._id_to_row = {
-            pres.identifier: new for new, pres in enumerate(self._presentation_cache)
-        }
+        self._id_to_row = _unique_row_indices(pres.identifier for pres in self._presentation_cache)
         return [old for old, _session, _pres in rows]

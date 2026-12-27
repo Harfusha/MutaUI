@@ -21,6 +21,19 @@ from mutaui.ui.localization import announce_accessible_message, set_localized_te
 from mutaui.ui.preferences import active_language, translate_text
 
 
+def _selected_row_identifier(table: QTableView) -> str | None:
+    """A current index without selected, visible, unique identity owns no action."""
+    current = table.currentIndex()
+    if not current.isValid() or current.model() is not table.model():
+        return None
+    if table.isRowHidden(current.row()) or not table.selectionModel().isSelected(current):
+        return None
+    identifier = current.siblingAtColumn(0).data(Qt.ItemDataRole.UserRole)
+    if not isinstance(identifier, str) or not identifier:
+        return None
+    return identifier if table.model().row_for_identifier(identifier) == current.row() else None
+
+
 class SessionTableMixin:
     """Mixin providing session table population, filtering, selection, and launch routing."""
 
@@ -38,10 +51,7 @@ class SessionTableMixin:
                 lambda *_args, table_kind=kind: self.filter_table(table_kind)
             )
             table.setProperty("_session_filter_sort_connected", True)
-        current = table.currentIndex()
-        selection = (
-            current.siblingAtColumn(0).data(Qt.ItemDataRole.UserRole) if current.isValid() else ""
-        )
+        selection = _selected_row_identifier(table)
         old_scroll = table.verticalScrollBar().value()
         table.blockSignals(True)
         selection_model = table.selectionModel()
@@ -49,14 +59,13 @@ class SessionTableMixin:
         table.setUpdatesEnabled(False)
         try:
             model.set_sessions(sessions, self.favorites[kind])
-            if selection:
-                row = model.row_for_identifier(selection)
-                if row >= 0:
-                    table.selectRow(row)
-                else:
-                    table.clearSelection()
+            row = model.row_for_identifier(selection) if selection else -1
+            if row >= 0:
+                table.selectRow(row)
             else:
-                table.clearSelection()
+                # Qt clearSelection() leaves currentIndex intact. A removed row
+                # may have moved current to a neighbor; clear both authorities.
+                selection_model.clear()
             table.verticalScrollBar().setValue(old_scroll)
         finally:
             table.setUpdatesEnabled(True)
@@ -218,7 +227,7 @@ class SessionTableMixin:
         table.setVisible(visible_rows > 0)
         selection_hint = getattr(self, f"{kind}_selection_hint", None)
         if selection_hint is not None:
-            selection_hint.setVisible(visible_rows > 0 and not table.currentIndex().isValid())
+            selection_hint.setVisible(visible_rows > 0 and _selected_row_identifier(table) is None)
         # These indices describe this exact filter pass. Measure the same
         # visible rows now without asking Qt for their hidden state again.
         self.fit_table_to_rows(table, visible_row_indices=visible_row_indices)
@@ -259,27 +268,32 @@ class SessionTableMixin:
 
     def on_select(self: Any, kind: str) -> None:
         table = self.sync_table if kind == "sync" else self.forward_table
-        current = table.currentIndex()
+        session = self.selected_session(kind)
         details_button = getattr(self, f"{kind}_details_button", None)
         if details_button is not None:
-            details_button.setEnabled(current.isValid())
-            details_button.setVisible(current.isValid())
-        if not current.isValid():
+            details_button.setEnabled(session is not None)
+            details_button.setVisible(session is not None)
+        if session is None:
             if self.current_kind == kind:
                 self.current_id = ""
         else:
             self.current_kind = kind
-            self.current_id = current.siblingAtColumn(0).data(Qt.ItemDataRole.UserRole) or ""
+            self.current_id = session["identifier"]
         self.refresh_detail(kind)
 
     def selected_session(self: Any, kind: str) -> dict[str, Any] | None:
         table = self.sync_table if kind == "sync" else self.forward_table
-        current = table.currentIndex()
-        if not current.isValid():
+        identifier = _selected_row_identifier(table)
+        if identifier is None:
             return None
-        identifier = current.siblingAtColumn(0).data(Qt.ItemDataRole.UserRole)
         sessions = self.snapshot.sync if kind == "sync" else self.snapshot.forward
-        return next((s for s in sessions if s.get("identifier") == identifier), None)
+        match = None
+        for session in sessions:
+            if session.get("identifier") == identifier:
+                if match is not None:
+                    return None
+                match = session
+        return match
 
     def _start_initial_refresh(self: Any) -> None:
         self._initial_refresh_pending = False

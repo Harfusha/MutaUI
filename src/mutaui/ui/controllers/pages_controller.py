@@ -583,6 +583,7 @@ class PagesMixin:
         )
         table = self.make_session_table(fields, 225, stretch_columns=(0, 2, 3), kind=kind)
         table.selectionModel().currentChanged.connect(lambda *_args, k=kind: self.on_select(k))
+        table.selectionModel().selectionChanged.connect(lambda *_args, k=kind: self.on_select(k))
         table.doubleClicked.connect(lambda index, k=kind: self.session_double_click(k, index))
         table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         table.customContextMenuRequested.connect(
@@ -1664,6 +1665,8 @@ class PagesMixin:
         self.reset_session_filters(kind)
         row = table.model().row_for_identifier(identifier)
         if row < 0:
+            table.selectionModel().clear()
+            self.on_select(kind)
             return False
         table.selectRow(row)
         table.scrollTo(table.model().index(row, 0))

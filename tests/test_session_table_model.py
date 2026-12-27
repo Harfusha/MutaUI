@@ -6,7 +6,7 @@ from types import SimpleNamespace
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
-from PySide6.QtCore import QModelIndex, QPersistentModelIndex, Qt
+from PySide6.QtCore import QItemSelectionModel, QModelIndex, QPersistentModelIndex, Qt
 from PySide6.QtWidgets import QApplication, QStyleOptionViewItem, QTableView, QTableWidget
 
 from app import MainWindow
@@ -406,3 +406,131 @@ def test_many_insertions_fall_back_to_bounded_reset(qapp):
     )
     assert resets.count() == 1
     assert model.rowCount() == 66
+
+
+def _selection_owner(view, sessions):
+    owner = SimpleNamespace(
+        sync_table=view,
+        forward_table=view,
+        snapshot=SimpleNamespace(sync=sessions, forward=[]),
+        favorites={"sync": ()},
+        current_kind="sync",
+        current_id="",
+        detail_results=[],
+        fit_table_to_rows=MainWindow.fit_table_to_rows,
+    )
+    owner.selected_session = lambda kind: MainWindow.selected_session(owner, kind)
+    owner.on_select = lambda kind: MainWindow.on_select(owner, kind)
+    owner.refresh_detail = lambda kind: owner.detail_results.append(owner.selected_session(kind))
+    return owner
+
+
+def test_removed_selected_session_does_not_authorize_neighbor(qapp):
+    model = SessionTableModel(["NAME", "STATUS"], "sync")
+    view = QTableView()
+    view.setModel(model)
+    view.setSelectionBehavior(QTableView.SelectionBehavior.SelectRows)
+    sessions = [{"identifier": key, "name": key} for key in ("a", "b", "c")]
+    owner = _selection_owner(view, sessions)
+    MainWindow.fill_table(owner, view, sessions, "sync")
+    view.selectRow(1)
+    owner.on_select("sync")
+    assert owner.current_id == "b"
+
+    owner.snapshot.sync = [sessions[0], sessions[2]]
+    MainWindow.fill_table(owner, view, owner.snapshot.sync, "sync")
+    assert not view.currentIndex().isValid()
+    assert not view.selectionModel().hasSelection()
+    assert owner.selected_session("sync") is None
+    assert owner.current_id == ""
+    assert owner.detail_results[-1] is None
+
+
+def test_current_index_without_selection_never_owns_session_details(qapp):
+    model = SessionTableModel(["NAME", "STATUS"], "sync")
+    view = QTableView()
+    view.setModel(model)
+    view.setSelectionBehavior(QTableView.SelectionBehavior.SelectRows)
+    sessions = [{"identifier": key, "name": key} for key in ("a", "b")]
+    owner = _selection_owner(view, sessions)
+    MainWindow.fill_table(owner, view, sessions, "sync")
+    view.selectRow(1)
+    assert owner.selected_session("sync") == sessions[1]
+    # This is the Qt invariant behind the regression: clearing selected
+    # cells alone does not clear the current index.
+    view.clearSelection()
+    assert view.currentIndex().isValid()
+    assert not view.selectionModel().hasSelection()
+    owner.on_select("sync")
+    assert owner.selected_session("sync") is None
+    assert owner.current_id == ""
+    MainWindow.fill_table(owner, view, sessions, "sync")
+    assert not view.currentIndex().isValid()
+
+    # Real keyboard-style row selection (including a non-first column) survives.
+    view.selectionModel().setCurrentIndex(
+        model.index(1, 1),
+        QItemSelectionModel.SelectionFlag.ClearAndSelect | QItemSelectionModel.SelectionFlag.Rows,
+    )
+    owner.on_select("sync")
+    assert owner.current_id == "b"
+    MainWindow.fill_table(owner, view, list(sessions), "sync")
+    assert owner.selected_session("sync") == sessions[1]
+
+
+def test_duplicate_or_hidden_current_row_has_no_action_identity(qapp):
+    model = SessionTableModel(["NAME", "STATUS"], "sync")
+    view = QTableView()
+    view.setModel(model)
+    view.setSelectionBehavior(QTableView.SelectionBehavior.SelectRows)
+    first, second = {"identifier": "a", "name": "First"}, {"identifier": "b", "name": "Second"}
+    owner = _selection_owner(view, [first, second])
+    MainWindow.fill_table(owner, view, owner.snapshot.sync, "sync")
+    view.selectRow(0)
+
+    # A newer snapshot arrived before the view refresh: its duplicate identity is
+    # already ambiguous even though the old visible row still looks unique.
+    owner.snapshot.sync = [first, {"identifier": "a", "name": "Duplicate"}, second]
+    assert owner.selected_session("sync") is None
+    MainWindow.fill_table(owner, view, owner.snapshot.sync, "sync")
+    assert model.row_for_identifier("a") == -1
+    assert not view.currentIndex().isValid()
+    view.selectRow(0)
+    owner.on_select("sync")
+    assert owner.selected_session("sync") is None
+    assert owner.current_id == ""
+    model.sort(0)
+    assert model.row_for_identifier("a") == -1
+
+    owner.snapshot.sync = [first, second]
+    MainWindow.fill_table(owner, view, owner.snapshot.sync, "sync")
+    view.selectRow(model.row_for_identifier("b"))
+    assert owner.selected_session("sync") == second
+    view.setRowHidden(model.row_for_identifier("b"), True)
+    owner.on_select("sync")
+    assert owner.selected_session("sync") is None
+    assert owner.current_id == ""
+
+
+def test_unavailable_navigator_identity_clears_previous_action_target(qapp):
+    model = SessionTableModel(["NAME", "STATUS"], "sync")
+    view = QTableView()
+    view.setModel(model)
+    view.setSelectionBehavior(QTableView.SelectionBehavior.SelectRows)
+    sessions = [
+        {"identifier": "a", "name": "First"},
+        {"identifier": "a", "name": "Duplicate"},
+        {"identifier": "b", "name": "Previous"},
+    ]
+    owner = _selection_owner(view, sessions)
+    owner.set_page = lambda _index: None
+    owner.reset_session_filters = lambda _kind: None
+    MainWindow.fill_table(owner, view, sessions, "sync")
+    view.selectRow(model.row_for_identifier("b"))
+    owner.on_select("sync")
+    assert owner.current_id == "b"
+
+    assert not MainWindow.focus_session_from_navigator(owner, "sync", "a")
+    assert not view.currentIndex().isValid()
+    assert owner.selected_session("sync") is None
+    assert owner.current_id == ""
