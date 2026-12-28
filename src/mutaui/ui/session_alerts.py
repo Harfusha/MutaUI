@@ -142,10 +142,16 @@ def check_alerts(
                 paused_keys.add(key)
             elif state == "active" and session_notifications:
                 healthy_keys.add(key)
-            elif (
-                state == "busy" or sess.get("status") == "disconnected"
-            ) and session_notifications:
-                pending_keys.add(key)
+            elif session_notifications:
+                raw_status = sess.get("status")
+                # The native classifier admits both enum 0 and case-insensitive
+                # text as disconnected. A missing status is merely unknown idle.
+                disconnected = state == "idle" and (
+                    (type(raw_status) is int and raw_status == 0)
+                    or (isinstance(raw_status, str) and raw_status.casefold() == "disconnected")
+                )
+                if state == "busy" or disconnected:
+                    pending_keys.add(key)
 
     explicit_terminated: set[tuple[str, str]] = getattr(window, "_terminated_session_keys", set())
     for k in explicit_terminated:
