@@ -1397,7 +1397,8 @@ class DiagnosticsMixin:
             )
 
     def run_local_self_check(self: Any) -> None:
-        if getattr(self, "_local_self_check_pending", False):
+        if (getattr(self, "_local_self_check_pending", False)
+                or getattr(self, "_shutdown_pending", False)):
             return
         self._local_self_check_pending = True
         checking_message = (
@@ -1412,9 +1413,24 @@ class DiagnosticsMixin:
             else Path(sys.argv[0] or (Path(__file__).parents[4] / "app.py"))
         ).resolve()
         selected_settings_path = settings_path()
-        history_path = self.history.path
+        history = self.history
+        history_path = history.path
         client = self.client
+        binary = client.binary
         qt_version = qVersion()
+
+        def owner_current() -> bool:
+            # Settings and onboarding replace the client on every accepted
+            # binary switch, including A → B → A. A path match alone is not
+            # authority to display a result from the prior client.
+            return (
+                not getattr(self, "_shutdown_pending", False)
+                and self.client is client
+                and self.client.binary == binary
+                and self.history is history
+                and self.history.path == history_path
+                and settings_path() == selected_settings_path
+            )
 
         def inspect_local_state() -> dict[str, Any]:
             try:
@@ -1430,6 +1446,8 @@ class DiagnosticsMixin:
             )
 
         def show_result(result: dict[str, Any]) -> None:
+            if not owner_current():
+                return
             checks = result["checks"]
             czech = active_language().casefold().startswith("cs")
             labels = {
@@ -1463,21 +1481,35 @@ class DiagnosticsMixin:
             title = "Místní kontrola aplikace" if czech else "Local application self-check"
             QMessageBox.information(self, title, "\n".join(lines))
 
+        def show_error(message: str) -> None:
+            if owner_current():
+                self.report_error(message)
+
         def finished() -> None:
             self._local_self_check_pending = False
-            if self.statusBar().currentMessage() == checking_message:
+            if (getattr(self, "_shutdown_pending", False)
+                    or self.statusBar().currentMessage() != checking_message):
+                return
+            if owner_current():
                 self.statusBar().clearMessage()
+            else:
+                message = (
+                    "Nastavení se během místní kontroly změnilo. Spusťte kontrolu znovu."
+                    if active_language().casefold().startswith("cs")
+                    else "Configuration changed during the local check. Run the check again."
+                )
+                self.statusBar().showMessage(message, 10000)
 
         try:
             self.submit(
                 inspect_local_state,
                 show_result,
-                on_error=self.report_error,
+                on_error=show_error,
                 on_done=finished,
             )
         except Exception as exc:
             finished()
-            self.report_error(str(exc))
+            show_error(str(exc))
 
     def _full_snapshot_payload(self: Any) -> dict[str, Any]:
         return {

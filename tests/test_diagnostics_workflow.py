@@ -213,3 +213,156 @@ def test_direct_session_log_export_keeps_live_read_and_raw_decline(
         assert data["monitored_log_lines"] == []
         assert "raw-before" not in json.dumps(data)
         assert "raw-after-picker" not in json.dumps(data)
+
+
+@pytest.mark.parametrize(
+    ("change", "outcome", "language", "newer_message"),
+    [
+        ("none", "success", "en", False),
+        ("none", "success", "cs", False),
+        ("none", "error", "en", False),
+        ("none", "submit_error", "cs", False),
+        ("binary", "success", "en", False),
+        ("binary", "error", "cs", False),
+        ("aba", "success", "cs", False),
+        ("aba", "error", "en", True),
+        ("aba", "submit_error", "en", False),
+        ("same_client_binary", "success", "en", False),
+        ("history", "success", "en", False),
+        ("history_path", "success", "cs", False),
+        ("settings_path", "success", "en", False),
+        ("shutdown", "success", "en", False),
+        ("shutdown", "error", "cs", True),
+        ("shutdown_at_start", "success", "en", False),
+    ],
+)
+def test_local_self_check_only_presents_captured_current_owner(
+    monkeypatch, change, outcome, language, newer_message
+):
+    from pathlib import Path
+
+    dialogs, errors, reads, jobs, reports = [], [], [], [], []
+    status = SimpleNamespace(message="")
+    config = {"path": Path("synthetic-settings-a.json")}
+
+    def show_message(message, _timeout=0):
+        status.message = message
+
+    def client(binary):
+        def get_version():
+            reads.append(binary)
+            return "version-" + binary
+
+        return SimpleNamespace(binary=binary, get_version=get_version)
+
+    original = client("A")
+    host = SimpleNamespace(
+        client=original,
+        history=SimpleNamespace(path=":memory:"),
+        _shutdown_pending=change == "shutdown_at_start",
+        statusBar=lambda: SimpleNamespace(
+            showMessage=show_message,
+            currentMessage=lambda: status.message,
+            clearMessage=lambda: show_message(""),
+        ),
+        report_error=errors.append,
+    )
+
+    def change_owner():
+        if change == "binary":
+            host.client = client("B")
+        elif change == "aba":
+            host.client = client("B")
+            host.client = client("A")
+        elif change == "same_client_binary":
+            host.client.binary = "B"
+        elif change == "history":
+            host.history = SimpleNamespace(path=":memory:")
+        elif change == "history_path":
+            host.history.path = "synthetic-other-history.db"
+        elif change == "settings_path":
+            config["path"] = Path("synthetic-settings-b.json")
+        elif change == "shutdown":
+            host._shutdown_pending = True
+        if newer_message:
+            show_message("A newer operation owns this status")
+
+    def submit(work, on_result, *, on_error, on_done):
+        jobs.append((work, on_result, on_error, on_done))
+        if outcome == "submit_error":
+            change_owner()
+            raise RuntimeError("synthetic scheduling error")
+
+    host.submit = submit
+    monkeypatch.setattr(controller, "active_language", lambda: language)
+    monkeypatch.setattr(controller, "settings_path", lambda: config["path"])
+    monkeypatch.setattr(controller, "qVersion", lambda: "synthetic-Qt")
+    monkeypatch.setattr(
+        controller.QMessageBox, "information", lambda _host, title, text: dialogs.append((title, text))
+    )
+
+    def local_self_check(**kwargs):
+        reports.append(kwargs)
+        return {"checks": {"mutagen_cli": {"status": "ok", "detail": kwargs["mutagen_version"]}}}
+
+    monkeypatch.setattr(controller, "local_self_check", local_self_check)
+    def check():
+        controller.DiagnosticsMixin.run_local_self_check(host)
+
+    check()
+    if change == "shutdown_at_start":
+        assert jobs == dialogs == errors == reads == []
+        assert not getattr(host, "_local_self_check_pending", False)
+        return
+    assert len(jobs) == 1
+    if outcome != "submit_error":
+        assert host._local_self_check_pending
+        check()  # A second click while waiting must not dispatch another read.
+        assert len(jobs) == 1
+        work, result, failed, finished = jobs[0]
+        receipt = work()
+        assert reads == ["A"]
+        assert reports[0]["settings_path"] == Path("synthetic-settings-a.json")
+        assert reports[0]["history_path"] == ":memory:"
+        change_owner()
+        if outcome == "success":
+            result(receipt)
+        else:
+            failed("synthetic worker error")
+        finished()
+    else:
+        assert reads == reports == []
+    assert not host._local_self_check_pending
+
+    if change == "none":
+        assert status.message == ""
+        if outcome == "success":
+            assert len(dialogs) == 1 and "version-A" in dialogs[0][1]
+            assert errors == []
+        else:
+            assert dialogs == []
+            assert errors == [
+                "synthetic worker error" if outcome == "error" else "synthetic scheduling error"
+            ]
+    else:
+        assert dialogs == errors == []
+        if newer_message:
+            assert status.message == "A newer operation owns this status"
+        elif change == "shutdown":
+            assert status.message == "Checking the local application…"
+        else:
+            assert status.message == (
+                "Nastavení se během místní kontroly změnilo. Spusťte kontrolu znovu."
+                if language == "cs"
+                else "Configuration changed during the local check. Run the check again."
+            )
+
+    if change == "binary" and outcome == "success":
+        check()  # Explicit retry now uses the current B, not the retained A.
+        assert len(jobs) == 2
+        work, result, _failed, finished = jobs[1]
+        result(work())
+        finished()
+        assert reads == ["A", "B"]
+        assert len(dialogs) == 1 and "version-B" in dialogs[0][1]
+        assert status.message == ""
