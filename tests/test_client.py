@@ -1039,6 +1039,9 @@ def test_process_sampler_tracks_only_mutagen_and_ignores_counter_resets(
         def create_time(self):
             return 1.0
 
+        def is_running(self):
+            return True
+
         def cpu_times(self):
             return SimpleNamespace(user=self.cpu, system=0.0)
 
@@ -1090,6 +1093,9 @@ def test_process_sampler_handles_unavailable_os_counters_and_memory(monkeypatch)
 
         def create_time(self):
             return 2.0
+
+        def is_running(self):
+            return True
 
         def cpu_times(self):
             return SimpleNamespace(user=1.0, system=0.5)

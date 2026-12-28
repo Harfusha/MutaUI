@@ -33,6 +33,9 @@ def test_process_io_missing_recovery_reset_and_zero_have_distinct_authority(monk
         def create_time(self):
             return self.identity
 
+        def is_running(self):
+            return True
+
         def cpu_times(self):
             return SimpleNamespace(user=1.0, system=0.0)
 

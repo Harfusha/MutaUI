@@ -1545,7 +1545,6 @@ class ProcessSampler:
                         })
                     continue
 
-                count += 1
                 try:
                     times = process.cpu_times()
                     user = measured_number(times.user)
@@ -1570,21 +1569,10 @@ class ProcessSampler:
                     elapsed = now - prev[1]
                     if total_cpu is not None and prev[2] is not None and total_cpu >= prev[2]:
                         previous_cpu = measured_number((total_cpu - prev[2]) / elapsed * 100)
-                        if previous_cpu is not None:
-                            cpu += previous_cpu
                     if read_bytes is not None and prev[3] is not None and read_bytes >= prev[3]:
                         previous_read = measured_number((read_bytes - prev[3]) / elapsed)
-                        if previous_read is not None:
-                            read_rate += previous_read
                     if write_bytes is not None and prev[4] is not None and write_bytes >= prev[4]:
                         previous_write = measured_number((write_bytes - prev[4]) / elapsed)
-                        if previous_write is not None:
-                            write_rate += previous_write
-                known_cpu = known_cpu and previous_cpu is not None
-                known_read = known_read and previous_read is not None
-                known_write = known_write and previous_write is not None
-                current[pid] = (identity, now, total_cpu, read_bytes, write_bytes)
-
                 try:
                     memory_info = process.info.get("memory_info")
                     if memory_info is None:
@@ -1592,9 +1580,35 @@ class ProcessSampler:
                     proc_memory = measured_bytes(getattr(memory_info, "rss", None))
                 except (AttributeError, psutil.Error, OSError, TypeError, ValueError):
                     proc_memory = None
+                # psutil caches creation time on a Process instance. Its
+                # is_running() performs a fresh PID/creation identity check
+                # before these observed metrics may own an aggregate or baseline.
+                try:
+                    identity_current = process.is_running() is True
+                except (psutil.Error, OSError, AttributeError, KeyError, TypeError, ValueError):
+                    identity_current = False
+                if not identity_current:
+                    known_cpu = known_memory = known_read = known_write = known_count = False
+                    details.append({
+                        "pid": pid, "name": name, "cpu": None, "memory": None,
+                        "read_rate": None, "write_rate": None,
+                    })
+                    continue
+
+                count += 1
+                known_cpu = known_cpu and previous_cpu is not None
+                known_read = known_read and previous_read is not None
+                known_write = known_write and previous_write is not None
                 known_memory = known_memory and proc_memory is not None
+                if previous_cpu is not None:
+                    cpu += previous_cpu
+                if previous_read is not None:
+                    read_rate += previous_read
+                if previous_write is not None:
+                    write_rate += previous_write
                 if proc_memory is not None:
                     rss += proc_memory
+                current[pid] = (identity, now, total_cpu, read_bytes, write_bytes)
                 details.append({
                     "pid": pid, "name": name, "cpu": previous_cpu, "memory": proc_memory,
                     "read_rate": previous_read, "write_rate": previous_write,

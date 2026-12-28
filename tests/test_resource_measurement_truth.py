@@ -58,6 +58,9 @@ class _Process:
         self.read = 100
         self.write = 200
         self.identity_error = None
+        self.identity_current = True
+        self.identity_check_error = None
+        self.identity_checks = 0
         self.cpu_error = None
         self.memory_error = None
 
@@ -65,6 +68,12 @@ class _Process:
         if self.identity_error:
             raise self.identity_error
         return self.identity
+
+    def is_running(self):
+        self.identity_checks += 1
+        if self.identity_check_error:
+            raise self.identity_check_error
+        return self.identity_current
 
     def cpu_times(self):
         if self.cpu_error:
@@ -131,6 +140,7 @@ def test_empty_named_inventory_is_measured_zero_not_missing():
     }
     assert f.sampler.last_processes == []
     assert f.state.reads == 1
+    assert f.state.processes[0].identity_checks == 0
 
 
 def test_new_reused_reset_and_unchanged_pid_cpu_contain_no_invented_measurement():
@@ -578,3 +588,51 @@ def test_resource_failed_sample_breaks_hold_but_never_rearms_known_incident():
             assert len(state.logs) == 2 and host.alert_engine.fired == {"cpu"}
     finally:
         host.history.close()
+
+
+def test_pid_reuse_during_observation_never_commits_foreign_metrics_or_baseline():
+    proc = _Process()
+    unrelated = _Process(2, name="python")
+    f = _sampler([proc, unrelated])
+    first = f.poll()
+    assert first["processes"] == 1 and first["cpu"] is None
+    proc.total_cpu += 8
+    proc.rss = 900
+    proc.read += 500
+    proc.write += 1000
+    # create_time remains cached at the original identity; is_running detects
+    # the process was replaced by the time the metrics have been collected.
+    proc.identity_current = False
+    lost = f.poll()
+    assert all(lost[key] is None for key in ("cpu", "memory", "processes", "read_rate", "write_rate"))
+    assert f.sampler._previous == {}
+    assert f.sampler.last_processes == [{
+        "pid": 1, "name": "mutagen", "cpu": None, "memory": None,
+        "read_rate": None, "write_rate": None,
+    }]
+    proc.identity += 1.0
+    proc.identity_current = True
+    resumed = f.poll()
+    assert resumed["memory"] == 900 and resumed["processes"] == 1
+    assert resumed["cpu"] is None and resumed["read_rate"] is None and resumed["write_rate"] is None
+    proc.total_cpu += 1
+    proc.read += 8
+    proc.write += 10
+    current = f.poll()
+    assert current["cpu"] == 50.0 and current["read_rate"] == 4.0 and current["write_rate"] == 5.0
+    assert proc.identity_checks == 4
+    assert unrelated.identity_checks == 0
+
+
+def test_unknown_final_identity_preserves_verified_peer_detail_but_not_aggregate():
+    first, second = _Process(1), _Process(2)
+    f = _sampler([first, second])
+    f.poll()
+    first.total_cpu += 1
+    second.identity_check_error = _Denied("identity disappeared")
+    data = f.poll()
+    assert all(data[key] is None for key in ("cpu", "memory", "processes", "read_rate", "write_rate"))
+    assert set(f.sampler._previous) == {1}
+    rows = {r["pid"]: r for r in f.sampler.last_processes}
+    assert rows[1]["cpu"] == 50.0 and rows[1]["memory"] == 200
+    assert rows[2]["cpu"] is None and rows[2]["memory"] is None

@@ -254,6 +254,9 @@ def test_process_sampler_calculates_deltas_and_excludes_other_apps(monkeypatch):
         def create_time(self):
             return 10
 
+        def is_running(self):
+            return True
+
         def cpu_times(self):
             return SimpleNamespace(user=self.total, system=0)
 
@@ -268,7 +271,7 @@ def test_process_sampler_calculates_deltas_and_excludes_other_apps(monkeypatch):
     monkeypatch.setattr(time, "monotonic", lambda: next(timestamps))
     sampler = mutagen_client.ProcessSampler()
     first = sampler.sample_detailed()
-    assert first["cpu"] == 0 and first["memory"] == 123456 and first["processes"] == 1
+    assert first["cpu"] is None and first["memory"] == 123456 and first["processes"] == 1
     process.total += 1
     process.read += 400
     process.write += 1000
