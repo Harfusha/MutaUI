@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Literal, cast
 from uuid import uuid4
 
+from mutaui.adapters.private_files import read_private_bytes
 from mutaui.domain.models import SessionSnapshot
 from mutaui.services.action_planner import (
     ActionPlan,
@@ -210,6 +211,19 @@ def _temporary_recovery_roots() -> tuple[Path, ...]:
     return tuple(candidates)
 
 
+def _manual_recovery_directory_identity(path: Path) -> tuple[int, int] | None:
+    try:
+        info = path.lstat()
+    except OSError:
+        return None
+    if not stat.S_ISDIR(info.st_mode) or (
+        getattr(info, "st_file_attributes", 0)
+        & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
+    ):
+        return None
+    return info.st_dev, info.st_ino
+
+
 def pending_manual_recovery_directories() -> tuple[PendingManualRecovery, ...]:
     """Find abandoned manual-resolution temp folders without scanning their contents."""
     results: list[PendingManualRecovery] = []
@@ -224,18 +238,18 @@ def pending_manual_recovery_directories() -> tuple[PendingManualRecovery, ...]:
                 continue
             seen.add(identity)
             for entry in resolved_root.iterdir():
-                if (
-                    not entry.name.startswith("mutaui-conflict-")
-                    or entry.is_symlink()
-                    or not entry.is_dir()
-                ):
+                if not entry.name.startswith("mutaui-conflict-"):
+                    continue
+                directory_identity = _manual_recovery_directory_identity(entry)
+                if directory_identity is None:
                     continue
                 session_identifier = relative_path = None
                 winner: Literal["alpha", "beta"] | None = None
                 manifest = entry / "manifest.json"
                 try:
-                    if not manifest.is_symlink() and manifest.is_file() and manifest.stat().st_size <= 4096:
-                        payload = json.loads(manifest.read_text(encoding="utf-8"))
+                    raw = read_private_bytes(manifest, limit=4096)
+                    if raw is not None:
+                        payload = json.loads(raw.decode("utf-8"))
                         if isinstance(payload, dict):
                             session = payload.get("session_identifier")
                             path = payload.get("relative_path")
@@ -248,6 +262,8 @@ def pending_manual_recovery_directories() -> tuple[PendingManualRecovery, ...]:
                                 winner = "beta"
                 except (OSError, UnicodeError, ValueError, RecursionError):
                     pass
+                if _manual_recovery_directory_identity(entry) != directory_identity:
+                    continue
                 results.append(
                     PendingManualRecovery(entry, session_identifier, relative_path, winner)
                 )
