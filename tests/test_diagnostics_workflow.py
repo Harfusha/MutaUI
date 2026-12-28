@@ -75,6 +75,91 @@ def test_support_export_discloses_sensitive_content_outside_preview() -> None:
         dialog.close()
 
 
+@pytest.mark.parametrize("language", ["en", "cs"])
+def test_failed_history_does_not_disable_unrelated_support_modes(monkeypatch, language):
+    app = QApplication.instance() or QApplication([])
+    monkeypatch.setattr(support_dialog_module, "active_language", lambda: language)
+    dialog = SupportBundleDialog(
+        snapshot_preview="{}", event_count=None, monitored_line_count=2
+    )
+    try:
+        save = dialog.button_box.button(QDialogButtonBox.StandardButton.Save)
+        for mode in ("safe", "full", "self_check"):
+            dialog.mode.setCurrentIndex(dialog.mode.findData(mode))
+            assert save.isEnabled()
+        dialog.mode.setCurrentIndex(dialog.mode.findData("logs"))
+        assert not save.isEnabled()
+        assert not dialog.include_event_messages.isEnabled()
+        assert not dialog.include_monitored_log_lines.isEnabled()
+        assert (
+            "historie není dostupná" if language == "cs" else "history is unavailable"
+        ) in dialog.disclosure.text()
+        assert ("není známý" if language == "cs" else "unknown") in dialog.preview.toPlainText()
+        assert "0" not in dialog.preview.toPlainText()
+        dialog.mode.setCurrentIndex(dialog.mode.findData("self_check"))
+        assert save.isEnabled()
+    finally:
+        dialog.close()
+        app.processEvents()
+
+
+@pytest.mark.parametrize("mode", ["safe", "full", "self_check", "logs", None])
+@pytest.mark.parametrize("failure", ["missing_table", "io"])
+def test_support_tools_remain_accessible_if_local_history_fails(monkeypatch, mode, failure):
+    import sqlite3
+
+    from mutaui.services.monitoring import HistoryStore
+
+    reads, actions, errors = [], [], []
+    db = sqlite3.connect(":memory:")
+    # Deliberately omit the events table to execute the real failed history SQL.
+    def history_events(*, limit):
+        reads.append(limit)
+        if failure == "io":
+            raise OSError("synthetic private path")
+        return HistoryStore.events(SimpleNamespace(db=db), limit=limit)
+
+    def open_dialog(**kwargs):
+        assert kwargs["event_count"] is None
+        assert kwargs["monitored_line_count"] == 2
+        assert '"synthetic"' in kwargs["snapshot_preview"]
+        return SimpleNamespace(
+            exec=lambda: (
+                controller.QDialog.DialogCode.Rejected if mode is None
+                else controller.QDialog.DialogCode.Accepted
+            ),
+            mode=SimpleNamespace(currentData=lambda: mode),
+        )
+
+    host = SimpleNamespace(
+        history=SimpleNamespace(events=history_events),
+        tail_lines=["synthetic-line-1", "synthetic-line-2"],
+        _full_snapshot_payload=lambda: {"synthetic": True},
+        export_safe_report=lambda: actions.append("safe"),
+        export_snapshot=lambda **kwargs: actions.append(("full", kwargs["snapshot_payload"])),
+        run_local_self_check=lambda: actions.append("self_check"),
+        export_session_log_snapshot=lambda **_kwargs: pytest.fail("unavailable logs dispatched"),
+        report_error=errors.append,
+    )
+    monkeypatch.setattr(controller, "SupportBundleDialog", open_dialog)
+    monkeypatch.setattr(controller, "active_language", lambda: "en")
+    try:
+        controller.DiagnosticsMixin.open_support_bundle(host)
+    finally:
+        db.close()
+
+    assert reads == [501]
+    expected = [("full", {"synthetic": True})] if mode == "full" else (
+        [mode] if mode in ("safe", "self_check") else []
+    )
+    assert actions == expected
+    assert errors == (
+        ["Local history is unavailable. Close and reopen Support tools to retry."]
+        if mode == "logs" else []
+    )
+    assert "synthetic private path" not in str(errors)
+
+
 def test_support_log_export_freezes_previewed_input_and_keeps_raw_consent(tmp_path, monkeypatch):
     destination = tmp_path / "synthetic-session-logs.json"
     events = [(1.0, "info", "captured-event")]

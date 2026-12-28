@@ -25,7 +25,7 @@ class SupportBundleDialog(QDialog):
         self,
         *,
         snapshot_preview: str,
-        event_count: int,
+        event_count: int | None,
         monitored_line_count: int,
         parent: QWidget | None = None,
     ) -> None:
@@ -110,7 +110,7 @@ class SupportBundleDialog(QDialog):
 
         self._snapshot_preview = snapshot_preview[:2400]
         self._snapshot_preview_truncated = len(snapshot_preview) > 2400
-        self._event_count = max(0, int(event_count))
+        self._event_count = None if event_count is None else max(0, int(event_count))
         self._monitored_line_count = max(0, int(monitored_line_count))
         self._copy = copy
         self.button_box = SaveActionBox()
@@ -129,10 +129,11 @@ class SupportBundleDialog(QDialog):
         previous_disclosure = self.disclosure.text()
         mode = self.mode.currentData()
         logs_selected = mode == "logs"
+        log_history_unavailable = logs_selected and self._event_count is None
         for option in (self.include_event_messages, self.include_monitored_log_lines):
             option.setVisible(logs_selected)
-            option.setEnabled(logs_selected)
-        include_sensitive_logs = logs_selected and (
+            option.setEnabled(logs_selected and not log_history_unavailable)
+        include_sensitive_logs = logs_selected and not log_history_unavailable and (
             self.include_event_messages.isChecked() or self.include_monitored_log_lines.isChecked()
         )
 
@@ -148,6 +149,12 @@ class SupportBundleDialog(QDialog):
                 disclosure += (
                     " Náhled zobrazuje jen začátek." if czech else " Preview shows the beginning."
                 )
+        elif log_history_unavailable:
+            disclosure = (
+                "Místní historie není dostupná; export protokolu nelze připravit."
+                if czech
+                else "Local history is unavailable; the log export cannot be prepared."
+            )
         elif include_sensitive_logs:
             disclosure = (
                 "Citlivý export. Vybraný text může obsahovat cesty, adresy a další citlivé údaje."
@@ -164,11 +171,13 @@ class SupportBundleDialog(QDialog):
         )
         self.delivery_notice.setText(delivery_notice)
 
-        self.button_box.button(QDialogButtonBox.StandardButton.Save).setText(
+        save_button = self.button_box.button(QDialogButtonBox.StandardButton.Save)
+        save_button.setText(
             ("Spustit kontrolu" if czech else "Run self-check")
             if mode == "self_check"
             else self._copy["save"]
         )
+        save_button.setEnabled(not log_history_unavailable)
         if mode == "safe":
             preview = (
                 "Bezpečný export použije povolený seznam polí; cesty, hostitelé, uživatelé, klíče a text protokolů vynechá."
@@ -189,6 +198,12 @@ class SupportBundleDialog(QDialog):
                 if czech
                 else "Checks local paths, database integrity, Qt, Python, and Mutagen version. No remote writes."
             )
+        elif log_history_unavailable:
+            preview = (
+                "Počet událostí není známý. Chcete-li to zkusit znovu, zavřete a znovu otevřete nástroje podpory."
+                if czech
+                else "The event count is unknown. Close and reopen Support tools to retry."
+            )
         else:
             details = []
             if self.include_event_messages.isChecked():
@@ -199,6 +214,7 @@ class SupportBundleDialog(QDialog):
                 )
             if not details:
                 details.append("bez textových detailů" if czech else "omits raw text")
+            assert self._event_count is not None
             event_count = min(self._event_count, SESSION_LOG_EVENT_LIMIT)
             events = f"{event_count} událostí" if czech else f"{event_count} events"
             if self._event_count > SESSION_LOG_EVENT_LIMIT:
