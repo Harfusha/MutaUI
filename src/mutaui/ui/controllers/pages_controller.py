@@ -43,6 +43,7 @@ from PySide6.QtWidgets import (
 from mutaui.adapters.log_stream import FileTail
 from mutaui.adapters.mutagen_client import classify
 from mutaui.services.alert_engine import AlertEngine
+from mutaui.services.event_log_view import EVENT_VIEW_BLOCK_LIMIT
 from mutaui.services.snapshot_status import daemon_connection_failed
 from mutaui.ui.formatters import write_settings
 from mutaui.ui.localization import (
@@ -906,7 +907,7 @@ class PagesMixin:
         self.log_view = QPlainTextEdit()
         self.log_view.setReadOnly(True)
         self.log_view.setMinimumHeight(260)
-        self.log_view.setMaximumBlockCount(1000)
+        self.log_view.setMaximumBlockCount(EVENT_VIEW_BLOCK_LIMIT)
         self.render_log_view()
         set_themed_style(
             self.log_view,
@@ -973,6 +974,7 @@ class PagesMixin:
         self.follow_tail.toggled.connect(self._set_tail_follow)
         contents.addWidget(self.tail_view, 1)
         add_localized_tab(self.history_tabs, logbox, "Live file")
+        self.history_tabs.currentChanged.connect(self.refresh_log_view_if_needed)
         return scroll_page(root)
 
     def find_next_event(self: Any) -> None:

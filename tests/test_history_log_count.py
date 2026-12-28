@@ -1,6 +1,7 @@
 """History count follows the actual visible entries after confirmed cleanup."""
 
 import os
+from collections import deque
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -11,6 +12,15 @@ class FakeView:
     def __init__(self):
         self.text = ""
         self.position = 0
+
+    def isVisible(self):
+        return True
+
+    def document(self):
+        return self
+
+    def blockCount(self):
+        return self.text.count("\n") + 1
 
     def verticalScrollBar(self):
         return self
@@ -34,8 +44,8 @@ class FakeView:
 def exercise_history_count(controller, case):
     old = "".join(["synthetic ", "same entry"])
     window = SimpleNamespace(
-        logs=[old, "synthetic second"], log_view=FakeView(), log_count_label=SimpleNamespace(),
-        demo=False, _history_purge_pending=False,
+        logs=deque([old, "synthetic second"], maxlen=800), log_view=FakeView(), log_count_label=SimpleNamespace(),
+        demo=False, _history_purge_pending=False, isMinimized=lambda: False,
     )
     window.log_count_label.text = "2 entries"
     window.log_count_label.czech = "2 položky"
@@ -75,7 +85,7 @@ def exercise_history_count(controller, case):
         widget.czech = czech or {"0 entries": "0 položek"}.get(text, text)
 
     def append_text(view, text, **kwargs):
-        view.text += text + "\n"
+        view.text = f"{view.text}\n{text}" if view.text else text
 
     with patch.object(controller, "active_language", lambda: "en"), \
          patch.object(controller, "translate_text", lambda text, language: text), \

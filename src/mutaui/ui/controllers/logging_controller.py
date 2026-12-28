@@ -10,6 +10,12 @@ from typing import Any
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QFileDialog, QMessageBox
 
+from mutaui.services.event_log_view import (
+    EVENT_VIEW_BLOCK_LIMIT,
+    EventViewBudget,
+    project_event_entry,
+    project_event_suffix,
+)
 from mutaui.ui.formatters import _czech_plural
 from mutaui.ui.localization import set_localized_text
 from mutaui.ui.preferences import active_language, translate_text
@@ -22,6 +28,7 @@ class LoggingMixin:
 
     def add_log(self: Any, message: object) -> None:
         safe_message = str(message).replace("\r", "").strip()
+        retained_before = len(self.logs)
         self.logs.append(f"[{datetime.now():%d.%m. %H:%M:%S}] {safe_message}")
         severity = "warning" if "ERROR" in safe_message or "WARNING" in safe_message else "info"
         if self.recorder is not None:
@@ -29,20 +36,74 @@ class LoggingMixin:
         else:
             with suppress(sqlite3.Error):
                 self.history.add_event(safe_message, severity)
-        if hasattr(self, "log_view") and hasattr(self.log_view, "verticalScrollBar"):
-            append_plain_text_preserving_view(
-                self.log_view, self._localized_log_entry(self.logs[-1]), follow_end=True
-            )
+        view = getattr(self, "log_view", None)
+        if view is None or not view.isVisible() or self.isMinimized():
+            self._event_view_dirty = True
+            return
+        budget = getattr(self, "_event_view_budget", None)
+        if (budget is None or getattr(self, "_event_view_dirty", False)
+                or view.document().blockCount() != max(1, budget.total_blocks)):
+            LoggingMixin.render_log_view(self)
+            return
+        entry = project_event_entry(self._localized_log_entry(self.logs[-1]), LoggingMixin._oversized_event_notice())
+        removed = budget.append(entry, retained_before=retained_before, retained_after=len(self.logs))
+        if removed:
+            LoggingMixin._append_trimmed_event(self, entry.text, removed, budget.total_blocks - entry.blocks)
+        else:
+            append_plain_text_preserving_view(view, entry.text, follow_end=True)
         LoggingMixin._update_log_count(self)
+
+    @staticmethod
+    def _oversized_event_notice() -> str:
+        if active_language().startswith("cs"):
+            return "Událost přesahuje limit zobrazení; úplný text obsahuje export .txt."
+        return "Event exceeds the display limit; use the .txt export for the full text."
+
+    def _append_trimmed_event(self: Any, text: str, removed_blocks: int, remaining_blocks: int) -> None:
+        # Qt removes leading blocks when its maximum is lowered. Use the
+        # complete-entry budget rather than letting an append split a record.
+        view = self.log_view
+        scrollbar = view.verticalScrollBar()
+        previous_position = scrollbar.value()
+        follow_end = previous_position >= scrollbar.maximum()
+        cursor = view.textCursor()
+        selected = cursor.hasSelection()
+        if remaining_blocks:
+            view.setMaximumBlockCount(remaining_blocks)
+            view.setMaximumBlockCount(EVENT_VIEW_BLOCK_LIMIT)
+        else:
+            view.clear()
+        view.appendPlainText(text)
+        if selected and remaining_blocks:
+            view.setTextCursor(cursor)
+        if follow_end and not selected:
+            scrollbar.setValue(scrollbar.maximum())
+        else:
+            scrollbar.setValue(min(max(0, previous_position - removed_blocks), scrollbar.maximum()))
+
+    def refresh_log_view_if_needed(self: Any, *_args: object) -> None:
+        view = getattr(self, "log_view", None)
+        if (not getattr(self, "_shutdown_pending", False)
+                and view is not None and view.isVisible() and not self.isMinimized()
+                and getattr(self, "_event_view_dirty", False)):
+            LoggingMixin.render_log_view(self)
 
     def _update_log_count(self: Any) -> None:
         if hasattr(self, "log_count_label"):
             n = len(self.logs)
-            set_localized_text(
-                self.log_count_label,
-                f"{n} {'entry' if n == 1 else 'entries'}",
-                czech=f"{n} {_czech_plural(n, ('položka', 'položky', 'položek'))}",
-            )
+            budget = getattr(self, "_event_view_budget", None)
+            shown = len(budget.entries) if budget is not None else n
+            if shown < n and not getattr(self, "_event_view_dirty", False):
+                set_localized_text(
+                    self.log_count_label, f"Showing {shown} of {n} retained entries",
+                    czech=f"Zobrazeno {shown} z {n} uchovaných položek",
+                )
+            else:
+                set_localized_text(
+                    self.log_count_label,
+                    f"{n} {'entry' if n == 1 else 'entries'}",
+                    czech=f"{n} {_czech_plural(n, ('položka', 'položky', 'položek'))}",
+                )
 
     @staticmethod
     def _localized_log_entry(entry: str) -> str:
@@ -54,20 +115,28 @@ class LoggingMixin:
     def render_log_view(self: Any) -> None:
         view = getattr(self, "log_view", None)
         if view is None or not hasattr(view, "verticalScrollBar"):
+            self._event_view_budget = None
+            self._event_view_dirty = True
             return
         scrollbar = view.verticalScrollBar()
         old_position = scrollbar.value()
         follow_end = old_position >= scrollbar.maximum()
-        view.setPlainText("\n".join(self._localized_log_entry(entry) for entry in self.logs))
+        suffix = project_event_suffix(self.logs, self._localized_log_entry, LoggingMixin._oversized_event_notice())
+        view.setPlainText("\n".join(entry.text for entry in suffix))
+        self._event_view_budget = EventViewBudget(suffix)
+        self._event_view_dirty = False
         scrollbar.setValue(
             scrollbar.maximum() if follow_end else min(old_position, scrollbar.maximum())
         )
+        LoggingMixin._update_log_count(self)
 
     def clear_logs(self: Any) -> None:
         """Clear entries from this view without modifying persistent database history."""
         self.logs.clear()
         if getattr(self, "log_view", None) is not None:
             self.log_view.clear()
+        self._event_view_budget = EventViewBudget()
+        self._event_view_dirty = False
         LoggingMixin._update_log_count(self)
 
     def confirm_delete_history(self: Any) -> None:
@@ -124,10 +193,7 @@ class LoggingMixin:
                     translate_text("Database error: {err}", active_language()).format(err=str(exc)),
                 )
                 return
-        self.logs.clear()
-        if getattr(self, "log_view", None) is not None:
-            self.log_view.clear()
-        LoggingMixin._update_log_count(self)
+        LoggingMixin.clear_logs(self)
 
     def _finish_pending_history_purge(self: Any) -> None:
         result = self.recorder.take_completed_clear_result()

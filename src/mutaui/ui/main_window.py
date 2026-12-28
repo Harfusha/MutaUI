@@ -375,6 +375,8 @@ class MainWindow(
     def showEvent(self, event: QShowEvent) -> None:
         super().showEvent(event)
         self.update_polling_mode()
+        if getattr(self, "_event_view_dirty", False):
+            QTimer.singleShot(0, self.refresh_log_view_if_needed)
 
     def hideEvent(self, event: QHideEvent) -> None:
         super().hideEvent(event)
@@ -384,6 +386,8 @@ class MainWindow(
         super().changeEvent(event)
         if event.type() == QEvent.Type.WindowStateChange:
             self.update_polling_mode()
+            if getattr(self, "_event_view_dirty", False):
+                QTimer.singleShot(0, self.refresh_log_view_if_needed)
 
     def focus_search(self) -> None:
         """Focus and select text in the search input matching current active page."""
@@ -700,6 +704,8 @@ class MainWindow(
     def set_page(self, index: int) -> None:
         route = PAGE_ROUTES[index]
         self.pages.setCurrentIndex(index)
+        if index == 3:
+            self.refresh_log_view_if_needed()
         if self.ui_mode == "basic":
             self.preferences_controller.update_navigation(route.route_id)
         self.page_name.setText(
