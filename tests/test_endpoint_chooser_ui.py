@@ -9,7 +9,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QApplication, QComboBox
+from PySide6.QtWidgets import QApplication, QComboBox, QLabel, QProgressBar
 
 from mutaui.adapters.mutagen_client import Snapshot
 from mutaui.ui.controllers.servers_endpoints_controller import (
@@ -233,3 +233,125 @@ def test_endpoint_chooser_large_same_name_group_preserves_labels_and_draft(qapp)
     assert combo.currentData() == ("sync", sessions[500]["identifier"])
     assert combo.currentText() == "my search draft"
     assert combo.lineEdit().cursorPosition() == 3
+
+
+def test_endpoint_chooser_never_selects_another_session_after_established_list_empties(qapp):
+    combo = QComboBox()
+    combo.setEditable(True)
+    window = SimpleNamespace(
+        endpoint_combo=combo, ui_language="en",
+        pages=SimpleNamespace(currentIndex=lambda: 0), update_endpoint_details=lambda: None,
+    )
+    a = {"identifier": "sync-a", "name": "A", "paused": True}
+    b = {"identifier": "sync-b", "name": "B", "paused": True}
+    c = {"identifier": "sync-c", "name": "C", "paused": True}
+    snapshot = Snapshot(daemon=True, sync_status="fresh", forward_status="fresh")
+    update = lambda: ServersEndpointsMixin.update_endpoint_sessions(window, snapshot)
+
+    # Startup with no sessions does not consume first-ever legitimate convenience.
+    update()
+    assert combo.currentIndex() == -1
+    snapshot.sync = [a]
+    update()
+    assert combo.currentData() == ("sync", "sync-a")
+
+    snapshot.sync = []
+    update()
+    assert combo.currentIndex() == -1
+    snapshot.sync = [b, c]
+    update()
+    assert combo.currentIndex() == -1 and combo.currentData() is None
+    combo.setCurrentIndex(0)
+    combo.setEditText("exact draft")
+    combo.lineEdit().setCursorPosition(3)
+    snapshot.sync = [c, b]
+    update()
+    assert combo.currentData() == ("sync", "sync-b")
+    assert combo.currentText() == "exact draft"
+    assert combo.lineEdit().cursorPosition() == 3
+
+    # Identical keys cannot select the first of two different rows.
+    snapshot.sync = [b, {**b, "name": "Other B"}]
+    update()
+    assert combo.currentIndex() == -1 and combo.currentData() is None
+    assert combo.currentText() == "exact draft"
+
+
+def test_first_unpopulated_endpoint_search_draft_prevents_implicit_selection(qapp):
+    combo = QComboBox()
+    combo.setEditable(True)
+    window = SimpleNamespace(
+        endpoint_combo=combo, ui_language="en",
+        pages=SimpleNamespace(currentIndex=lambda: 0), update_endpoint_details=lambda: None,
+    )
+    combo.setEditText("still searching")
+    combo.lineEdit().setCursorPosition(4)
+    snapshot = Snapshot(daemon=True, sync_status="fresh", forward_status="fresh",
+                        sync=[{"identifier":"sync-one","name":"One","paused":True}])
+    ServersEndpointsMixin.update_endpoint_sessions(window, snapshot)
+    assert combo.currentIndex() == -1 and combo.currentData() is None
+    assert combo.currentText() == "still searching"
+    assert combo.lineEdit().cursorPosition() == 4
+
+
+def test_endpoint_completion_requires_exact_unique_current_key(qapp):
+    combo = QComboBox()
+    combo.setEditable(True)
+    updates = []
+    window = SimpleNamespace(
+        endpoint_combo=combo, ui_language="en",
+        pages=SimpleNamespace(currentIndex=lambda: 0),
+        update_endpoint_details=lambda: updates.append(True),
+    )
+    snapshot = Snapshot(daemon=True, sync_status="fresh", forward_status="fresh", sync=[
+        {"identifier":"duplicate","name":"First","paused":True},
+        {"identifier":"duplicate","name":"Second","paused":True},
+        {"identifier":"unique","name":"Unique","paused":True},
+    ])
+    ServersEndpointsMixin.update_endpoint_sessions(window, snapshot)
+    assert combo.currentIndex() == -1
+    combo.setCurrentIndex(2)
+    combo.setEditText("duplicate search")
+    combo.lineEdit().setCursorPosition(4)
+    ServersEndpointsMixin.pick_endpoint_completion(window, combo.model().index(0, 0))
+    assert combo.currentIndex() == -1 and combo.currentData() is None
+    assert combo.currentText() == "duplicate search"
+    assert combo.lineEdit().cursorPosition() == 4
+    ServersEndpointsMixin.pick_endpoint_completion(window, combo.model().index(2, 0))
+    assert combo.currentData() == ("sync", "unique")
+    assert updates
+
+
+def test_ambiguous_endpoint_details_clear_all_selectable_addresses(qapp, monkeypatch):
+    from mutaui.ui.controllers import servers_endpoints_controller as controller
+
+    combo = QComboBox()
+    combo.setEditable(True)
+    combo.addItem("Duplicate", ("sync", "same"))
+    cards = {}
+    for side in ("left", "right"):
+        cards[side] = {key: QLabel("previous result") for key in
+                       ("title", "address", "conn", "stats", "issues", "stage")}
+        cards[side]["address"].setToolTip("previous address")
+        cards[side]["progress"] = QProgressBar()
+    window = SimpleNamespace(
+        endpoint_combo=combo,
+        snapshot=Snapshot(daemon=True, sync_status="fresh", forward_status="fresh", sync=[
+            {"identifier":"same","name":"First","paused":True},
+            {"identifier":"same","name":"Second","paused":True},
+        ]),
+        endpoint_status=QLabel(), endpoint_session_info=QLabel("previous result"),
+        endpoint_cards=cards, demo=False,
+    )
+    monkeypatch.setattr(controller, "inspect_session", lambda *_a, **_k: pytest.fail("ambiguous endpoint inspected"))
+    ServersEndpointsMixin.update_endpoint_details(window)
+    assert window.endpoint_status.property("mutauiSourceText") == (
+        "Selected session identity is duplicated. Refresh status or choose another session."
+    )
+    assert window.endpoint_status.property("mutauiCzechText") == (
+        "Vybraná identita relace je duplicitní. Obnovte stav nebo vyberte jinou relaci."
+    )
+    for view in cards.values():
+        assert view["address"].text() == "—"
+        assert view["address"].toolTip() == ""
+        assert view["progress"].isHidden() and view["stage"].isHidden()

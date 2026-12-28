@@ -44,6 +44,28 @@ _SYNC_ENDPOINT_TITLES = {"left": "Endpoint A (ALPHA)", "right": "Endpoint B (BET
 _FORWARD_ENDPOINT_TITLES = {"left": "Listening address", "right": "Destination address"}
 
 
+def _endpoint_identity(value: Any) -> tuple[str, str] | None:
+    if not isinstance(value, (tuple, list)) or len(value) != 2:
+        return None
+    kind, identifier = value
+    if kind not in ("sync", "forward") or not isinstance(identifier, str) or not identifier:
+        return None
+    return kind, identifier
+
+
+def _unique_endpoint_index(keys: list[Any], value: Any) -> int | None:
+    identity = _endpoint_identity(value)
+    if identity is None:
+        return None
+    found = None
+    for index, key in enumerate(keys):
+        if _endpoint_identity(key) == identity:
+            if found is not None:
+                return None
+            found = index
+    return found
+
+
 def _endpoint_id_suffixes(identifiers: list[str]) -> dict[str, str]:
     """Shortest ID prefixes matching the existing duplicate-name display policy."""
     # A distinct ID can only share its longest prefix with a sorted neighbour.
@@ -315,10 +337,22 @@ class ServersEndpointsMixin:
 
     def pick_endpoint_completion(self: Any, completion: QModelIndex) -> None:
         key = completion.data(Qt.ItemDataRole.UserRole)
-        for index in range(self.endpoint_combo.count()):
-            if self.endpoint_combo.itemData(index) == key:
-                self.endpoint_combo.setCurrentIndex(index)
-                return
+        combo = self.endpoint_combo
+        index = _unique_endpoint_index([combo.itemData(i) for i in range(combo.count())], key)
+        if index is not None:
+            combo.setCurrentIndex(index)
+            return
+        # A stale or ambiguous completion must not leave the previous
+        # session's endpoints selected under a new search string.
+        editor = combo.lineEdit()
+        draft = combo.currentText()
+        cursor = editor.cursorPosition() if editor is not None else 0
+        with QSignalBlocker(combo):
+            combo.setCurrentIndex(-1)
+            if editor is not None:
+                combo.setEditText(draft)
+                editor.setCursorPosition(cursor)
+        self.update_endpoint_details()
 
     def update_endpoint_sessions(self: Any, snapshot: Snapshot) -> None:
         if not hasattr(self, "endpoint_combo"):
@@ -371,6 +405,7 @@ class ServersEndpointsMixin:
         keys = [(kind, sid) for kind, sid, _, _ in entries]
         signature = tuple(entries)
         previous_entries = getattr(self, "_endpoint_entries", None)
+        had_choices = bool(getattr(self, "_endpoint_ever_had_choices", False) or previous_entries)
         changed = signature != previous_entries
         editor = combo.lineEdit()
         draft = combo.currentText()
@@ -392,10 +427,16 @@ class ServersEndpointsMixin:
                 combo.setModel(model)
                 combo.completer().setModel(model)
                 self._endpoint_entries = signature
-                if current in keys:
-                    combo.setCurrentIndex(keys.index(current))
-                elif previous_entries:
+                self._endpoint_ever_had_choices = had_choices or bool(keys)
+                current_index = _unique_endpoint_index(keys, current)
+                if current_index is not None:
+                    combo.setCurrentIndex(current_index)
+                elif had_choices or preserve_draft or not keys or _unique_endpoint_index(keys, keys[0]) != 0:
                     combo.setCurrentIndex(-1)
+                else:
+                    # Only the first ever unambiguous populated list may
+                    # choose its initial session automatically.
+                    combo.setCurrentIndex(0)
             if preserve_draft and combo.currentText() != draft:
                 combo.setEditText(draft)
                 editor.setCursorPosition(cursor)
@@ -411,12 +452,20 @@ class ServersEndpointsMixin:
         snapshot = self.snapshot
         demo = getattr(self, "demo", False)
         session = None
-        if key:
-            kind, identifier = key
+        ambiguous = False
+        identity = _endpoint_identity(key)
+        if identity is not None:
+            kind, identifier = identity
             group = snapshot.sync if kind == "sync" else snapshot.forward
-            session = next((s for s in group if s.get("identifier") == identifier), None)
+            matches = [s for s in group if s.get("identifier") == identifier]
+            if len(matches) == 1:
+                session = matches[0]
+            else:
+                ambiguous = len(matches) > 1
         if not session:
-            if snapshot.sync or snapshot.forward:
+            if ambiguous:
+                status = "Selected session identity is duplicated. Refresh status or choose another session."
+            elif snapshot.sync or snapshot.forward:
                 status = "Select a session to compare its endpoints."
             elif demo:
                 status = "No demo sessions are available."
@@ -426,7 +475,11 @@ class ServersEndpointsMixin:
                 status = "The Mutagen daemon returned no sessions."
             else:
                 status = "The session list could not be verified. Refresh status to check again."
-            set_localized_text(self.endpoint_status, status)
+            if ambiguous:
+                set_localized_text(self.endpoint_status, status,
+                    czech="Vybraná identita relace je duplicitní. Obnovte stav nebo vyberte jinou relaci.")
+            else:
+                set_localized_text(self.endpoint_status, status)
             set_localized_text(self.endpoint_session_info, "—")
             for side, view in self.endpoint_cards.items():
                 set_localized_text(view["title"], _SYNC_ENDPOINT_TITLES[side])
