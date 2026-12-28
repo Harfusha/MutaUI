@@ -34,7 +34,7 @@ from mutaui.services.ignore_presets import (
     load_ignore_presets,
     preset_to_record,
 )
-from mutaui.services.monitoring import check_history_export_destination
+from mutaui.services.export_targets import check_managed_export_destination
 from mutaui.services.portable_bundle import (
     PortableBundleError,
     apply_profile_import,
@@ -101,33 +101,13 @@ def _portable_export_review(
     identity = _portable_export_target_identity(target)
     try:
         resolved = target.resolve()
-        protected = (
-            settings_file,
-            *(settings_file.with_name(name) for name in (
-                "connection-profiles.json", "ignore-presets.json", "mutagen-projects.json",
-                "session-provenance.json", "mutagen-project-actions.jsonl",
-                "session-replacement-audit.jsonl",
-            )),
-        )
-        for path in protected:
-            if resolved == path.resolve():
-                raise PortableExportProtectedDestination()
-            if identity is not None:
-                try:
-                    info = path.stat()
-                except FileNotFoundError:
-                    continue
-                if (info.st_dev, info.st_ino) == identity[:2]:
-                    raise PortableExportProtectedDestination()
-        # A custom active database may live outside the normal settings directory.
-        history_paths: list[Path | str] = [settings_file.with_name("metrics.sqlite3")]
-        if history_path is not None and str(history_path) not in (":memory:", str(history_paths[0])):
-            history_paths.append(history_path)
-        for path in history_paths:
-            try:
-                check_history_export_destination(path, resolved)
-            except ValueError as exc:
-                raise PortableExportProtectedDestination() from exc
+        try:
+            check_managed_export_destination(
+                resolved, settings_file, history_path,
+                target_identity=(identity[0], identity[1]) if identity is not None else None,
+            )
+        except ValueError as exc:
+            raise PortableExportProtectedDestination() from exc
     except RuntimeError as exc:
         raise PortableExportDestinationInvalid() from exc
     return resolved, identity

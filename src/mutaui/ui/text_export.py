@@ -1,4 +1,4 @@
-"""Atomic local text exports that must not overwrite live history files."""
+"""Atomic local text exports that must not overwrite managed application files."""
 
 from __future__ import annotations
 
@@ -8,7 +8,11 @@ from pathlib import Path
 
 from PySide6.QtCore import QIODevice, QSaveFile
 
-from mutaui.services.monitoring import check_history_export_destination
+from mutaui.adapters.settings import settings_path
+from mutaui.services.export_targets import (
+    ManagedExportProtectedDestination, check_managed_export_destination,
+)
+from mutaui.ui.preferences import active_language, translate_text
 
 
 def _verified_target(path: Path) -> Path:
@@ -29,11 +33,29 @@ def _verified_target(path: Path) -> Path:
         raise ValueError("Could not verify the export destination.") from exc
 
 
+def _check_destination(target: Path, settings_file: Path, history_path: Path | str) -> None:
+    try:
+        try:
+            info = target.stat()
+        except FileNotFoundError:
+            identity = None
+        else:
+            identity = (info.st_dev, info.st_ino)
+        check_managed_export_destination(
+            target, settings_file, history_path, target_identity=identity,
+        )
+    except ManagedExportProtectedDestination as exc:
+        raise ValueError(translate_text(str(exc), active_language())) from exc
+    except RuntimeError as exc:
+        raise ValueError("Could not verify the export destination.") from exc
+
+
 def write_text_export(path: Path | str, text: str, *, history_path: Path | str) -> None:
     """Publish exactly the provided UTF-8 bytes only after a complete Qt commit."""
     selected = Path(path)
     target = _verified_target(selected)
-    check_history_export_destination(history_path, target)
+    settings_file = settings_path()
+    _check_destination(target, settings_file, history_path)
     payload = text.encode("utf-8")
     output = QSaveFile(str(target))
     output.setDirectWriteFallback(False)
@@ -47,7 +69,7 @@ def write_text_export(path: Path | str, text: str, *, history_path: Path | str) 
         # an operating-system path lock against an unobserved external race.
         if _verified_target(selected) != target or _verified_target(target) != target:
             raise ValueError("The export destination changed before saving.")
-        check_history_export_destination(history_path, target)
+        _check_destination(target, settings_file, history_path)
         if not output.commit():
             raise OSError(output.errorString() or "Could not commit the export.")
         committed = True

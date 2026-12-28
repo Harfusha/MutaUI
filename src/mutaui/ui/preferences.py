@@ -2087,6 +2087,7 @@ _DIALOG_CATALOG = {
     "Source text unavailable; preserved editor draft is not loaded source.": "Text zdroje není dostupný; zachovaný návrh v editoru není načtený zdroj.",
     "Connect to {alias} now? The test uses BatchMode and strict target host-key checking. It opens a new target connection, disables automatic key updates and secondary IP-key checks, and clears configured port forwards. Configured helpers such as Match exec, ProxyCommand and ProxyJump can have their own effects.": "Připojit se nyní k {alias}? Test používá BatchMode a přísné ověřování klíče cílového hostitele. Naváže nové spojení s cílem, zakáže automatické aktualizace klíčů i doplňkovou kontrolu klíče podle IP adresy a vynechá nastavená přesměrování portů. Nastavené pomocné příkazy, například Match exec, ProxyCommand a ProxyJump, mohou mít vlastní účinky.",
     "Write Error": "Chyba zápisu",
+    "Export cannot overwrite settings, saved profiles or other managed data. Choose a different file.": "Export nesmí přepsat nastavení, uložené profily ani jiná interní data. Vyberte jiný soubor.",
     "\nTesting SSH connection in background…": "\nTestování SSH spojení na pozadí…",
     "An SSH resolution or connection test is currently running. Close anyway?": "Právě běží zjišťování SSH konfigurace nebo test spojení. Přesto zavřít?",
     "Built-in Mutagen defaults and remote server capabilities are confirmed upon session observation.": "Výchozí hodnoty Mutagenu a schopnosti vzdáleného serveru jsou potvrzeny při sledování relace.",
