@@ -174,6 +174,64 @@ class ProjectWatchTerminalFramesTest(unittest.TestCase):
         self.feed(b'{"v":99,"generation":1,"event":"ready"}\n' + frame("ready") + frame("changed"))
         self.assert_no_recovery_signal()
 
+    def test_duplicate_keys_cannot_admit_a_watcher_ready_frame(self):
+        for raw in (
+            b'{"v":99,"v":1,"generation":1,"event":"ready"}\n',
+            b'{"v":1,"generation":2,"generation":1,"event":"ready"}\n',
+            b'{"v":1,"generation":1,"event":"error","event":"ready"}\n',
+            b'{"v":1,"generation":1,"event":"ready","event":"ready"}\n',
+            b'{"v":1,"generation":1,"\\u0065vent":"error","event":"ready"}\n',
+        ):
+            with self.subTest(raw=raw):
+                self.process = Process()
+                self.host = Host(self.process)
+                self.feed(raw + frame("ready") + frame("changed"))
+                self.assert_no_recovery_signal()
+                self.assertEqual(self.process.write_closes, 1)
+
+    def test_duplicate_key_after_ready_cannot_emit_a_change(self):
+        self.feed(frame("ready"))
+        self.feed(b'{"v":1,"generation":1,"event":"error","event":"changed"}\n' + frame("changed"))
+        self.assertEqual(self.host.ready.events, [(1,)])
+        self.assertEqual(self.host.changed.events, [])
+        self.assertEqual(self.host.failed.events, [(1,)])
+        self.assertTrue(self.host.state.failed)
+        self.assertTrue(self.host.state.stopping)
+
+    def test_bounded_but_excessively_nested_frame_fails_without_raising(self):
+        raw = b"[" * 1500 + b"0" + b"]" * 1500 + b"\n"
+        self.assertLess(len(raw), watcher._MAX_LINE)
+        self.feed(raw + frame("ready") + frame("changed"))
+        self.assert_no_recovery_signal()
+
+    def test_decoder_recursion_failure_is_terminal_on_all_platforms(self):
+        raw = frame("ready") + frame("changed")
+        # Decoder recursion limits differ across Python builds; a decoder
+        # exception at the admitted boundary must always retire this watcher.
+        with patch.object(watcher.json, "loads", side_effect=RecursionError("decoder depth")):
+            self.feed(raw)
+        self.assert_no_recovery_signal()
+
+    def test_non_integer_and_nonfinite_numbers_remain_terminal(self):
+        for version in (b"1.0", b"1e0", b"NaN", b"Infinity", b"-Infinity", b"1e999"):
+            with self.subTest(version=version):
+                self.process = Process()
+                self.host = Host(self.process)
+                self.feed(b'{"v":' + version + b',"generation":1,"event":"ready"}\n' + frame("ready"))
+                self.assert_no_recovery_signal()
+
+    def test_valid_fragmented_frames_still_dispatch_once_in_order(self):
+        ready, changed = frame("ready"), frame("changed")
+        self.feed(ready[:10])
+        self.assertEqual(self.host.ready.events, [])
+        self.feed(ready[10:] + changed[:5])
+        self.assertEqual(self.host.ready.events, [(1,)])
+        self.assertEqual(self.host.changed.events, [])
+        self.feed(changed[5:])
+        self.assertEqual(self.host.changed.events, [(1,)])
+        self.assertEqual(self.host.failed.events, [])
+        self.assertEqual(self.host.state.buffer, bytearray())
+
     def test_duplicate_ready_terminal_error_ignores_following_change(self):
         self.feed(frame("ready"))
         self.assertEqual(self.host.ready.events, [(1,)])

@@ -20,6 +20,20 @@ _MAX_STDERR = 8192
 _CHILD_FLAG = "--watcher-supervisor=v1"
 
 
+def _unique_frame_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    result: dict[str, object] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate watcher frame key")
+        result[key] = value
+    return result
+
+
+def _reject_frame_number(_value: str) -> object:
+    # V1 admits integer version/generation and a string event only.
+    raise ValueError("invalid watcher frame number")
+
+
 def _assign_kill_job_on_close(process_id: int) -> int | None:
     """Return a Windows Job Object handle that kills its members when closed."""
     if os.name != "nt":
@@ -297,8 +311,13 @@ class ProjectWatchProcess(QObject):
                 self._fail(process)
                 return
             try:
-                message = json.loads(line.decode("utf-8"))
-            except (UnicodeDecodeError, json.JSONDecodeError):
+                message = json.loads(
+                    line.decode("utf-8"),
+                    object_pairs_hook=_unique_frame_object,
+                    parse_float=_reject_frame_number,
+                    parse_constant=_reject_frame_number,
+                )
+            except (ValueError, RecursionError):
                 self._fail(process)
                 return
             self._message(process, message)
