@@ -835,7 +835,7 @@ class DiagnosticsMixin:
             "Hide technical details" if visible else "Show technical details",
         )
 
-    def update_diagnostics(self: Any, snap: Snapshot, *, render: bool = True) -> None:
+    def update_diagnostics(self: Any, snap: Snapshot, *, render: bool = True) -> bool:
         sessions = []
         observed_sessions: tuple[
             tuple[Literal["sync", "forward"], list[dict[str, Any]], datetime | None], ...
@@ -966,7 +966,7 @@ class DiagnosticsMixin:
         # open Troubleshooter belong to every observation. Hidden text-browser
         # rendering does not. Opening Diagnostics renders the current snapshot.
         if not render:
-            return
+            return report.authoritative
 
         if self.demo:
             demo_count = str(snap.processes) if snap.processes is not None else "—"
@@ -1333,6 +1333,7 @@ class DiagnosticsMixin:
             else:
                 set_localized_text(self.diag_problem_count, "✓  no findings in recent snapshot")
                 set_themed_style(self.diag_problem_count, f"color:{TEAL};font-size:11px;")
+        return report.authoritative
 
     def export_safe_report(self: Any) -> None:
         path, _ = QFileDialog.getSaveFileName(

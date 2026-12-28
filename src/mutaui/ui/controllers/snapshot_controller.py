@@ -108,6 +108,13 @@ class SnapshotLifecycleMixin:
             notify_failure()
 
     def refresh(self: Any, *, force: bool = False) -> None:
+        # Auto-safe attempts have already consumed their budget. This invocation
+        # either owns their one read or leaves them unsuccessful; a later poll
+        # must not inherit these tickets after cancellation or a CLI change.
+        recovery_tickets = getattr(self, "_pending_autosafe_sessions", ())
+        self._pending_autosafe_sessions = ()
+        recovery_tracker = getattr(self, "health_tracker", None) if recovery_tickets else None
+        recovery_client = self.client if recovery_tickets else None
         cancel_event = getattr(self, "_refresh_cancel_event", None)
         if getattr(self, "_shutdown_pending", False) or (
             cancel_event is not None and cancel_event.is_set()
@@ -285,8 +292,10 @@ class SnapshotLifecycleMixin:
             )
 
         def mark_unavailable(message: str, *, render: bool = True) -> None:
+            nonlocal recovery_tickets
             if not read_is_current():
                 return
+            recovery_tickets = ()
             # A failed read is not an authoritative empty list. Retain the old
             # same-binary rows through the usual stale-snapshot projection.
             self.snapshot.sessions_stale = True
@@ -321,11 +330,42 @@ class SnapshotLifecycleMixin:
                 self.report_refresh_error(message)
 
         def apply_if_current(snap: Snapshot) -> None:
+            nonlocal recovery_tickets
             if read_is_current():
+                # Consume the exact dispatch's tickets even if rendering fails.
+                tickets, recovery_tickets = recovery_tickets, ()
+                complete_native = (
+                    snap.daemon is True and not snap.sessions_stale
+                    and snap.sync_status == "fresh" and snap.forward_status == "fresh"
+                ) if tickets else False
                 try:
-                    self.apply_snapshot(snap, generation=generation)
+                    authoritative = self.apply_snapshot(snap, generation=generation)
                 except Exception as exc:
                     mark_unavailable(str(exc), render=False)
+                    return
+                if (
+                    tickets and recovery_tracker is not None
+                    and read_is_current()
+                    and self.health_tracker is recovery_tracker
+                    and self.client is recovery_client
+                    and snap.binary == binary
+                ):
+                    complete = (
+                        complete_native and authoritative is True
+                        and snap.sync_status == "fresh"
+                        and snap.forward_status == "fresh"
+                    )
+                    for ticket in tickets:
+                        matching = [
+                            (kind, row)
+                            for kind, rows in (("sync", snap.sync), ("forward", snap.forward))
+                            for row in rows
+                            if row.get("identifier") == ticket.session_identifier
+                        ] if complete else []
+                        succeeded = len(matching) == 1 and (
+                            classify(matching[0][1], matching[0][0])[0] in {"active", "busy"}
+                        )
+                        recovery_tracker.complete_recovery_attempt(ticket, succeeded=succeeded)
 
         def finish_poll() -> None:
             if not owns_poll():
@@ -357,9 +397,9 @@ class SnapshotLifecycleMixin:
             finally:
                 finish_poll()
 
-    def apply_snapshot(self: Any, snap: Snapshot, *, generation: int | None = None) -> None:
+    def apply_snapshot(self: Any, snap: Snapshot, *, generation: int | None = None) -> bool:
         if generation is not None and generation != self._refresh_generation:
-            return
+            return False
         if self.demo:
             now = datetime.now().astimezone()
             for kind in ("sync", "forward"):
@@ -370,8 +410,6 @@ class SnapshotLifecycleMixin:
                 )
                 setattr(snap, f"{kind}_status", "fresh" if fresh else "stale")
             snap.sessions_stale = snap.sync_status != "fresh" or snap.forward_status != "fresh"
-        pending_autosafe = getattr(self, "_pending_autosafe_sessions", ())
-        self._pending_autosafe_sessions = ()
         received_at = time.monotonic()
         if (
             self._last_snapshot_received_monotonic is not None
@@ -420,8 +458,9 @@ class SnapshotLifecycleMixin:
                 ) or snap.forward_status in ("stale", "incomplete")
             snap.command_durations = dict(snap.command_durations)
         self.snapshot = snap
+        authoritative = False
         if hasattr(self, "diagnostics_view"):
-            self.update_diagnostics(snap, render=self.pages.currentIndex() == 7)
+            authoritative = self.update_diagnostics(snap, render=self.pages.currentIndex() == 7)
         self.adaptive_policy.observe(snap)
         self.update_polling_mode()
         if snap.version and snap.binary and snap.version_status in ("fresh", "unknown"):
@@ -629,23 +668,11 @@ class SnapshotLifecycleMixin:
         page = self.pages.currentIndex()
         if page in (1, 2):
             self.refresh_detail("sync" if page == 1 else "forward")
-        if pending_autosafe:
-            for ticket in pending_autosafe:
-                matching = [
-                    (kind, row)
-                    for kind, rows in (("sync", snap.sync), ("forward", snap.forward))
-                    for row in rows
-                    if row.get("identifier") == ticket.session_identifier
-                ]
-                succeeded = len(matching) == 1 and (
-                    getattr(snap, f"{matching[0][0]}_status") == "fresh"
-                    and classify(matching[0][1], matching[0][0])[0] in {"active", "busy"}
-                )
-                self.health_tracker.complete_recovery_attempt(ticket, succeeded=succeeded)
         self.update_endpoint_sessions(snap)
         self.update_server_groups()
         footer_text = format_footer_status(snap, demo=bool(self.demo))
         set_localized_text(self.footer, footer_text.en, czech=footer_text.cs)
+        return authoritative is True
 
     def update_daemon_action_controls(self: Any, snap: Snapshot) -> None:
         policy = compute_daemon_controls(
