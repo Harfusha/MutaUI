@@ -28,6 +28,12 @@ class SessionNotificationGate:
         self._notified: dict[SessionKey, str] = {}
         self._last_notified: dict[SessionKey, float] = {}
 
+    def reset(self) -> None:
+        """Retire all incident evidence when its selected CLI owner changes."""
+        self._pending.clear()
+        self._notified.clear()
+        self._last_notified.clear()
+
     def update(
         self,
         errors: dict[SessionKey, str],

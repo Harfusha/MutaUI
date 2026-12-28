@@ -10,6 +10,8 @@ Unknown telemetry stays unknown rather than being shown as zero. Monitoring coun
 
 The refresh status stays on one line below the workspace. Hover over it for the full text or open **Diagnostics** for more details.
 
+An unavailable daemon observation is not a confirmed stop or recovery. Changing the selected Mutagen executable starts a new alert baseline, so a previous client's incidents cannot be attributed to the newly selected one.
+
 The history status reports rejected records and the cumulative number of records lost to failed writes or queue pressure.
 
 In **Action History**, **Clear View** clears the current view. **Delete saved history** immediately removes stored events from the local database. In demo mode, the session lists show sample data, events stay in the demo window, and deleting saved history is unavailable.

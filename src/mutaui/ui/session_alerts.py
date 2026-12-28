@@ -20,12 +20,37 @@ def check_alerts(
 ) -> None:
     from mutaui.services import insights
 
-    if window.previous_daemon is not None and window.previous_daemon != snapshot.daemon:
-        window.add_log(
-            "Daemon is responding again" if snapshot.daemon else "WARNING: Daemon is not responding"
-        )
-    window.previous_daemon = snapshot.daemon
-    if not snapshot.daemon:
+    owner = (getattr(window, "client", None), getattr(snapshot, "binary", None))
+    previous_owner = getattr(window, "_session_alert_observation_owner", None)
+    if previous_owner is not None and (
+        previous_owner[0] is not owner[0] or previous_owner[1] != owner[1]
+    ):
+        # A newly selected CLI cannot recover or fail an incident observed
+        # under an earlier client, even when session identifiers are identical.
+        window.previous_daemon = None
+        window.previous_states = None
+        gate = getattr(window, "session_notification_gate", None)
+        if gate is not None:
+            gate.reset()
+        window._last_notification_session_keys = ()
+        window._last_notification_scope = None
+    window._session_alert_observation_owner = owner
+
+    daemon_state = getattr(snapshot, "daemon_state", "running" if snapshot.daemon else "stopped")
+    observed_daemon = (
+        True if daemon_state == "running" and snapshot.daemon is True
+        else False if daemon_state == "stopped" and snapshot.daemon is False
+        else None
+    )
+    if observed_daemon is not None:
+        if window.previous_daemon is not None and window.previous_daemon != observed_daemon:
+            window.add_log(
+                "Daemon is responding again" if observed_daemon else "WARNING: Daemon is not responding"
+            )
+        window.previous_daemon = observed_daemon
+    # Failed/unobserved daemon reads preserve the last confirmed state and
+    # suspend incident maturation; they are not fresh negative evidence.
+    if observed_daemon is not True:
         gate = getattr(window, "session_notification_gate", None)
         if gate is not None:
             gate.update(
