@@ -1,6 +1,6 @@
 """Portable execution of the actual session detail method with synthetic native rows."""
 import ast
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -35,7 +35,7 @@ class Widget:
     def isHidden(self): return False
 
 
-def render(progress=None, *, status="fresh", observed=OBSERVED, daemon=True, demo=False, kind="sync", language="en"):
+def render(progress=None, *, status="fresh", observed=OBSERVED, daemon=True, demo=False, kind="sync", language="en", now=OBSERVED):
     """Run the actual method body without importing its PySide modules."""
     node = next(n for n in ast.walk(ast.parse(SOURCE.read_text(encoding="utf-8")))
                 if isinstance(n, ast.FunctionDef) and n.name == "refresh_detail")
@@ -57,9 +57,10 @@ def render(progress=None, *, status="fresh", observed=OBSERVED, daemon=True, dem
         "readable_record_lines": lambda *_args, **_kwargs: [],
         "session_detail_html": lambda lines, *_args, **_kwargs: "\n".join(lines),
     }
-    for name in ("session_detail_observation", "staging_progress_projection"):
-        if hasattr(snapshot_status, name):
-            ns[name] = getattr(snapshot_status, name)
+    ns["session_detail_observation"] = lambda snap, kind, *, demo: (
+        snapshot_status.session_detail_observation(snap, kind, demo=demo, now=now)
+    )
+    ns["staging_progress_projection"] = snapshot_status.staging_progress_projection
     exec(compile(ast.Module(body=[node],type_ignores=[]),str(SOURCE),"exec"), ns)
     endpoint={"path":"synthetic"}
     if progress is not None: endpoint["stagingProgress"]=progress
@@ -151,10 +152,45 @@ def test_projection_counter_boundary_and_nearest_even_percent(received,expected,
 def test_observation_timestamp_and_invalid_authority_not_fabricated():
     valid=SimpleNamespace(daemon=True,sync_status="fresh",sync_observed_at=OBSERVED,
                           forward_status="stale",forward_observed_at=OBSERVED)
-    fresh=snapshot_status.session_detail_observation(valid,"sync",demo=False)
+    fresh=snapshot_status.session_detail_observation(valid,"sync",demo=False,now=OBSERVED)
     assert fresh.current and snapshot_status.format_observed_time(OBSERVED) in fresh.label.en
-    stale=snapshot_status.session_detail_observation(valid,"forward",demo=False)
+    stale=snapshot_status.session_detail_observation(valid,"forward",demo=False,now=OBSERVED)
     assert not stale.current and snapshot_status.format_observed_time(OBSERVED) in stale.label.cs
     invalid=SimpleNamespace(daemon="true",sync_status="fresh",sync_observed_at="synthetic unverified")
-    scope=snapshot_status.session_detail_observation(invalid,"sync",demo=False)
+    scope=snapshot_status.session_detail_observation(invalid,"sync",demo=False,now=OBSERVED)
     assert not scope.current and scope.label.en=="Unverified"
+
+
+@pytest.mark.parametrize("kind", ["sync", "forward"])
+@pytest.mark.parametrize("observed, expected, is_current", [
+    (OBSERVED, "Current", True),
+    (OBSERVED - timedelta(seconds=60), "Current", True),
+    (OBSERVED - timedelta(seconds=60, microseconds=1), "Last known", False),
+    (OBSERVED - timedelta(hours=5), "Last known", False),
+    (OBSERVED + timedelta(microseconds=1), "Unverified", False),
+    (OBSERVED.replace(tzinfo=None), "Unverified", False),
+    ("bad clock", "Unverified", False),
+    (None, "Unverified", False),
+])
+def test_sticky_fresh_detail_expires_at_own_observation_boundary(kind, observed, expected, is_current):
+    text, tag, bar, _ = render({"expectedSize": 200, "receivedSize": 75},
+        kind=kind, observed=observed)
+    assert expected in tag and expected in text
+    assert bar.visible is (is_current and kind == "sync")
+    if kind == "sync":
+        assert "75 B / 200 B" in text
+
+
+def test_old_incomplete_detail_preserves_partial_and_historical_truth():
+    snap = SimpleNamespace(daemon=True, sync_status="incomplete",
+                           sync_observed_at=OBSERVED - timedelta(hours=4))
+    receipt = snapshot_status.session_detail_observation(snap, "sync", demo=False, now=OBSERVED)
+    assert not receipt.current
+    assert "Incomplete" in receipt.label.en and "Last known" in receipt.label.en
+    assert "Neúplný" in receipt.label.cs and "Poslední známý" in receipt.label.cs
+
+
+def test_demo_receipt_stays_explicitly_simulated_without_live_clock_expiry():
+    text, tag, bar, _ = render({"expectedSize": 200, "receivedSize": 75},
+        demo=True, now=OBSERVED + timedelta(hours=8), language="cs")
+    assert "Simulovaná data" in text and "Simulovaná data" in tag and bar.visible

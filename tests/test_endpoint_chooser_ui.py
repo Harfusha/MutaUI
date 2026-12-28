@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -98,8 +99,17 @@ def test_endpoint_chooser_tooltip_localizes_forwarding_labels(
     ],
 )
 def test_endpoint_chooser_discloses_freshness_without_losing_search_draft(
-    qapp, language, unverified, simulated
+    qapp, language, unverified, simulated, monkeypatch
 ):
+    from mutaui.ui.controllers import servers_endpoints_controller as controller
+    now = datetime(2026, 1, 1, 12, tzinfo=UTC)
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return now.astimezone(tz)
+
+    monkeypatch.setattr(controller, "datetime", Clock)
     combo = QComboBox()
     combo.setEditable(True)
     window = SimpleNamespace(
@@ -115,6 +125,8 @@ def test_endpoint_chooser_discloses_freshness_without_losing_search_draft(
         forward=[{"identifier": "forward-one", "name": "Forward1", "paused": True}],
         sync_status="fresh",
         forward_status="fresh",
+        sync_observed_at=now,
+        forward_observed_at=now,
     )
 
     def assert_source(index, *, text=None):
@@ -132,15 +144,21 @@ def test_endpoint_chooser_discloses_freshness_without_losing_search_draft(
     combo.setEditText("my search draft")
     combo.lineEdit().setCursorPosition(3)
 
-    # Same session payload, but the sync observation is now stale. Forwarding
-    # remains fresh and must not inherit the sync warning.
-    snapshot.sync_status = "stale"
+    # Even the retained "fresh" flag expires with its own observation clock.
+    snapshot.sync_observed_at = now - timedelta(seconds=60, microseconds=1)
     ServersEndpointsMixin.update_endpoint_sessions(window, snapshot)
     assert_source(0, text=unverified)
     assert_source(1)
     assert combo.currentData() == ("sync", "sync-one")
     assert combo.currentText() == "my search draft"
     assert combo.lineEdit().cursorPosition() == 3
+
+    # An explicit stale status remains unavailable even with a recent timestamp.
+    snapshot.sync_observed_at = now
+    snapshot.sync_status = "stale"
+    ServersEndpointsMixin.update_endpoint_sessions(window, snapshot)
+    assert_source(0, text=unverified)
+    assert_source(1)
 
     # A missing daemon cannot make even a formerly fresh session live.
     snapshot.daemon = False

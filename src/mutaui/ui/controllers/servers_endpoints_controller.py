@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from functools import partial
 from typing import Any
 
@@ -27,6 +28,7 @@ from PySide6.QtWidgets import (
 from mutaui.adapters.mutagen_client import Snapshot, classify, endpoint_text, human_bytes
 from mutaui.services.endpoint_inspector import summary as inspect_session
 from mutaui.services.server_groups import group_servers, session_servers
+from mutaui.services.snapshot_status import session_detail_observation
 from mutaui.ui.formatters import _czech_plural, separator
 from mutaui.ui.localization import (
     set_localized_accessible_name,
@@ -362,6 +364,12 @@ class ServersEndpointsMixin:
         current = combo.currentData()
         entries = []
         language = self.ui_language
+        demo = getattr(self, "demo", False)
+        now = datetime.now(UTC)
+        observations = {
+            kind: session_detail_observation(snapshot, kind, demo=demo, now=now)
+            for kind in ("sync", "forward")
+        }
         names = [
             str(session.get("name") or str(session.get("identifier") or "")[:22])
             for _, session in options
@@ -391,12 +399,13 @@ class ServersEndpointsMixin:
                 else (translate_text("Source", language), translate_text("Destination", language))
             )
             status_line = translate_text("Status: {status}", language).format(status=status)
-            if getattr(self, "demo", False):
+            if demo:
                 status_line += f" · {translate_text('Simulated data', language)}"
-            elif not getattr(snapshot, "daemon", False) or getattr(
-                snapshot, f"{kind}_status", None
-            ) != "fresh":
+            elif not observations[kind].current:
                 status_line += f" · {translate_text('Unverified status', language)}"
+                receipt = observations[kind].label
+                if observations[kind].status != "unknown":
+                    status_line += f" · {receipt.cs if language.startswith('cs') else receipt.en}"
             tooltip = (
                 f"{kind_name} · {name}\nID: {sid}\n{status_line}\n"
                 f"{source_label}: {source}\n{target_label}: {target}"
@@ -451,6 +460,7 @@ class ServersEndpointsMixin:
         key = self.endpoint_combo.currentData()
         snapshot = self.snapshot
         demo = getattr(self, "demo", False)
+        now = datetime.now(UTC)
         session = None
         ambiguous = False
         identity = _endpoint_identity(key)
@@ -471,7 +481,10 @@ class ServersEndpointsMixin:
                 status = "No demo sessions are available."
             elif not snapshot.daemon:
                 status = "The local Mutagen daemon is unavailable."
-            elif snapshot.sync_status == snapshot.forward_status == "fresh":
+            elif all(
+                session_detail_observation(snapshot, kind, demo=False, now=now).current
+                for kind in ("sync", "forward")
+            ):
                 status = "The Mutagen daemon returned no sessions."
             else:
                 status = "The session list could not be verified. Refresh status to check again."
@@ -493,9 +506,8 @@ class ServersEndpointsMixin:
                 view["stage"].hide()
             return
         data = inspect_session(session, kind, demo=demo)
-        show_connection_state = demo or (
-            snapshot.daemon and getattr(snapshot, f"{kind}_status") == "fresh"
-        )
+        observation = session_detail_observation(snapshot, kind, demo=demo, now=now)
+        show_connection_state = demo or observation.current
         if demo:
             endpoint_source = "Simulated data"
         elif show_connection_state:
@@ -507,6 +519,9 @@ class ServersEndpointsMixin:
             f"{data['name']} · {translate_text(data['state_text'], 'cs')} · "
             f"{translate_text(endpoint_source, 'cs')}"
         )
+        if not show_connection_state and observation.status != "unknown":
+            endpoint_status += f" · {observation.label.en}"
+            endpoint_status_cs += f" · {observation.label.cs}"
         set_localized_text(self.endpoint_status, endpoint_status, czech=endpoint_status_cs)
         titles = _SYNC_ENDPOINT_TITLES if kind == "sync" else _FORWARD_ENDPOINT_TITLES
         for side, endpoint in (("left", data["left"]), ("right", data["right"])):
@@ -555,7 +570,7 @@ class ServersEndpointsMixin:
                     czech=f"Problémy kontroly: {count(endpoint.scan_problems)}\n"
                     f"Problémy při zápisu změn: {count(endpoint.transition_problems)}",
                 )
-                if endpoint.staging_percent is not None:
+                if show_connection_state and endpoint.staging_percent is not None:
                     widgets["progress"].setValue(round(endpoint.staging_percent))
                     widgets["progress"].show()
                 else:

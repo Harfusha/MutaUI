@@ -1,4 +1,5 @@
 """Endpoint presentation against native Mutagen 0.18.1 exported JSON shapes."""
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -36,8 +37,17 @@ def card():
     }
 
 
+NOW = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
+
+
+class Clock(datetime):
+    @classmethod
+    def now(cls, tz=None):
+        return NOW.astimezone(tz)
+
+
 class Host(ServersEndpointsMixin):
-    def __init__(self, alpha, beta, *, kind="sync", demo=False, fresh=True):
+    def __init__(self, alpha, beta, *, kind="sync", demo=False, fresh=True, observed=NOW):
         self.demo = demo
         self.endpoint_combo = SimpleNamespace(currentData=lambda: (kind, "exact-session"))
         self.endpoint_status = Widget()
@@ -56,6 +66,7 @@ class Host(ServersEndpointsMixin):
         state = "fresh" if fresh else "stale"
         self.snapshot = SimpleNamespace(
             sync=sync, forward=forward, daemon=True, sync_status=state, forward_status=state,
+            sync_observed_at=observed, forward_observed_at=observed,
         )
 
 
@@ -76,7 +87,7 @@ class NativeEndpointStateTests(unittest.TestCase):
 
         overrides = patch.multiple(
             controller, set_localized_text=localized,
-            set_themed_style=lambda *_args: None,
+            set_themed_style=lambda *_args: None, datetime=Clock,
         )
         self.addCleanup(overrides.stop)
         overrides.start()
@@ -221,6 +232,40 @@ class NativeEndpointStateTests(unittest.TestCase):
         self.assertEqual(widgets["conn"].english, "Connection unverified")
         self.assertEqual(host.endpoint_cards["right"]["conn"].english, "● Disconnected")
         self.assertFalse(widgets["stage"].visible)
+
+    def test_sticky_fresh_transfer_expires_without_destroying_last_observed_counts(self):
+        raw = sync_endpoint(stagingProgress={
+            "path": "synthetic-file", "receivedSize": 2, "expectedSize": 4,
+            "receivedFiles": 0, "expectedFiles": 1, "totalReceivedSize": 2,
+        }, files=7)
+        for observed, current, expected in (
+            (NOW, True, "status from the local daemon"),
+            (NOW - timedelta(seconds=60), True, "status from the local daemon"),
+            (NOW - timedelta(seconds=60, microseconds=1), False, "Last known"),
+            (NOW + timedelta(microseconds=1), False, "Unverified"),
+            (NOW.replace(tzinfo=None), False, "Unverified"),
+            ("bad clock", False, "Unverified"),
+            (None, False, "Unverified"),
+        ):
+            with self.subTest(observed=observed):
+                host, widgets = self.render(raw, observed=observed)
+                self.assertIn(expected, host.endpoint_status.english)
+                self.assertEqual(widgets["progress"].visible, current)
+                self.assertEqual(widgets["conn"].english, "● Connected" if current else "Connection unverified")
+                self.assertIn("Receiving:" if current else "Last reported transfer:", widgets["stage"].english)
+                self.assertIn("2 B / 4 B", widgets["stage"].english)
+                self.assertIn("Files: 7", widgets["stats"].english)
+
+    def test_empty_endpoint_list_requires_two_current_receipts(self):
+        host = Host(sync_endpoint(), sync_endpoint())
+        host.snapshot.sync = []
+        host.snapshot.forward = []
+        host.endpoint_combo = SimpleNamespace(currentData=lambda: None)
+        host.update_endpoint_details()
+        self.assertEqual(host.endpoint_status.english, "The Mutagen daemon returned no sessions.")
+        host.snapshot.forward_observed_at = NOW - timedelta(seconds=61)
+        host.update_endpoint_details()
+        self.assertIn("could not be verified", host.endpoint_status.english)
 
     def test_stale_transfer_is_labelled_last_reported_and_absent_is_not_current(self):
         raw = sync_endpoint(stagingProgress={

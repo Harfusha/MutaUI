@@ -4,8 +4,10 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any, Literal
+
+from mutaui.services.session_doctor import FRESHNESS_SECONDS
 
 
 @dataclass(frozen=True, slots=True)
@@ -539,6 +541,7 @@ def _short_kind_state(status: str, observed_at: datetime | None) -> LocalizedPai
 class SessionDetailObservation:
     label: LocalizedPair
     current: bool
+    status: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -550,19 +553,39 @@ class StagingProgressProjection:
 
 
 def session_detail_observation(
-    snap: Any, kind: str, *, demo: bool,
+    snap: Any, kind: str, *, demo: bool, now: datetime | None = None,
 ) -> SessionDetailObservation:
-    """Describe the selected kind's own receipt, not the other kind's health."""
+    """Describe this kind's own receipt, including time elapsed since the read."""
     status = getattr(snap, f"{kind}_status", "unknown")
+    if status not in ("fresh", "incomplete", "stale", "unavailable"):
+        status = "unknown"
     observed_at = getattr(snap, f"{kind}_observed_at", None)
     observed_at = observed_at if isinstance(observed_at, datetime) else None
-    current = getattr(snap, "daemon", False) is True and status == "fresh" and observed_at is not None
+    recent = observed_at is not None
+    if not demo:
+        age = None
+        if observed_at is not None and observed_at.tzinfo is not None:
+            try:
+                if observed_at.utcoffset() is not None:
+                    age = ((datetime.now(UTC) if now is None else now) - observed_at).total_seconds()
+            except (TypeError, ValueError, OverflowError):
+                pass
+        if age is None or age < 0:
+            observed_at = None
+            if status in ("fresh", "incomplete", "stale"):
+                status = "unknown"
+        recent = age is not None and 0 <= age <= FRESHNESS_SECONDS
+    current = getattr(snap, "daemon", False) is True and status == "fresh" and recent
     if status == "fresh" and not current:
         status = "stale" if observed_at is not None else "unknown"
     label = _short_kind_state(status, observed_at)
+    if not demo and status == "incomplete" and not recent:
+        label = LocalizedPair(
+            f"{label.en} · Last known", f"{label.cs} · Poslední známý"
+        )
     if demo:
         label = LocalizedPair(f"Simulated data · {label.en}", f"Simulovaná data · {label.cs}")
-    return SessionDetailObservation(label, current)
+    return SessionDetailObservation(label, current, status)
 
 
 def staging_progress_projection(progress: Mapping[str, Any]) -> StagingProgressProjection:
