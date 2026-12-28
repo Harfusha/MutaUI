@@ -412,8 +412,14 @@ def recover_replacement(
             )
             if old_exists:
                 if (
-                    record.operation_phase == "terminating"
-                    and record.outcome_uncertain
+                    # A durable terminating phase precedes dispatch; a restart
+                    # cannot establish whether the unacknowledged command will
+                    # still complete, even when the legacy flag is false.
+                    record.phase == "terminating"
+                    or (
+                        record.operation_phase == "terminating"
+                        and record.outcome_uncertain
+                    )
                     or new_exists
                     or restored_exists
                     or backend.current_fingerprint(session_identifier) != record.source_sha256
