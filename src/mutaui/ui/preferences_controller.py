@@ -26,6 +26,24 @@ from mutaui.ui.widgets.session_table import SessionTableModel
 from mutaui.ui.widgets.stroke_icons import stroke_icon
 
 
+def _current_tray_states(
+    snapshot: Any, history: dict[tuple[str, str], str]
+) -> dict[tuple[str, str], str]:
+    """Project retained incident history onto rows admitted by this observation."""
+    if not getattr(snapshot, "daemon", False):
+        return {}
+    current = {}
+    for kind in ("sync", "forward"):
+        if getattr(snapshot, f"{kind}_status", "unknown") not in ("fresh", "incomplete"):
+            continue
+        for row in getattr(snapshot, kind, ()):
+            identifier = row.get("identifier")
+            key = (kind, str(identifier))
+            if identifier is not None and key in history:
+                current[key] = history[key]
+    return current
+
+
 class PreferencesController:
     def __init__(self, window: Any, *, stylesheet: str = "") -> None:
         self.window = window
@@ -254,4 +272,6 @@ class PreferencesController:
         if callable(refresh_resource_alert_label):
             refresh_resource_alert_label()
         if getattr(window, "tray", None) is not None:
-            window.update_tray_status(window.snapshot, window.previous_states or {})
+            window.update_tray_status(
+                window.snapshot, _current_tray_states(window.snapshot, window.previous_states or {})
+            )

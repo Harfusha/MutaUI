@@ -9,6 +9,8 @@ from mutaui.adapters.mutagen_client import classify
 from mutaui.services.session_notification_gate import SessionNotificationGate
 from mutaui.services.tray_status import worst_tray_status
 from mutaui.ui import session_alerts
+from mutaui.ui.page_shell import PAGE_ROUTES
+from mutaui.ui.preferences_controller import PreferencesController
 from mutaui.ui.preferences import active_language, set_active_language
 from mutaui.ui.tray_status import update_tray_status
 
@@ -140,6 +142,74 @@ class TrayPartialObservationTests(unittest.TestCase):
         self.observe(snapshot(sync=[sync_row("live", failed=True)], forward_status="stale"))
         self.assertEqual(self.tray.icon, "issue")
         self.assertEqual(self.tray.tip, "Stav: potvrzený problém relace; část údajů není ověřena")
+
+
+    def test_language_switch_never_promotes_retained_incidents_into_current_tray_evidence(self):
+        class Text:
+            def setProperty(self, *_args):
+                pass
+
+            def setText(self, *_args):
+                pass
+
+            def setAccessibleName(self, *_args):
+                pass
+
+            def setToolTip(self, *_args):
+                pass
+
+        window = self.window
+        window.findChildren = lambda _kind: []
+        window.property = lambda _name: None
+        window.nav = [Text() for _ in PAGE_ROUTES]
+        window.nav_section_labels = {}
+        window.pages = SimpleNamespace(currentIndex=lambda: 0)
+        window.page_name = Text()
+        window.page_caption = Text()
+        endpoint_updates = []
+        window.update_endpoint_sessions = endpoint_updates.append
+        preferences = PreferencesController(window)
+        self.observe(snapshot(sync=[sync_row("same", failed=True)]))
+        cases = (
+            (snapshot(sync=[sync_row("same", failed=True)], sync_status="stale",
+                      forward=[forward_row("same")]), {("forward", "same"): "active"}, "unknown"),
+            (snapshot(sync_status="incomplete", forward=[forward_row("same")]),
+             {("forward", "same"): "active"}, "unknown"),
+            (snapshot(sync=[sync_row("current", failed=True)], sync_status="incomplete",
+                      forward=[forward_row("same")]),
+             {("sync", "current"): "error", ("forward", "same"): "active"}, "issue"),
+            (snapshot(sync=[sync_row("current", failed=True)], sync_status="stale",
+                      forward=[forward_row("same", failed=True)]),
+             {("forward", "same"): "error"}, "issue"),
+            (snapshot(sync=[sync_row("same")], forward=[forward_row("same")]),
+             {("sync", "same"): "active", ("forward", "same"): "active"}, "healthy"),
+            (snapshot(), {}, "idle"),
+            (snapshot(daemon=False, daemon_state="unavailable"), {}, "unknown"),
+            (snapshot(daemon=False, daemon_state="stopped"), {}, "offline"),
+        )
+        for receipt, expected, icon in cases:
+            self.observe(receipt)
+            window.snapshot = receipt
+            self.assertEqual(self.rows[-1], expected)
+            self.assertEqual(self.tray.icon, icon)
+            history_before = dict(window.previous_states or {})
+            logs_before = list(self.logs)
+            messages_before = list(self.tray.messages)
+            for language in ("cs", "en"):
+                with self.subTest(sync=receipt.sync_status, forward=receipt.forward_status,
+                                  daemon=receipt.daemon_state, language=language, expected=expected):
+                    updates_before = len(endpoint_updates)
+                    preferences.apply_ui_language(language)
+                    self.assertEqual(self.tray.icon, icon)
+                    self.assertEqual(self.rows[-1], expected)
+                    if icon == "issue" and receipt.sessions_stale:
+                        self.assertEqual(self.tray.tip,
+                            "Stav: potvrzený problém relace; část údajů není ověřena" if language == "cs"
+                            else "Status: confirmed session issue; remaining session data unverified")
+                    self.assertEqual(window.previous_states, history_before)
+                    self.assertEqual(self.logs, logs_before)
+                    self.assertEqual(self.tray.messages, messages_before)
+                    self.assertEqual(endpoint_updates[updates_before:], [receipt])
 
     def test_reducer_prioritizes_only_confirmed_current_error_in_partial_data(self):
         for states, expected in (
