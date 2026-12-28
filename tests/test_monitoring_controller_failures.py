@@ -1,6 +1,7 @@
 """Monitoring must keep async failures attached to the period that produced them."""
 
 import csv
+import os
 import sqlite3
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -572,7 +573,7 @@ def test_export_error_reports_failure_without_claiming_success(qapp, tmp_path, m
         lambda *_args: (str(target), "CSV"),
     )
 
-    def unavailable_volume(*_args):
+    def unavailable_volume(*_args, **_kwargs):
         raise OSError("volume unavailable")
 
     monkeypatch.setattr(monitoring_controller, "write_metrics_csv", unavailable_volume)
@@ -632,3 +633,124 @@ def test_memory_export_read_error_never_submits(qapp, tmp_path, monkeypatch):
     assert host.tasks == []
     assert not target.exists()
     assert "closed database" in host.errors[0]
+
+
+@pytest.mark.parametrize("route", ["csv", "png"])
+def test_monitoring_export_rejects_managed_target_before_read_or_render(
+    qapp, tmp_path, monkeypatch, route,
+):
+    from mutaui.ui import text_export
+
+    settings = tmp_path / "settings.json"
+    settings.write_bytes(b"synthetic managed state")
+    monkeypatch.setattr(text_export, "settings_path", lambda: settings)
+    monkeypatch.setattr(text_export, "active_language", lambda: "en")
+    monkeypatch.setattr(monitoring_controller, "active_language", lambda: "en")
+    monkeypatch.setattr(
+        monitoring_controller.QFileDialog,
+        "getSaveFileName",
+        lambda *_args: (str(settings), route),
+    )
+
+    def unexpected(*_args, **_kwargs):
+        pytest.fail("Protected destination must stop before reading or rendering")
+
+    host = MonitoringHost(SimpleNamespace(path=":memory:", retention_hours=48, csv_rows=unexpected))
+    host.pages = SimpleNamespace(widget=unexpected)
+    if route == "csv":
+        host.export_metrics()
+    else:
+        host.export_monitor_png()
+    assert settings.read_bytes() == b"synthetic managed state"
+    assert host.tasks == [] and host.logs == []
+    assert len(host.errors) == 1 and "managed data" in host.errors[0]
+
+
+@pytest.mark.parametrize("when", ["before_worker", "during_write"])
+def test_monitoring_csv_rechecks_managed_alias_before_publication(
+    qapp, tmp_path, monkeypatch, when,
+):
+    from mutaui.ui import text_export
+
+    settings, target = tmp_path / "settings.json", tmp_path / "metrics.csv"
+    settings.write_bytes(b"synthetic managed state")
+    probe = tmp_path / "capability-check"
+    try:
+        os.link(settings, probe)
+    except OSError:
+        pytest.skip("Filesystem does not provide hardlinks")
+    probe.unlink()
+    monkeypatch.setattr(text_export, "settings_path", lambda: settings)
+    monkeypatch.setattr(text_export, "active_language", lambda: "en")
+    monkeypatch.setattr(
+        monitoring_controller.QFileDialog,
+        "getSaveFileName",
+        lambda *_args: (str(target), "CSV"),
+    )
+    host = MonitoringHost(SimpleNamespace(
+        path=":memory:", retention_hours=48, csv_rows=lambda **_kwargs: [(1000, 1)],
+    ))
+    host.export_metrics()
+    assert len(host.tasks) == 1 and not target.exists()
+    work, _success, error, _done = host.tasks[0]
+    if when == "before_worker":
+        os.link(settings, target)
+    else:
+        original = monitoring_controller.write_metrics_csv
+
+        def rebound_write(path, rows, *, before_publish):
+            def rebound_rows():
+                yield from rows
+                os.link(settings, target)
+            return original(path, rebound_rows(), before_publish=before_publish)
+
+        monkeypatch.setattr(monitoring_controller, "write_metrics_csv", rebound_write)
+
+    with pytest.raises(ValueError, match="managed data") as failure:
+        work()
+    error(str(failure.value))
+    assert settings.read_bytes() == target.read_bytes() == b"synthetic managed state"
+    assert host.logs == [] and len(host.errors) == 1
+    assert sorted(item.name for item in tmp_path.iterdir()) == ["metrics.csv", "settings.json"]
+
+
+def test_monitoring_png_atomic_success_and_rebind_refusal(qapp, tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QWidget
+    from mutaui.ui import text_export
+
+    settings, target = tmp_path / "settings.json", tmp_path / "metrics.png"
+    settings.write_bytes(b"synthetic managed state")
+    monkeypatch.setattr(text_export, "settings_path", lambda: settings)
+    monkeypatch.setattr(text_export, "active_language", lambda: "en")
+    monkeypatch.setattr(monitoring_controller, "active_language", lambda: "en")
+    monkeypatch.setattr(
+        monitoring_controller.QFileDialog,
+        "getSaveFileName",
+        lambda *_args: (str(target), "PNG"),
+    )
+    host = MonitoringHost(SimpleNamespace(path=":memory:"))
+    body = QWidget()
+    body.resize(16, 16)
+    host.pages = SimpleNamespace(widget=lambda _index: SimpleNamespace(widget=lambda: body))
+    host.export_monitor_png()
+    assert target.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
+    assert host.logs == ["Monitoring saved as PNG"] and host.errors == []
+    target.unlink()
+
+    probe = tmp_path / "capability-check"
+    try:
+        os.link(settings, probe)
+    except OSError:
+        pytest.skip("Filesystem does not provide hardlinks")
+    probe.unlink()
+
+    def rebound_save(_image, output, _format):
+        assert output.write(b"synthetic encoded image") == len(b"synthetic encoded image")
+        os.link(settings, target)
+        return True
+
+    monkeypatch.setattr(monitoring_controller.QPixmap, "save", rebound_save)
+    host.export_monitor_png()
+    assert settings.read_bytes() == target.read_bytes() == b"synthetic managed state"
+    assert host.logs == ["Monitoring saved as PNG"]
+    assert len(host.errors) == 1 and "managed data" in host.errors[0]

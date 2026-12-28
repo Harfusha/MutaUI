@@ -6,7 +6,6 @@ import math
 import sqlite3
 import time
 from datetime import datetime
-from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import Qt
@@ -53,6 +52,7 @@ from mutaui.ui.localization import (
     set_localized_tooltip,
 )
 from mutaui.ui.preferences import active_language, translate_text
+from mutaui.ui.text_export import review_export_destination, write_png_export
 from mutaui.ui.theme_constants import BG, BLUE, RED, TEAL
 from mutaui.ui.widgets.basic import add_localized_item, button, card, label, localized_label
 from mutaui.ui.widgets.flow_layout import FlowLayout
@@ -1147,18 +1147,19 @@ class MonitoringMixin:
         )
         if not path:
             return
-        # Export exactly what is visible on the monitoring page: all five graphs.
-        # Render full scroll-area contents, including off-screen cards.
-        # The QScrollArea owns the real visual body via its widget().
-        scroll = self.pages.widget(6)
-        body = scroll.widget()
-        image = QPixmap(body.size())
-        image.fill(QColor(BG))
-        body.render(image)
-        if not image.save(path, "PNG"):
-            self.report_error(translate_text("Could not save PNG image.", active_language()))
-        else:
-            self.add_log("Monitoring saved as PNG")
+        try:
+            reviewed = review_export_destination(path, history_path=self.history.path)
+            # Render full scroll-area contents, including all five off-screen cards.
+            scroll = self.pages.widget(6)
+            body = scroll.widget()
+            image = QPixmap(body.size())
+            image.fill(QColor(BG))
+            body.render(image)
+            write_png_export(reviewed, image)
+        except (OSError, ValueError) as exc:
+            self.report_error(translate_text(str(exc), active_language()))
+            return
+        self.add_log("Monitoring saved as PNG")
 
     def export_metrics(self: Any) -> None:
         path, _ = QFileDialog.getSaveFileName(
@@ -1170,24 +1171,29 @@ class MonitoringMixin:
         if not path:
             return
         hours = float(self.monitor_range.currentData())
-        target = Path(path)
         source = self.history.path
         retention_hours = self.history.retention_hours
         # A memory database cannot be reopened in a worker. Copy its rows while
         # on the owning thread, then keep file I/O in the export task.
         try:
+            reviewed = review_export_destination(path, history_path=source)
             rows = self.history.csv_rows(hours=hours) if source == ":memory:" else None
-        except sqlite3.Error as exc:
+        except (OSError, ValueError, sqlite3.Error) as exc:
             self.report_error(
                 translate_text("CSV export failed: {error}", active_language()).format(error=exc)
             )
             return
 
+        target = reviewed.target
+
         def do_export() -> int:
+            reviewed.recheck()
             if rows is not None:
-                write_metrics_csv(target, rows)
+                write_metrics_csv(target, rows, before_publish=reviewed.recheck)
             else:
-                export_metrics_csv_from_file(source, target, hours, retention_hours)
+                export_metrics_csv_from_file(
+                    source, target, hours, retention_hours, before_publish=reviewed.recheck,
+                )
             return target.stat().st_size
 
         def on_success(size: int) -> None:
