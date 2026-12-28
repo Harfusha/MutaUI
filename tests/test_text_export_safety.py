@@ -11,6 +11,15 @@ from mutaui.services.monitoring import check_history_export_destination
 from mutaui.ui import text_export
 
 
+@pytest.fixture(autouse=True)
+def synthetic_settings(tmp_path, monkeypatch):
+    settings = tmp_path / "managed" / "settings.json"
+    settings.parent.mkdir()
+    monkeypatch.setattr(text_export, "settings_path", lambda: settings)
+    monkeypatch.setattr(text_export, "active_language", lambda: "en")
+    return settings
+
+
 def test_native_text_export_replaces_complete_utf8_but_never_history(tmp_path):
     history = tmp_path / "synthetic-history.sqlite"
     history.write_bytes(b"synthetic database")
@@ -134,3 +143,113 @@ def test_text_export_refuses_observed_rebinding_before_commit(tmp_path, monkeypa
         assert history.read_bytes() == b"database"
     finally:
         _FakeSave.rebind = None
+
+
+_MANAGED_NAMES = (
+    "settings.json", "connection-profiles.json", "ignore-presets.json",
+    "mutagen-projects.json", "session-provenance.json",
+    "mutagen-project-actions.jsonl", "session-replacement-audit.jsonl",
+)
+
+
+@pytest.mark.parametrize("name", _MANAGED_NAMES)
+@pytest.mark.parametrize("exists", [False, True])
+def test_text_export_protects_managed_names_before_qsavefile(
+    synthetic_settings, monkeypatch, tmp_path, name, exists,
+):
+    target = synthetic_settings.with_name(name)
+    if exists:
+        target.write_bytes(b"synthetic managed state")
+    _FakeSave.created = []
+    monkeypatch.setattr(text_export, "QSaveFile", _FakeSave)
+    with pytest.raises(ValueError, match="managed data"):
+        text_export.write_text_export(target, "forbidden", history_path=tmp_path / "custom.sqlite")
+    assert _FakeSave.created == []
+    assert target.exists() is exists
+    if exists:
+        assert target.read_bytes() == b"synthetic managed state"
+
+
+@pytest.mark.parametrize("suffix", ["", "-wal", "-shm", "-journal"])
+@pytest.mark.parametrize("active", ["custom", "memory"])
+def test_text_export_protects_default_history_even_when_inactive(
+    synthetic_settings, tmp_path, monkeypatch, suffix, active,
+):
+    target = Path(str(synthetic_settings.with_name("metrics.sqlite3")) + suffix)
+    target.write_bytes(b"synthetic default history")
+    source = ":memory:" if active == "memory" else tmp_path / "custom.sqlite"
+    _FakeSave.created = []
+    monkeypatch.setattr(text_export, "QSaveFile", _FakeSave)
+    with pytest.raises(ValueError, match="history database"):
+        text_export.write_text_export(target, "forbidden", history_path=source)
+    assert _FakeSave.created == []
+    assert target.read_bytes() == b"synthetic default history"
+
+
+def test_text_export_protects_canonical_directory_and_hardlink_alias(
+    synthetic_settings, tmp_path, monkeypatch,
+):
+    protected = synthetic_settings.with_name("connection-profiles.json")
+    protected.write_bytes(b"synthetic profiles")
+    alias = tmp_path / "via-alias"
+    link = tmp_path / "ordinary.txt"
+    try:
+        alias.symlink_to(protected.parent, target_is_directory=True)
+        os.link(protected, link)
+    except OSError:
+        pytest.skip("Filesystem does not provide the requested links")
+    _FakeSave.created = []
+    monkeypatch.setattr(text_export, "QSaveFile", _FakeSave)
+    for target in (alias / protected.name, link):
+        with pytest.raises(ValueError, match="managed data"):
+            text_export.write_text_export(target, "forbidden", history_path=":memory:")
+    assert _FakeSave.created == []
+    assert protected.read_bytes() == b"synthetic profiles"
+
+
+@pytest.mark.parametrize("kind", ["target_alias", "managed_alias"])
+def test_text_export_refuses_managed_identity_appearing_during_write(
+    synthetic_settings, tmp_path, monkeypatch, kind,
+):
+    protected = synthetic_settings.with_name("session-provenance.json")
+    target = tmp_path / "ordinary.json"
+    initial = protected if kind == "target_alias" else target
+    initial.write_bytes(b"synthetic state")
+    capability = tmp_path / "capability-check"
+    try:
+        os.link(initial, capability)
+    except OSError:
+        pytest.skip("Filesystem does not provide hardlinks")
+    capability.unlink()
+
+    def rebind(selected):
+        if kind == "target_alias":
+            os.link(protected, selected)
+        else:
+            os.link(selected, protected)
+
+    _FakeSave.mode = "commit"
+    _FakeSave.created = []
+    _FakeSave.rebind = staticmethod(rebind)
+    monkeypatch.setattr(text_export, "QSaveFile", _FakeSave)
+    try:
+        with pytest.raises(ValueError, match="managed data"):
+            text_export.write_text_export(target, "forbidden", history_path=":memory:")
+        assert _FakeSave.created[-1].commits == 0
+        assert _FakeSave.created[-1].cancelled
+        assert protected.read_bytes() == b"synthetic state"
+        assert target.read_bytes() == b"synthetic state"
+    finally:
+        _FakeSave.rebind = None
+
+
+def test_text_export_allows_unrelated_same_name_and_localizes_protected_error(
+    synthetic_settings, tmp_path, monkeypatch,
+):
+    ordinary = tmp_path / synthetic_settings.name
+    text_export.write_text_export(ordinary, "obyčejný export", history_path=":memory:")
+    assert ordinary.read_bytes() == "obyčejný export".encode("utf-8")
+    monkeypatch.setattr(text_export, "active_language", lambda: "cs")
+    with pytest.raises(ValueError, match="Vyberte jiný soubor"):
+        text_export.write_text_export(synthetic_settings, "forbidden", history_path=":memory:")
+    assert not synthetic_settings.exists()

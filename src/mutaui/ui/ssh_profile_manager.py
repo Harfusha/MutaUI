@@ -397,7 +397,7 @@ class SSHProfileManagerDialog(QDialog):
             self,
             translate_text("Test SSH connection", active_language()),
             translate_text(
-                "Connect to {alias} now? OpenSSH may run local commands configured for this alias, such as Match exec or ProxyCommand. The test uses BatchMode and StrictHostKeyChecking=yes. It will not add or replace host keys.",
+                "Connect to {alias} now? The test uses BatchMode and strict target host-key checking. It opens a new target connection, disables automatic key updates and secondary IP-key checks, and clears configured port forwards. Configured helpers such as Match exec, ProxyCommand and ProxyJump can have their own effects.",
                 active_language(),
             ).format(alias=alias),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,

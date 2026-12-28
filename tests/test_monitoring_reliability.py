@@ -112,3 +112,38 @@ def test_retention_failure_does_not_count_committed_batch_as_failed(tmp_path, mo
         assert [row[2] for row in store.events()] == ["committed before maintenance"]
     finally:
         store.close()
+
+
+def test_csv_publication_callback_preserves_previous_complete_file(tmp_path):
+    target = tmp_path / "metrics.csv"
+    target.write_bytes(b"previous")
+    checked = []
+
+    def refuse():
+        checked.append(True)
+        assert target.read_bytes() == b"previous"
+        assert any(p.name.startswith(".metrics.csv.") for p in tmp_path.iterdir())
+        raise ValueError("synthetic destination review changed")
+
+    with pytest.raises(ValueError, match="destination review changed"):
+        write_metrics_csv(target, [(1000, 1)], before_publish=refuse)
+    assert checked == [True]
+    assert target.read_bytes() == b"previous"
+    assert list(tmp_path.iterdir()) == [target]
+
+
+def test_file_csv_passes_existing_read_only_snapshot_through_publication_review(tmp_path):
+    source, target = tmp_path / "history.sqlite3", tmp_path / "metrics.csv"
+    store = HistoryStore(source)
+    checked = []
+    try:
+        store.add(Sample(ts=1000, cpu=42))
+        def review():
+            checked.append(True)
+            assert not target.exists()
+        export_metrics_csv_from_file(source, target, now=1001, before_publish=review)
+        assert checked == [True]
+        with target.open(encoding="utf-8-sig", newline="") as stream:
+            assert list(csv.DictReader(stream))[0]["cpu"] == "42.0"
+    finally:
+        store.close()

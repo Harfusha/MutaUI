@@ -239,18 +239,21 @@ def test_alert_scope_note_matches_demo_mode_and_language(
     ("language", "expected"),
     [("en", "Could not save PNG image."), ("cs", "Obrázek PNG se nepodařilo uložit.")],
 )
-def test_png_export_failure_message_is_localized(qapp, monkeypatch, language, expected):
+def test_png_export_failure_message_is_localized(qapp, tmp_path, monkeypatch, language, expected):
     monkeypatch.setattr(monitoring_controller, "active_language", lambda: language)
+    path = tmp_path / "metrics.png"
+    path.write_bytes(b"previous complete image")
     monkeypatch.setattr(
         monitoring_controller.QFileDialog,
         "getSaveFileName",
-        lambda *_args: ("metrics.png", "PNG"),
+        lambda *_args: (str(path), "PNG"),
     )
     monkeypatch.setattr(monitoring_controller.QPixmap, "save", lambda *_args: False)
     body = QWidget()
     scroll = SimpleNamespace(widget=lambda: body)
     errors = []
     target = SimpleNamespace(
+        history=SimpleNamespace(path=":memory:"),
         pages=SimpleNamespace(widget=lambda _index: scroll),
         report_error=errors.append,
     )
@@ -258,6 +261,7 @@ def test_png_export_failure_message_is_localized(qapp, monkeypatch, language, ex
     monitoring_controller.MonitoringMixin.export_monitor_png(target)
 
     assert errors == [expected]
+    assert path.read_bytes() == b"previous complete image"
 
 
 @pytest.mark.parametrize(

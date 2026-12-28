@@ -405,6 +405,8 @@ def test_ssh_connection_reports_execution_failures(monkeypatch, failure, expecte
     monkeypatch.setattr("mutaui.services.ssh_profiles._run_ssh", fail)
     result = test_ssh_connection("safe")
     assert not result.success and expected in result.message
+    if isinstance(failure, subprocess.TimeoutExpired):
+        assert result.message == "SSH connection test timed out."
 
 
 def test_ssh_g_output_preserves_effective_values_and_multiple_identity_files():
@@ -465,10 +467,19 @@ def test_connection_test_keeps_strict_host_key_and_batch_mode(monkeypatch):
 
     assert not result.success
     assert result.host_key_error
-    assert "StrictHostKeyChecking=yes" in calls[0][0]
-    assert "BatchMode=yes" in calls[0][0]
-    assert calls[0][0][-1] == "exit 0"
-    assert not any("StrictHostKeyChecking=no" in arg for arg in calls[0][0])
+    assert len(calls) == 1
+    assert calls[0][0] == [
+        "ssh",
+        "-o", "BatchMode=yes",
+        "-o", "StrictHostKeyChecking=yes",
+        "-o", "UpdateHostKeys=no",
+        "-o", "CheckHostIP=no",
+        "-o", "ControlPath=none",
+        "-o", "ClearAllForwardings=yes",
+        "-o", "ConnectTimeout=5",
+        "-T", "devbox", "exit 0",
+    ]
+    assert calls[0][1]["timeout"] == 12
     assert calls[0][1]["stdin"] == subprocess.DEVNULL
     assert calls[0][1]["max_output_bytes"] == 1024 * 1024
     assert calls[0][1]["shell"] is False
@@ -515,8 +526,62 @@ def test_connection_test_accepts_only_successful_strict_host_key_check(monkeypat
     result = test_ssh_connection("devbox")
 
     assert result.success
+    assert result.message == "SSH connection test succeeded with strict target host-key checking."
+    assert len(calls) == 1
     assert "StrictHostKeyChecking=yes" in calls[0][0]
+    assert "UpdateHostKeys=no" in calls[0][0]
+    assert "CheckHostIP=no" in calls[0][0]
+    assert "ControlPath=none" in calls[0][0]
+    assert "ClearAllForwardings=yes" in calls[0][0]
     assert not any("StrictHostKeyChecking=no" in arg for arg in calls[0][0])
+
+
+@pytest.mark.parametrize(
+    ("language", "target", "ip", "helper"),
+    [
+        ("en", "new target connection", "secondary IP-key checks", "own effects"),
+        ("cs", "nové spojení s cílem", "kontrolu klíče podle IP adresy", "vlastní účinky"),
+    ],
+)
+def test_ssh_manager_confirmation_describes_target_only_policy(
+    tmp_path, monkeypatch, language, target, ip, helper,
+):
+    import os
+
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    pytest.importorskip("PySide6.QtWidgets")
+    pytest.importorskip("app")
+    from PySide6.QtWidgets import QApplication, QMessageBox
+    from mutaui.ui import ssh_profile_manager as manager
+
+    config = tmp_path / "synthetic-config"
+    config.write_text("Host fixture-host\n", encoding="utf-8")
+    app = QApplication.instance() or QApplication([])
+    monkeypatch.setattr(manager, "active_language", lambda: language)
+    prompts = []
+
+    def cancel(*args):
+        prompts.append(args)
+        return QMessageBox.StandardButton.Cancel
+
+    monkeypatch.setattr(manager.QMessageBox, "question", cancel)
+    monkeypatch.setattr(
+        manager, "test_ssh_connection",
+        lambda *_args, **_kwargs: pytest.fail("Declined SSH test must not dispatch"),
+    )
+    dialog = manager.SSHProfileManagerDialog(config_path=config)
+    try:
+        dialog.test_selected()
+        assert len(prompts) == 1
+        prompt = prompts[0][2]
+        assert "fixture-host" in prompt
+        assert target in prompt and ip in prompt and helper in prompt
+        assert "ProxyJump" in prompt and "BatchMode" in prompt
+        assert prompts[0][-1] == QMessageBox.StandardButton.Cancel
+    finally:
+        dialog.close()
+        dialog.deleteLater()
+        app.processEvents()
 
 
 def test_ssh_manager_lists_aliases_without_running_ssh(tmp_path, monkeypatch):

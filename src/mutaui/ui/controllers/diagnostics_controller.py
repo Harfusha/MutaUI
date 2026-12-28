@@ -1368,13 +1368,20 @@ class DiagnosticsMixin:
             self.report_error(str(exc))
 
     def open_support_bundle(self: Any) -> None:
+        # A broken local history must not block the self-check designed to
+        # diagnose that history, or prevent unrelated support actions.
         try:
-            events = list(self.history.events(limit=SESSION_LOG_EVENT_LIMIT + 1))
+            events: list[tuple[float, str, str]] | None = list(
+                self.history.events(limit=SESSION_LOG_EVENT_LIMIT + 1)
+            )
+        except (OSError, sqlite3.Error):
+            events = None
+        try:
             monitored_lines = list(self.tail_lines)
             snapshot_payload = self._full_snapshot_payload()
             dialog = SupportBundleDialog(
                 snapshot_preview=json.dumps(snapshot_payload, ensure_ascii=False, indent=2),
-                event_count=len(events),
+                event_count=None if events is None else len(events),
                 monitored_line_count=len(monitored_lines),
                 parent=self,
             )
@@ -1390,7 +1397,14 @@ class DiagnosticsMixin:
             self.export_snapshot(snapshot_payload=snapshot_payload)
         elif mode == "self_check":
             self.run_local_self_check()
-        else:
+        elif mode == "logs":
+            if events is None:
+                self.report_error(
+                    "Místní historie není dostupná. Zavřete nástroje podpory a otevřete je znovu."
+                    if active_language().startswith("cs")
+                    else "Local history is unavailable. Close and reopen Support tools to retry."
+                )
+                return
             self.export_session_log_snapshot(
                 include_event_messages=dialog.include_event_messages.isChecked(),
                 include_monitored_log_lines=dialog.include_monitored_log_lines.isChecked(),

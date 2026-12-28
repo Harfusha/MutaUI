@@ -90,29 +90,27 @@ def _endpoint_id_suffixes(identifiers: list[str]) -> dict[str, str]:
     }
 
 
-def _server_kind_source(window: Any, kind: str) -> str:
+def _server_kind_source(
+    window: Any, kind: str, *, now: datetime | None = None,
+) -> str:
     """Distinguish current complete session lists from retained or partial rows."""
     if getattr(window, "demo", False):
         return "demo"
     snapshot = window.snapshot
     binary = getattr(snapshot, "binary", None)
-    observed = getattr(snapshot, f"{kind}_observed_at", None)
-    if (
-        not binary
-        or binary != getattr(getattr(window, "client", None), "binary", None)
-        or observed is None
-    ):
+    if not binary or binary != getattr(getattr(window, "client", None), "binary", None):
         return "unknown"
-    status = getattr(snapshot, f"{kind}_status", None)
-    if getattr(snapshot, "daemon", False):
-        if status == "fresh":
+    receipt = session_detail_observation(snapshot, kind, demo=False, now=now)
+    if getattr(snapshot, "daemon", False) is True:
+        if receipt.current:
             return "fresh"
-        if status == "incomplete":
-            return "incomplete"
-    if status == "stale":
+        if receipt.status == "incomplete":
+            return "incomplete" if receipt.recent else "incomplete_stale"
+        if receipt.status == "stale":
+            return "stale"
+    if getattr(snapshot, f"{kind}_status", None) == "stale" and receipt.status == "stale":
         return "stale"
     return "unknown"
-
 
 def _server_count_pair(kind: str, count: int, source: str) -> tuple[str, str]:
     if kind == "sync":
@@ -133,22 +131,25 @@ def _server_count_pair(kind: str, count: int, source: str) -> tuple[str, str]:
         return f"{count_en} (simulated)", f"{count_cs} (simulované)"
     if source == "stale":
         return f"{count_en} (last known)", f"{count_cs} (poslední známé)"
-    if source == "incomplete":
-        return (
-            f"{label_en}: {count} observed, total unknown",
-            f"{label_cs}: {count} zjištěno, celkem neznámo",
-        )
+    if source in ("incomplete", "incomplete_stale"):
+        en = f"{label_en}: {count} observed, total unknown"
+        cs = f"{label_cs}: {count} zjištěno, celkem neznámo"
+        if source == "incomplete_stale":
+            return f"{en} (last known)", f"{cs} (poslední známé)"
+        return en, cs
     return (
         f"{label_en}: count unavailable" + (f" ({count} unverified rows)" if count else ""),
         f"{label_cs}: počet nedostupný" + (f" ({count} neověřených řádků)" if count else ""),
     )
 
 
-def _server_actions_available(window: Any, kind: str, targets: list[dict[str, Any]]) -> bool:
+def _server_actions_available(
+    window: Any, kind: str, targets: list[dict[str, Any]], *, now: datetime | None = None,
+) -> bool:
     return (
         bool(targets)
         and not getattr(window, "pending_action", False)
-        and _server_kind_source(window, kind) == "fresh"
+        and _server_kind_source(window, kind, now=now) == "fresh"
     )
 
 
@@ -814,6 +815,11 @@ class ServersEndpointsMixin:
     def update_server_groups(self: Any) -> None:
         if not hasattr(self, "server_selector"):
             return
+        now = datetime.now(UTC)
+        sources = {
+            kind: _server_kind_source(self, kind, now=now)
+            for kind in ("sync", "forward")
+        }
         groups = group_servers(self.snapshot.sync, self.snapshot.forward)
         self._server_groups = {g.key: g for g in groups}
         current = self.server_selector.currentData()
@@ -829,16 +835,9 @@ class ServersEndpointsMixin:
         # but remember the exact missing group instead of losing its identity.
         missing = selected_key not in (None, "", "__all__") and not key_present
         if recovering:
-            observed_binary = getattr(self.snapshot, "binary", None)
-            authoritative = getattr(self, "demo", False) or bool(
-                getattr(self.snapshot, "daemon", False)
-                and not getattr(self.snapshot, "sessions_stale", True)
-                and getattr(self.snapshot, "sync_status", None) == "fresh"
-                and getattr(self.snapshot, "forward_status", None) == "fresh"
-                and getattr(self.snapshot, "sync_observed_at", None) is not None
-                and getattr(self.snapshot, "forward_observed_at", None) is not None
-                and observed_binary
-                and observed_binary == getattr(getattr(self, "client", None), "binary", None)
+            authoritative = getattr(self, "demo", False) or (
+                not getattr(self.snapshot, "sessions_stale", True)
+                and all(source == "fresh" for source in sources.values())
             )
             # A historical/partial row, or an unknown old sentinel, is not
             # enough to re-enable actions for the former selection.
@@ -938,10 +937,7 @@ class ServersEndpointsMixin:
         self.fit_table_to_rows(view)
         if hasattr(self, "server_group_empty"):
             demo = getattr(self, "demo", False)
-            current = all(
-                _server_kind_source(self, kind) == "fresh"
-                for kind in ("sync", "forward")
-            )
+            current = all(source == "fresh" for source in sources.values())
             if demo:
                 set_localized_text(self.server_group_empty, "No server groups in simulated data.",
                     czech="V simulovaných datech nejsou žádné skupiny serverů.")
@@ -967,7 +963,7 @@ class ServersEndpointsMixin:
             self.server_group_hint.setVisible(bool(groups))
             view.setVisible(bool(groups))
         if self.pages.currentIndex() == 10:
-            self.update_server_details()
+            self.update_server_details(now=now)
 
     def server_targets(self: Any, kind: str, scope: str) -> list[dict[str, Any]]:
         sessions = self.snapshot.sync if kind == "sync" else self.snapshot.forward
@@ -980,9 +976,10 @@ class ServersEndpointsMixin:
             return list(sessions)
         return [session for session in sessions if key in session_servers(session, kind)]
 
-    def update_server_details(self: Any, *_args: object) -> None:
+    def update_server_details(self: Any, *_args: object, now: datetime | None = None) -> None:
         if not hasattr(self, "server_selector"):
             return
+        now = datetime.now(UTC) if now is None else now
         selection_key = self.server_selector.currentData()
         action_buttons = [
             getattr(self, "b_srv_sync", None),
@@ -1016,11 +1013,11 @@ class ServersEndpointsMixin:
         forward = self.server_targets("forward", "server")
         demo = getattr(self, "demo", False)
         sources = {
-            kind: _server_kind_source(self, kind)
+            kind: _server_kind_source(self, kind, now=now)
             for kind in ("sync", "forward")
         }
-        sync_enabled = _server_actions_available(self, "sync", sync)
-        forward_enabled = _server_actions_available(self, "forward", forward)
+        sync_enabled = _server_actions_available(self, "sync", sync, now=now)
+        forward_enabled = _server_actions_available(self, "forward", forward, now=now)
         enabled_actions = (
             sync_enabled, sync_enabled, sync_enabled,
             forward_enabled, forward_enabled, sync_enabled or forward_enabled,
@@ -1063,7 +1060,7 @@ class ServersEndpointsMixin:
                 state = translate_text(classify(sess, kind)[1], self.ui_language)
                 if sources[kind] == "demo":
                     state += f" · {translate_text('Simulated data', self.ui_language)}"
-                elif sources[kind] in ("stale", "unknown"):
+                elif sources[kind] in ("stale", "incomplete_stale", "unknown"):
                     state += f" · {translate_text('Unverified status', self.ui_language)}"
                 cols = [
                     sess.get("name") or str(sess.get("identifier"))[:20],
@@ -1149,11 +1146,12 @@ class ServersEndpointsMixin:
     def show_server_advanced_actions(self: Any) -> None:
         """Keep reset/termination out of the one-click toolbar."""
         menu = QMenu(self)
+        now = datetime.now(UTC)
         sync_enabled = _server_actions_available(
-            self, "sync", self.server_targets("sync", "server")
+            self, "sync", self.server_targets("sync", "server"), now=now,
         )
         forward_enabled = _server_actions_available(
-            self, "forward", self.server_targets("forward", "server")
+            self, "forward", self.server_targets("forward", "server"), now=now,
         )
 
         scope_key = self.server_selector.currentData()

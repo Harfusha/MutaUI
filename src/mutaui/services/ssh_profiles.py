@@ -311,7 +311,11 @@ def resolve_ssh_options(
 def test_ssh_connection(
     alias: str, *, executable: str | None = None, timeout: int = 12
 ) -> SSHCommandResult:
-    """Run a user-requested non-interactive test without bypassing host-key checks."""
+    """Run a user-requested, fresh target connection with strict host-key checking.
+
+    Limit automatic target-side key updates and port forwarding. Configured
+    proxy/jump and other OpenSSH helpers retain their own behavior.
+    """
     if not _safe_alias(alias):
         return SSHCommandResult(False, "Invalid SSH alias.")
     binary = _find_ssh(executable)
@@ -324,6 +328,14 @@ def test_ssh_connection(
         "-o",
         "StrictHostKeyChecking=yes",
         "-o",
+        "UpdateHostKeys=no",
+        "-o",
+        "CheckHostIP=no",
+        "-o",
+        "ControlPath=none",
+        "-o",
+        "ClearAllForwardings=yes",
+        "-o",
         "ConnectTimeout=5",
         "-T",
         alias,
@@ -333,7 +345,7 @@ def test_ssh_connection(
         completed = _run_ssh(argv, timeout=max(1, min(timeout, 15)))
     except subprocess.TimeoutExpired:
         return SSHCommandResult(
-            False, "SSH connection test timed out; no host-key setting was changed."
+            False, "SSH connection test timed out."
         )
     except CommandOutputLimitError:
         return SSHCommandResult(False, "OpenSSH output exceeded the inspection limit.")
@@ -354,7 +366,7 @@ def test_ssh_connection(
     if completed.returncode == 0:
         return SSHCommandResult(
             True,
-            "SSH connection test succeeded with strict host-key checking.",
+            "SSH connection test succeeded with strict target host-key checking.",
             stdout=completed.stdout,
             stderr=completed.stderr,
         )
