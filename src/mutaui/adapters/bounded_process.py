@@ -12,6 +12,11 @@ from threading import Event
 from typing import BinaryIO
 
 
+# A terminated child may not become waitable immediately. Keep this final
+# reap attempt finite even after the command deadline or cancellation.
+_CLEANUP_WAIT_SECONDS = 0.25
+
+
 class CommandOutputLimitError(RuntimeError):
     """The process exceeded its combined stdout/stderr capture budget."""
 
@@ -58,7 +63,8 @@ def run_bounded_command(
 
     Temporary anonymous files keep capture out of RAM and avoid inherited-pipe
     hangs when the native CLI starts its daemon. Check the combined size while
-    it runs; only bounded contents are ever read back into Python.
+    it runs; only bounded contents are ever read back into Python. Failure
+    cleanup has a separate bounded reap grace, not an unbounded wait.
     """
     if (
         shell
@@ -72,10 +78,10 @@ def run_bounded_command(
         raise ValueError("A finite timeout, positive output limit and shell=False are required.")
     if cancel_event is not None and cancel_event.is_set():
         raise CommandCancelledError("CLI command cancelled.")
-    with (
-        tempfile.TemporaryFile() as output,
-        tempfile.TemporaryFile() as errors,
-        subprocess.Popen(  # noqa: S603 - caller supplies validated argv, shell=False
+    with tempfile.TemporaryFile() as output, tempfile.TemporaryFile() as errors:
+        # Popen.__exit__ waits without a timeout. Own this exact child directly
+        # so the failure path does not reintroduce that implicit wait.
+        process = subprocess.Popen(  # noqa: S603 - caller supplies validated argv, shell=False
             list(argv),
             stdin=stdin,
             stdout=output,
@@ -83,10 +89,9 @@ def run_bounded_command(
             env=env,
             creationflags=creationflags,
             shell=False,
-        ) as process,
-    ):
-        deadline = time.monotonic() + timeout
+        )
         try:
+            deadline = time.monotonic() + timeout
             while True:
                 if cancel_event is not None and cancel_event.is_set():
                     raise CommandCancelledError("CLI command cancelled.")
@@ -117,7 +122,24 @@ def run_bounded_command(
                 stdout.decode("utf-8", errors="replace"),
                 stderr.decode("utf-8", errors="replace"),
             )
-        except BaseException:
-            process.kill()
-            process.wait()
+        except BaseException as failure:
+            # Do not signal a PID, process group, or daemon discovered later.
+            # A failed kill or reap must not mask the original typed outcome.
+            try:
+                process.kill()
+            except Exception:
+                pass
+            try:
+                process.wait(timeout=_CLEANUP_WAIT_SECONDS)
+            except Exception:
+                failure.add_note("CLI child cleanup could not be verified within the bounded grace.")
             raise
+        finally:
+            # stdout/stderr are the temporary files above. Close any pipe
+            # Popen itself owns (e.g. stdin=PIPE) without its waiting __exit__.
+            for stream in (process.stdin, process.stdout, process.stderr):
+                if stream is not None:
+                    try:
+                        stream.close()
+                    except Exception:
+                        pass

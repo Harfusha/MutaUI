@@ -8,7 +8,9 @@ import sys
 import tempfile
 import threading
 import unittest
+from unittest.mock import patch
 
+from mutaui.adapters import bounded_process
 from mutaui.adapters.bounded_process import (
     CommandCancelledError,
     CommandOutputLimitError,
@@ -110,6 +112,89 @@ class BoundedCaptureTests(unittest.TestCase):
         cancelled.set()
         with self.assertRaises(CommandCancelledError):
             capture("raise SystemExit(99)", cancel=cancelled)
+
+    def test_timeout_cleanup_uses_only_bounded_owned_child_wait(self):
+        class StubbornChild:
+            stdin = stdout = stderr = None
+            returncode = None
+
+            def __init__(self):
+                self.waits = []
+                self.kills = 0
+                self.context_exits = 0
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                self.context_exits += 1
+                raise AssertionError("unbounded Popen context cleanup")
+
+            def kill(self):
+                self.kills += 1
+
+            def wait(self, timeout=None):
+                self.waits.append(timeout)
+                if timeout is None:
+                    raise AssertionError("unbounded wait")
+                raise subprocess.TimeoutExpired(["synthetic"], timeout)
+
+        child = StubbornChild()
+        with patch.object(bounded_process.subprocess, "Popen", return_value=child), patch.object(
+            bounded_process.time, "monotonic", side_effect=[0.0, 2.0]
+        ):
+            with self.assertRaises(subprocess.TimeoutExpired) as error:
+                capture("unused", timeout=1.0)
+        self.assertEqual(error.exception.timeout, 1.0)
+        self.assertEqual(child.kills, 1)
+        self.assertEqual(child.waits, [bounded_process._CLEANUP_WAIT_SECONDS])
+        self.assertGreater(child.waits[0], 0)
+        self.assertLessEqual(child.waits[0], 0.25)
+        self.assertEqual(child.context_exits, 0)
+        self.assertIn("cleanup could not be verified", " ".join(error.exception.__notes__))
+
+    def test_cleanup_failure_does_not_replace_cancel_or_output_limit(self):
+        class CleanupFailure:
+            stdin = stdout = stderr = None
+            returncode = None
+
+            def __init__(self):
+                self.kills = 0
+                self.waits = []
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                raise AssertionError("unbounded Popen context cleanup")
+
+            def kill(self):
+                self.kills += 1
+                raise OSError("synthetic kill failure")
+
+            def wait(self, timeout=None):
+                self.waits.append(timeout)
+                raise OSError("synthetic wait failure")
+
+        for mode, expected in (("cancel", CommandCancelledError), ("limit", CommandOutputLimitError)):
+            with self.subTest(mode=mode):
+                child = CleanupFailure()
+                cancelled = threading.Event()
+
+                def construct(*_args, **kwargs):
+                    if mode == "cancel":
+                        cancelled.set()
+                    else:
+                        kwargs["stdout"].write(b"x"*11)
+                        kwargs["stdout"].flush()
+                    return child
+
+                with patch.object(bounded_process.subprocess, "Popen", side_effect=construct):
+                    with self.assertRaises(expected) as error:
+                        capture("unused", limit=10, cancel=cancelled)
+                self.assertEqual(child.kills, 1)
+                self.assertEqual(child.waits, [bounded_process._CLEANUP_WAIT_SECONDS])
+                self.assertIn("cleanup could not be verified", " ".join(error.exception.__notes__))
 
     def test_cancel_during_capture(self):
         cancelled = threading.Event()
