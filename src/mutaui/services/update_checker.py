@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -69,7 +70,12 @@ def _parse_version(value: object) -> tuple[int, int, int]:
     match = _VERSION_PATTERN.fullmatch(value)
     if match is None:
         raise UpdateCheckError("release version is invalid")
-    return tuple(int(part) for part in match.groups())  # type: ignore[return-value]
+    try:
+        return tuple(int(part) for part in match.groups())  # type: ignore[return-value]
+    except ValueError as exc:
+        # Keep a version outside this interpreter's integer limit in the
+        # same typed invalid-receipt path as other unsupported versions.
+        raise UpdateCheckError("release version is invalid") from exc
 
 
 def _read_release_body(response: Any) -> bytes:
@@ -122,6 +128,26 @@ def _read_release_body(response: Any) -> bytes:
     return body
 
 
+def _unique_release_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    value: dict[str, Any] = {}
+    for key, item in pairs:
+        if key in value:
+            raise UpdateCheckError("release response is invalid")
+        value[key] = item
+    return value
+
+
+def _reject_json_constant(_value: str) -> None:
+    raise UpdateCheckError("release response is invalid")
+
+
+def _finite_json_float(value: str) -> float:
+    number = float(value)
+    if not math.isfinite(number):
+        raise UpdateCheckError("release response is invalid")
+    return number
+
+
 def check_for_update(
     *,
     current_version: str,
@@ -152,8 +178,15 @@ def check_for_update(
         raise UpdateCheckError("release check failed") from exc
 
     try:
-        payload = json.loads(body)
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        payload = json.loads(
+            body,
+            object_pairs_hook=_unique_release_object,
+            parse_constant=_reject_json_constant,
+            parse_float=_finite_json_float,
+        )
+    except UpdateCheckError:
+        raise
+    except (ValueError, RecursionError) as exc:
         raise UpdateCheckError("release response is invalid") from exc
     if (
         not isinstance(payload, dict)

@@ -11,6 +11,7 @@ import pytest
 
 from mutaui.adapters.settings import validate_settings
 from mutaui.services.update_checker import (
+    MAX_RESPONSE_BYTES,
     UpdateCheckError,
     UpdateCheckResult,
     _GitHubRedirectHandler,
@@ -393,3 +394,72 @@ def test_release_endpoint_rejects_wrong_authority_or_route_before_reading(url: s
         _check_wire(response)
 
     assert response.read_calls == []
+
+
+@pytest.mark.parametrize("body", [
+    b'{"tag_name":"v8.1.0","tag_name":"v8.3.0","draft":false,"prerelease":false}',
+    b'{"tag_name":"v8.3.0","draft":true,"draft":false,"prerelease":false}',
+    b'{"tag_name":"v8.3.0","draft":false,"prerelease":true,"prerelease":false}',
+    b'{"tag_name":"v8.3.0","tag_name":"v8.3.0","draft":false,"prerelease":false}',
+    b'{"tag_name":"v8.1.0","tag\\u005fname":"v8.3.0","draft":false,"prerelease":false}',
+    b'{"tag_name":"v8.3.0","draft":false,"prerelease":false,"optional":{"id":1,"id":2}}',
+    b'{"tag_name":"v8.3.0","draft":false,"prerelease":false,"optional":NaN}',
+    b'{"tag_name":"v8.3.0","draft":false,"prerelease":false,"optional":Infinity}',
+    b'{"tag_name":"v8.3.0","draft":false,"prerelease":false,"optional":-Infinity}',
+    b'{"tag_name":"v8.3.0","draft":false,"prerelease":false,"optional":1e309}',
+    b'{"tag_name":"v8.3.0","draft":false,"prerelease":false,"optional":-1e309}',
+])
+def test_complete_but_ambiguous_or_nonfinite_release_json_is_not_an_update_receipt(body: bytes) -> None:
+    response = _WireResponse(body, [f"Content-Length: {len(body)}"])
+    with pytest.raises(UpdateCheckError, match="release response is invalid"):
+        _check_wire(response)
+    assert response.read_calls == [65537]
+
+
+def test_strict_release_json_preserves_valid_optional_fields_and_semver() -> None:
+    body = ('{"tag_name":"v8.3.0","draft":false,"prerelease":false,'
+            '"optional":{"numbers":[0.25,-2.5e2,17],"name":"Příloha"},'
+            '"html_url":"https://irrelevant.example/ignored"}').encode("utf-8")
+    response = _WireResponse(body, [f"Content-Length: {len(body)}"])
+    result = _check_wire(response)
+    assert result.available is True
+    assert result.latest_version == "8.3.0"
+    assert result.release_url == "https://github.com/Harfusha/MutaUI/releases/tag/v8.3.0"
+    assert response.read_calls == [65537]
+
+
+def test_release_json_decoder_limits_report_typed_unavailable_receipt() -> None:
+    # CPython versions differ in their JSON recursion guard. Exercise only
+    # a real decoder refusal within the existing bounded response cap.
+    depth = min(20000, (MAX_RESPONSE_BYTES - 128) // 2)
+    body = b'{"tag_name":"v8.3.0","draft":false,"prerelease":false,"optional":' + b"[" * depth + b"0" + b"]" * depth + b"}"
+    try:
+        json.loads(body)
+    except RecursionError:
+        pass
+    else:
+        pytest.skip("interpreter accepts the bounded nested fixture")
+    response = _WireResponse(body, [f"Content-Length: {len(body)}"])
+    with pytest.raises(UpdateCheckError, match="release response is invalid"):
+        _check_wire(response)
+    assert response.read_calls == [65537]
+
+
+@pytest.mark.parametrize("location", ["json-number", "version-component"])
+def test_release_integer_conversion_limits_remain_typed_invalid_receipts(location: str) -> None:
+    import sys
+
+    integer_limit = getattr(sys, "get_int_max_str_digits", lambda: 0)()
+    if not 0 < integer_limit < MAX_RESPONSE_BYTES // 2:
+        pytest.skip("interpreter has no practical integer conversion limit")
+    digits = b"9" * (integer_limit + 1)
+    if location == "json-number":
+        body = b'{"tag_name":"v8.3.0","draft":false,"prerelease":false,"optional":' + digits + b"}"
+        message = "release response is invalid"
+    else:
+        body = b'{"tag_name":"v' + digits + b'.0.0","draft":false,"prerelease":false}'
+        message = "release version is invalid"
+    response = _WireResponse(body, [f"Content-Length: {len(body)}"])
+    with pytest.raises(UpdateCheckError, match=message):
+        _check_wire(response)
+    assert response.read_calls == [65537]
