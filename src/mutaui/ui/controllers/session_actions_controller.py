@@ -99,6 +99,7 @@ from mutaui.ui.localization import (
 from mutaui.ui.performance_tuning import apply_performance_assistant
 from mutaui.ui.preferences import active_language, translate_text
 from mutaui.ui.session_configuration_table import fill_session_configuration_table
+from mutaui.ui.text_export import write_text_export
 from mutaui.ui.theme_constants import AMBER, BLUE, RED, TEAL
 from mutaui.ui.widgets.basic import (
     SaveActionBox,
@@ -1365,6 +1366,15 @@ class SessionActionsMixin:
         sess = self.selected_session(kind)
         if not sess:
             return
+        try:
+            # A native file dialog may process newer polls or selection changes.
+            # Export the session snapshot the operator chose, not a mutable row.
+            payload = json.dumps(sess, indent=2, ensure_ascii=False)
+        except (TypeError, ValueError) as exc:
+            self.report_error(str(exc))
+            return
+        history = self.history
+        history_path = history.path
         path, _ = QFileDialog.getSaveFileName(
             self,
             translate_text(
@@ -1375,11 +1385,17 @@ class SessionActionsMixin:
         )
         if not path:
             return
+        if getattr(self, "_shutdown_pending", False):
+            return
+        if self.history is not history or history.path != history_path:
+            self._session_review_changed()
+            return
         try:
-            Path(path).write_text(json.dumps(sess, indent=2, ensure_ascii=False), encoding="utf-8")
-            self.add_log("Session JSON export complete")
-        except OSError as exc:
+            write_text_export(path, payload, history_path=history_path)
+        except (OSError, ValueError) as exc:
             self.report_error(str(exc))
+            return
+        self.add_log("Session JSON export complete")
 
     def copy_session_paths(self: Any, kind: str) -> None:
         sess = self.selected_session(kind)
