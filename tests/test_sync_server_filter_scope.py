@@ -94,6 +94,19 @@ class Item:
 class Overview:
     def __init__(self):
         self.items = {}
+        self.scroll = 0
+
+    def currentIndex(self):
+        return SimpleNamespace(isValid=lambda: False)
+
+    def selectionModel(self):
+        return SimpleNamespace(clear=lambda: None)
+
+    def verticalScrollBar(self):
+        return SimpleNamespace(
+            value=lambda: self.scroll,
+            setValue=lambda value: setattr(self, "scroll", value),
+        )
 
     def setSortingEnabled(self, _enabled):
         pass

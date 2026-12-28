@@ -73,7 +73,7 @@ class Combo:
 class Item:
     def __init__(self, value=""):
         self.value = value
-        self.data = {}
+        self._data = {}
 
     def text(self):
         return self.value
@@ -82,7 +82,10 @@ class Item:
         self.value = value
 
     def setData(self, key, value):
-        self.data[key] = value
+        self._data[key] = value
+
+    def data(self, key):
+        return self._data.get(key)
 
     def setToolTip(self, _value):
         pass
@@ -111,6 +114,45 @@ class Table(Widget):
     def __init__(self):
         super().__init__()
         self.items = {}
+        self.current = None
+        self.selected = None
+        self.count = 0
+        self.scroll = 0
+        self.hidden = set()
+
+    def currentIndex(self):
+        return SimpleNamespace(
+            isValid=lambda: self.current is not None,
+            row=lambda: self.current[0],
+            column=lambda: self.current[1],
+        )
+
+    def selectionModel(self):
+        def clear():
+            self.current = self.selected = None
+
+        return SimpleNamespace(
+            clear=clear,
+            isSelected=lambda index: (
+                self.selected is not None and self.selected == index.row()
+            ),
+        )
+
+    def setCurrentCell(self, row, column, *_flags):
+        self.current = (row, column)
+        self.selected = row
+
+    def rowCount(self):
+        return self.count
+
+    def isRowHidden(self, row):
+        return row in self.hidden
+
+    def verticalScrollBar(self):
+        return SimpleNamespace(
+            value=lambda: self.scroll,
+            setValue=lambda value: setattr(self, "scroll", value),
+        )
 
     def setSortingEnabled(self, _enabled):
         pass
@@ -119,7 +161,11 @@ class Table(Widget):
         pass
 
     def setRowCount(self, count):
+        self.count = count
         self.items = {key: value for key, value in self.items.items() if key[0] < count}
+        if self.current is not None and self.current[0] >= count:
+            self.current = (count - 1, self.current[1]) if count else None
+            self.selected = self.current[0] if self.current is not None else None
 
     def item(self, row, col):
         return self.items.get((row, col))
@@ -161,10 +207,10 @@ class Harness(servers.ServersEndpointsMixin):
         pass
 
     def apply_sessions(
-        self, sessions, *, fresh=True, partial=False, binary="synthetic-cli", observed=True
+        self, sessions, *, forward=(), fresh=True, partial=False, binary="synthetic-cli", observed=True
     ):
         self.snapshot = SimpleNamespace(
-            sync=sessions, forward=[], daemon=True, binary=binary,
+            sync=sessions, forward=list(forward), daemon=True, binary=binary,
             sessions_stale=not fresh or partial,
             sync_status="incomplete" if partial else ("fresh" if fresh else "stale"),
             forward_status="fresh" if fresh else "stale",
@@ -206,6 +252,72 @@ class ServerSelectorRecoveryTest(unittest.TestCase):
         self.assertEqual(self.host.server_selector.currentText(), MISSING)
         self.assertEqual(self.host.server_targets("sync", "server"), [])
         self.assertFalse(any(self.host.enabled()))
+
+    def test_table_selection_follows_exact_group_and_session_after_reorder(self):
+        h = self.host
+        h.server_overview.setCurrentCell(1, 2)
+        h.server_overview.scroll = 12
+        h.choose("__all__")
+        h.server_sync_table.setCurrentCell(1, 3)
+        h.server_sync_table.scroll = 17
+        inserted = session("aaa-before", "new")
+        h.apply_sessions([self.b, inserted, self.a])
+        self.assertEqual(h.server_overview.current, (2, 2))
+        self.assertEqual(h.server_overview.selected, 2)
+        self.assertEqual(h.server_overview.scroll, 12)
+        self.assertEqual(h.server_sync_table.current, (0, 3))
+        self.assertEqual(h.server_sync_table.selected, 0)
+        self.assertEqual(h.server_sync_table.scroll, 17)
+        self.assertEqual(h.server_sync_table.names()[0], "b")
+        self.assertEqual(h.server_selector.currentData(), "__all__")
+        h.pick_server_row(2, 2)
+        self.assertEqual(h.server_selector.currentData(), KEY_B)
+
+    def test_forward_table_keeps_identity_when_other_rows_change(self):
+        h = self.host
+        h.choose("__all__")
+        def forward(identifier):
+            return {
+                "identifier": identifier, "name": identifier, "status": "forwarding",
+                "source": {"protocol": 0, "endpoint": "tcp:1234"},
+                "destination": {"protocol": 1, "host": "synthetic-b", "endpoint": "tcp:2345"},
+            }
+        left, right = forward("f-left"), forward("f-right")
+        h.apply_sessions([self.a, self.b], forward=[left, right])
+        h.server_forward_table.setCurrentCell(1, 3)
+        h.apply_sessions([self.a, self.b], forward=[right, left])
+        self.assertEqual(h.server_forward_table.current, (0, 3))
+        self.assertEqual(h.server_forward_table.selected, 0)
+        self.assertEqual(h.server_forward_table.names()[0], "f-right")
+        h.apply_sessions([self.a, self.b], forward=[left])
+        self.assertIsNone(h.server_forward_table.current)
+        self.assertIsNone(h.server_forward_table.selected)
+        self.assertEqual(h.server_selector.currentData(), "__all__")
+
+    def test_removed_table_identity_clears_current_without_switching_scope(self):
+        h = self.host
+        h.choose("__all__")
+        h.server_overview.setCurrentCell(0, 0)
+        h.server_sync_table.setCurrentCell(0, 1)
+        h.apply_sessions([self.b])
+        self.assertIsNone(h.server_overview.current)
+        self.assertIsNone(h.server_overview.selected)
+        self.assertIsNone(h.server_sync_table.current)
+        self.assertIsNone(h.server_sync_table.selected)
+        self.assertEqual(h.server_selector.currentData(), "__all__")
+        self.assertEqual(h.server_targets("sync", "server"), [self.b])
+
+    def test_unselected_or_ambiguous_current_row_cannot_inherit_identity(self):
+        h = self.host
+        h.choose("__all__")
+        h.server_overview.setCurrentCell(0, 0)
+        h.server_overview.selected = None
+        h.server_sync_table.setCurrentCell(0, 0)
+        h.apply_sessions([self.a, self.a, self.b])
+        self.assertIsNone(h.server_overview.current)
+        self.assertIsNone(h.server_sync_table.current)
+        self.assertIsNone(h.server_sync_table.selected)
+        self.assertEqual(h.server_selector.currentData(), "__all__")
 
     def test_exact_missing_group_returns_without_reselect_and_only_its_ids(self):
         self.lose_a()

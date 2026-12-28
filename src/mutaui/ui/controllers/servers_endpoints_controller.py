@@ -5,7 +5,7 @@ from __future__ import annotations
 from functools import partial
 from typing import Any
 
-from PySide6.QtCore import QModelIndex, QSignalBlocker, Qt
+from PySide6.QtCore import QItemSelectionModel, QModelIndex, QSignalBlocker, Qt
 from PySide6.QtGui import QStandardItem, QStandardItemModel
 from PySide6.QtWidgets import (
     QComboBox,
@@ -126,6 +126,57 @@ def _server_actions_available(window: Any, kind: str, targets: list[dict[str, An
         and not getattr(window, "pending_action", False)
         and _server_kind_source(window, kind) == "fresh"
     )
+
+
+def _server_table_selection(table: Any) -> tuple[str, int] | None:
+    """Capture a uniquely selected, visible row by native identity, not its index."""
+    current = table.currentIndex()
+    if (
+        not current.isValid()
+        or table.isRowHidden(current.row())
+        or not table.selectionModel().isSelected(current)
+    ):
+        return None
+    row = current.row()
+    item = table.item(row, 0)
+    key = item.data(Qt.ItemDataRole.UserRole) if item is not None else None
+    if not isinstance(key, str) or not key:
+        return None
+    for other_row in range(table.rowCount()):
+        if other_row == row:
+            continue
+        other = table.item(other_row, 0)
+        if other is not None and other.data(Qt.ItemDataRole.UserRole) == key:
+            return None
+    return key, current.column()
+
+
+def _restore_server_table_selection(
+    table: Any, selection: tuple[str, int] | None, row_keys: list[str]
+) -> None:
+    if selection is not None:
+        key, column = selection
+        matches = [row for row, row_key in enumerate(row_keys) if row_key == key]
+        if len(matches) == 1 and not table.isRowHidden(matches[0]):
+            row = matches[0]
+            current = table.currentIndex()
+            selection_model = table.selectionModel()
+            if (
+                current.isValid()
+                and current.row() == row
+                and current.column() == column
+                and selection_model.isSelected(current)
+            ):
+                return
+            table.setCurrentCell(
+                row,
+                column,
+                QItemSelectionModel.SelectionFlag.ClearAndSelect
+                | QItemSelectionModel.SelectionFlag.Rows,
+            )
+            return
+    # clearSelection alone leaves a keyboard-activatable current index behind.
+    table.selectionModel().clear()
 
 
 class EndpointCompleter(QCompleter):
@@ -784,6 +835,8 @@ class ServersEndpointsMixin:
             filter_widget.blockSignals(False)
             self.filter_table("sync")
         view = self.server_overview
+        selection = _server_table_selection(view)
+        old_scroll = view.verticalScrollBar().value()
         view.setSortingEnabled(False)
         view.setUpdatesEnabled(False)
         try:
@@ -806,6 +859,8 @@ class ServersEndpointsMixin:
                     if col == 0:
                         item.setData(Qt.ItemDataRole.UserRole, group.key)
                         item.setToolTip(value)
+            _restore_server_table_selection(view, selection, [group.key for group in groups])
+            view.verticalScrollBar().setValue(old_scroll)
         finally:
             view.setUpdatesEnabled(True)
         self.fit_table_to_rows(view)
@@ -927,6 +982,8 @@ class ServersEndpointsMixin:
             ("sync", sync, self.server_sync_table),
             ("forward", forward, self.server_forward_table),
         ):
+            selection = _server_table_selection(table)
+            old_scroll = table.verticalScrollBar().value()
             table.setSortingEnabled(False)
             table.setRowCount(len(sessions))
             table.setVisible(bool(sessions))
@@ -951,6 +1008,10 @@ class ServersEndpointsMixin:
                     item.setToolTip(str(value))
                     if col == 0:
                         item.setData(Qt.ItemDataRole.UserRole, sess.get("identifier"))
+            _restore_server_table_selection(
+                table, selection, [sess.get("identifier", "") for sess in sessions]
+            )
+            table.verticalScrollBar().setValue(old_scroll)
             self.fit_table_to_rows(table)
 
     def open_group_session(self: Any, kind: str, row: int) -> None:

@@ -10,6 +10,7 @@ import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from PySide6.QtCore import QItemSelectionModel, Qt
 from PySide6.QtWidgets import QApplication, QComboBox, QLabel, QPushButton, QTableWidget
 
 from mutaui.adapters.mutagen_client import Snapshot
@@ -75,6 +76,48 @@ def _states(window):
         "b_srv_sync", "b_srv_pause", "b_srv_resume", "b_fwd_pause",
         "b_fwd_resume", "server_advanced_button"
     )]
+
+
+def test_server_tables_restore_selected_key_and_clear_removed_current_index(view):
+    def row(identifier, host):
+        return {
+            "identifier": identifier,
+            "name": identifier,
+            "status": "watching",
+            "alpha": {"path": "/local"},
+            "beta": {"protocol": 1, "host": host},
+        }
+
+    first, second, before = row("first", "a-host"), row("second", "b-host"), row("new", "0-host")
+    view.snapshot.sync = [first, second]
+    view.update_server_groups()
+    view.update_server_details()
+    for table in (view.server_overview, view.server_sync_table):
+        table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
+        table.setCurrentCell(
+            1, 2, QItemSelectionModel.SelectionFlag.ClearAndSelect
+            | QItemSelectionModel.SelectionFlag.Rows
+        )
+
+    view.snapshot.sync = [before, first, second]
+    view.update_server_groups()
+    view.update_server_details()
+    for table, expected in (
+        (view.server_overview, "ssh:b-host:22"), (view.server_sync_table, "second")
+    ):
+        assert table.currentRow() == 2 and table.currentColumn() == 2
+        assert table.selectionModel().isSelected(table.currentIndex())
+        assert table.item(2, 0).data(Qt.ItemDataRole.UserRole) == expected
+    assert view.server_selector.currentData() == "__all__"
+
+    view.snapshot.sync = [before, first]
+    view.update_server_groups()
+    view.update_server_details()
+    for table in (view.server_overview, view.server_sync_table):
+        assert not table.currentIndex().isValid()
+        assert not table.selectedItems()
+    assert view.server_selector.currentData() == "__all__"
 
 
 def test_fresh_kind_remains_usable_while_other_kind_is_stale_or_incomplete(view):
