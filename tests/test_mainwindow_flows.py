@@ -3727,6 +3727,57 @@ def test_basic_advanced_switch_preserves_server_scope_selection(window):
     assert window.server_selector.currentData() == "ssh:prod.example.com:default"
 
 
+@pytest.mark.parametrize("ambiguous", [{"port": None}, {"protocol": "01"}])
+def test_sync_filter_signature_tracks_group_membership_even_when_address_is_unchanged(
+    window, ambiguous
+):
+    from mutaui.adapters.mutagen_client import endpoint_text, parse_sessions_checked
+
+    first = {
+        "identifier": "first", "name": "First", "status": 6,
+        "alpha": {"protocol": 0, "path": "/local"},
+        "beta": {"protocol": 1, "host": "synthetic.test", "path": "/remote"},
+    }
+    second = {**first, "identifier": "second", "name": "Second"}
+    changed = {**first, "beta": {**first["beta"], **ambiguous}}
+    assert endpoint_text(first["beta"]) == endpoint_text(changed["beta"])
+
+    def apply(rows):
+        parsed = parse_sessions_checked(json.dumps(rows))
+        assert not parsed.incomplete
+        now = datetime.now(_app_UTC)
+        window.apply_snapshot(replace(
+            window.snapshot, daemon=True, sync=parsed.sessions, forward=[],
+            sync_observed_at=now, forward_observed_at=now,
+        ))
+
+    window.set_page(1)
+    apply([first, second])
+    key = "ssh:synthetic.test:default"
+    index = window.sync_server_filter.findData(key)
+    assert index >= 0
+    window.sync_server_filter.setCurrentIndex(index)
+    table = window.sync_table
+
+    def hidden(identifier):
+        row = table.model().row_for_identifier(identifier)
+        assert row >= 0
+        return table.isRowHidden(row)
+
+    assert not hidden("first") and not hidden("second")
+    dashboard_signature = window._table_signatures["dashboard"]
+    forward_signature = window._table_signatures["forward"]
+    apply([changed, second])
+    # The other row keeps the exact server option present: no combo rebuild
+    # can accidentally hide a stale model/filter membership cache.
+    assert window.sync_server_filter.currentData() == key
+    assert hidden("first") and not hidden("second")
+    assert window._table_signatures["dashboard"] == dashboard_signature
+    assert window._table_signatures["forward"] == forward_signature
+    apply([first, second])
+    assert not hidden("first") and not hidden("second")
+
+
 def test_basic_mode_hides_empty_advanced_navigation_sections(window):
     window.set_ui_mode("basic")
 

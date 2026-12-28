@@ -24,6 +24,7 @@ from mutaui.adapters.mutagen_client import (
     read_registration,
 )
 from mutaui.services.quiet_hours import quiet_hours_active
+from mutaui.services.server_groups import session_servers
 from mutaui.services.session_doctor import FRESHNESS_SECONDS
 from mutaui.services.snapshot_status import (
     compute_daemon_controls,
@@ -612,6 +613,9 @@ class SnapshotLifecycleMixin:
                     endpoint_text(s.get("alpha" if kind == "sync" else "source"), kind),
                     endpoint_text(s.get("beta" if kind == "sync" else "destination"), kind),
                     s.get("identifier") in self.favorites[kind],
+                    # The Sync filter caches exact server membership, which
+                    # can change even when endpoint display strings do not.
+                    tuple(sorted(session_servers(s, kind))) if key == "sync" else (),
                 )
                 for s in sessions
             )
