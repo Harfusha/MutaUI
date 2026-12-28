@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from html import escape as html_escape
 from pathlib import Path
 from typing import Any
@@ -16,6 +16,24 @@ from mutaui.adapters.settings import write_settings as save_settings_file
 from mutaui.ui.localization import set_localized_text
 from mutaui.ui.preferences import active_language, theme_color, translate_text
 from mutaui.ui.theme_constants import BLUE, BORDER, MUTED, TEXT
+
+
+def format_process_cpu(value: float | int | None) -> str:
+    return f"{value:.1f} %" if value is not None else "—"
+
+
+def format_process_memory(value: float | int | None) -> str:
+    return human_bytes(value) if value is not None else "—"
+
+
+def application_load_text(metrics: Mapping[str, Any], language: str) -> str:
+    """Render the same observed UI-process load on receipt and language changes."""
+    return (
+        f"{translate_text('Application load', language)}: CPU "
+        f"{format_process_cpu(metrics.get('gui_cpu'))}  ·  "
+        f"RAM {format_process_memory(metrics.get('gui_memory'))}  ·  "
+        f"{translate_text('measured for the UI process, not Mutagen', language)}"
+    )
 
 
 def get_settings_path() -> Path:

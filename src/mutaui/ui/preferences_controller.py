@@ -9,6 +9,7 @@ from PySide6.QtGui import QAction, QGuiApplication
 from PySide6.QtWidgets import QComboBox, QPushButton, QTableView, QTableWidget, QTabWidget, QWidget
 
 from mutaui.adapters.mutagen_client import human_bytes
+from mutaui.ui.formatters import application_load_text
 from mutaui.ui.localization import _LOCALIZED_ITEM_ROLE
 from mutaui.ui.page_shell import PAGE_ROUTES
 from mutaui.ui.preferences import (
@@ -228,14 +229,8 @@ class PreferencesController:
                 current_route.caption,
             )
         )
-        if hasattr(window, "last_metrics"):
-            metrics = window.last_metrics
-            window.gui_usage_label.setText(
-                f"{translate_text('Application load', window.ui_language)}: CPU "
-                f"{metrics.get('gui_cpu', 0):.1f} %  ·  "
-                f"RAM {human_bytes(metrics.get('gui_memory', 0))}  ·  "
-                f"{translate_text('measured for the UI process, not Mutagen', window.ui_language)}"
-            )
+        if hasattr(window, "last_metrics") and hasattr(window, "gui_usage_label"):
+            window.gui_usage_label.setText(application_load_text(window.last_metrics, window.ui_language))
         if hasattr(window, "_last_monitor_stats") and window._stats_cache_range is not None:
             window.apply_statistics(
                 window._last_monitor_stats, window._stats_cache_range, observed=False

@@ -1,8 +1,9 @@
 from types import SimpleNamespace
+import unittest
 
 from mutaui.ui import preferences_controller
 from mutaui.ui.page_shell import PAGE_ROUTES
-from mutaui.ui.preferences import ADVANCED_ROUTE_IDS
+from mutaui.ui.preferences import ADVANCED_ROUTE_IDS, active_language, set_active_language
 from mutaui.ui.preferences_controller import PreferencesController
 
 
@@ -116,3 +117,52 @@ def test_apply_ui_language_updates_main_navigation_and_endpoints(monkeypatch) ->
     assert nav[0].property("mutauiLabel") == nav[0].text
     assert window.page_name.text == nav[0].text
     assert updates == [window.snapshot]
+
+
+class ApplicationLoadLocalizationTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.addCleanup(set_active_language, active_language())
+        self.updates = []
+        self.window = SimpleNamespace(
+            findChildren=lambda _kind: [],
+            property=lambda _name: None,
+            nav=[_Text() for _ in PAGE_ROUTES],
+            nav_section_labels={},
+            pages=SimpleNamespace(currentIndex=lambda: 0),
+            page_name=_Text(),
+            page_caption=_Text(),
+            update_endpoint_sessions=self.updates.append,
+            snapshot=object(),
+            gui_usage_label=_Text(),
+        )
+
+    def test_application_load_language_repaint_preserves_missing_partial_zero_and_actual_values(self):
+        cases = (
+            ({}, "—", "—"),
+            ({"cpu": None, "memory": None, "processes": None}, "—", "—"),
+            ({"gui_cpu": None, "gui_memory": None}, "—", "—"),
+            ({"gui_cpu": None, "gui_memory": 500}, "—", "500 B"),
+            ({"gui_cpu": 12.5, "gui_memory": None}, "12.5 %", "—"),
+            ({"gui_cpu": 0.0, "gui_memory": 0}, "0.0 %", "0 B"),
+            ({"gui_cpu": 12.5, "gui_memory": 2048}, "12.5 %", "2.0 KB"),
+        )
+        controller = PreferencesController(self.window)
+        for metrics, cpu, memory in cases:
+            self.window.last_metrics = dict(metrics)
+            for language in ("cs", "en"):
+                with self.subTest(metrics=metrics, language=language):
+                    updates_before = len(self.updates)
+                    controller.apply_ui_language(language)
+                    title = "Vytížení aplikace" if language == "cs" else "Application load"
+                    note = ("měřeno pro proces aplikace, nikoli pro Mutagen" if language == "cs"
+                            else "measured for the UI process, not Mutagen")
+                    self.assertEqual(self.window.gui_usage_label.text,
+                        f"{title}: CPU {cpu}  ·  RAM {memory}  ·  {note}")
+                    self.assertEqual(self.window.last_metrics, metrics)
+                    self.assertEqual(self.updates[updates_before:], [self.window.snapshot])
+
+    def test_application_load_repaint_does_not_require_a_constructed_label(self):
+        del self.window.gui_usage_label
+        self.window.last_metrics = {"gui_cpu": None, "gui_memory": None}
+        PreferencesController(self.window).apply_ui_language("cs")
+        self.assertEqual(self.updates, [self.window.snapshot])

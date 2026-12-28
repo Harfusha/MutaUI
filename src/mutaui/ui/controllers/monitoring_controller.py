@@ -41,7 +41,12 @@ from mutaui.services.monitoring import (
     write_metrics_csv,
 )
 from mutaui.services.quiet_hours import quiet_hours_active
-from mutaui.ui.formatters import field_format
+from mutaui.ui.formatters import (
+    application_load_text,
+    field_format,
+    format_process_cpu as _format_process_cpu,
+    format_process_memory as _format_process_memory,
+)
 from mutaui.ui.localization import (
     set_localized_accessible_name,
     set_localized_text,
@@ -71,14 +76,6 @@ class _ProcessNumberItem(QTableWidgetItem):
 
 def _format_process_io_rate(value: float | int | None) -> str:
     return human_bytes(value) + "/s" if value is not None else "—"
-
-
-def _format_process_cpu(value: float | int | None) -> str:
-    return f"{value:.1f} %" if value is not None else "—"
-
-
-def _format_process_memory(value: float | int | None) -> str:
-    return human_bytes(value) if value is not None else "—"
 
 
 def _localized_resource_alert(message: str, language: str) -> str:
@@ -348,13 +345,7 @@ class MonitoringMixin:
                 "History: demo mode" if self.demo else "History: memory only",
             )
         if hasattr(self, "gui_usage_label"):
-            language = self.ui_language
-            self.gui_usage_label.setText(
-                f"{translate_text('Application load', language)}: CPU "
-                f"{_format_process_cpu(data.get('gui_cpu'))}  ·  "
-                f"RAM {_format_process_memory(data.get('gui_memory'))}  ·  "
-                f"{translate_text('measured for the UI process, not Mutagen', language)}"
-            )
+            self.gui_usage_label.setText(application_load_text(data, self.ui_language))
         if hasattr(self, "snapshot"):
             self.snapshot.cpu, self.snapshot.memory, self.snapshot.processes = cpu, ram, count
             self.snapshot.resource_observed_at = (

@@ -19,6 +19,7 @@ from mutaui.services.monitoring import HistoryStore, Sample
 ROOT = Path(__file__).resolve().parents[1]
 ADAPTER = ROOT / "src/mutaui/adapters/mutagen_client.py"
 MONITOR = ROOT / "src/mutaui/ui/controllers/monitoring_controller.py"
+FORMATTERS = ROOT / "src/mutaui/ui/formatters.py"
 DIAGNOSTICS = ROOT / "src/mutaui/ui/controllers/diagnostics_controller.py"
 
 
@@ -264,6 +265,11 @@ def _monitor_scope():
         "observed_metric": getattr(alert_engine, "observed_metric", lambda value: value),
     }
     _compile(_nodes(ADAPTER, {"human_bytes"}), scope)
+    _compile(_nodes(FORMATTERS, {
+        "format_process_cpu", "format_process_memory", "application_load_text",
+    }), scope)
+    scope["_format_process_cpu"] = scope["format_process_cpu"]
+    scope["_format_process_memory"] = scope["format_process_memory"]
     tree = ast.parse(MONITOR.read_text(encoding="utf-8"))
     cls = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "MonitoringMixin")
     cls.body = [
@@ -273,8 +279,7 @@ def _monitor_scope():
     helpers = [
         n for n in tree.body if isinstance(n, ast.FunctionDef)
         and n.name in {
-            "_format_process_io_rate", "_format_process_cpu", "_format_process_memory",
-            "_localized_resource_alert",
+            "_format_process_io_rate", "_localized_resource_alert",
         }
     ]
     _compile(helpers + [cls], scope)
@@ -319,7 +324,9 @@ def test_unknown_values_are_visible_and_persist_as_null_not_zero():
         })
         assert target.cpu_value.text == "—" and target.mem_value.text == "—"
         assert target.monitor_labels["cpu"].text == "—"
-        assert "CPU —" in target.gui_usage_label.text and "RAM 500 B" in target.gui_usage_label.text
+        assert target.gui_usage_label.text == (
+            "Application load: CPU —  ·  RAM 500 B  ·  measured for the UI process, not Mutagen"
+        )
         assert "Processes: —" in target.alert_runtime_label.text
         assert snapshot.resource_observed_at is None
         assert snapshot.cpu is None and snapshot.memory is None and snapshot.processes is None
@@ -332,6 +339,9 @@ def test_unknown_values_are_visible_and_persist_as_null_not_zero():
             "gui_cpu": 0.0, "gui_memory": 500,
         })
         assert target.cpu_value.text == "0.0 %" and target.mem_value.text == "0 B"
+        assert target.gui_usage_label.text == (
+            "Application load: CPU 0.0 %  ·  RAM 500 B  ·  measured for the UI process, not Mutagen"
+        )
         assert snapshot.resource_observed_at is not None
         assert history.db.execute(
             "SELECT cpu,memory,processes FROM metrics ORDER BY ts DESC LIMIT 1"
