@@ -131,3 +131,40 @@ def test_cancel_and_empty_same_owner_poll_preserve_current_view(view):
     assert holder.tail_count_label.text() == _count(1)
     holder.stop_tail_file()
     assert holder.tail_view.toPlainText() == "old error"
+
+
+def test_filtered_live_log_retires_matching_rows_evicted_by_unmatched_lines(view):
+    holder, _selected = view
+    holder.tail_lines = TrackedLogLines(maxlen=4)
+    holder.tail_view.setMaximumBlockCount(4)
+    holder.clear_tail()
+    holder.tail_lines.extend(["error old", "info one", "error current", "info two"])
+    holder.render_tail()
+    assert holder.tail_view.toPlainText() == "error old\nerror current"
+
+    holder.tail_lines.append("info three")
+    holder.render_tail()
+    assert holder.tail_view.toPlainText() == "error current"
+    assert holder.tail_count_label.text() == _count(1)
+
+    holder.tail_lines.append("info four")
+    holder.render_tail()
+    assert holder.tail_view.toPlainText() == "error current"
+
+    holder.tail_lines.append("info five")
+    holder.render_tail()
+    assert holder.tail_view.toPlainText() == ""
+    assert holder.tail_count_label.text() == _count(0)
+
+    holder.tail_lines.append("error new")
+    holder.render_tail()
+    assert holder.tail_view.toPlainText() == "error new"
+    holder.tail_filter.setText("")
+    holder.render_tail()
+    assert holder.tail_view.toPlainText() == "\n".join(holder.tail_lines)
+    holder.tail_filter.setText("error")
+    holder.render_tail()
+    assert holder.tail_view.toPlainText() == "error new"
+    holder.clear_tail()
+    assert holder.tail_view.toPlainText() == ""
+    assert holder.tail_count_label.text() == _count(0)

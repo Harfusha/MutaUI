@@ -1105,8 +1105,8 @@ class PagesMixin:
     def render_tail(self: Any, *_: object) -> None:
         """Append only newly arrived matching lines; never reread Qt's full text.
 
-        A filter change or explicit clear performs one full rebuild. Following
-        the end is optional, so selecting an older error is not interrupted.
+        A filter change, explicit clear, or eviction of a displayed match performs
+        one bounded rebuild. Following the end is optional.
         """
         if not hasattr(self, "tail_view"):
             return
@@ -1120,17 +1120,37 @@ class PagesMixin:
             self.follow_tail.setChecked(False)
         auto_follow = self.follow_tail.isChecked()
         reset = self._tail_render_epoch != self.tail_lines.epoch or self._tail_render_filter != term
+        first_retained = self.tail_lines.total - len(self.tail_lines)
+        oldest_match = None if reset else getattr(self, "_tail_render_oldest_match", None)
+        # A filtered view may contain fewer blocks than the raw ring's capacity.
+        # Qt's block limit alone cannot retire a matching row when a nonmatching
+        # row evicts it from the underlying ring.
+        if term and oldest_match is not None and oldest_match < first_retained:
+            reset = True
         if reset:
-            output = "\n".join(
-                line for line in self.tail_lines if not term or term in line.casefold()
-            )
+            oldest_match = None
+            if term:
+                matching = []
+                for index, line in enumerate(self.tail_lines, first_retained):
+                    if term in line.casefold():
+                        if oldest_match is None:
+                            oldest_match = index
+                        matching.append(line)
+                output = "\n".join(matching)
+            else:
+                output = "\n".join(self.tail_lines)
             self.tail_view.setPlainText(output)
         else:
-            addition = [
-                line
-                for line in self.tail_lines.since(self._tail_render_count)
-                if not term or term in line.casefold()
-            ]
+            addition = self.tail_lines.since(self._tail_render_count)
+            if term:
+                matching = []
+                first_new = self.tail_lines.total - len(addition)
+                for index, line in enumerate(addition, first_new):
+                    if term in line.casefold():
+                        if oldest_match is None:
+                            oldest_match = index
+                        matching.append(line)
+                addition = matching
             if addition:
                 append_plain_text_preserving_view(
                     self.tail_view, "\n".join(addition), follow_end=auto_follow
@@ -1138,6 +1158,7 @@ class PagesMixin:
         self._tail_render_epoch = self.tail_lines.epoch
         self._tail_render_filter = term
         self._tail_render_count = self.tail_lines.total
+        self._tail_render_oldest_match = oldest_match if term else None
         if reset:
             scrollbar.setValue(
                 scrollbar.maximum() if auto_follow else min(old_position, scrollbar.maximum())
