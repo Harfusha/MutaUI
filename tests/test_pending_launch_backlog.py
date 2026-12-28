@@ -112,6 +112,112 @@ class PendingLaunchBacklogTest(unittest.TestCase):
             patcher.start()
             self.addCleanup(patcher.stop)
 
+    @staticmethod
+    def notification(window, kind, identifier="synthetic-a"):
+        return {
+            "command": "open_notification_session", "session_kind": kind,
+            "session_id": identifier, "notification_scope": (window.client, window.client.binary),
+        }
+
+    def test_actual_single_tray_click_opens_current_typed_session_without_refresh(self):
+        from mutaui.ui.controllers.tray_controller import TrayMixin
+
+        window = FakeWindow()
+        window.observe()
+        window.snapshot.forward = ({"identifier": "synthetic-a"},)
+        window.snapshot.sync_status = "unavailable"
+        window.snapshot.sessions_stale = True
+        window._last_notification_session_keys = (("forward", "synthetic-a"),)
+        window._last_notification_scope = (window.client, window.client.binary)
+        TrayMixin.open_notified_issue(window)
+        self.assertEqual(window.routes, [("forward", "synthetic-a")])
+        self.assertEqual(window.refreshes, [])
+        self.assertEqual(window._pending_launch_requests, [])
+
+    def test_private_notification_route_is_not_an_external_ipc_command(self):
+        from mutaui.services.instance_lifecycle import (
+            InstanceLifecycleError, validate_instance_message,
+        )
+
+        window = FakeWindow()
+        with self.assertRaises(InstanceLifecycleError):
+            validate_instance_message(self.notification(window, "forward"))
+        with self.assertRaises(InstanceLifecycleError):
+            validate_instance_message({**A, "session_kind": "forward"})
+        self.assertEqual(validate_instance_message(A), A)
+
+    def test_typed_notification_uses_only_its_fresh_kind_without_extra_refresh(self):
+        for kind, other in (("sync", "forward"), ("forward", "sync")):
+            for status in ("stale", "unavailable", "unknown", "incomplete"):
+                with self.subTest(kind=kind, sibling_status=status):
+                    window = FakeWindow()
+                    window.observe()
+                    setattr(window.snapshot, kind, ({"identifier": "synthetic-a"},))
+                    setattr(window.snapshot, other, ({"identifier": "synthetic-a"},))
+                    setattr(window.snapshot, f"{other}_status", status)
+                    window.snapshot.sessions_stale = True
+                    window.handle_launch_request(self.notification(window, kind))
+                    self.assertEqual(window.routes, [(kind, "synthetic-a")])
+                    self.assertEqual(window.refreshes, [])
+                    self.assertEqual(window._pending_launch_requests, [])
+                    # The external, untyped session route still needs both full lists.
+                    window.handle_launch_request(A)
+                    self.assertEqual(window.routes, [(kind, "synthetic-a")])
+                    self.assertEqual(window.refreshes, [True])
+                    self.assertEqual(window._pending_launch_requests, [A])
+
+    def test_typed_notification_rejects_duplicate_within_kind_not_other_kind(self):
+        window = FakeWindow()
+        window.observe()
+        window.snapshot.sync = ({"identifier": "synthetic-a"}, {"identifier": "synthetic-a"})
+        window.snapshot.forward = ({"identifier": "synthetic-a"},)
+        window.handle_launch_request(self.notification(window, "sync"))
+        self.assertEqual(window.routes, [])
+        self.assertEqual(window.refreshes, [])
+        self.assertEqual(len(self.notices), 1)
+        window.handle_launch_request(self.notification(window, "forward"))
+        self.assertEqual(window.routes, [("forward", "synthetic-a")])
+
+    def test_typed_notification_waits_only_on_its_own_list_then_routes_once(self):
+        window = FakeWindow()
+        window.observe()
+        window.snapshot.forward = ({"identifier": "synthetic-a"},)
+        window.snapshot.forward_status = "stale"
+        window.snapshot.sessions_stale = True
+        request = self.notification(window, "forward")
+        window.handle_launch_request(request)
+        window.handle_launch_request(request)
+        self.assertEqual(window.refreshes, [True])
+        self.assertEqual(window._pending_launch_requests, [request])
+        self.assertEqual(window.routes, [])
+        window.observe()
+        window.snapshot.forward = ({"identifier": "synthetic-a"},)
+        window.snapshot.sync_status = "unavailable"
+        window.snapshot.sessions_stale = True
+        window._complete_pending_launch_requests()
+        self.assertEqual(window.routes, [("forward", "synthetic-a")])
+        self.assertEqual(window.refreshes, [True])
+
+    def test_notification_client_switch_aba_retires_pending_and_old_click(self):
+        window = FakeWindow()
+        request = self.notification(window, "sync")
+        window.handle_launch_request(request)
+        self.assertEqual(window.refreshes, [True])
+        original = window.client
+        window.client = SimpleNamespace(binary="different-cli")
+        window.client = SimpleNamespace(binary=original.binary)
+        window.observe()
+        window._complete_pending_launch_requests()
+        self.assertEqual(window.routes, [])
+        self.assertEqual(window._pending_launch_requests, [])
+        self.assertEqual(len(self.notices), 1)
+        window.handle_launch_request(request)
+        self.assertEqual(window.routes, [])
+        self.assertEqual(window.refreshes, [True])
+        self.assertEqual(len(self.notices), 2)
+        window.handle_launch_request(self.notification(window, "sync"))
+        self.assertEqual(window.routes, [("sync", "synthetic-a")])
+
     def test_adjacent_repeated_clicks_wait_for_one_initial_route(self):
         window = FakeWindow(initial=True)
         for _ in range(40):

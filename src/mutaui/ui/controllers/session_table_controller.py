@@ -35,6 +35,17 @@ def _recent_launch_observation(value: object, now: datetime) -> bool:
     return 0 <= age <= FRESHNESS_SECONDS
 
 
+def _notification_scope_is_current(window: Any, scope: object) -> bool:
+    """A private tray route belongs to the exact client that emitted it."""
+    client = getattr(window, "client", None)
+    return bool(
+        isinstance(scope, tuple) and len(scope) == 2
+        and client is not None and scope[0] is client
+        and isinstance(scope[1], str) and scope[1]
+        and scope[1] == getattr(client, "binary", None)
+    )
+
+
 def _selected_row_identifier(table: QTableView) -> str | None:
     """A current index without selected, visible, unique identity owns no action."""
     current = table.currentIndex()
@@ -316,28 +327,41 @@ class SessionTableMixin:
 
     def _has_authoritative_session_lists(
         self: Any, command: object = None, *, now: datetime | None = None,
+        kind: object = None,
     ) -> bool:
         if self.demo:
             return True
         snapshot = self.snapshot
         now = datetime.now(UTC) if now is None else now
         if not (
-            snapshot.daemon
-            and self.client.binary
-            and snapshot.binary == self.client.binary
-            and snapshot.sync_status == "fresh"
-            and _recent_launch_observation(snapshot.sync_observed_at, now)
+            snapshot.daemon and self.client.binary and snapshot.binary == self.client.binary
         ):
             return False
-        # A local folder lookup has a known sync-only domain. An untyped
-        # exact session ID still needs both lists to exclude ambiguity.
+
+        def fresh(session_kind: str) -> bool:
+            return (
+                getattr(snapshot, f"{session_kind}_status") == "fresh"
+                and _recent_launch_observation(getattr(snapshot, f"{session_kind}_observed_at"), now)
+            )
+
+        # A private tray notification already owns a typed session identity.
+        # External untyped exact IDs still need both lists to exclude ambiguity.
+        if command == "open_notification_session":
+            return isinstance(kind, str) and kind in ("sync", "forward") and fresh(kind)
+        if not fresh("sync"):
+            return False
         if command == "open_folder":
             return True
-        return bool(
-            not snapshot.sessions_stale
-            and snapshot.forward_status == "fresh"
-            and _recent_launch_observation(snapshot.forward_observed_at, now)
-        )
+        return bool(not snapshot.sessions_stale and fresh("forward"))
+
+    def _launch_request_authoritative(self: Any, request: Mapping[str, object]) -> bool:
+        command = request.get("command")
+        if command == "open_notification_session":
+            return (
+                _notification_scope_is_current(self, request.get("notification_scope"))
+                and self._has_authoritative_session_lists(command, kind=request.get("session_kind"))
+            )
+        return self._has_authoritative_session_lists(command)
 
     def _complete_pending_launch_requests(self: Any) -> None:
         if not self._pending_launch_requests:
@@ -346,7 +370,7 @@ class SessionTableMixin:
         self._pending_launch_requests: list[dict[str, Any]] = []
         unavailable: list[dict[str, Any]] = []
         for request in pending:
-            if self._has_authoritative_session_lists(request.get("command")):
+            if self._launch_request_authoritative(request):
                 self.handle_launch_request(request)
             else:
                 unavailable.append(request)
@@ -370,9 +394,26 @@ class SessionTableMixin:
         self.showNormal()
         self.raise_()
         self.activateWindow()
+        typed = command == "open_notification_session"
+        notification_kind = message.get("session_kind") if typed else None
+        if typed and (
+            notification_kind not in ("sync", "forward")
+            or not isinstance(message.get("session_id"), str)
+            or not message.get("session_id")
+            or not _notification_scope_is_current(self, message.get("notification_scope"))
+        ):
+            QMessageBox.information(
+                self,
+                translate_text("Open session", active_language()),
+                translate_text(
+                    "Exact session ID is unavailable or ambiguous in the latest snapshot.",
+                    active_language(),
+                ),
+            )
+            return
         if (
-            command in {"open_folder", "open_session"}
-            and not self._has_authoritative_session_lists(command)
+            (command in {"open_folder", "open_session"} or typed)
+            and not self._launch_request_authoritative(message)
         ):
             request = dict(message)
             # Repeated adjacent clicks while waiting for the same observation
@@ -443,22 +484,20 @@ class SessionTableMixin:
                 )
                 return
             identifier = identifiers[0]
-        elif command == "open_session":
+        elif command == "open_session" or typed:
             identifier = message.get("session_id")
         else:
             return
-        if command in {"open_folder", "open_session"}:
+        if command in {"open_folder", "open_session"} or typed:
+            kinds = (notification_kind,) if typed else (
+                ("sync", "forward") if command == "open_session" else ("sync",)
+            )
             found = [
-                ("sync", row)
-                for row in self.snapshot.sync
+                (kind, row)
+                for kind in kinds
+                for row in getattr(self.snapshot, kind)
                 if isinstance(row, dict) and row.get("identifier") == identifier
             ]
-            if command == "open_session":
-                found += [
-                    ("forward", row)
-                    for row in self.snapshot.forward
-                    if isinstance(row, dict) and row.get("identifier") == identifier
-                ]
             if len(found) == 1:
                 kind, _row = found[0]
                 if self.focus_session_from_navigator(kind, str(identifier)):

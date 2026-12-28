@@ -30,6 +30,7 @@ from mutaui.ui.localization import set_localized_tooltip
 from mutaui.ui.preferences import active_language, translate_text
 from mutaui.ui.styles.main_stylesheet import TEAL
 from mutaui.ui.tray_status import update_tray_status as update_tray_status_ui
+from mutaui.ui.controllers.session_table_controller import _notification_scope_is_current
 
 
 class TrayMixin:
@@ -53,6 +54,7 @@ class TrayMixin:
     def create_tray(self: Any) -> None:
         self.tray = QSystemTrayIcon(self.windowIcon(), self)
         self._last_notification_session_keys = ()
+        self._last_notification_scope = None
         set_localized_tooltip(self.tray, "Mutagen Control")
         menu = QMenu(self)
         show_action = localized_action("Open Mutagen Control", self)
@@ -117,8 +119,19 @@ class TrayMixin:
 
     def open_notified_issue(self: Any) -> None:
         keys = self._last_notification_session_keys
+        scope = getattr(self, "_last_notification_scope", None)
         if not keys:
             self.show_window()
+            return
+        if not _notification_scope_is_current(self, scope):
+            self.show_window()
+            QMessageBox.information(
+                self, translate_text("Open session", active_language()),
+                translate_text(
+                    "Exact session ID is unavailable or ambiguous in the latest snapshot.",
+                    active_language(),
+                ),
+            )
             return
         if len(keys) == 1:
             kind, identifier = keys[0]
@@ -154,7 +167,22 @@ class TrayMixin:
             if not accepted:
                 return
             kind, identifier = keys[labels.index(selected)]
-        self.handle_launch_request({"command": "open_session", "session_id": identifier})
+        # The modal can process a CLI change before the user's selection.
+        # Keep the original tuple and client, never substitute a newer notice.
+        if not _notification_scope_is_current(self, scope):
+            self.show_window()
+            QMessageBox.information(
+                self, translate_text("Open session", active_language()),
+                translate_text(
+                    "Exact session ID is unavailable or ambiguous in the latest snapshot.",
+                    active_language(),
+                ),
+            )
+            return
+        self.handle_launch_request({
+            "command": "open_notification_session", "session_kind": kind,
+            "session_id": identifier, "notification_scope": scope,
+        })
 
     def tray_idle_seconds(self: Any) -> float:
         now = time.monotonic()

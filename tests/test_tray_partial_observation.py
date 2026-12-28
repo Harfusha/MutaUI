@@ -35,7 +35,7 @@ class FakeTray:
 def snapshot(sync=(), forward=(), *, sync_status="fresh", forward_status="fresh",
              daemon=True, daemon_state="running"):
     return SimpleNamespace(
-        sync=list(sync), forward=list(forward), daemon=daemon, daemon_state=daemon_state,
+        binary="synthetic-cli", sync=list(sync), forward=list(forward), daemon=daemon, daemon_state=daemon_state,
         sync_status=sync_status, forward_status=forward_status,
         sessions_stale=sync_status != "fresh" or forward_status != "fresh",
     )
@@ -61,6 +61,7 @@ class TrayPartialObservationTests(unittest.TestCase):
         self.logs = []
         self.now = 0.0
         self.window = SimpleNamespace(
+            client=SimpleNamespace(binary="synthetic-cli"),
             previous_daemon=True, previous_states=None, conf={"alerts": True, "session_prefs": {}},
             tray=self.tray, session_notification_gate=SessionNotificationGate(),
             add_log=self.logs.append, update_tray_status=self.update_tray,
@@ -94,6 +95,9 @@ class TrayPartialObservationTests(unittest.TestCase):
         self.assertEqual(len(self.tray.messages), 1)
         self.assertIn("live", self.tray.messages[0][1])
         self.assertNotIn("old", self.tray.messages[0][1])
+        self.assertEqual(self.window._last_notification_session_keys, (("forward", "live"),))
+        self.assertIs(self.window._last_notification_scope[0], self.window.client)
+        self.assertEqual(self.window._last_notification_scope[1], "synthetic-cli")
 
     def test_stale_historical_error_is_not_a_current_red_issue(self):
         self.observe(snapshot(sync=[sync_row("old", failed=True)]))

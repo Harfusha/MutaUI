@@ -206,6 +206,9 @@ def check_alerts(
         desktop_messages.append(message)
     if desktop_messages:
         window._last_notification_session_keys = tuple(dict.fromkeys(desktop_keys))
+        window._last_notification_scope = (
+            getattr(window, "client", None), getattr(snapshot, "binary", None),
+        )
         window.tray.showMessage(
             translate_text(
                 "Mutagen Control — Issue" if has_issue else "Mutagen Control — Recovered",
