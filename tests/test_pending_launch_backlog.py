@@ -38,6 +38,7 @@ class FakeWindow(controller.SessionTableMixin):
         self._pending_launch_requests = []
         self.snapshot = SimpleNamespace(
             binary="synthetic-cli", daemon=False, sessions_stale=True,
+            sync_status="unknown", forward_status="unknown",
             sync_observed_at=None, forward_observed_at=None,
             sync=(), forward=(),
         )
@@ -76,6 +77,8 @@ class FakeWindow(controller.SessionTableMixin):
     def observe(self):
         self.snapshot.daemon = True
         self.snapshot.sessions_stale = False
+        self.snapshot.sync_status = "fresh"
+        self.snapshot.forward_status = "fresh"
         self.snapshot.sync_observed_at = object()
         self.snapshot.forward_observed_at = object()
         self.snapshot.sync = ({"identifier": "synthetic-a"}, {"identifier": "synthetic-b"})
@@ -144,6 +147,118 @@ class PendingLaunchBacklogTest(unittest.TestCase):
             window.routes,
             [("sync", "synthetic-a"), ("sync", "synthetic-b"), ("sync", "synthetic-a")],
         )
+
+    def test_fresh_sync_folder_ignores_unrelated_forward_failure_without_refresh(self):
+        for forward_status in ("stale", "unavailable", "incomplete", "unknown"):
+            with self.subTest(forward_status=forward_status):
+                window = FakeWindow()
+                window.observe()
+                window.snapshot.sessions_stale = True
+                window.snapshot.forward_status = forward_status
+                # A stale forwarding row cannot supply or veto a sync path owner.
+                window.snapshot.forward = ({"identifier": "synthetic-a"},)
+                if forward_status == "unavailable":
+                    window.snapshot.forward_observed_at = None
+                projected = []
+                with patch.object(
+                    controller, "from_session_dict",
+                    side_effect=lambda kind, raw, **kw: projected.append(
+                        (kind, raw["identifier"], kw["stale_reason"])
+                    ) or raw,
+                ):
+                    window.handle_launch_request(F)
+                self.assertEqual(window.routes, [("sync", "synthetic-a")])
+                self.assertEqual(projected, [
+                    ("sync", "synthetic-a", None), ("sync", "synthetic-b", None),
+                ])
+                self.assertEqual(window.refreshes, [])
+                self.assertEqual(window._pending_launch_requests, [])
+                # The same untyped ID still requires both current lists.
+                window.handle_launch_request(A)
+                self.assertEqual(window._pending_launch_requests, [A])
+                self.assertEqual(window.refreshes, [True])
+        self.assertEqual(self.notices, [])
+
+    def test_folder_requires_current_unique_sync_receipt_and_never_uses_stale_paths(self):
+        for missing in ("stale", "incomplete", "unknown", "unavailable", "timestamp",
+                        "binary", "daemon", "unconfigured"):
+            with self.subTest(missing=missing):
+                window = FakeWindow()
+                window.observe()
+                window.snapshot.sessions_stale = True
+                if missing in {"stale", "incomplete", "unknown", "unavailable"}:
+                    window.snapshot.sync_status = missing
+                elif missing == "timestamp":
+                    window.snapshot.sync_observed_at = None
+                elif missing == "binary":
+                    window.snapshot.binary = "foreign-cli"
+                elif missing == "daemon":
+                    window.snapshot.daemon = False
+                else:
+                    window.snapshot.binary = window.client.binary = None
+                with patch.object(path_lookup, "find_local_sessions_for_path") as lookup:
+                    window.handle_launch_request(F)
+                    window.pending_poll = False
+                    window._complete_pending_launch_requests()
+                    lookup.assert_not_called()
+                self.assertEqual(window.refreshes, [True])
+                self.assertEqual(window.routes, [])
+                self.assertEqual(window._pending_launch_requests, [])
+
+        window = FakeWindow()
+        window.observe()
+        window.snapshot.sync = (
+            {"identifier": "synthetic-a"}, {"identifier": "synthetic-a"},
+        )
+        window.handle_launch_request(F)
+        self.assertEqual(window.routes, [])
+        self.assertEqual(window.refreshes, [])
+        self.assertIn("unavailable or ambiguous", self.notices[-1][1])
+
+    def test_verified_empty_sync_is_not_an_unavailable_folder_lookup(self):
+        window = FakeWindow()
+        window.observe()
+        window.snapshot.sync = ()
+        window.snapshot.sessions_stale = True
+        window.snapshot.forward_status = "unavailable"
+        window.snapshot.forward_observed_at = None
+        with patch.object(path_lookup, "find_local_sessions_for_path", return_value=()) as lookup:
+            window.handle_launch_request(F)
+            lookup.assert_called_once_with([], F["path"])
+        self.assertEqual(window.routes, [])
+        self.assertEqual(window.refreshes, [])
+        self.assertEqual(self.notices, [
+            ("Open folder", "No current local sync root contains this path.")
+        ])
+
+    def test_folder_scope_does_not_weaken_untyped_cross_kind_ambiguity(self):
+        window = FakeWindow()
+        window.observe()
+        window.snapshot.forward = ({"identifier": "synthetic-a"},)
+        window.handle_launch_request(F)
+        window.handle_launch_request(A)
+        self.assertEqual(window.routes, [("sync", "synthetic-a")])
+        self.assertEqual(window.refreshes, [])
+        self.assertIn("unavailable or ambiguous", self.notices[-1][1])
+
+    def test_partial_batch_routes_available_folders_in_order_and_coalesces_untyped_failure(self):
+        window = FakeWindow()
+        for message in (A, F, F, B, G, F):
+            window.handle_launch_request(message)
+        self.assertEqual(window._pending_launch_requests, [A, F, B, G, F])
+        window.observe()
+        window.snapshot.sessions_stale = True
+        window.snapshot.forward_status = "unavailable"
+        window.snapshot.forward_observed_at = None
+        window._complete_pending_launch_requests()
+        self.assertEqual(window.routes, [
+            ("sync", "synthetic-a"), ("sync", "synthetic-b"), ("sync", "synthetic-a"),
+        ])
+        self.assertEqual(window.refreshes, [True])
+        self.assertEqual(window._pending_launch_requests, [])
+        self.assertEqual(self.notices, [
+            ("Open session", "A current session list is unavailable. Refresh status and retry.")
+        ])
 
     def test_failed_mixed_batch_one_notice_no_automatic_retry(self):
         window = FakeWindow()

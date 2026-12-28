@@ -300,13 +300,26 @@ class SessionTableMixin:
         if not self.pending_poll:
             self.refresh(force=True)
 
-    def _has_authoritative_session_lists(self: Any) -> bool:
-        return self.demo or bool(
-            self.snapshot.daemon
-            and not self.snapshot.sessions_stale
-            and self.snapshot.sync_observed_at is not None
-            and self.snapshot.forward_observed_at is not None
-            and self.snapshot.binary == self.client.binary
+    def _has_authoritative_session_lists(self: Any, command: object = None) -> bool:
+        if self.demo:
+            return True
+        snapshot = self.snapshot
+        if not (
+            snapshot.daemon
+            and self.client.binary
+            and snapshot.binary == self.client.binary
+            and snapshot.sync_status == "fresh"
+            and snapshot.sync_observed_at is not None
+        ):
+            return False
+        # A local folder lookup has a known sync-only domain. An untyped
+        # exact session ID still needs both lists to exclude ambiguity.
+        if command == "open_folder":
+            return True
+        return bool(
+            not snapshot.sessions_stale
+            and snapshot.forward_status == "fresh"
+            and snapshot.forward_observed_at is not None
         )
 
     def _complete_pending_launch_requests(self: Any) -> None:
@@ -314,22 +327,25 @@ class SessionTableMixin:
             return
         pending = self._pending_launch_requests
         self._pending_launch_requests: list[dict[str, Any]] = []
-        if not self._has_authoritative_session_lists():
+        unavailable: list[dict[str, Any]] = []
+        for request in pending:
+            if self._has_authoritative_session_lists(request.get("command")):
+                self.handle_launch_request(request)
+            else:
+                unavailable.append(request)
+        if unavailable:
             message = translate_text(
                 "A current session list is unavailable. Refresh status and retry.",
                 active_language(),
             )
-            # All waiting requests share this failed observation. One notice is
-            # enough; repeatedly opening modal dialogs hides the application.
+            # Retain queued route order for the available scopes and coalesce
+            # failures from the same observation into one notice.
             title = (
                 "Open folder"
-                if all(request.get("command") == "open_folder" for request in pending)
+                if all(request.get("command") == "open_folder" for request in unavailable)
                 else "Open session"
             )
             QMessageBox.information(self, translate_text(title, active_language()), message)
-            return
-        for request in pending:
-            self.handle_launch_request(request)
 
     def handle_launch_request(self: Any, message: Mapping[str, object]) -> None:
         """Route a validated local CLI or single-instance request in the UI thread."""
@@ -339,7 +355,7 @@ class SessionTableMixin:
         self.activateWindow()
         if (
             command in {"open_folder", "open_session"}
-            and not self._has_authoritative_session_lists()
+            and not self._has_authoritative_session_lists(command)
         ):
             request = dict(message)
             # Repeated adjacent clicks while waiting for the same observation
@@ -392,7 +408,7 @@ class SessionTableMixin:
                             measured_at=observed_at or datetime(2000, 1, 1, tzinfo=UTC),
                             stale_reason=(
                                 "stale"
-                                if self.snapshot.sessions_stale or observed_at is None
+                                if self.snapshot.sync_status != "fresh" or observed_at is None
                                 else None
                             ),
                         )
@@ -409,19 +425,23 @@ class SessionTableMixin:
                     self, translate_text("Open folder", active_language()), detail
                 )
                 return
-            command = "open_session"
-            message = {"command": command, "session_id": identifiers[0]}
-        if command == "open_session":
+            identifier = identifiers[0]
+        elif command == "open_session":
             identifier = message.get("session_id")
+        else:
+            return
+        if command in {"open_folder", "open_session"}:
             found = [
                 ("sync", row)
                 for row in self.snapshot.sync
                 if isinstance(row, dict) and row.get("identifier") == identifier
-            ] + [
-                ("forward", row)
-                for row in self.snapshot.forward
-                if isinstance(row, dict) and row.get("identifier") == identifier
             ]
+            if command == "open_session":
+                found += [
+                    ("forward", row)
+                    for row in self.snapshot.forward
+                    if isinstance(row, dict) and row.get("identifier") == identifier
+                ]
             if len(found) == 1:
                 kind, _row = found[0]
                 if self.focus_session_from_navigator(kind, str(identifier)):

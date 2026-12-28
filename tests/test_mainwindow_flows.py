@@ -7659,7 +7659,7 @@ def test_open_session_requires_one_exact_latest_snapshot_match(monkeypatch):
         pending_poll=False,
         _initial_refresh_pending=False,
         refresh=lambda **kwargs: None,
-        _has_authoritative_session_lists=lambda: True,
+        _has_authoritative_session_lists=lambda _command=None: True,
         snapshot=SimpleNamespace(
             sync=({"identifier": "sync-1"},),
             forward=({"identifier": "forward-1"},),
@@ -7762,6 +7762,8 @@ def test_session_launch_route_waits_for_first_authoritative_snapshot(monkeypatch
             forward=(),
             daemon=False,
             sessions_stale=True,
+            sync_status="unknown",
+            forward_status="unknown",
             sync_observed_at=None,
             forward_observed_at=None,
             error="",
@@ -7776,8 +7778,8 @@ def test_session_launch_route_waits_for_first_authoritative_snapshot(monkeypatch
         app_module.MainWindow.focus_session_from_navigator(fake_window, kind, identifier)
     )
     request = launch_message
-    fake_window._has_authoritative_session_lists = lambda: (
-        app_module.MainWindow._has_authoritative_session_lists(fake_window)
+    fake_window._has_authoritative_session_lists = lambda command=None: (
+        app_module.MainWindow._has_authoritative_session_lists(fake_window, command)
     )
     fake_window._complete_pending_launch_requests = lambda: (
         app_module.MainWindow._complete_pending_launch_requests(fake_window)
@@ -7798,6 +7800,8 @@ def test_session_launch_route_waits_for_first_authoritative_snapshot(monkeypatch
         forward=(),
         daemon=True,
         sessions_stale=False,
+        sync_status="fresh",
+        forward_status="fresh",
         sync_observed_at=datetime.now(_app_UTC),
         forward_observed_at=datetime.now(_app_UTC),
         error="",
@@ -7833,8 +7837,8 @@ def test_pending_session_route_reports_refresh_failure_and_clears(monkeypatch):
             error="Mutagen daemon is offline.",
         ),
     )
-    fake_window._has_authoritative_session_lists = lambda: (
-        app_module.MainWindow._has_authoritative_session_lists(fake_window)
+    fake_window._has_authoritative_session_lists = lambda command=None: (
+        app_module.MainWindow._has_authoritative_session_lists(fake_window, command)
     )
 
     app_module.MainWindow._complete_pending_launch_requests(fake_window)
@@ -7883,13 +7887,14 @@ def test_open_folder_rejects_missing_or_ambiguous_sync_root(monkeypatch, matches
         refresh=lambda **_kwargs: None,
         snapshot=SimpleNamespace(
             sync=({"identifier": "sync-1"}, None, {"identifier": 5}),
+            sync_status="fresh",
             sync_observed_at=datetime.now(_app_UTC),
             forward_observed_at=datetime.now(_app_UTC),
             daemon=True,
             sessions_stale=False,
         ),
     )
-    fake_window._has_authoritative_session_lists = lambda: True
+    fake_window._has_authoritative_session_lists = lambda _command=None: True
 
     app_module.MainWindow.handle_launch_request(
         fake_window, {"command": "open_folder", "path": "C:/sync/subfolder"}
