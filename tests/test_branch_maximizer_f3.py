@@ -296,26 +296,40 @@ def test_connection_profiles_dialog_edit_and_duplicate_branches(
     dlg.edit_selected()
     assert dlg.selected_profile().name == "Profile 1"
 
-    # 3. edit_selected invalid defaults JSON
-    monkeypatch.setattr(QDialog, "exec", lambda _self: QDialog.DialogCode.Accepted)
-    warned.clear()
+    # 3. Save validates defaults inline and only persists valid JSON objects.
+    edit_dialogs = []
+
+    def click_save(dialog):
+        edit_dialogs.append(dialog)
+        next(
+            button
+            for button in dialog.findChildren(QPushButton)
+            if button.text() == "Save"
+        ).click()
+        return dialog.result()
+
+    monkeypatch.setattr(QDialog, "exec", click_save)
     with patch(
         "mutaui.ui.connection_profiles_dialog.QPlainTextEdit.toPlainText",
         return_value="not valid json",
     ):
         dlg.edit_selected()
-    assert len(warned) == 1
+    assert any(
+        isinstance(widget, QLabel) and widget.text() == "Enter valid JSON for default settings."
+        for widget in edit_dialogs[-1].findChildren(QLabel)
+    )
+    assert next(p for p in store.profiles if p.id == "p1").defaults == {"mode": "two-way-safe"}
 
-    # 4. edit_selected valid defaults but not a dict
-    warned.clear()
     with patch(
         "mutaui.ui.connection_profiles_dialog.QPlainTextEdit.toPlainText", return_value="[1, 2, 3]"
     ):
         dlg.edit_selected()
-    assert any("must be a JSON object" in w for w in warned)
+    assert any(
+        isinstance(widget, QLabel) and widget.text() == "Default settings must be a JSON object."
+        for widget in edit_dialogs[-1].findChildren(QLabel)
+    )
 
-    # 5. edit_selected successful update
-    warned.clear()
+    # 4. A valid save persists the edited profile.
     with (
         patch(
             "mutaui.ui.connection_profiles_dialog.QPlainTextEdit.toPlainText",
@@ -468,7 +482,11 @@ def test_diagnostics_controller_export_and_coalescing_branches(
 
             super().__init__()
             self.snapshot = Snapshot()
-            self.history = SimpleNamespace(events=lambda **_: [], statistics=lambda **_: {})
+            self.history = SimpleNamespace(
+                path=tmp_path / "history.sqlite",
+                events=lambda **_: [],
+                statistics=lambda **_: {},
+            )
             self.logs: list[str] = []
             self.pending_action = True
             self._active_troubleshooter = None
@@ -496,8 +514,13 @@ def test_diagnostics_controller_export_and_coalescing_branches(
     assert export_target.is_file()
     assert "Safe diagnostics report saved" in win.logs[-1]
 
-    # 3. export_safe_report write error
-    monkeypatch.setattr(Path, "write_text", MagicMock(side_effect=OSError("Disk full")))
+    # 3. export_safe_report reports an atomic writer failure.
+    def fail_export(*_args: Any, **_kwargs: Any) -> None:
+        raise OSError("Disk full")
+
+    monkeypatch.setattr(
+        "mutaui.ui.controllers.diagnostics_controller.write_text_export", fail_export
+    )
     win.export_safe_report()
     assert "Disk full" in win.errors[-1]
 
