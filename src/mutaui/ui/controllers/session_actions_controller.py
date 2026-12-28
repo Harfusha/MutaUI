@@ -34,7 +34,6 @@ from mutaui.adapters.mutagen_client import (
     BULK_OPERATION_LIMIT,
     MutagenClient,
     classify,
-    conflict_count,
     endpoint_text,
     human_bytes,
     problem_count,
@@ -48,6 +47,7 @@ from mutaui.adapters.settings import (
     write_settings_if_unchanged,
 )
 from mutaui.services.action_planner import ACTION_SPECS, ActionRequest
+from mutaui.services.endpoint_inspector import session_counter_text, session_runtime_counters
 from mutaui.services.forward_configuration import (
     FORWARD_CONFIG_FIELDS,
     ForwardConfigField,
@@ -302,6 +302,7 @@ class SessionActionsMixin:
             f"{'Endpoint A (ALPHA)' if kind == 'sync' else 'Source'}\n{first}",
             f"{'Endpoint B (BETA)' if kind == 'sync' else 'Destination'}\n{second}",
         ]
+        runtime_counters = session_runtime_counters(sess, kind, demo=self.demo)
         if kind == "sync":
             alpha = sess.get("alpha") or {}
             beta = sess.get("beta") or {}
@@ -310,8 +311,8 @@ class SessionActionsMixin:
                 "SYNC OVERVIEW",
                 f"Files: ALPHA {alpha.get('files', '—')} · BETA {beta.get('files', '—')}",
                 f"Total size: {human_bytes(alpha.get('totalFileSize', 0))}",
-                f"Successful cycles: {sess.get('successfulCycles', 0)}",
-                f"Conflicts: {conflict_count(sess)}",
+                f"Successful cycles: {session_counter_text(runtime_counters['successful_cycles'])}",
+                f"Conflicts: {session_counter_text(runtime_counters['conflicts'])}",
                 f"Issues: {problem_count(sess)}",
             ]
             stages = [
@@ -364,10 +365,10 @@ class SessionActionsMixin:
             lines += [
                 sep,
                 "CONNECTION OVERVIEW",
-                f"Open connections: {sess.get('openConnections', 0)}",
-                f"Total: {sess.get('totalConnections', 0)}",
-                f"Data out: {human_bytes(sess.get('totalOutboundData', 0))}",
-                f"Data in: {human_bytes(sess.get('totalInboundData', 0))}",
+                f"Open connections: {session_counter_text(runtime_counters['open_connections'])}",
+                f"Total: {session_counter_text(runtime_counters['total_connections'])}",
+                f"Data out: {session_counter_text(runtime_counters['total_outbound_data'], byte_count=True)}",
+                f"Data in: {session_counter_text(runtime_counters['total_inbound_data'], byte_count=True)}",
             ]
         if sess.get("lastError"):
             lines += [sep, f"{translate_text('⚠ LAST ERROR', language)}: {sess['lastError']}"]

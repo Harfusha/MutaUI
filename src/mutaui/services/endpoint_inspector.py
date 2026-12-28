@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from mutaui.adapters.mutagen_client import classify, endpoint_text
+from mutaui.adapters.mutagen_client import classify, endpoint_text, human_bytes
 
 
 @dataclass(frozen=True)
@@ -36,6 +36,97 @@ class EndpointView:
 def _nonnegative(value: Any) -> int | None:
     # Native exported counters are uint64; never turn a malformed value into zero.
     return value if type(value) is int and 0 <= value <= 2**64 - 1 else None
+
+
+def _native_sync_endpoint_identity(endpoint: Any) -> bool:
+    if not isinstance(endpoint, dict):
+        return False
+    protocol = endpoint.get("protocol")
+    path = endpoint.get("path")
+    host = endpoint.get("host")
+    return (
+        type(protocol) is int
+        and protocol in {0, 1, 11}
+        and isinstance(path, str)
+        and bool(path)
+        and "\0" not in path
+        and (
+            protocol == 0
+            or (isinstance(host, str) and bool(host) and "\0" not in host)
+        )
+    )
+
+
+def _known_unpaused_sync_state(session: dict[str, Any], *, demo: bool) -> bool:
+    # Mutagen's exported SessionState is embedded only while unpaused. Its
+    # sync counters use omitempty, but forwarding counters are explicit.
+    if session.get("paused") is not False:
+        return False
+    if demo:
+        return True
+    return (
+        isinstance(session.get("identifier"), str)
+        and bool(session["identifier"])
+        and type(session.get("version")) is int
+        and session["version"] == 1
+        and type(session.get("status")) is int
+        and 0 <= session["status"] <= 13
+        and isinstance(session.get("creationTime"), str)
+        and bool(session["creationTime"])
+        and isinstance(session.get("creatingVersion"), str)
+        and bool(session["creatingVersion"])
+        and all(
+            _native_sync_endpoint_identity(session.get(side))
+            and type(session[side].get("connected")) is bool
+            for side in ("alpha", "beta")
+        )
+    )
+
+
+def session_runtime_counters(
+    session: dict[str, Any], kind: str, *, demo: bool = False
+) -> dict[str, int | None]:
+    """Project reported session counters without inventing state for a paused row."""
+    paused_or_invalid = "paused" in session and session["paused"] is not False
+    infer_sync_zero = kind == "sync" and _known_unpaused_sync_state(session, demo=demo)
+
+    def counter(key: str) -> int | None:
+        if paused_or_invalid:
+            return None
+        if key not in session and infer_sync_zero:
+            return 0
+        return _nonnegative(session.get(key))
+
+    if kind == "sync":
+        conflicts = session.get("conflicts", [] if infer_sync_zero else None)
+        excluded = counter("excludedConflicts")
+        conflict_total = (
+            len(conflicts) + excluded
+            if not paused_or_invalid
+            and isinstance(conflicts, list)
+            and all(isinstance(item, dict) for item in conflicts)
+            and excluded is not None
+            and (excluded == 0 or bool(conflicts))
+            else None
+        )
+        return {
+            "successful_cycles": counter("successfulCycles"),
+            "conflicts": conflict_total,
+        }
+    if kind == "forward":
+        return {
+            "open_connections": counter("openConnections"),
+            "total_connections": counter("totalConnections"),
+            "total_inbound_data": counter("totalInboundData"),
+            "total_outbound_data": counter("totalOutboundData"),
+        }
+    raise ValueError("Unknown session type")
+
+
+def session_counter_text(value: int | None, *, byte_count: bool = False) -> str:
+    if value is None:
+        return "—"
+    return human_bytes(value) if byte_count else str(value)
 
 
 def _problems(
@@ -78,20 +169,7 @@ def endpoint_view(
     state_available = state_known or (is_sync and demo and connected is True)
     scanned = scanned_value if state_available and type(scanned_value) is bool else None
     have_scan = state_known and scanned is True
-    protocol = endpoint.get("protocol")
-    path = endpoint.get("path")
-    host = endpoint.get("host")
-    native_identity = (
-        type(protocol) is int
-        and protocol in {0, 1, 11}
-        and isinstance(path, str)
-        and bool(path)
-        and "\0" not in path
-        and (
-            protocol == 0
-            or (isinstance(host, str) and bool(host) and "\0" not in host)
-        )
-    )
+    native_identity = _native_sync_endpoint_identity(endpoint)
     native_state = state_known and native_identity
     infer_scan_zero = have_scan and native_identity
 
@@ -187,17 +265,5 @@ def summary(session: dict[str, Any], kind: str, *, demo: bool = False) -> dict[s
         "right": right,
         "kind": kind,
     }
-    if kind == "sync":
-        base.update(
-            successful_cycles=_nonnegative(session.get("successfulCycles")) or 0,
-            conflicts=len(session.get("conflicts") or [])
-            + (_nonnegative(session.get("excludedConflicts")) or 0),
-        )
-    else:
-        base.update(
-            open_connections=_nonnegative(session.get("openConnections")) or 0,
-            total_connections=_nonnegative(session.get("totalConnections")) or 0,
-            total_inbound_data=_nonnegative(session.get("totalInboundData")) or 0,
-            total_outbound_data=_nonnegative(session.get("totalOutboundData")) or 0,
-        )
+    base.update(session_runtime_counters(session, kind, demo=demo))
     return base

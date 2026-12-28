@@ -26,7 +26,7 @@ from PySide6.QtWidgets import (
 )
 
 from mutaui.adapters.mutagen_client import Snapshot, classify, endpoint_text, human_bytes
-from mutaui.services.endpoint_inspector import summary as inspect_session
+from mutaui.services.endpoint_inspector import session_counter_text, summary as inspect_session
 from mutaui.services.server_groups import group_servers, session_servers
 from mutaui.services.snapshot_status import session_detail_observation
 from mutaui.ui.formatters import _czech_plural, separator
@@ -614,20 +614,24 @@ class ServersEndpointsMixin:
                 widgets["stage"].hide()
         if kind == "sync":
             lines = [
-                f"Successful cycles: {data['successful_cycles']}    •    Conflicts: {data['conflicts']}"
+                f"Successful cycles: {session_counter_text(data['successful_cycles'])}    •    "
+                f"Conflicts: {session_counter_text(data['conflicts'])}"
             ]
             lines_cs = [
-                f"Úspěšné cykly: {data['successful_cycles']}    •    Konflikty: {data['conflicts']}"
+                f"Úspěšné cykly: {session_counter_text(data['successful_cycles'])}    •    "
+                f"Konflikty: {session_counter_text(data['conflicts'])}"
             ]
         else:
-            outbound = human_bytes(data["total_outbound_data"])
-            inbound = human_bytes(data["total_inbound_data"])
+            outbound = session_counter_text(data["total_outbound_data"], byte_count=True)
+            inbound = session_counter_text(data["total_inbound_data"], byte_count=True)
+            open_connections = session_counter_text(data["open_connections"])
+            total_connections = session_counter_text(data["total_connections"])
             lines = [
-                f"Open connections: {data['open_connections']}    •    Total connections: {data['total_connections']}",
+                f"Open connections: {open_connections}    •    Total connections: {total_connections}",
                 f"Data to destination: {outbound}    •    Back: {inbound}",
             ]
             lines_cs = [
-                f"Otevřená spojení: {data['open_connections']}    •    Celkem: {data['total_connections']}",
+                f"Otevřená spojení: {open_connections}    •    Celkem: {total_connections}",
                 f"Data k cíli: {outbound}    •    Zpět: {inbound}",
             ]
         if data["last_error"]:

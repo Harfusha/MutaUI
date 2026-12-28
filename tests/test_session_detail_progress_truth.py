@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 
 from mutaui.adapters.session_validation import known_session_fields_problem
-from mutaui.services import snapshot_status
+from mutaui.services import endpoint_inspector, snapshot_status
 
 SOURCE = Path(__file__).resolve().parents[1] / "src/mutaui/ui/controllers/session_actions_controller.py"
 OBSERVED = datetime(2026, 1, 1, 12, 34, 56, tzinfo=timezone.utc)
@@ -35,7 +35,7 @@ class Widget:
     def isHidden(self): return False
 
 
-def render(progress=None, *, status="fresh", observed=OBSERVED, daemon=True, demo=False, kind="sync", language="en", now=OBSERVED):
+def render(progress=None, *, status="fresh", observed=OBSERVED, daemon=True, demo=False, kind="sync", language="en", now=OBSERVED, runtime_fields=None):
     """Run the actual method body without importing its PySide modules."""
     node = next(n for n in ast.walk(ast.parse(SOURCE.read_text(encoding="utf-8")))
                 if isinstance(n, ast.FunctionDef) and n.name == "refresh_detail")
@@ -53,6 +53,8 @@ def render(progress=None, *, status="fresh", observed=OBSERVED, daemon=True, dem
         "endpoint_text": lambda endpoint, _kind: str((endpoint or {}).get("path","")),
         "human_bytes": lambda value: f"{value} B",
         "conflict_count": lambda _sess: 0,
+        "session_counter_text": endpoint_inspector.session_counter_text,
+        "session_runtime_counters": endpoint_inspector.session_runtime_counters,
         "problem_count": lambda _sess: 0,
         "readable_record_lines": lambda *_args, **_kwargs: [],
         "session_detail_html": lambda lines, *_args, **_kwargs: "\n".join(lines),
@@ -66,6 +68,7 @@ def render(progress=None, *, status="fresh", observed=OBSERVED, daemon=True, dem
     if progress is not None: endpoint["stagingProgress"]=progress
     session={"identifier":"synthetic-only","name":"Synthetic","alpha":endpoint,"beta":{"path":"other"},
              "source":{"path":"synthetic"},"destination":{"path":"other"}}
+    session.update(runtime_fields or {})
     assert known_session_fields_problem(session) is None
     window=SimpleNamespace(selected_session=lambda _kind: session, demo=demo, pending_action=False,
         snapshot=SimpleNamespace(daemon=daemon, registration="registered",
@@ -194,3 +197,23 @@ def test_demo_receipt_stays_explicitly_simulated_without_live_clock_expiry():
     text, tag, bar, _ = render({"expectedSize": 200, "receivedSize": 75},
         demo=True, now=OBSERVED + timedelta(hours=8), language="cs")
     assert "Simulovaná data" in text and "Simulovaná data" in tag and bar.visible
+
+
+@pytest.mark.parametrize("kind", ["sync", "forward"])
+def test_selected_session_detail_does_not_display_paused_unobserved_counters_as_zero(kind):
+    text, _, _, _ = render(kind=kind, runtime_fields={"paused": True})
+    if kind == "sync":
+        assert "Successful cycles: —" in text and "Conflicts: —" in text
+    else:
+        for label in ("Open connections:", "Total:", "Data out:", "Data in:"):
+            assert f"{label} —" in text
+
+
+def test_selected_forward_detail_distinguishes_reported_zero_from_omission():
+    text, _, _, _ = render(kind="forward", runtime_fields={
+        "paused": False, "openConnections": 0, "totalOutboundData": 0,
+    })
+    assert "Open connections: 0" in text
+    assert "Total: —" in text
+    assert "Data out: 0 B" in text
+    assert "Data in: —" in text

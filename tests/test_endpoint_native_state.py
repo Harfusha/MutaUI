@@ -280,5 +280,40 @@ class NativeEndpointStateTests(unittest.TestCase):
         self.assertIn("Unverified status", host.endpoint_status.english)
 
 
+    def test_paused_session_runtime_fields_are_unknown_in_both_languages(self):
+        for kind in ("sync", "forward"):
+            host, _ = self.render(sync_endpoint(connected=False), kind=kind)
+            row = getattr(host.snapshot, kind)[0]
+            row["paused"] = True
+            for key in ("openConnections", "totalConnections", "totalOutboundData", "totalInboundData"):
+                row.pop(key, None)
+            host.update_endpoint_details()
+            text = host.endpoint_session_info
+            if kind == "sync":
+                self.assertEqual(text.english, "Successful cycles: —    •    Conflicts: —")
+                self.assertEqual(text.czech, "Úspěšné cykly: —    •    Konflikty: —")
+            else:
+                self.assertIn("Open connections: —    •    Total connections: —", text.english)
+                self.assertIn("Data to destination: —    •    Back: —", text.english)
+                self.assertIn("Otevřená spojení: —    •    Celkem: —", text.czech)
+
+    def test_forward_session_runtime_zero_is_distinct_from_missing(self):
+        host, _ = self.render(sync_endpoint(), kind="forward")
+        row = host.snapshot.forward[0]
+        row.pop("totalConnections")
+        row.pop("totalInboundData")
+        host.update_endpoint_details()
+        text = host.endpoint_session_info
+        self.assertIn("Open connections: 0    •    Total connections: —", text.english)
+        self.assertIn("Data to destination: 0 B    •    Back: —", text.english)
+        self.assertIn("Data k cíli: 0 B    •    Zpět: —", text.czech)
+
+    def test_complete_native_unpaused_sync_omissions_are_zero_not_unknown(self):
+        host, _ = self.render(sync_endpoint(), sync_endpoint())
+        host.snapshot.sync[0].update(version=1, creationTime="2026-01-01T12:00:00Z",
+                                     creatingVersion="0.18.1")
+        host.update_endpoint_details()
+        self.assertEqual(host.endpoint_session_info.english, "Successful cycles: 0    •    Conflicts: 0")
+
 if __name__ == "__main__":
     unittest.main()
