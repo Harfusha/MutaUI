@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import stat
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -33,6 +34,7 @@ from mutaui.services.ignore_presets import (
     load_ignore_presets,
     preset_to_record,
 )
+from mutaui.services.monitoring import check_history_export_destination
 from mutaui.services.portable_bundle import (
     PortableBundleError,
     apply_profile_import,
@@ -73,6 +75,10 @@ class PortableExportDestinationInvalid(OSError):
     """The selected path is not a regular file."""
 
 
+class PortableExportProtectedDestination(ValueError):
+    """The destination would overwrite application-managed state."""
+
+
 def _portable_export_target_identity(path: Path) -> tuple[int, ...] | None:
     try:
         info = path.lstat()
@@ -89,9 +95,49 @@ def _portable_export_target_identity(path: Path) -> tuple[int, ...] | None:
     )
 
 
+def _portable_export_review(
+    target: Path, settings_file: Path, history_path: Path | str | None,
+) -> tuple[Path, tuple[int, ...] | None]:
+    identity = _portable_export_target_identity(target)
+    try:
+        resolved = target.resolve()
+        protected = (
+            settings_file,
+            *(settings_file.with_name(name) for name in (
+                "connection-profiles.json", "ignore-presets.json", "mutagen-projects.json",
+                "session-provenance.json", "mutagen-project-actions.jsonl",
+                "session-replacement-audit.jsonl",
+            )),
+        )
+        for path in protected:
+            if resolved == path.resolve():
+                raise PortableExportProtectedDestination()
+            if identity is not None:
+                try:
+                    info = path.stat()
+                except FileNotFoundError:
+                    continue
+                if (info.st_dev, info.st_ino) == identity[:2]:
+                    raise PortableExportProtectedDestination()
+        # A custom active database may live outside the normal settings directory.
+        history_paths: list[Path | str] = [settings_file.with_name("metrics.sqlite3")]
+        if history_path is not None and str(history_path) not in (":memory:", str(history_paths[0])):
+            history_paths.append(history_path)
+        for path in history_paths:
+            try:
+                check_history_export_destination(path, resolved)
+            except ValueError as exc:
+                raise PortableExportProtectedDestination() from exc
+    except RuntimeError as exc:
+        raise PortableExportDestinationInvalid() from exc
+    return resolved, identity
+
+
 def _publish_reviewed_portable_bundle(
     target: Path, text: str, expected: tuple[int, ...] | None,
+    *, recheck: Callable[[], None],
 ) -> None:
+    recheck()
     if expected is None and os.name != "nt":
         # Atomic publication cannot replace a file that appeared after selection.
         try:
@@ -111,6 +157,7 @@ def _publish_reviewed_portable_bundle(
             stream.write(text)
             stream.flush()
             os.fsync(stream.fileno())
+        recheck()
         if expected is None:
             # Windows rename is no-replace, unlike POSIX rename, and supports
             # removable filesystems which do not support hard links.
@@ -119,10 +166,7 @@ def _publish_reviewed_portable_bundle(
             except FileExistsError as exc:
                 raise PortableExportTargetChanged() from exc
         else:
-            # Recheck the file the user actually consented to replace. This is
-            # a stale-review check, not an operating-system compare-and-swap.
-            if _portable_export_target_identity(target) != expected:
-                raise PortableExportTargetChanged()
+            # The review is a stale-path/identity check, not an operating-system CAS.
             os.replace(temporary, target)
     finally:
         if temporary is not None:
@@ -131,7 +175,8 @@ def _publish_reviewed_portable_bundle(
 
 class SettingsBundleMixin:
     def export_portable_bundle(self: Any) -> None:
-        profile_path = settings_path().with_name("connection-profiles.json")
+        settings_file = settings_path()
+        profile_path = settings_file.with_name("connection-profiles.json")
         loaded = load_profile_store(profile_path)
         if not loaded.valid:
             QMessageBox.warning(
@@ -165,7 +210,7 @@ class SettingsBundleMixin:
         )
         if answer == QMessageBox.StandardButton.Cancel:
             return
-        ignore_store = load_ignore_presets(settings_path().with_name("ignore-presets.json"))
+        ignore_store = load_ignore_presets(settings_file.with_name("ignore-presets.json"))
         if not ignore_store.valid:
             QMessageBox.warning(
                 self,
@@ -174,7 +219,7 @@ class SettingsBundleMixin:
                 + "\n".join(ignore_store.warnings),
             )
             return
-        project_refs = load_project_references(settings_path().with_name("mutagen-projects.json"))
+        project_refs = load_project_references(settings_file.with_name("mutagen-projects.json"))
         if not project_refs.valid:
             QMessageBox.warning(
                 self,
@@ -187,7 +232,7 @@ class SettingsBundleMixin:
             )
             return
         try:
-            settings_load = _load_portable_settings(settings_path())
+            settings_load = _load_portable_settings(settings_file)
         except PortableBundleError as exc:
             QMessageBox.warning(
                 self,
@@ -211,8 +256,14 @@ class SettingsBundleMixin:
             )
             return
         target = Path(destination)
+        history_path = getattr(getattr(self, "history", None), "path", None)
         try:
-            reviewed_target = _portable_export_target_identity(target)
+            resolved, reviewed_target = _portable_export_review(target, settings_file, history_path)
+
+            def recheck() -> None:
+                current = _portable_export_review(target, settings_file, history_path)
+                if current != (resolved, reviewed_target):
+                    raise PortableExportTargetChanged()
             if reviewed_target is not None:
                 czech = active_language().startswith("cs")
                 answer = QMessageBox.question(
@@ -229,7 +280,7 @@ class SettingsBundleMixin:
                 )
                 if answer != QMessageBox.StandardButton.Yes:
                     return
-            _publish_reviewed_portable_bundle(target, result.text, reviewed_target)
+            _publish_reviewed_portable_bundle(resolved, result.text, reviewed_target, recheck=recheck)
             QMessageBox.information(
                 self,
                 translate_text("Portable Export", active_language()),
@@ -238,6 +289,16 @@ class SettingsBundleMixin:
                     "\n".join(result.warnings)
                     or "Absolute local paths were redacted; secrets were excluded."
                 )
+            )
+        except PortableExportProtectedDestination:
+            QMessageBox.warning(
+                self,
+                translate_text("Portable Export", active_language()),
+                (
+                    "Export nesmí přepsat nastavení, uložené profily, jiná interní data ani databázi historie aplikace. Vyberte jiný soubor."
+                    if active_language().startswith("cs")
+                    else "Export cannot overwrite settings, saved profiles, other managed data or the app's history database. Choose a different file."
+                ),
             )
         except PortableExportTargetChanged:
             QMessageBox.warning(

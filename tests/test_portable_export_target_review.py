@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+import posixpath
+import stat
+import unittest
 from contextlib import ExitStack
 from pathlib import PurePosixPath
-import stat
 from types import SimpleNamespace
-import unittest
 from unittest.mock import patch
 
 from mutaui.adapters import private_files
+from mutaui.services import monitoring
 from mutaui.ui.controllers import settings_bundle_controller as controller
 
 
@@ -39,25 +41,51 @@ class SyntheticPath:
     def with_name(self, name):
         return SyntheticPath(self.path.with_name(name), self.fs)
 
+    def __eq__(self, other):
+        return isinstance(other, SyntheticPath) and self.path == other.path
+
+    def __hash__(self):
+        return hash(self.path)
+
+    def absolute(self):
+        return self
+
+    def resolve(self):
+        normalized = posixpath.normpath(str(self))
+        for alias, destination in self.fs.aliases.items():
+            if normalized == alias or normalized.startswith(alias + "/"):
+                normalized = destination + normalized[len(alias):]
+                break
+        return SyntheticPath(normalized, self.fs)
+
+    def _leaf(self):
+        return str(self.parent.resolve() / self.name)
+
     def exists(self):
-        return str(self) in self.fs.entries
+        return self._leaf() in self.fs.entries
 
     def is_symlink(self):
-        entry = self.fs.entries.get(str(self))
+        entry = self.fs.entries.get(self._leaf())
         return entry is not None and stat.S_ISLNK(entry["metadata"].st_mode)
 
     def lstat(self):
         if not self.exists():
             raise FileNotFoundError(str(self))
-        return self.fs.entries[str(self)]["metadata"]
+        return self.fs.entries[self._leaf()]["metadata"]
+
+    def stat(self):
+        path = str(self.resolve())
+        if path not in self.fs.entries:
+            raise FileNotFoundError(path)
+        return self.fs.entries[path]["metadata"]
 
     def mkdir(self, **_kwargs):
         pass
 
     def unlink(self, *, missing_ok=False):
-        if str(self) not in self.fs.entries and not missing_ok:
+        if self._leaf() not in self.fs.entries and not missing_ok:
             raise FileNotFoundError(str(self))
-        self.fs.entries.pop(str(self), None)
+        self.fs.entries.pop(self._leaf(), None)
 
 
 class SyntheticStream:
@@ -88,6 +116,8 @@ class SyntheticStream:
 class SyntheticFilesystem:
     def __init__(self):
         self.entries = {}
+        self.aliases = {}
+        self.path = posixpath
         self.generation = 0
         self.name = "posix"
         self.link_calls = []
@@ -99,7 +129,7 @@ class SyntheticFilesystem:
 
     def put(self, path, data, *, mode=stat.S_IFREG | 0o600, attributes=0):
         self.generation += 1
-        self.entries[str(path)] = {
+        self.entries[str(SyntheticPath(path, self).resolve())] = {
             "data": data,
             "metadata": SimpleNamespace(
                 st_dev=11, st_ino=self.generation, st_mode=mode, st_size=len(data),
@@ -114,7 +144,7 @@ class SyntheticFilesystem:
         self.entries[str(path)]["metadata"].st_ino = before.st_ino
 
     def new_temporary(self, directory):
-        name = str(PurePosixPath(str(directory)) / ".synthetic-temp")
+        name = str(SyntheticPath(directory, self).resolve() / ".synthetic-temp")
         self.put(name, b"")
         return name
 
@@ -136,19 +166,22 @@ class SyntheticFilesystem:
         self.link_calls.append((str(source), str(target)))
         if self.link_error is not None:
             raise self.link_error
-        if str(target) in self.entries:
-            raise FileExistsError(str(target))
-        self.entries[str(target)] = self.entries[str(source)]
+        source, target = (str(SyntheticPath(path, self).resolve()) for path in (source, target))
+        if target in self.entries:
+            raise FileExistsError(target)
+        self.entries[target] = self.entries[source]
 
     def rename(self, source, target):
         self.rename_calls.append((str(source), str(target)))
-        if str(target) in self.entries:
-            raise FileExistsError(str(target))
-        self.entries[str(target)] = self.entries.pop(str(source))
+        source, target = (str(SyntheticPath(path, self).resolve()) for path in (source, target))
+        if target in self.entries:
+            raise FileExistsError(target)
+        self.entries[target] = self.entries.pop(source)
 
     def replace(self, source, target):
         self.replace_calls.append((str(source), str(target)))
-        self.entries[str(target)] = self.entries.pop(str(source))
+        source, target = (str(SyntheticPath(path, self).resolve()) for path in (source, target))
+        self.entries[target] = self.entries.pop(source)
 
     def flush_directory(self, directory):
         self.flush_calls.append(str(directory))
@@ -163,6 +196,8 @@ class PortableExportTargetReviewTest(unittest.TestCase):
         self.after_confirmation = None
         self.replace_answer = 1
         self.include_answer = 2
+        self.destination = DESTINATION
+        self.history_path = '/synthetic-other/current.sqlite3'
         owner = self
 
         class FakePath:
@@ -192,7 +227,7 @@ class PortableExportTargetReviewTest(unittest.TestCase):
 
         dialog = SimpleNamespace(
             Option=SimpleNamespace(DontConfirmOverwrite=1),
-            getSaveFileName=lambda *_args: (DESTINATION, ""),
+            getSaveFileName=lambda *_args: (owner.destination, ""),
         )
         message = SimpleNamespace(
             StandardButton=buttons, question=question,
@@ -215,6 +250,8 @@ class PortableExportTargetReviewTest(unittest.TestCase):
             (controller, "load_project_references", lambda _path: SimpleNamespace(valid=True, references=[])),
             (controller, "_load_portable_settings", lambda _path: SimpleNamespace(values={})),
             (controller, "build_bundle", build),
+            (monitoring, "Path", FakePath),
+            (monitoring, "os", self.fs),
             (private_files, "Path", FakePath),
             (private_files, "os", self.fs),
             (private_files, "tempfile", SimpleNamespace(mkstemp=self.fs.mkstemp)),
@@ -223,7 +260,9 @@ class PortableExportTargetReviewTest(unittest.TestCase):
             stack.enter_context(patch.object(obj, key, value))
 
     def export(self):
-        controller.SettingsBundleMixin().export_portable_bundle()
+        host = controller.SettingsBundleMixin()
+        host.history = SimpleNamespace(path=self.history_path)
+        host.export_portable_bundle()
 
     def data(self):
         return self.fs.entries[DESTINATION]["data"]
@@ -253,7 +292,7 @@ class PortableExportTargetReviewTest(unittest.TestCase):
         self.export()
         self.assertEqual(self.data(), b"new foreign file")
         self.assertEqual(self.fs.replace_calls, [])
-        self.assertEqual(len(self.fs.rename_calls), 1)
+        self.assertEqual(len(self.fs.rename_calls), 0)
         self.assertIn("Select and confirm", self.warnings[-1][1])
         self.assertEqual(self.information, [])
 
@@ -339,6 +378,96 @@ class PortableExportTargetReviewTest(unittest.TestCase):
         self.assertEqual(self.fs.replace_calls, [])
         self.assertEqual(self.information, [])
         self.assertIn("Could not save bundle", self.warnings[-1][1])
+
+
+    def test_exact_managed_file_and_missing_managed_name_are_never_export_targets(self):
+        for name in (
+            "settings.json", "connection-profiles.json", "ignore-presets.json",
+            "mutagen-projects.json", "session-provenance.json",
+            "mutagen-project-actions.jsonl", "session-replacement-audit.jsonl",
+        ):
+            with self.subTest(name=name):
+                self.destination = f"/synthetic-only/{name}"
+                self.fs.put(self.destination, b"preserve")
+                before = len(self.questions)
+                self.export()
+                self.assertEqual(self.fs.entries[self.destination]["data"], b"preserve")
+                self.assertEqual(len(self.questions), before + 1)  # Only paths preference.
+                self.fs.entries.pop(self.destination)
+                self.export()
+                self.assertNotIn(self.destination, self.fs.entries)
+        self.assertEqual(self.fs.link_calls, [])
+        self.assertEqual(self.fs.replace_calls, [])
+        self.assertEqual(self.information, [])
+        self.assertTrue(all("Choose a different file" in body for _, body in self.warnings))
+
+    def test_canonical_directory_alias_and_hard_link_to_managed_file_are_refused(self):
+        settings_file = "/synthetic-only/settings.json"
+        self.fs.put(settings_file, b"preserve")
+        self.fs.aliases["/via-alias"] = "/synthetic-only"
+        self.destination = "/via-alias/settings.json"
+        self.export()
+        self.destination = DESTINATION
+        self.fs.entries[DESTINATION] = self.fs.entries[settings_file]
+        self.export()
+        self.assertEqual(self.data(), b"preserve")
+        self.assertEqual(self.fs.entries[settings_file]["data"], b"preserve")
+        self.assertEqual(self.fs.replace_calls, [])
+        self.assertEqual(self.information, [])
+        self.assertEqual(len(self.warnings), 2)
+
+    def test_default_and_actual_history_and_sidecars_cannot_be_exported_over(self):
+        for path in ("/synthetic-only/metrics.sqlite3", self.history_path):
+            for suffix in ("", "-wal", "-shm", "-journal"):
+                with self.subTest(path=path, suffix=suffix):
+                    self.destination = path + suffix
+                    self.fs.put(self.destination, b"preserve history")
+                    self.export()
+                    self.assertEqual(self.fs.entries[self.destination]["data"], b"preserve history")
+        self.destination = DESTINATION
+        self.fs.entries[DESTINATION] = self.fs.entries[self.history_path]
+        self.export()
+        self.assertEqual(self.data(), b"preserve history")
+        self.assertEqual(self.fs.replace_calls, [])
+        self.assertEqual(self.information, [])
+        self.assertEqual(len(self.warnings), 9)
+
+    def test_destination_becoming_managed_alias_during_write_is_not_replaced(self):
+        self.fs.put(DESTINATION, b"original")
+        managed = "/synthetic-only/connection-profiles.json"
+        self.fs.on_write = lambda: self.fs.entries.update({managed: self.fs.entries[DESTINATION]})
+        self.export()
+        self.assertEqual(self.data(), b"original")
+        self.assertEqual(self.fs.entries[managed]["data"], b"original")
+        self.assertEqual(self.fs.replace_calls, [])
+        self.assertEqual(self.information, [])
+        self.assertIn("Choose a different file", self.warnings[-1][1])
+
+    def test_unrelated_alias_target_remains_usable_but_directory_rebinding_stops_export(self):
+        self.fs.aliases["/via-alias"] = "/synthetic-only"
+        self.destination = "/via-alias/export.json"
+        self.export()
+        self.assertEqual(self.data(), PAYLOAD.encode())
+        self.assertEqual(len(self.information), 1)
+        self.fs.put(DESTINATION, b"reviewed")
+        self.fs.put("/new-dir/export.json", b"unreviewed")
+        self.after_confirmation = lambda: self.fs.aliases.update({"/via-alias": "/new-dir"})
+        self.export()
+        self.assertEqual(self.data(), b"reviewed")
+        self.assertEqual(self.fs.entries["/new-dir/export.json"]["data"], b"unreviewed")
+        self.assertEqual(self.fs.replace_calls, [])
+        self.assertEqual(len(self.information), 1)
+        self.assertIn("Select and confirm", self.warnings[-1][1])
+
+
+    def test_protected_destination_warning_is_localized_in_czech(self):
+        self.destination = "/synthetic-only/settings.json"
+        self.fs.put(self.destination, b"preserve")
+        with patch.object(controller, "active_language", lambda: "cs"):
+            self.export()
+        self.assertEqual(self.fs.entries[self.destination]["data"], b"preserve")
+        self.assertIn("Vyberte jiný soubor", self.warnings[-1][1])
+        self.assertEqual(self.fs.replace_calls, [])
 
 
 if __name__ == "__main__":
