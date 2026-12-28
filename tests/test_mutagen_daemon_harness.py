@@ -214,6 +214,42 @@ def test_unacknowledged_stop_keeps_diagnostic_data(tmp_path: Path, monkeypatch) 
     shutil.rmtree(daemon._owned_root)
 
 
+@pytest.mark.parametrize("observations,expected", [
+    ([None, None, None], "stop_failed"),
+    ([None, False], "stopped"),
+])
+def test_unknown_stop_probe_cannot_authorize_fixture_cleanup(monkeypatch, observations, expected):
+    from tests.support import mutagen_daemon
+
+    daemon = object.__new__(IsolatedMutagenDaemon)
+    daemon.phase = "running"
+    daemon.diagnostics = mutagen_daemon.DaemonDiagnostics(phase="running")
+    daemon._started = daemon._start_attempted = True
+    daemon.stop_timeout = 0.4
+    daemon._owned_root = Mock()
+    daemon._owned_root.is_dir.return_value = True
+    daemon.client = Mock()
+    daemon.client.command.return_value = "stop acknowledged"
+    daemon.client._daemon_state.side_effect = observations
+    clock = [0.0]
+    monkeypatch.setattr(mutagen_daemon.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(mutagen_daemon.time, "sleep", lambda delay: clock.__setitem__(0, clock[0] + delay))
+    cleanup = Mock()
+    monkeypatch.setattr(mutagen_daemon.shutil, "rmtree", cleanup)
+
+    daemon.stop()
+
+    assert daemon.phase == expected
+    assert daemon._start_attempted is (expected == "stop_failed")
+    daemon.client.command.assert_called_once_with(["daemon", "stop"], timeout=0.4)
+    if expected == "stopped":
+        cleanup.assert_called_once_with(daemon._owned_root)
+        assert daemon.client._daemon_state.call_count == 2
+    else:
+        cleanup.assert_not_called()
+        assert daemon.client._daemon_state.call_count == 3
+
+
 def test_delayed_child_shutdown_keeps_cleanup_safe(tmp_path: Path, monkeypatch) -> None:
     executable = tmp_path / ("mutagen.exe" if os.name == "nt" else "mutagen")
     executable.write_text("stub", encoding="utf-8")

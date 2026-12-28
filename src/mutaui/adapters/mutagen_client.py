@@ -833,21 +833,29 @@ class MutagenClient:
         digest = hashlib.sha256(executable.encode("utf-8", errors="replace")).hexdigest()[:16]
         return f"daemon:{digest}"
 
-    def _daemon_state(self) -> bool:
-        """Probe the per-user daemon without allowing session CLI autostart."""
+    def _daemon_state(self) -> bool | None:
+        """Probe without autostart: True=running, False=stopped, None=unverified."""
         try:
             self.list_sessions("sync")
             return True
+        except MutagenCommandError as exc:
+            # Only a native exit reporting a known stopped-daemon condition
+            # is negative evidence. A failed parse, timeout or launch is not.
+            if str(exc).strip() and classify_daemon_error(str(exc)) == "stopped":
+                return False
+            return None
         except MutagenError:
-            return False
+            return None
 
     def _daemon_fingerprint(self, action: str, *, probe: bool = True) -> str:
         running: bool | str = "not-checked"
         if probe:
-            try:
-                running = self._daemon_state()
-            except MutagenError:
-                running = False
+            observation = self._daemon_state()
+            if observation is None:
+                raise MutagenError(
+                    "The daemon state could not be verified; refresh before retrying."
+                )
+            running = observation
         registration_identity = None
         if sys.platform == "darwin":
             registration, registration_command, registration_identity = _read_macos_registration(
@@ -935,10 +943,16 @@ class MutagenClient:
             raise MutagenError("The daemon changed after its action preview; no command ran.")
         try:
             output = self.command(["daemon", action], timeout=timeout)
-            if action == "start" and not self._daemon_state():
-                raise MutagenError("Native post-check could not find the started daemon.")
-            if action == "stop" and self._daemon_state():
-                raise MutagenError("Native post-check found the daemon still running.")
+            if action in {"start", "stop"}:
+                running = self._daemon_state()
+                if running is None:
+                    raise MutagenError(
+                        "Native daemon post-check could not verify the current state."
+                    )
+                if action == "start" and running is not True:
+                    raise MutagenError("Native post-check could not find the started daemon.")
+                if action == "stop" and running is not False:
+                    raise MutagenError("Native post-check found the daemon still running.")
             if action == "register" and read_registration(self.binary)[0] != "registered":
                 raise MutagenError("Native post-check could not verify daemon registration.")
             if action == "unregister" and read_registration(self.binary)[0] != "unregistered":

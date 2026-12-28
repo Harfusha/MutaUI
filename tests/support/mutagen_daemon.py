@@ -166,7 +166,7 @@ class IsolatedMutagenDaemon:
         if stop_acknowledged:
             deadline = time.monotonic() + self.stop_timeout
             while True:
-                if not self.client._daemon_state():
+                if self.client._daemon_state() is False:
                     daemon_stopped = True
                     break
                 if time.monotonic() >= deadline:

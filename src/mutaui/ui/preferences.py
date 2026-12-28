@@ -1959,6 +1959,8 @@ _DIALOG_CATALOG = {
     "A recoverable destination backup was confirmed.": "Obnovitelná záloha cíle byla potvrzena.",
     "To confirm this destructive action, type {expected}:": "Pro potvrzení této destruktivní akce napište {expected}:",
     "The exact session is not in the current snapshot. Refresh before retrying.": "Přesná relace není v aktuálním snímku. Před opakováním obnovte stav.",
+    "The daemon state could not be verified; refresh before retrying.": "Stav služby Mutagen se nepodařilo ověřit. Před opakováním obnovte stav.",
+    "Native daemon post-check could not verify the current state.": "Nativní kontrola po akci nedokázala ověřit aktuální stav služby Mutagen.",
     "Pause one synchronization session": "Pozastavit jednu synchronizační relaci",
     "Resume one synchronization session": "Obnovit jednu synchronizační relaci",
     "Request one synchronization cycle": "Vyžádat jeden synchronizační cyklus",

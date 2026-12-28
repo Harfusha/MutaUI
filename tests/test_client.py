@@ -604,6 +604,140 @@ def test_execute_requires_explicit_consent_before_native_preflight():
         client.execute("sync", "pause", "sync_abc")
 
 
+@pytest.mark.parametrize(
+    "failure,expected", [
+        (None, True),
+        (MutagenCommandError("unable to connect to daemon"), False),
+        (MutagenCommandError("daemon not running"), False),
+        (MutagenCommandError("connection refused"), False),
+        (MutagenCommandTimeout("timed out"), None),
+        (MutagenLaunchError("daemon not running"), None),
+        (MutagenCommandError("permission denied; unable to connect"), None),
+        (MutagenCommandError(""), None),
+        (MutagenCommandError("unrecognized failure"), None),
+        (MutagenError("Native session list is incomplete; refresh before retrying."), None),
+        (MutagenError("Mutagen did not return valid JSON."), None),
+        (MutagenError("daemon not running"), None),
+    ],
+)
+def test_daemon_probe_requires_typed_native_stopped_evidence(monkeypatch, failure, expected):
+    client = MutagenClient("mutagen")
+    probes = []
+    def list_sessions(kind):
+        probes.append(kind)
+        if failure is not None:
+            raise failure
+        return []
+    monkeypatch.setattr(client, "list_sessions", list_sessions)
+    assert client._daemon_state() is expected
+    assert probes == ["sync"]
+
+
+@pytest.mark.parametrize(
+    "failure", [
+        MutagenCommandTimeout("timed out"),
+        MutagenLaunchError("failed to launch"),
+        MutagenCommandError("permission denied"),
+        MutagenError("Native session list is incomplete; refresh before retrying."),
+        MutagenError("Mutagen did not return valid JSON."),
+        MutagenCommandError(""),
+    ],
+)
+def test_daemon_stop_postcheck_unknown_never_finishes_receipt(monkeypatch, failure):
+    client = MutagenClient("mutagen")
+    probes, commands = [], []
+    def list_sessions(kind):
+        probes.append(kind)
+        if commands:
+            raise failure
+        return []
+    monkeypatch.setattr(client, "list_sessions", list_sessions)
+    monkeypatch.setattr(client, "command", lambda args, **_kwargs: commands.append(args) or "stop acknowledged")
+    monkeypatch.setattr(mutagen_client, "read_registration", lambda _binary: ("unsupported", ""))
+    plan = client.prepare_daemon_plan("stop")
+    consented = client.consent_action_plan(plan, consent=True, typed_confirmation=plan.typed_confirmation)
+    with pytest.raises(MutagenError, match="post-check could not verify the current state"):
+        client.execute("daemon", "stop", operator_consent=True, action_plan=consented)
+    assert commands == [["daemon", "stop"]]
+    assert probes == ["sync", "sync", "sync"]
+    assert client.action_planner.audit[-1].decision == "stale"
+
+
+def test_daemon_stop_postcheck_known_native_disconnection_finishes_receipt(monkeypatch):
+    client = MutagenClient("mutagen")
+    probes, commands = [], []
+    def list_sessions(kind):
+        probes.append(kind)
+        if commands:
+            raise MutagenCommandError("unable to connect to daemon")
+        return []
+    monkeypatch.setattr(client, "list_sessions", list_sessions)
+    monkeypatch.setattr(client, "command", lambda args, **_kwargs: commands.append(args) or "stop acknowledged")
+    monkeypatch.setattr(mutagen_client, "read_registration", lambda _binary: ("unsupported", ""))
+    plan = client.prepare_daemon_plan("stop")
+    consented = client.consent_action_plan(plan, consent=True, typed_confirmation=plan.typed_confirmation)
+    assert client.execute("daemon", "stop", operator_consent=True, action_plan=consented) == "stop acknowledged"
+    assert commands == [["daemon", "stop"]]
+    assert probes == ["sync", "sync", "sync"]
+    assert client.action_planner.audit[-1].decision == "finished"
+
+
+def test_daemon_unknown_initial_preflight_has_no_consent_or_native_action(monkeypatch):
+    client = MutagenClient("mutagen")
+    probes, commands = [], []
+    def list_sessions(kind):
+        probes.append(kind)
+        raise MutagenCommandTimeout("timed out")
+    monkeypatch.setattr(client, "list_sessions", list_sessions)
+    monkeypatch.setattr(client, "command", lambda args, **_kwargs: commands.append(args))
+    monkeypatch.setattr(mutagen_client, "read_registration", lambda _binary: ("unsupported", ""))
+    with pytest.raises(MutagenError, match="daemon state could not be verified"):
+        client.prepare_daemon_plan("start")
+    assert probes == ["sync"]
+    assert commands == []
+    assert not client.action_planner.audit
+
+
+def test_daemon_known_stopped_preview_cannot_match_unknown_execution_probe(monkeypatch):
+    client = MutagenClient("mutagen")
+    probes, commands = [], []
+    def list_sessions(kind):
+        probes.append(kind)
+        if len(probes) == 1:
+            raise MutagenCommandError("daemon not running")
+        raise MutagenCommandTimeout("timed out")
+    monkeypatch.setattr(client, "list_sessions", list_sessions)
+    monkeypatch.setattr(client, "command", lambda args, **_kwargs: commands.append(args) or "unexpected")
+    monkeypatch.setattr(mutagen_client, "read_registration", lambda _binary: ("unsupported", ""))
+    plan = client.prepare_daemon_plan("start")
+    consented = client.consent_action_plan(plan, consent=True)
+    with pytest.raises(MutagenError, match="daemon state could not be verified"):
+        client.execute("daemon", "start", operator_consent=True, action_plan=consented)
+    assert probes == ["sync", "sync"]
+    assert commands == []
+    assert client.action_planner.audit[-1].decision == "cancelled"
+
+
+def test_daemon_start_unknown_postcheck_is_not_native_success(monkeypatch):
+    client = MutagenClient("mutagen")
+    probes, commands = [], []
+    def list_sessions(kind):
+        probes.append(kind)
+        if commands:
+            raise MutagenCommandTimeout("timed out")
+        raise MutagenCommandError("daemon not running")
+    monkeypatch.setattr(client, "list_sessions", list_sessions)
+    monkeypatch.setattr(client, "command", lambda args, **_kwargs: commands.append(args) or "start acknowledged")
+    monkeypatch.setattr(mutagen_client, "read_registration", lambda _binary: ("unsupported", ""))
+    plan = client.prepare_daemon_plan("start")
+    consented = client.consent_action_plan(plan, consent=True)
+    with pytest.raises(MutagenError, match="post-check could not verify the current state"):
+        client.execute("daemon", "start", operator_consent=True, action_plan=consented)
+    assert probes == ["sync", "sync", "sync"]
+    assert commands == [["daemon", "start"]]
+    assert client.action_planner.audit[-1].decision == "stale"
+
+
 def test_daemon_start_uses_planned_exact_command_and_native_postcheck(monkeypatch):
     from mutaui.adapters import mutagen_client
 
