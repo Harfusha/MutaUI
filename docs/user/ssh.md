@@ -6,7 +6,10 @@ Mutagen manages SSH transport for sync and forwarding sessions. MutaUI's
 **Settings → Connection Profiles → Inspect SSH Profiles…** reads OpenSSH aliases
 and can inspect effective local options with `ssh -G`. Its separately requested
 connection test uses the local OpenSSH client with batch authentication and
-strict host-key checking; it does not change SSH config or host-key files.
+strict target host-key checking on a new connection. Automatic target host-key
+updates, secondary IP-key checking and configured port forwards are disabled.
+MutaUI does not rewrite SSH configuration, but configured helpers and jump
+connections have their own behavior.
 
 Conflict inspection is a different connection path: an explicit action opens a
 read-only Paramiko/SFTP connection to fetch one file using a selected private
@@ -24,7 +27,10 @@ SSH transport synchronizačních a přesměrovacích relací spravuje Mutagen. V
 (**Inspect SSH Profiles…** v anglickém rozhraní). Ta čte aliasy OpenSSH a může
 pomocí `ssh -G` zobrazit výsledné místní volby. Samostatně vyžádaný test spojení
 používá místního klienta OpenSSH s batch ověřováním a striktní kontrolou host
-klíče; nemění SSH konfiguraci ani soubory host klíčů.
+klíče cílového hostitele v novém spojení. Automatické aktualizace klíčů cíle,
+doplňková kontrola klíče podle IP adresy a nastavená přesměrování portů jsou
+vypnuté. MutaUI nepřepisuje konfiguraci SSH, ale nastavené pomocné příkazy
+a spojení přes přeskokové hostitele se řídí vlastními pravidly.
 
 Inspekce konfliktu má jinou cestu připojení: výslovná akce otevře spojení
 Paramiko/SFTP pouze pro čtení jednoho souboru pomocí vybraného soukromého klíče a
