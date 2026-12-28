@@ -302,6 +302,31 @@ def test_forwarder_fails_closed_on_socket_and_acknowledgement_errors(monkeypatch
         assert socket.aborted
 
 
+@pytest.mark.parametrize(
+    "response",
+    [
+        b'{"accepted":false,"accepted":true,"request_id":"0123456789abcdef0123456789abcdef"}\n',
+        b'{"accepted":true,"accepted":true,"request_id":"0123456789abcdef0123456789abcdef"}\n',
+        b'{"accepted":true,"request_id":"wrong","request_id":"0123456789abcdef0123456789abcdef"}\n',
+        b'{"accepted":true,"request_id":"wrong","request_\\u0069d":"0123456789abcdef0123456789abcdef"}\n',
+    ],
+)
+def test_forwarder_rejects_duplicate_acknowledgement_fields(monkeypatch, response):
+    _application()
+    monkeypatch.setattr(lifecycle_module, "QLocalServer", _Server)
+    monkeypatch.setattr(lifecycle_module, "QLockFile", _HeldLock)
+    monkeypatch.setattr(
+        lifecycle_module, "uuid4", lambda: SimpleNamespace(hex="0123456789abcdef0123456789abcdef")
+    )
+    socket = _ForwardSocket(response=response)
+    monkeypatch.setattr(lifecycle_module, "QLocalSocket", lambda *_args: socket)
+    broker = SingleInstanceBroker("duplicate-ack")
+    with pytest.raises(InstanceLifecycleError, match="invalid acknowledgement"):
+        broker.start_or_forward({"command": "focus"})
+    assert socket.aborted
+    assert socket.disconnected
+
+
 def test_forwarder_sends_one_bounded_request_and_accepts_exact_ack(monkeypatch):
     _application()
     monkeypatch.setattr(lifecycle_module, "QLocalServer", _Server)
@@ -552,10 +577,18 @@ def test_pending_client_limit_and_expiry_release_buffers_and_socket_objects():
         b"not-json\n",
         b'{"command":"focus","request_id":"short"}\n',
         b'{"command":"unknown","request_id":"0123456789abcdef0123456789abcdef"}\n',
+        b'{"command":"open_session","command":"focus","request_id":"0123456789abcdef0123456789abcdef"}\n',
+        b'{"command":"focus","command":"focus","request_id":"0123456789abcdef0123456789abcdef"}\n',
+        b'{"command":"focus","request_id":"wrong","request_id":"0123456789abcdef0123456789abcdef"}\n',
+        b'{"command":"open_session","session_id":"old","session_id":"new","request_id":"0123456789abcdef0123456789abcdef"}\n',
+        b'{"command":"doctor","\\u0063ommand":"focus","request_id":"0123456789abcdef0123456789abcdef"}\n',
     ],
 )
 def test_primary_rejects_oversized_malformed_or_unapproved_requests(payload):
+    _application()
     broker = SingleInstanceBroker("reader-socket")
+    received = []
+    broker.request_received.connect(received.append)
     socket = _ReadSocket(payload)
     broker._buffers[id(socket)] = bytearray()
 
@@ -564,6 +597,7 @@ def test_primary_rejects_oversized_malformed_or_unapproved_requests(payload):
     assert len(socket.writes) == 1
     assert json.loads(socket.writes[0])["accepted"] is False
     assert socket.disconnected
+    assert received == []
 
 
 def test_primary_waits_for_newline_before_accepting_a_split_request():

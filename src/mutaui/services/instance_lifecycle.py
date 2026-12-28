@@ -33,6 +33,16 @@ class InstanceLifecycleError(RuntimeError):
     """Raised when a request cannot be safely forwarded to the running app."""
 
 
+def _unique_instance_fields(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    """Reject ambiguous wire objects rather than letting the last field win."""
+    result: dict[str, object] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("Duplicate instance object field.")
+        result[key] = value
+    return result
+
+
 def _user_identity() -> str:
     return str(os.getuid()) if hasattr(os, "getuid") else getpass.getuser()
 
@@ -213,7 +223,9 @@ class SingleInstanceBroker(QObject):
         try:
             if buffer.count(b"\n") != 1 or not buffer.endswith(b"\n"):
                 raise ValueError("Invalid frame")
-            response = json.loads(buffer.decode("utf-8"))
+            response = json.loads(
+                buffer.decode("utf-8"), object_pairs_hook=_unique_instance_fields
+            )
         except (UnicodeError, ValueError, RecursionError) as exc:
             raise InstanceLifecycleError(
                 "Running instance returned an invalid acknowledgement."
@@ -287,7 +299,9 @@ class SingleInstanceBroker(QObject):
             return
         request_id = None
         try:
-            raw = json.loads(payload.decode("utf-8"))
+            raw = json.loads(
+                payload.decode("utf-8"), object_pairs_hook=_unique_instance_fields
+            )
             request_id = raw.get("request_id") if isinstance(raw, dict) else None
             if not isinstance(request_id, str) or not _REQUEST_ID.fullmatch(request_id):
                 request_id = None
@@ -295,7 +309,7 @@ class SingleInstanceBroker(QObject):
             message = validate_instance_message(
                 {key: value for key, value in raw.items() if key != "request_id"}
             )
-        except (UnicodeError, json.JSONDecodeError, RecursionError, InstanceLifecycleError):
+        except (UnicodeError, ValueError, RecursionError, InstanceLifecycleError):
             self._reply(socket, accepted=False, request_id=request_id)
             return
         # Acceptance acknowledges this validated handoff, not completion of
