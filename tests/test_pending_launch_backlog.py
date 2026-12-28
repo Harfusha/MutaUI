@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta, timezone
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -74,13 +75,14 @@ class FakeWindow(controller.SessionTableMixin):
         table.selectRow(table.model().row_for_identifier(identifier))
         return True
 
-    def observe(self):
+    def observe(self, observed_at=None):
         self.snapshot.daemon = True
         self.snapshot.sessions_stale = False
         self.snapshot.sync_status = "fresh"
         self.snapshot.forward_status = "fresh"
-        self.snapshot.sync_observed_at = object()
-        self.snapshot.forward_observed_at = object()
+        receipt = datetime.now(UTC) if observed_at is None else observed_at
+        self.snapshot.sync_observed_at = receipt
+        self.snapshot.forward_observed_at = receipt
         self.snapshot.sync = ({"identifier": "synthetic-a"}, {"identifier": "synthetic-b"})
         self.pending_poll = False
         self._initial_refresh_pending = False
@@ -178,6 +180,67 @@ class PendingLaunchBacklogTest(unittest.TestCase):
                 self.assertEqual(window._pending_launch_requests, [A])
                 self.assertEqual(window.refreshes, [True])
         self.assertEqual(self.notices, [])
+
+    def test_authoritative_launch_timestamp_exact_inclusive_age_and_aware_offset(self):
+        now = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
+        window = FakeWindow()
+        window.observe(now - timedelta(seconds=controller.FRESHNESS_SECONDS))
+        self.assertTrue(window._has_authoritative_session_lists("open_folder", now=now))
+        self.assertTrue(window._has_authoritative_session_lists("open_session", now=now))
+        window.observe((now - timedelta(seconds=1)).astimezone(timezone(timedelta(hours=2))))
+        self.assertTrue(window._has_authoritative_session_lists("open_session", now=now))
+        invalid = (
+            now - timedelta(seconds=controller.FRESHNESS_SECONDS, microseconds=1),
+            now + timedelta(microseconds=1), now.replace(tzinfo=None), object(), None,
+        )
+        for stamp in invalid:
+            with self.subTest(stamp=stamp):
+                window.observe(now)
+                window.snapshot.sync_observed_at = stamp
+                self.assertFalse(window._has_authoritative_session_lists("open_folder", now=now))
+                self.assertFalse(window._has_authoritative_session_lists("open_session", now=now))
+                window.observe(now)
+                window.snapshot.forward_observed_at = stamp
+                self.assertTrue(window._has_authoritative_session_lists("open_folder", now=now))
+                self.assertFalse(window._has_authoritative_session_lists("open_session", now=now))
+        window.demo = True
+        self.assertTrue(window._has_authoritative_session_lists("open_session", now=now))
+
+    def test_expired_fresh_flag_queues_existing_refresh_and_never_reads_old_folder(self):
+        window = FakeWindow()
+        window.observe(datetime.now(UTC) - timedelta(seconds=controller.FRESHNESS_SECONDS + 1))
+        with patch.object(path_lookup, "find_local_sessions_for_path") as lookup:
+            window.handle_launch_request(F)
+            window.handle_launch_request(A)
+            lookup.assert_not_called()
+        self.assertEqual(window.refreshes, [True])
+        self.assertEqual(window._pending_launch_requests, [F, A])
+        self.assertEqual(window.routes, [])
+
+        # Even another expired observation cannot route or automatically retry.
+        window.pending_poll = False
+        window._complete_pending_launch_requests()
+        self.assertEqual(window.refreshes, [True])
+        self.assertEqual(window.routes, [])
+        self.assertEqual(window._pending_launch_requests, [])
+        self.assertEqual(len(self.notices), 1)
+
+        # A new explicit request after a genuinely recent observation proceeds.
+        window.observe()
+        window.handle_launch_request(F)
+        self.assertEqual(window.routes, [("sync", "synthetic-a")])
+        self.assertEqual(window.refreshes, [True])
+
+    def test_expired_forward_receipt_does_not_veto_current_sync_folder(self):
+        window = FakeWindow()
+        window.observe()
+        window.snapshot.forward_observed_at -= timedelta(seconds=controller.FRESHNESS_SECONDS + 1)
+        window.handle_launch_request(F)
+        self.assertEqual(window.routes, [("sync", "synthetic-a")])
+        self.assertEqual(window.refreshes, [])
+        window.handle_launch_request(A)
+        self.assertEqual(window._pending_launch_requests, [A])
+        self.assertEqual(window.refreshes, [True])
 
     def test_folder_requires_current_unique_sync_receipt_and_never_uses_stale_paths(self):
         for missing in ("stale", "incomplete", "unknown", "unavailable", "timestamp",

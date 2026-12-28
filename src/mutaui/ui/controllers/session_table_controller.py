@@ -17,8 +17,22 @@ from PySide6.QtWidgets import (
 from mutaui.adapters.cli_executor import MutagenCliExecutor
 from mutaui.adapters.mutagen_snapshot import from_session_dict
 from mutaui.adapters.settings import settings_path
+from mutaui.services.session_doctor import FRESHNESS_SECONDS
 from mutaui.ui.localization import announce_accessible_message, set_localized_text
 from mutaui.ui.preferences import active_language, translate_text
+
+
+def _recent_launch_observation(value: object, now: datetime) -> bool:
+    """A retained fresh flag is not an authoritative current observation forever."""
+    if not isinstance(value, datetime) or value.tzinfo is None:
+        return False
+    try:
+        if value.utcoffset() is None:
+            return False
+        age = (now - value).total_seconds()
+    except (TypeError, ValueError, OverflowError):
+        return False
+    return 0 <= age <= FRESHNESS_SECONDS
 
 
 def _selected_row_identifier(table: QTableView) -> str | None:
@@ -300,16 +314,19 @@ class SessionTableMixin:
         if not self.pending_poll:
             self.refresh(force=True)
 
-    def _has_authoritative_session_lists(self: Any, command: object = None) -> bool:
+    def _has_authoritative_session_lists(
+        self: Any, command: object = None, *, now: datetime | None = None,
+    ) -> bool:
         if self.demo:
             return True
         snapshot = self.snapshot
+        now = datetime.now(UTC) if now is None else now
         if not (
             snapshot.daemon
             and self.client.binary
             and snapshot.binary == self.client.binary
             and snapshot.sync_status == "fresh"
-            and snapshot.sync_observed_at is not None
+            and _recent_launch_observation(snapshot.sync_observed_at, now)
         ):
             return False
         # A local folder lookup has a known sync-only domain. An untyped
@@ -319,7 +336,7 @@ class SessionTableMixin:
         return bool(
             not snapshot.sessions_stale
             and snapshot.forward_status == "fresh"
-            and snapshot.forward_observed_at is not None
+            and _recent_launch_observation(snapshot.forward_observed_at, now)
         )
 
     def _complete_pending_launch_requests(self: Any) -> None:
