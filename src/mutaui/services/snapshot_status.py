@@ -542,6 +542,7 @@ class SessionDetailObservation:
     label: LocalizedPair
     current: bool
     status: str
+    recent: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -585,7 +586,7 @@ def session_detail_observation(
         )
     if demo:
         label = LocalizedPair(f"Simulated data · {label.en}", f"Simulovaná data · {label.cs}")
-    return SessionDetailObservation(label, current, status)
+    return SessionDetailObservation(label, current, status, recent)
 
 
 def staging_progress_projection(progress: Mapping[str, Any]) -> StagingProgressProjection:

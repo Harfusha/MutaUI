@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -49,8 +49,8 @@ def view():
     window.server_targets = lambda kind, scope: controller.ServersEndpointsMixin.server_targets(
         window, kind, scope
     )
-    window.update_server_details = lambda: controller.ServersEndpointsMixin.update_server_details(
-        window
+    window.update_server_details = lambda **kwargs: controller.ServersEndpointsMixin.update_server_details(
+        window, **kwargs
     )
     window.update_server_groups = lambda: controller.ServersEndpointsMixin.update_server_groups(
         window
@@ -200,7 +200,7 @@ def test_partial_group_overview_and_selected_scope_are_localized(view):
     assert "nelze" not in view.server_group_empty.text()
 
 
-@pytest.mark.parametrize("change", ["stale", "scope"])
+@pytest.mark.parametrize("change", ["stale", "expired", "scope"])
 def test_advanced_menu_rechecks_source_and_scope_without_running_stale_action(
     view, monkeypatch, change
 ):
@@ -234,6 +234,8 @@ def test_advanced_menu_rechecks_source_and_scope_without_running_stale_action(
             # Nested menu event loop can receive a new stale observation.
             if change == "stale":
                 view.snapshot.sync_status = "stale"
+            elif change == "expired":
+                view.snapshot.sync_observed_at = datetime.now(UTC) - timedelta(seconds=61)
             else:
                 view.server_selector.addItem("synthetic-host", "ssh:synthetic-host:22")
                 view.server_selector.setCurrentIndex(1)
@@ -244,7 +246,7 @@ def test_advanced_menu_rechecks_source_and_scope_without_running_stale_action(
     view.bulk_action = lambda *args: calls.append(args)
     controller.ServersEndpointsMixin.show_server_advanced_actions(view)
     assert calls == []
-    expected = [False] * 6 if change == "stale" else [True, True, True, False, False, True]
+    expected = [False] * 6 if change in ("stale", "expired") else [True, True, True, False, False, True]
     assert _states(view) == expected
 
 
@@ -264,3 +266,88 @@ def test_actions_require_the_selected_binary_and_per_kind_observation(view):
     view.client.binary = "synthetic-cli"
     view.update_server_details()
     assert _states(view) == [True] * 6
+
+
+@pytest.mark.parametrize(
+    ("age", "expected_source"),
+    [(0, "fresh"), (60, "fresh"), (60.000001, "stale"), (-1, "unknown"),
+     ("naive", "unknown"), ("malformed", "unknown"), (None, "unknown")],
+)
+def test_server_scope_uses_one_clock_and_exact_observation_age(view, monkeypatch, age, expected_source):
+    now = datetime(2026, 12, 28, 12, tzinfo=UTC)
+    calls = []
+
+    class FixedClock(datetime):
+        @classmethod
+        def now(cls, _zone):
+            calls.append(True)
+            return now
+
+    monkeypatch.setattr(controller, "datetime", FixedClock)
+    view.snapshot.sync, view.snapshot.forward = _rows()
+    view.snapshot.forward_observed_at = now
+    view.snapshot.sync_observed_at = (
+        now.replace(tzinfo=None) if age == "naive"
+        else object() if age == "malformed"
+        else None if age is None
+        else now - timedelta(seconds=age)
+    )
+    view.update_server_details()
+    assert calls == [True]
+    assert _states(view) == [expected_source == "fresh"] * 3 + [True, True, True]
+    if expected_source == "fresh":
+        assert "1 sync session" in view.server_scope_label.text()
+        assert "Unverified status" not in view.server_sync_table.item(0, 1).text()
+    elif expected_source == "stale":
+        assert "1 sync session (last known)" in view.server_scope_label.text()
+        assert "Unverified status" in view.server_sync_table.item(0, 1).text()
+    else:
+        assert "Sync: count unavailable" in view.server_scope_label.text()
+        assert "Unverified status" in view.server_sync_table.item(0, 1).text()
+
+
+def test_server_groups_and_visible_details_share_clock_for_expired_empty(view, monkeypatch):
+    now = datetime(2026, 12, 28, 12, tzinfo=UTC)
+    calls = []
+
+    class FixedClock(datetime):
+        @classmethod
+        def now(cls, _zone):
+            calls.append(True)
+            return now
+
+    monkeypatch.setattr(controller, "datetime", FixedClock)
+    view.pages = SimpleNamespace(currentIndex=lambda: 10)
+    view.snapshot.sync_observed_at = view.snapshot.forward_observed_at = now - timedelta(seconds=61)
+    view.update_server_groups()
+    assert calls == [True]
+    assert "cannot be verified" in view.server_group_empty.text()
+    assert "0 sync sessions (last known)" in view.server_scope_label.text()
+    assert "0 port forwards (last known)" in view.server_scope_label.text()
+    assert "cannot be verified" in view.server_sync_empty.text()
+    assert _states(view) == [False] * 6
+
+
+def test_server_aged_partial_rows_keep_unknown_total_and_last_known_labels(view, monkeypatch):
+    now = datetime(2026, 12, 28, 12, tzinfo=UTC)
+
+    class FixedClock(datetime):
+        @classmethod
+        def now(cls, _zone):
+            return now
+
+    monkeypatch.setattr(controller, "datetime", FixedClock)
+    view.snapshot.sync, view.snapshot.forward = _rows()
+    view.snapshot.sync_status = "incomplete"
+    view.snapshot.sync_observed_at = now - timedelta(seconds=61)
+    view.snapshot.forward_observed_at = now
+    view.update_server_details()
+    assert "Sync: 1 observed, total unknown (last known)" in view.server_scope_label.text()
+    assert "Unverified status" in view.server_sync_table.item(0, 1).text()
+    assert _states(view) == [False, False, False, True, True, True]
+
+    set_active_language("cs")
+    view.ui_language = "cs"
+    view.update_server_details()
+    assert "celkem neznámo (poslední známé)" in view.server_scope_label.text()
+    assert "Neověřený stav" in view.server_sync_table.item(0, 1).text()

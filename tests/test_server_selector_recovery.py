@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from contextlib import ExitStack
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -209,13 +210,14 @@ class Harness(servers.ServersEndpointsMixin):
     def apply_sessions(
         self, sessions, *, forward=(), fresh=True, partial=False, binary="synthetic-cli", observed=True
     ):
+        observed_at = datetime.now(UTC) if observed is True else None if observed is False else observed
         self.snapshot = SimpleNamespace(
             sync=sessions, forward=list(forward), daemon=True, binary=binary,
             sessions_stale=not fresh or partial,
             sync_status="incomplete" if partial else ("fresh" if fresh else "stale"),
             forward_status="fresh" if fresh else "stale",
-            sync_observed_at=object() if observed else None,
-            forward_observed_at=object() if observed else None,
+            sync_observed_at=observed_at,
+            forward_observed_at=observed_at,
         )
         self.update_server_groups()
 
@@ -339,6 +341,9 @@ class ServerSelectorRecoveryTest(unittest.TestCase):
         self.lose_a()
         for kwargs in (
             {"fresh": False}, {"partial": True}, {"binary": "different-cli"}, {"observed": False},
+            {"observed": datetime.now(UTC) - timedelta(seconds=61)},
+            {"observed": datetime.now(UTC) + timedelta(seconds=30)},
+            {"observed": datetime.now(UTC).replace(tzinfo=None)}, {"observed": object()},
         ):
             with self.subTest(kwargs=kwargs):
                 self.host.apply_sessions([self.a, self.b], **kwargs)
