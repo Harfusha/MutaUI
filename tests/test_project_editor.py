@@ -1,6 +1,7 @@
 import hashlib
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 from threading import Event
 from time import monotonic, sleep
 
@@ -706,4 +707,80 @@ def test_cancelled_window_close_keeps_pending_yaml_preview(tmp_path, monkeypatch
     monkeypatch.setattr(QMessageBox, "question", lambda *_: QMessageBox.StandardButton.Yes)
     dialog.reject()
     assert not dialog.isVisible()
+    app.processEvents()
+
+
+@pytest.mark.parametrize("operation", ["stage_edit", "apply_edit"])
+@pytest.mark.parametrize("phase", ["construct", "signals", "first_connect", "second_connect", "dispatch"])
+def test_worker_setup_failure_keeps_yaml_draft_editable_and_retriable(tmp_path, monkeypatch, operation, phase):
+    app = QApplication.instance() or QApplication([])
+    path = tmp_path / "synthetic-project.yml"
+    path.write_text(PROJECT, encoding="utf-8")
+    dialog = ProjectYamlEditorDialog(load_native_project(path))
+    dialog.editor.setPlainText(PROPOSAL)
+    if operation == "apply_edit":
+        dialog.stage_edit()
+        _wait_for_editor_worker()
+    old_preview = dialog.preview
+    connections = []
+    disconnected = []
+    dispatches = []
+    warnings = []
+
+    class SignalMock:
+        def __init__(self, kind):
+            self.kind = kind
+
+        def connect(self, _callback):
+            if phase == self.kind:
+                raise RuntimeError("synthetic setup failure")
+            connection = object()
+            connections.append(connection)
+            return connection
+
+    class WorkerMock:
+        def __init__(self, _work):
+            if phase == "construct":
+                raise RuntimeError("synthetic setup failure")
+            self.signals = None if phase == "signals" else SimpleNamespace(
+                result=SignalMock("first_connect"), error=SignalMock("second_connect")
+            )
+
+    class PoolMock:
+        @staticmethod
+        def globalInstance():
+            return PoolMock()
+
+        def start(self, worker):
+            dispatches.append(worker)
+            raise RuntimeError("synthetic setup failure")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(project_yaml_editor_dialog, "Worker", WorkerMock)
+        patch.setattr(project_yaml_editor_dialog, "QObject", SimpleNamespace(disconnect=disconnected.append))
+        patch.setattr(project_yaml_editor_dialog, "QThreadPool", PoolMock)
+        patch.setattr(QMessageBox, "warning", lambda _parent, _title, message: warnings.append(message))
+        getattr(dialog, operation)()
+        assert len(warnings) == 1
+        assert warnings[0]
+        assert dialog._active_worker is None
+        assert not dialog._applying
+        assert not dialog._worker_connections
+        assert dialog._on_result is None and dialog._on_error is None
+        assert disconnected == connections
+        assert len(dispatches) == (1 if phase == "dispatch" else 0)
+        assert dialog.editor.isEnabled() and dialog.stage_button.isEnabled() and dialog.apply_button.isEnabled()
+        assert dialog.editor.toPlainText() == PROPOSAL
+        assert dialog.receipt is None
+        assert dialog.preview is old_preview
+        assert path.read_text(encoding="utf-8") == PROJECT
+
+    # A new explicit preview request can use the normal worker after recovery.
+    dialog.stage_edit()
+    _wait_for_editor_worker()
+    assert dialog.preview is not None
+    assert path.read_text(encoding="utf-8") == PROJECT
+    monkeypatch.setattr(QMessageBox, "question", lambda *_: QMessageBox.StandardButton.Yes)
+    dialog.reject()
+    dialog.deleteLater()
     app.processEvents()

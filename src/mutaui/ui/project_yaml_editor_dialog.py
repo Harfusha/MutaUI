@@ -125,14 +125,11 @@ class ProjectYamlEditorDialog(QDialog):
         self.invalidate_preview()
         text = self.editor.toPlainText()
         self._set_busy(True, "Validating project YAML…")
-        try:
-            self._start_worker(
-                lambda: preview_project_yaml_edit(self.snapshot, text),
-                self._preview_ready,
-                self._operation_failed,
-            )
-        except Exception as exc:
-            self._operation_failed(str(exc))
+        self._start_worker(
+            lambda: preview_project_yaml_edit(self.snapshot, text),
+            self._preview_ready,
+            self._operation_failed,
+        )
 
     def _preview_ready(self, result: object) -> None:
         self._set_busy(False)
@@ -156,19 +153,27 @@ class ProjectYamlEditorDialog(QDialog):
         on_result: Callable[[object], None],
         on_error: Callable[[str], None],
     ) -> None:
-        worker = Worker(work)
-        self._active_worker = worker
-        self._on_result = on_result
-        self._on_error = on_error
-        assert worker.signals is not None
-        self._worker_connections = [
-            worker.signals.result.connect(self._worker_succeeded),
-            worker.signals.error.connect(self._worker_failed),
-        ]
+        worker: Worker | None = None
         try:
+            worker = Worker(work)
+            self._active_worker = worker
+            self._on_result = on_result
+            self._on_error = on_error
+            if worker.signals is None:
+                raise RuntimeError("Project worker signals are unavailable.")
+            # Retain each connection as soon as it succeeds, so a failed
+            # second connection cannot leave a hidden worker callback attached.
+            self._worker_connections.append(worker.signals.result.connect(self._worker_succeeded))
+            self._worker_connections.append(worker.signals.error.connect(self._worker_failed))
             QThreadPool.globalInstance().start(worker)
         except Exception as exc:
-            self._worker_failed(str(exc))
+            # Construction, partial signal setup and dispatch failure all use
+            # the same recovery path. Never remove a successor's connections.
+            if self._active_worker is not worker:
+                return
+            self._disconnect_worker()
+            if not self._closed:
+                on_error(str(exc))
 
     @Slot(object)
     def _worker_succeeded(self, value: object) -> None:
