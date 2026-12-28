@@ -6,6 +6,8 @@ from dataclasses import replace
 from html import escape
 
 from PySide6.QtCore import QSignalBlocker, Qt
+from PySide6.QtGui import QKeySequence, QShortcut
+from shiboken6 import isValid
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
@@ -226,6 +228,9 @@ class ConnectionProfilesDialog(QDialog):
         filters = QHBoxLayout()
         self.search_input = QLineEdit()
         self.search_input.setClearButtonEnabled(True)
+        find = QShortcut(QKeySequence.StandardKey.Find, self)
+        find.activated.connect(self.search_input.setFocus)
+        find.activated.connect(self.search_input.selectAll)
         set_localized_placeholder(self.search_input, "Search name or tag")
         set_localized_accessible_name(self.search_input, "Search name or tag")
         self.kind_filter = QComboBox()
@@ -260,12 +265,15 @@ class ConnectionProfilesDialog(QDialog):
         self.table.verticalHeader().hide()
         header = self.table.horizontalHeader()
         header.setMinimumSectionSize(58)
-        header.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        # Content sizing remeasures the visible rows for every cell update.
+        metrics = self.table.fontMetrics()
+        for column, values in ((1, ("Type", "Sync", "Forward")), (5, ("Favorite", "Yes"))):
+            width = max(metrics.horizontalAdvance(translate_text(v, active_language())) for v in values)
+            self.table.setColumnWidth(column, width + 28)
         header.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         header.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
-        header.setSectionResizeMode(5, QHeaderView.ResizeMode.ResizeToContents)
         self.table.setColumnWidth(0, 130)
-        self.table.setColumnWidth(4, 82)
+        self.table.setColumnWidth(4, 124)
         self.table.setHorizontalScrollMode(QTableWidget.ScrollMode.ScrollPerPixel)
         self.profile_view = QStackedWidget()
         self.empty_state = label("", muted=True)
@@ -563,16 +571,36 @@ class ConnectionProfilesDialog(QDialog):
         profile = self.selected_profile()
         if profile is None:
             return
-        try:
-            self.store.update(replace(profile, favorite=not profile.favorite))
-        except (ProfileStoreError, OSError) as exc:
-            QMessageBox.warning(
-                self,
-                translate_text("Could not update profile", active_language()),
-                _profile_error_message(exc),
-            )
+        if not self.isEnabled():
             return
-        self.refresh()
+        store = self.store
+        updated = replace(profile, favorite=not profile.favorite)
+
+        def finish(message: str = "") -> None:
+            if not isValid(self):
+                return
+            self.setEnabled(True)
+            self.unsetCursor()
+            if message:
+                QMessageBox.warning(
+                    self,
+                    translate_text("Could not update profile", active_language()),
+                    _profile_error_message(ProfileStoreError(message)),
+                )
+            else:
+                self.refresh()
+
+        submit = getattr(self.parentWidget(), "submit", None)
+        try:
+            if submit is None:
+                store.update(updated)
+                self.refresh()
+                return
+            self.setEnabled(False)
+            self.setCursor(Qt.CursorShape.BusyCursor)
+            submit(lambda: store.update(updated), lambda _: finish(), on_error=finish)
+        except (ProfileStoreError, OSError, RuntimeError) as exc:
+            finish(str(exc))
 
     def delete_selected(self) -> None:
         profile = self.selected_profile()

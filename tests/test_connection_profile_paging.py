@@ -46,6 +46,10 @@ def test_large_profile_inventory_keyboard_and_full_search(tmp_path, monkeypatch)
         assert not dialog.page_controls.isHidden()
         assert dialog.page_summary.text() == "Profiles 1–200 of 10000"
         assert not dialog.page_previous.isEnabled() and dialog.page_next.isEnabled()
+        dialog.table.setFocus()
+        app.processEvents()
+        QTest.keyClick(dialog.table, Qt.Key.Key_F, Qt.KeyboardModifier.ControlModifier)
+        assert dialog.search_input.hasFocus()
         dialog.table.selectRow(0)
         assert dialog.selected_profile().id == "0"
         dialog.page_next.setFocus()
@@ -72,6 +76,40 @@ def test_large_profile_inventory_keyboard_and_full_search(tmp_path, monkeypatch)
         assert not store.path.exists()
     finally:
         dialog.close()
+
+
+def test_favorite_waits_for_worker_and_keeps_selection(tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox, QWidget
+
+    app = _app()
+    requests = []
+    errors = []
+
+    class Host(QWidget):
+        def submit(self, work, result, *, on_error):
+            requests.append((work, result, on_error))
+
+    host = Host()
+    store = ConnectionProfileStore(tmp_path / "profiles.json")
+    profile = store.create("Local", "./a", "./b", kind="sync")
+    dialog = ConnectionProfilesDialog(host, store)
+    monkeypatch.setattr(QMessageBox, "warning", lambda *args: errors.append(args[2]))
+    dialog.table.selectRow(0)
+    dialog.favorite_button.click()
+    dialog.favorite_button.click()
+    assert len(requests) == 1
+    assert not dialog.isEnabled() and not store.profiles[0].favorite
+    requests.pop()[2]("disk full")
+    assert errors == ["disk full"]
+    assert dialog.isEnabled() and dialog.selected_profile() == profile
+    dialog.favorite_button.click()
+    work, result, _ = requests.pop()
+    result(work())
+    assert dialog.isEnabled() and dialog.selected_profile().id == profile.id
+    assert dialog.selected_profile().favorite
+    assert ConnectionProfileStore(store.path).profiles[0].favorite
+    host.deleteLater()
+    app.processEvents()
 
 
 def test_filtered_selection_moves_to_its_page_in_czech(tmp_path, monkeypatch):
