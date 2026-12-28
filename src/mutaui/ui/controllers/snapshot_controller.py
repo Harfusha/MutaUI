@@ -379,10 +379,13 @@ class SnapshotLifecycleMixin:
             self.health_tracker.note_environment_event("wake", now=received_at)
         self._last_snapshot_received_monotonic = received_at
         if not self.demo:
-            snap.cpu, snap.memory, snap.processes = (
+            # Local process sampling is independent of the selected CLI.
+            # Preserve the timestamp with the exact same measured values.
+            snap.cpu, snap.memory, snap.processes, snap.resource_observed_at = (
                 self.snapshot.cpu,
                 self.snapshot.memory,
                 self.snapshot.processes,
+                self.snapshot.resource_observed_at,
             )
         if not self.demo and snap.binary == self.snapshot.binary:
             prev_sync_known = (
@@ -414,7 +417,6 @@ class SnapshotLifecycleMixin:
                     "stale",
                     "incomplete",
                 ) or snap.forward_status in ("stale", "incomplete")
-            snap.resource_observed_at = self.snapshot.resource_observed_at
             snap.command_durations = dict(snap.command_durations)
         self.snapshot = snap
         if hasattr(self, "diagnostics_view"):

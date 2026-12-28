@@ -519,6 +519,40 @@ def test_m70_mainwindow_footer_updates_correctly(window):
     assert "Daemon running" in window.footer.text()
 
 
+def test_live_cli_change_keeps_local_resource_observation_without_old_session_evidence(window):
+    window.demo = False
+    observed = datetime.now().astimezone() - timedelta(seconds=5)
+    window.snapshot = Snapshot(
+        binary="synthetic-a", daemon=True, daemon_state="running",
+        cpu=12.5, memory=4096, processes=2, resource_observed_at=observed,
+        sync=[{"identifier": "old-sync"}], forward=[{"identifier": "old-forward"}],
+        sync_status="fresh", forward_status="fresh",
+        sync_observed_at=observed, forward_observed_at=observed,
+        last_contact_at=observed, version="old-version", version_status="fresh",
+        forward_observed_monotonic=10.0,
+    )
+    changed = Snapshot(
+        binary="synthetic-b", daemon=False, daemon_state="unavailable",
+        sync_status="unavailable", forward_status="unavailable",
+    )
+    window.apply_snapshot(changed)
+    assert (changed.cpu, changed.memory, changed.processes, changed.resource_observed_at) == (
+        12.5, 4096, 2, observed,
+    )
+    assert changed.sync == [] and changed.forward == []
+    assert changed.sync_observed_at is None and changed.forward_observed_at is None
+    assert changed.last_contact_at is None and changed.version == ""
+    assert changed.forward_observed_monotonic is None
+    assert window.traffic_rates == (None, None)
+
+    changed.cpu = changed.memory = changed.processes = changed.resource_observed_at = None
+    unknown = Snapshot(binary="synthetic-c", daemon_state="unavailable")
+    window.apply_snapshot(unknown)
+    assert (unknown.cpu, unknown.memory, unknown.processes, unknown.resource_observed_at) == (
+        None, None, None, None,
+    )
+
+
 def test_snapshot_status_coverage_matrix():
     """Exercise remaining presentation branches in snapshot_status for 100% coverage."""
     now = datetime(2026, 11, 24, 12, 0, 0, tzinfo=UTC)
