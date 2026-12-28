@@ -183,7 +183,7 @@ def test_partial_group_overview_and_selected_scope_are_localized(view):
     view.snapshot.sync_status = "stale"
     view.update_server_groups()
     assert "partial or last known" in view.server_group_hint.text()
-    assert view.server_overview.rowCount() == 1
+    assert view.server_overview.rowCount() == 2  # explicit port 22 and SSH-config default
 
     set_active_language("cs")
     view.ui_language = "cs"
