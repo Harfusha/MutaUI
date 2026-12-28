@@ -266,6 +266,12 @@ def execute_project_action(
             before = (
                 {} if plan.action == "start" else _project_sessions(executor, lease.identifier)[0]
             )
+            if plan.action in {"pause", "resume"} and not _matches_reviewed_project_membership(
+                current, before
+            ):
+                raise ProjectActionError(
+                    "Native project membership does not match the reviewed sessions; no action was run."
+                )
             action_result = executor.run(
                 lease.command(plan.argv), timeout_seconds=120, readonly=False
             )
@@ -375,6 +381,21 @@ def _absolute_project_endpoint(endpoint: str | None, kind: str, directory: Path)
     return endpoint
 
 
+def _matches_reviewed_project_membership(
+    snapshot: NativeProjectSnapshot,
+    observed: dict[tuple[str, str], dict[str, object]],
+) -> bool:
+    """Compare existing native project labels against the reviewed kind/name roster."""
+    expected = {(session.kind, session.name) for session in snapshot.sessions}
+    actual: set[tuple[str, str]] = set()
+    for (kind, _identifier), session in observed.items():
+        name = session.get("name")
+        if not isinstance(name, str) or not name or (kind, name) in actual:
+            return False
+        actual.add((kind, name))
+    return len(expected) == len(snapshot.sessions) and actual == expected
+
+
 def _verify_project_effect(
     plan: ProjectActionPlan,
     snapshot: NativeProjectSnapshot,
@@ -423,6 +444,12 @@ def _verify_project_effect(
     if set(before) != set(after):
         return "Native project exact session IDs changed during execution."
     if plan.action in {"pause", "resume"}:
+        if not _matches_reviewed_project_membership(
+            snapshot, before
+        ) or not _matches_reviewed_project_membership(snapshot, after):
+            return "Native project membership does not match the reviewed sessions."
+        if not after:
+            return "Native project contains no sessions; no paused state was available to verify."
         paused = plan.action == "pause"
         if any(session.get("paused") is not paused for session in after.values()):
             return "Native project post-check did not confirm the requested paused state."

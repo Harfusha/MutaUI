@@ -721,3 +721,147 @@ def test_pause_postcheck_requires_actual_paused_state_for_exact_project_ids(tmp_
     )
     assert not receipt.verified
     assert "paused state" in receipt.postcheck_error
+
+
+ROSTER_PROJECT_TEXT = """sync:
+  app:
+    alpha: ./src
+    beta: user@example.org:/srv/app
+forward:
+  web:
+    source: tcp:127.0.0.1:8000
+    destination: tcp:127.0.0.1:8001
+"""
+
+
+def _owned_project_row(kind, identifier, name, paused):
+    return kind, {
+        "identifier": identifier,
+        "name": name,
+        "paused": paused,
+        "labels": {"io.mutagen.project": PROJECT_ID},
+    }
+
+
+class ProjectRosterExecutor:
+    """Synthetic exact labelled inventory; never invokes the Mutagen executable."""
+
+    def __init__(self, before, after):
+        self.before = before
+        self.after = after
+        self.calls = []
+        self.dispatched = False
+
+    def run(self, argv, *, timeout_seconds, readonly=False):
+        self.calls.append((tuple(argv), timeout_seconds, readonly))
+        if "--help" in argv:
+            output = "native help"
+        elif tuple(argv[:2]) in {("sync", "list"), ("forward", "list")}:
+            roster = self.after if self.dispatched else self.before
+            output = json.dumps([row for kind, row in roster if kind == argv[0]])
+        elif tuple(argv[:2]) in {("project", "pause"), ("project", "resume")}:
+            self.dispatched = True
+            output = ""
+        else:
+            raise AssertionError(f"Unexpected synthetic command: {argv}")
+        return CommandResult(tuple(argv), 0, output, "", 0.01)
+
+
+@pytest.mark.parametrize("action", ["pause", "resume"])
+@pytest.mark.parametrize("case", ["empty", "wrong_name", "missing", "extra", "duplicate_name", "wrong_kind"])
+def test_pause_resume_refuse_observed_roster_mismatch_before_native_dispatch(tmp_path, action, case):
+    from mutaui.projects.project_execution import pending_project_executions
+
+    path = tmp_path / "mutagen.yml"
+    path.write_text(ROSTER_PROJECT_TEXT, encoding="utf-8")
+    running_project(path)
+    plan = plan_project_action(load_native_project(path), action)
+    requested = action == "pause"
+    before = [
+        _owned_project_row("sync", "sync-owned", "app", not requested),
+        _owned_project_row("forward", "forward-owned", "web", not requested),
+    ]
+    if case == "empty":
+        before = []
+    elif case == "wrong_name":
+        before[0][1]["name"] = "other"
+    elif case == "missing":
+        before.pop()
+    elif case == "extra":
+        before.append(_owned_project_row("sync", "sync-extra", "extra", not requested))
+    elif case == "duplicate_name":
+        before.append(_owned_project_row("sync", "sync-duplicate", "app", not requested))
+    else:
+        before[1] = _owned_project_row("sync", "sync-web", "web", not requested)
+    after = [(kind, {**row, "paused": requested}) for kind, row in before]
+
+    executor = ProjectRosterExecutor(before, after)
+    audit = tmp_path / "audit.jsonl"
+    kwargs = approved_action_arguments(plan)
+    with pytest.raises(ProjectActionError, match="membership.*no action was run"):
+        execute_project_action(plan, executor, consent=True, audit_path=audit, **kwargs)
+    assert executor.dispatched is False
+    assert [call[0][:2] for call in executor.calls] == [
+        ("project", action), ("sync", "list"), ("forward", "list")
+    ]
+    assert all(call[2] for call in executor.calls)
+    assert pending_project_executions(path) == ()
+    assert path.read_text(encoding="utf-8") == ROSTER_PROJECT_TEXT
+    assert path.with_name(path.name + ".lock").read_text(encoding="ascii") == PROJECT_ID
+    events = [json.loads(line) for line in audit.read_text(encoding="utf-8").splitlines()]
+    assert [event["phase"] for event in events] == ["prepared", "failed"]
+
+
+@pytest.mark.parametrize("action", ["pause", "resume"])
+def test_pause_resume_exact_roster_observation_retains_single_dispatch_and_paused_proof(tmp_path, action):
+    path = tmp_path / "mutagen.yml"
+    path.write_text(ROSTER_PROJECT_TEXT, encoding="utf-8")
+    running_project(path)
+    plan = plan_project_action(load_native_project(path), action)
+    requested = action == "pause"
+    before = [_owned_project_row("sync", "sync-owned", "app", not requested),
+              _owned_project_row("forward", "forward-owned", "web", not requested)]
+    after = [(kind, {**row, "paused": requested}) for kind, row in reversed(before)]
+    executor = ProjectRosterExecutor(before, after)
+    receipt = execute_project_action(plan, executor, consent=True,
+        audit_path=tmp_path / "audit.jsonl", **approved_action_arguments(plan))
+    assert receipt.verified
+    assert [call[0][:2] for call in executor.calls] == [
+        ("project", action), ("sync", "list"), ("forward", "list"),
+        ("project", action), ("sync", "list"), ("forward", "list")
+    ]
+    assert len([call for call in executor.calls if not call[2]]) == 1
+
+
+@pytest.mark.parametrize("action", ["pause", "resume"])
+def test_pause_resume_same_ids_but_changed_reviewed_membership_is_unverified(tmp_path, action):
+    path = tmp_path / "mutagen.yml"
+    path.write_text(ROSTER_PROJECT_TEXT, encoding="utf-8")
+    running_project(path)
+    plan = plan_project_action(load_native_project(path), action)
+    requested = action == "pause"
+    before = [_owned_project_row("sync", "sync-owned", "app", not requested),
+              _owned_project_row("forward", "forward-owned", "web", not requested)]
+    after = [(kind, {**row, "paused": requested}) for kind, row in before]
+    after[0][1]["name"] = "different"
+    executor = ProjectRosterExecutor(before, after)
+    receipt = execute_project_action(plan, executor, consent=True,
+        audit_path=tmp_path / "audit.jsonl", **approved_action_arguments(plan))
+    assert executor.dispatched
+    assert not receipt.verified
+    assert "membership" in receipt.postcheck_error
+
+
+@pytest.mark.parametrize("action", ["pause", "resume"])
+def test_truly_empty_reviewed_project_can_run_but_cannot_claim_paused_state_observation(tmp_path, action):
+    path = tmp_path / "mutagen.yml"
+    path.write_text("sync: {}\n", encoding="utf-8")
+    running_project(path)
+    plan = plan_project_action(load_native_project(path), action)
+    executor = ProjectRosterExecutor([], [])
+    receipt = execute_project_action(plan, executor, consent=True,
+        audit_path=tmp_path / "audit.jsonl", **approved_action_arguments(plan))
+    assert executor.dispatched  # Maintain the intentional empty-project action.
+    assert not receipt.verified
+    assert receipt.action_result.returncode == 0
+    assert "no sessions" in receipt.postcheck_error
