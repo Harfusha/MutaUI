@@ -27,7 +27,8 @@ def _data(session: str = "sync-synthetic") -> bytes:
 
 def _inspect(root: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(resolver, "_temporary_recovery_roots", lambda: (root, root))
-    return {item.directory.name: item for item in resolver.pending_manual_recovery_directories()}
+    scan = resolver.scan_pending_manual_recovery()
+    return {item.directory.name: item for item in scan.directories}
 
 
 def _incomplete(item) -> None:
@@ -150,3 +151,75 @@ def test_observed_directory_reparse_is_not_a_recovery_candidate(
     monkeypatch.setattr(Path, "lstat", simulated_reparse)
     result = _inspect(tmp_path, monkeypatch)
     assert set(result) == {"mutaui-conflict-stable"}
+
+
+def test_scan_retains_partial_rows_and_other_root_after_iteration_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+):
+    first, second = tmp_path / "first", tmp_path / "second"
+    first.mkdir()
+    second.mkdir()
+    candidate = _entry(first, "one", _data("one"))
+    _entry(second, "two", _data("two"))
+    missing = tmp_path / "optional-missing"
+    original_iterdir = Path.iterdir
+
+    def fail_after_one(path):
+        if path == first:
+            yield candidate
+            raise PermissionError("synthetic interrupted root iteration")
+        yield from original_iterdir(path)
+
+    monkeypatch.setattr(Path, "iterdir", fail_after_one)
+    monkeypatch.setattr(resolver, "_temporary_recovery_roots", lambda: (first, missing, second))
+    scan = resolver.scan_pending_manual_recovery()
+    assert scan.incomplete
+    assert {item.session_identifier for item in scan.directories} == {"one", "two"}
+
+
+def test_missing_optional_root_is_not_scan_failure_but_unreadable_root_is(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+):
+    missing = tmp_path / "optional-missing"
+    inaccessible, good = tmp_path / "inaccessible", tmp_path / "good"
+    inaccessible.mkdir()
+    good.mkdir()
+    _entry(good, "stable", _data())
+    original_lstat = Path.lstat
+
+    def denied(path, *args, **kwargs):
+        if path == inaccessible:
+            raise PermissionError("synthetic unreadable root")
+        return original_lstat(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "lstat", denied)
+    monkeypatch.setattr(resolver, "_temporary_recovery_roots", lambda: (missing, good))
+    scan = resolver.scan_pending_manual_recovery()
+    assert not scan.incomplete
+    assert len(scan.directories) == 1
+    monkeypatch.setattr(resolver, "_temporary_recovery_roots", lambda: (missing, inaccessible, good))
+    scan = resolver.scan_pending_manual_recovery()
+    assert scan.incomplete
+    assert len(scan.directories) == 1
+
+
+def test_observed_entry_directory_replacement_reports_partial_scope(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+):
+    folder = _entry(tmp_path, "changing", _data())
+    _entry(tmp_path, "stable", _data("stable"))
+    original_read = resolver.read_private_bytes
+
+    def replace_parent(path, *, limit):
+        result = original_read(path, limit=limit)
+        if path.parent == folder:
+            folder.rename(tmp_path / "retired-folder")
+            folder.mkdir()
+            (folder / "manifest.json").write_bytes(_data("foreign"))
+        return result
+
+    monkeypatch.setattr(resolver, "read_private_bytes", replace_parent)
+    monkeypatch.setattr(resolver, "_temporary_recovery_roots", lambda: (tmp_path,))
+    scan = resolver.scan_pending_manual_recovery()
+    assert scan.incomplete
+    assert [item.session_identifier for item in scan.directories] == ["stable"]

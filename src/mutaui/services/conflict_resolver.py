@@ -53,6 +53,12 @@ class PendingManualRecovery:
     winner: Winner | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class PendingManualRecoveryScan:
+    directories: tuple[PendingManualRecovery, ...]
+    incomplete: bool = False
+
+
 def manual_resolution_winners(native_session: object) -> tuple[Winner, ...]:
     """Return winners supported by the session's persisted Mutagen sync mode."""
     if not isinstance(native_session, Mapping):
@@ -212,10 +218,7 @@ def _temporary_recovery_roots() -> tuple[Path, ...]:
 
 
 def _manual_recovery_directory_identity(path: Path) -> tuple[int, int] | None:
-    try:
-        info = path.lstat()
-    except OSError:
-        return None
+    info = path.lstat()
     if not stat.S_ISDIR(info.st_mode) or (
         getattr(info, "st_file_attributes", 0)
         & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
@@ -224,53 +227,85 @@ def _manual_recovery_directory_identity(path: Path) -> tuple[int, int] | None:
     return info.st_dev, info.st_ino
 
 
-def pending_manual_recovery_directories() -> tuple[PendingManualRecovery, ...]:
-    """Find abandoned manual-resolution temp folders without scanning their contents."""
+def scan_pending_manual_recovery() -> PendingManualRecoveryScan:
+    """Find interrupted manual-resolution folders and retain observed scan failures."""
     results: list[PendingManualRecovery] = []
+    incomplete = False
     seen: set[str] = set()
     for root in _temporary_recovery_roots():
+        # A platform's optional temp root may simply not exist.
         try:
-            if root.is_symlink():
-                continue
+            root_identity = _manual_recovery_directory_identity(root)
+        except FileNotFoundError:
+            continue
+        except (OSError, RuntimeError, ValueError):
+            incomplete = True
+            continue
+        if root_identity is None:
+            continue
+        root_results: list[PendingManualRecovery] = []
+        try:
             resolved_root = root.resolve(strict=True)
             identity = os.path.normcase(str(resolved_root))
-            if identity in seen or not resolved_root.is_dir():
+            if identity in seen:
+                continue
+            if _manual_recovery_directory_identity(resolved_root) != root_identity:
+                incomplete = True
                 continue
             seen.add(identity)
-            for entry in resolved_root.iterdir():
-                if not entry.name.startswith("mutaui-conflict-"):
-                    continue
-                directory_identity = _manual_recovery_directory_identity(entry)
-                if directory_identity is None:
-                    continue
-                session_identifier = relative_path = None
-                winner: Literal["alpha", "beta"] | None = None
-                manifest = entry / "manifest.json"
-                try:
-                    raw = read_private_bytes(manifest, limit=4096)
-                    if raw is not None:
-                        payload = json.loads(raw.decode("utf-8"))
-                        if isinstance(payload, dict):
-                            session = payload.get("session_identifier")
-                            path = payload.get("relative_path")
-                            side = payload.get("winner")
-                            session_identifier = session if isinstance(session, str) else None
-                            relative_path = path if isinstance(path, str) else None
-                            if side == "alpha":
-                                winner = "alpha"
-                            elif side == "beta":
-                                winner = "beta"
-                except (OSError, UnicodeError, ValueError, RecursionError):
-                    pass
-                if _manual_recovery_directory_identity(entry) != directory_identity:
-                    continue
-                results.append(
-                    PendingManualRecovery(entry, session_identifier, relative_path, winner)
-                )
+            try:
+                for entry in resolved_root.iterdir():
+                    if not entry.name.startswith("mutaui-conflict-"):
+                        continue
+                    try:
+                        directory_identity = _manual_recovery_directory_identity(entry)
+                    except (OSError, RuntimeError, ValueError):
+                        incomplete = True
+                        continue
+                    if directory_identity is None:
+                        continue
+                    session_identifier = relative_path = None
+                    winner: Literal["alpha", "beta"] | None = None
+                    manifest = entry / "manifest.json"
+                    try:
+                        raw = read_private_bytes(manifest, limit=4096)
+                        if raw is not None:
+                            payload = json.loads(raw.decode("utf-8"))
+                            if isinstance(payload, dict):
+                                session = payload.get("session_identifier")
+                                path = payload.get("relative_path")
+                                side = payload.get("winner")
+                                session_identifier = session if isinstance(session, str) else None
+                                relative_path = path if isinstance(path, str) else None
+                                if side == "alpha":
+                                    winner = "alpha"
+                                elif side == "beta":
+                                    winner = "beta"
+                    except (OSError, UnicodeError, ValueError, RecursionError):
+                        pass
+                    try:
+                        if _manual_recovery_directory_identity(entry) != directory_identity:
+                            incomplete = True
+                            continue
+                    except (OSError, RuntimeError, ValueError):
+                        incomplete = True
+                        continue
+                    root_results.append(
+                        PendingManualRecovery(entry, session_identifier, relative_path, winner)
+                    )
+            except (OSError, RuntimeError, ValueError):
+                incomplete = True
+            # Keep partial rows from a readable root, not from an observed replacement.
+            if _manual_recovery_directory_identity(resolved_root) != root_identity:
+                incomplete = True
+                continue
+            results.extend(root_results)
         except (OSError, RuntimeError, ValueError):
+            incomplete = True
             continue
-    return tuple(sorted(results, key=lambda item: str(item.directory).casefold()))
-
+    return PendingManualRecoveryScan(
+        tuple(sorted(results, key=lambda item: str(item.directory).casefold())), incomplete
+    )
 
 def _windows_last_error() -> (
     OSError

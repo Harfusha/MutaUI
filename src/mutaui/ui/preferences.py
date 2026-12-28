@@ -745,6 +745,10 @@ _TEXT_CATALOG = {
     "Temporary recovery folder (files may be incomplete):": "Dočasná složka pro obnovu (soubory mohou být neúplné):",
     "Temporary recovery folder": "Dočasná složka pro obnovu",
     "No temporary recovery data was created; original files were not changed.": "Dočasná data pro obnovu nevznikla; původní soubory nebyly změněny.",
+    "Checking interrupted conflict operations…": "Kontroluji přerušené řešení konfliktů…",
+    "Temporary recovery folders could not all be checked; inspect them before resuming sync.": (
+        "Ne všechny dočasné složky obnovy se podařilo zkontrolovat; zkontrolujte je před obnovením synchronizace."
+    ),
     "Interrupted conflict operations need review. Keep affected sync sessions paused.": (
         "Přerušené řešení konfliktu je třeba zkontrolovat. Dotčené synchronizační relace ponechte pozastavené."
     ),

@@ -30,6 +30,16 @@ from mutaui.services.remote_inspector import RemoteInspectionArtifact
 from mutaui.ui.conflict_inspector_dialog import ConflictInspectorDialog
 
 
+@pytest.fixture(autouse=True)
+def _isolated_manual_recovery_scan(monkeypatch):
+    # No dialog fixture may enumerate the host's actual recovery folders.
+    monkeypatch.setattr(
+        dialog_module,
+        "scan_pending_manual_recovery",
+        lambda: dialog_module.PendingManualRecoveryScan(()),
+    )
+
+
 def _app():
     return QApplication.instance() or QApplication([])
 
@@ -242,6 +252,135 @@ def test_recovery_task_survives_until_gui_delivery_then_releases_signals(
         dialog.close()
         dialog.deleteLater()
         QCoreApplication.sendPostedEvents(dialog, QEvent.Type.DeferredDelete)
+
+
+def test_manual_recovery_scan_is_worker_owned_and_blocks_only_pending_manual_dispatch(tmp_path, monkeypatch):
+    _app()
+    monkeypatch.setattr(dialog_module, "MANUAL_RESOLUTION_ENABLED", True)
+    journal = tmp_path / "journal"
+    journal.mkdir()
+    started, release = Event(), Event()
+    worker_threads, dispatched = [], []
+    gui_thread = get_ident()
+
+    def scan_manual():
+        worker_threads.append(get_ident())
+        started.set()
+        assert release.wait(5)
+        return dialog_module.PendingManualRecoveryScan((
+            dialog_module.PendingManualRecovery(tmp_path / "synthetic", "sync-id", "src/main.py", "alpha"),
+        ))
+
+    monkeypatch.setattr(dialog_module, "scan_pending_manual_recovery", scan_manual)
+    monkeypatch.setattr(
+        dialog_module, "inspect_recovery_journal",
+        lambda _path: dialog_module.RecoveryJournalInspection({}, (), ()),
+    )
+    snapshot = _snapshot(
+        tmp_path, beta=Endpoint("local", str(tmp_path), path=str(tmp_path)),
+        config={"configuration": {"synchronizationMode": "two-way-safe"}},
+    )
+    dialog = ConflictInspectorDialog(
+        (snapshot,), recovery_path=journal,
+        on_manual_resolution=lambda record: dispatched.append(record) or False,
+    )
+    try:
+        assert started.wait(2)
+        assert not dialog.recovery_status.isHidden()
+        assert "Checking interrupted" in dialog.recovery_status.text()
+        assert not dialog.resolve_selected.isEnabled()
+        assert dialog._selected() is not None
+        assert dialog.copy_details_button.isEnabled()
+        dialog._resolve_selected()
+        assert dispatched == []
+    finally:
+        release.set()
+    _finish_recovery_scan(dialog)
+    assert worker_threads and worker_threads[0] != gui_thread
+    assert "Interrupted conflict operations need review" in dialog.recovery_status.text()
+    assert not dialog.recovery_button.isHidden()
+    assert dialog.resolve_selected.isEnabled()
+    dialog._resolve_selected()
+    assert len(dispatched) == 1
+    dialog.close()
+
+
+@pytest.mark.parametrize("unavailable", ["journal", "manual"])
+def test_independent_recovery_observations_preserve_available_rows(tmp_path, monkeypatch, unavailable):
+    _app()
+    monkeypatch.setattr(dialog_module, "MANUAL_RESOLUTION_ENABLED", True)
+    journal = tmp_path / "journal"
+    journal.mkdir()
+    row = {"session": "synthetic"}
+    manual = dialog_module.PendingManualRecovery(tmp_path / "manual", "sync-id")
+
+    def read_journal(_path):
+        if unavailable == "journal":
+            raise OSError("synthetic journal failure")
+        return dialog_module.RecoveryJournalInspection({"entry": row}, (), ())
+
+    def read_manual():
+        return dialog_module.PendingManualRecoveryScan((manual,), unavailable == "manual")
+
+    monkeypatch.setattr(dialog_module, "inspect_recovery_journal", read_journal)
+    monkeypatch.setattr(dialog_module, "scan_pending_manual_recovery", read_manual)
+    dialog = ConflictInspectorDialog((), recovery_path=journal)
+    _finish_recovery_scan(dialog)
+    assert not dialog.recovery_button.isHidden()
+    assert dialog._manual_recovery_directories == (manual,)
+    if unavailable == "journal":
+        assert "Recovery records could not be read" in dialog.recovery_status.text()
+        assert str(journal) in dialog.recovery_status.text()
+        assert dialog._recovery_records == {}
+    else:
+        assert "Temporary recovery folders could not all be checked" in dialog.recovery_status.text()
+        assert dialog._recovery_records == {"entry": row}
+    dialog.close()
+
+
+def test_manual_recovery_without_configured_journal_has_no_invisible_scan(tmp_path, monkeypatch):
+    _app()
+    monkeypatch.setattr(dialog_module, "MANUAL_RESOLUTION_ENABLED", True)
+    calls = []
+    monkeypatch.setattr(dialog_module, "scan_pending_manual_recovery", lambda: calls.append(True))
+    dialog = ConflictInspectorDialog((_snapshot(tmp_path),))
+    assert dialog._recovery_task is None
+    assert dialog._recovery_pending is False
+    assert calls == []
+    assert dialog.close()
+
+
+def test_close_drains_manual_recovery_without_late_result_publication(tmp_path, monkeypatch):
+    _app()
+    monkeypatch.setattr(dialog_module, "MANUAL_RESOLUTION_ENABLED", True)
+    journal = tmp_path / "journal"
+    journal.mkdir()
+    started, release = Event(), Event()
+
+    def scan_manual():
+        started.set()
+        assert release.wait(5)
+        return dialog_module.PendingManualRecoveryScan((
+            dialog_module.PendingManualRecovery(tmp_path / "manual", "sync-id"),
+        ))
+
+    monkeypatch.setattr(dialog_module, "scan_pending_manual_recovery", scan_manual)
+    monkeypatch.setattr(
+        dialog_module, "inspect_recovery_journal",
+        lambda _path: dialog_module.RecoveryJournalInspection({}, (), ()),
+    )
+    dialog = ConflictInspectorDialog((), recovery_path=journal)
+    dialog.show()
+    try:
+        assert started.wait(2)
+        pending_text = dialog.recovery_status.text()
+        assert not dialog.close()
+    finally:
+        release.set()
+    _finish_recovery_scan(dialog)
+    assert not dialog.isVisible()
+    assert dialog._manual_recovery_directories == ()
+    assert dialog.recovery_status.text() == pending_text
 
 
 def test_empty_conflict_dialog_and_recommendation_status_paths(tmp_path):

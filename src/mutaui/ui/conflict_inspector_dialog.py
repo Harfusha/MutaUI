@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Callable, Sequence
 from contextlib import suppress
+from dataclasses import dataclass
 from html import escape
 from pathlib import Path
 from tempfile import mkdtemp
@@ -66,8 +67,10 @@ from mutaui.services.conflict_resolver import (
     MANUAL_RESOLUTION_DISABLED_REASON,
     MANUAL_RESOLUTION_ENABLED,
     MANUAL_RESOLUTION_NOTICE,
+    PendingManualRecovery,
+    PendingManualRecoveryScan,
     manual_resolution_winners,
-    pending_manual_recovery_directories,
+    scan_pending_manual_recovery,
 )
 from mutaui.services.diff_integration import (
     DiffIntegrationError,
@@ -117,24 +120,37 @@ class _InspectionTask(QRunnable):
             signals.completed.emit(result, None)
 
 
+@dataclass(frozen=True, slots=True)
+class _RecoveryScanResult:
+    journal: RecoveryJournalInspection | None
+    manual: PendingManualRecoveryScan | None
+
+
 class _RecoveryTask(QRunnable):
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: Path, *, scan_manual: bool) -> None:
         super().__init__()
         self.path = path
+        self.scan_manual = scan_manual
         self.signals = _InspectionSignals()
 
     def run(self) -> None:
+        journal: RecoveryJournalInspection | None
         try:
             try:
                 self.path.lstat()
             except FileNotFoundError:
-                records = RecoveryJournalInspection({}, (), ())
+                journal = RecoveryJournalInspection({}, (), ())
             else:
-                records = inspect_recovery_journal(self.path)
-        except Exception as exc:
-            self.signals.completed.emit(None, exc)
-        else:
-            self.signals.completed.emit(records, None)
+                journal = inspect_recovery_journal(self.path)
+        except Exception:
+            journal = None
+        manual: PendingManualRecoveryScan | None = PendingManualRecoveryScan(())
+        if self.scan_manual:
+            try:
+                manual = scan_pending_manual_recovery()
+            except Exception:
+                manual = None
+        self.signals.completed.emit(_RecoveryScanResult(journal, manual), None)
 
 
 def _changes_text(changes: tuple[ConflictChange, ...]) -> str:
@@ -198,9 +214,8 @@ class ConflictInspectorDialog(QDialog):
         self._recovery_task: _RecoveryTask | None = None
         self._recovery_inspection = RecoveryJournalInspection({}, (), ())
         self._recovery_path = Path(recovery_path) if recovery_path is not None else None
-        self._manual_recovery_directories = (
-            pending_manual_recovery_directories() if MANUAL_RESOLUTION_ENABLED else ()
-        )
+        self._manual_recovery_directories: tuple[PendingManualRecovery, ...] = ()
+        self._recovery_pending = self._recovery_path is not None
         self._recovery_connection: QMetaObject.Connection | None = None
         self._recovery_records: dict[str, dict[str, str]] = {}
 
@@ -438,47 +453,62 @@ class ConflictInspectorDialog(QDialog):
             layout.addStretch(1)
             close.setFocus()
         if self._recovery_path is not None:
-            task = _RecoveryTask(self._recovery_path)
+            self.recovery_status.setText(_text("Checking interrupted conflict operations…"))
+            self.recovery_status.show()
+            task = _RecoveryTask(self._recovery_path, scan_manual=MANUAL_RESOLUTION_ENABLED)
             self._recovery_task = task
             self._recovery_connection = task.signals.completed.connect(self._recovery_completed)
             self._inspection_pool.start(task)
 
     def _recovery_completed(self, records: object, error: object) -> None:
         task = self._recovery_task
+        if task is None:
+            return
         self._recovery_task = None
+        self._recovery_pending = False
         if self._recovery_connection is not None:
             with suppress(RuntimeError, TypeError):
                 QObject.disconnect(self._recovery_connection)
             self._recovery_connection = None
-        if task is not None:
-            task.signals.deleteLater()
+        task.signals.deleteLater()
         if self._close_pending:
             self.close()
             return
-        if error is not None or not isinstance(records, RecoveryJournalInspection):
-            self.recovery_status.setText(
+        result = records if error is None and isinstance(records, _RecoveryScanResult) else None
+        journal = result.journal if result is not None else None
+        manual = result.manual if result is not None else None
+        messages: list[str] = []
+        if isinstance(journal, RecoveryJournalInspection):
+            self._recovery_inspection = journal
+            self._recovery_records = journal.records
+        else:
+            messages.append(
                 _text("Recovery records could not be read; inspect them before resuming sync.")
                 + "\n"
                 + str(self._recovery_path)
             )
-            self.recovery_status.show()
-            self.recovery_button.setVisible(bool(self._manual_recovery_directories))
-            return
-        self._recovery_inspection = records
-        self._recovery_records = records.records
-        if (
-            records.records
-            or records.issues
-            or records.pending
-            or self._manual_recovery_directories
+        if isinstance(manual, PendingManualRecoveryScan):
+            self._manual_recovery_directories = manual.directories
+        if task.scan_manual and (
+            not isinstance(manual, PendingManualRecoveryScan) or manual.incomplete
         ):
-            self.recovery_status.setText(
-                _text(
-                    "Interrupted conflict operations need review. Keep affected sync sessions paused."
-                )
+            messages.append(
+                _text("Temporary recovery folders could not all be checked; inspect them before resuming sync.")
             )
-            self.recovery_status.show()
-            self.recovery_button.show()
+        review_available = bool(
+            self._recovery_inspection.records
+            or self._recovery_inspection.issues
+            or self._recovery_inspection.pending
+            or self._manual_recovery_directories
+        )
+        if review_available:
+            messages.append(
+                _text("Interrupted conflict operations need review. Keep affected sync sessions paused.")
+            )
+        self.recovery_status.setText("\n".join(messages))
+        self.recovery_status.setVisible(bool(messages))
+        self.recovery_button.setVisible(review_available)
+        self._update_manual_resolution_action(self._selected())
 
     def _show_recovery_records(self) -> None:
         lines = [
@@ -661,6 +691,7 @@ class ConflictInspectorDialog(QDialog):
     def _supports_manual_resolution(self, record: ConflictRecord | None) -> bool:
         if (
             not MANUAL_RESOLUTION_ENABLED
+            or self._recovery_pending
             or record is None
             or record.relative_path == "(path unavailable)"
             or self._on_manual_resolution is None
@@ -793,6 +824,9 @@ class ConflictInspectorDialog(QDialog):
         self.preview_status.setVisible(
             self._inspection_task is not None or self._diff_process is not None
         )
+        self._update_manual_resolution_action(record)
+
+    def _update_manual_resolution_action(self, record: ConflictRecord | None) -> None:
         manual_resolution_supported = self._supports_manual_resolution(record)
         self.resolve_selected.setEnabled(manual_resolution_supported)
         if manual_resolution_supported and record is not None:
@@ -803,6 +837,8 @@ class ConflictInspectorDialog(QDialog):
                 if winners == ("alpha",)
                 else _text("Choose the winner; MutaUI replaces only the other local copy.")
             )
+        elif MANUAL_RESOLUTION_ENABLED and self._recovery_pending:
+            tooltip = _text("Checking interrupted conflict operations…")
         else:
             tooltip = _text(
                 MANUAL_RESOLUTION_DISABLED_REASON
