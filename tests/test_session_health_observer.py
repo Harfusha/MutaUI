@@ -185,3 +185,80 @@ def test_connecting_observation_does_not_confirm_health_or_reconnect(kind, statu
     assert recovered.last_success_at == 40
     assert recovered.reconnect_count == 1
     assert recovered.error_streak == 0
+
+
+def test_one_receipt_cannot_cross_the_freshness_boundary_between_rows(monkeypatch):
+    from datetime import UTC
+    from mutaui.services import session_health_observer as observer
+
+    source = datetime(2026, 12, 27, tzinfo=UTC)
+    calls = []
+
+    class Clock:
+        @staticmethod
+        def now():
+            instant = source + timedelta(seconds=FRESHNESS_SECONDS + len(calls))
+            calls.append(instant)
+            return instant
+
+    monkeypatch.setattr(observer, "datetime", Clock)
+    sessions = [
+        make_session("one", source),
+        make_session("two", source),
+        make_session("old-forward", source, kind="forward"),
+        make_session("stale", source, stale_reason="stale snapshot"),
+    ]
+    results = observe_session_health(
+        HealthTracker(),
+        sessions,
+        failed_sessions=set(),
+        sync_observed_at=source,
+        forward_observed_at=source - timedelta(seconds=1),
+        command_durations={},
+        now=10.0,
+    )
+    assert [result.session_identifier for result in results] == ["one", "two"]
+    assert len(calls) == 1
+
+
+def test_wall_clock_is_read_once_for_many_rows_and_not_for_absent_receipts(monkeypatch):
+    from datetime import UTC
+    from mutaui.services import session_health_observer as observer
+
+    source = datetime(2026, 12, 27, tzinfo=UTC)
+    calls = []
+
+    class Clock:
+        @staticmethod
+        def now():
+            calls.append(None)
+            return source + timedelta(seconds=10)
+
+    monkeypatch.setattr(observer, "datetime", Clock)
+    sessions = [
+        make_session(f"{kind}-{index}", source, kind=kind)
+        for kind in ("sync", "forward")
+        for index in range(128)
+    ]
+    results = observe_session_health(
+        HealthTracker(),
+        sessions,
+        failed_sessions=set(),
+        sync_observed_at=source,
+        forward_observed_at=source,
+        command_durations={},
+        now=42.0,
+    )
+    assert len(results) == 256
+    assert len(calls) == 1
+    calls.clear()
+    assert observe_session_health(
+        HealthTracker(),
+        sessions,
+        failed_sessions=set(),
+        sync_observed_at=None,
+        forward_observed_at=None,
+        command_durations={},
+        now=43.0,
+    ) == []
+    assert calls == []

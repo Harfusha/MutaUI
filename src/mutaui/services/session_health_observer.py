@@ -26,25 +26,30 @@ def observe_session_health(
     if prune_missing:
         tracker.prune({session.identity.identifier for session in sessions})
     results = []
+    observed_now: datetime | None = None
+    observation_keys: dict[str, str | None] = {}
     for session in sessions:
-        session_kind = session.identity.kind
-        source_timestamp = sync_observed_at if session_kind == "sync" else forward_observed_at
-        timestamp_age = (
-            (datetime.now().astimezone() - source_timestamp).total_seconds()
-            if source_timestamp is not None
-            else None
-        )
-        if (
-            session.stale_reason is not None
-            or timestamp_age is None
-            or not 0 <= timestamp_age <= FRESHNESS_SECONDS
-        ):
+        if session.stale_reason is not None:
             continue
-        observation_key = (
-            f"{session_kind}:{source_timestamp.isoformat()}"
-            if source_timestamp is not None
-            else f"{session_kind}:stale"
-        )
+        session_kind = session.identity.kind
+        if session_kind not in observation_keys:
+            source_timestamp = sync_observed_at if session_kind == "sync" else forward_observed_at
+            if source_timestamp is None:
+                observation_keys[session_kind] = None
+            else:
+                # A session list is one source receipt. Evaluate both kinds
+                # against one wall-clock observation, not once per row.
+                if observed_now is None:
+                    observed_now = datetime.now().astimezone()
+                timestamp_age = (observed_now - source_timestamp).total_seconds()
+                observation_keys[session_kind] = (
+                    f"{session_kind}:{source_timestamp.isoformat()}"
+                    if 0 <= timestamp_age <= FRESHNESS_SECONDS
+                    else None
+                )
+        observation_key = observation_keys[session_kind]
+        if observation_key is None:
+            continue
         raw_status = session.native_config.get("status")
         status = str(raw_status).casefold()
         connecting_codes = ("4", "5") if session_kind == "sync" else ("1", "2")
