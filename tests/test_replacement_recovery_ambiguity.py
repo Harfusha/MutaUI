@@ -252,6 +252,42 @@ class RecoveryAmbiguityTests(unittest.TestCase):
         self.assertEqual(self.metadata, [])
         self.assertEqual(pending_replacements(self.root), ())
 
+    def test_live_terminating_original_remains_pending_even_with_old_false_flag(self):
+        reviewed = self.prepare([("terminating", {})])
+        self.assertEqual(reviewed.phase, "terminating")
+        self.assertEqual(reviewed.operation_phase, "terminating")
+        self.assertFalse(reviewed.outcome_uncertain)
+        self.assert_refused(reviewed, [Backend.OLD], "Native sessions changed")
+
+    def test_live_terminating_original_with_uncertainty_flag_remains_pending(self):
+        reviewed = self.prepare([("terminating", {"outcome_uncertain": True})])
+        self.assertTrue(reviewed.outcome_uncertain)
+        self.assert_refused(reviewed, [Backend.OLD], "Native sessions changed")
+
+    def test_definitive_failed_termination_still_reconciles_original(self):
+        reviewed = self.prepare([
+            ("terminating", {}), ("failed", {"outcome_uncertain": False}),
+        ])
+        self.assertEqual(reviewed.operation_phase, "terminating")
+        receipt, backend = self.recover(reviewed, [Backend.OLD])
+        self.assertFalse(receipt.recovery_uncertain)
+        self.assertFalse(receipt.verified)
+        self.assertEqual(backend.commands, [])
+        self.assertEqual(self.metadata, [])
+        self.assertEqual(pending_replacements(self.root), ())
+
+    def test_absent_terminating_original_still_allows_explicit_restore(self):
+        reviewed = self.prepare([("terminating", {})])
+        receipt, backend = self.recover(reviewed, [])
+        self.assertFalse(receipt.recovery_uncertain)
+        self.assertTrue(receipt.restore_attempted)
+        self.assertEqual(receipt.restored_session_identifier, Backend.RESTORED)
+        self.assertEqual(backend.commands, [
+            ("create", self.request.old_create_arguments), ("resume", Backend.RESTORED)
+        ])
+        self.assertEqual(self.metadata, [(Backend.RESTORED, self.request.old_create_arguments, True)])
+        self.assertEqual(pending_replacements(self.root), ())
+
     def test_original_and_replacement_conflict_remains_blocked(self):
         reviewed = self.prepare([
             ("creating", {}), ("created", {"new_identifier": Backend.NEW}),
