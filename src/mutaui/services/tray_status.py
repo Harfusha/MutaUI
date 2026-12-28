@@ -8,13 +8,15 @@ from collections.abc import Iterable
 def worst_tray_status(*, daemon_online: bool, sessions_stale: bool, states: Iterable[str]) -> str:
     if not daemon_online:
         return "offline"
-    if sessions_stale:
-        return "unknown"
+    # Only current, admitted rows belong in states. Incomplete overall
+    # coverage cannot disprove a confirmed problem in an observed row.
     confirmed = tuple(states)
-    if not confirmed:
-        return "idle"
     if any(state in {"error", "conflicted"} for state in confirmed):
         return "issue"
+    if sessions_stale:
+        return "unknown"
+    if not confirmed:
+        return "idle"
     if "paused" in confirmed:
         return "paused"
     if any(

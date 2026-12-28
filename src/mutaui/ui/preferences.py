@@ -1012,6 +1012,7 @@ _TEXT_CATALOG = {
     "Choose the session to open": "Vyberte relaci k otevření",
     "Alerts are recorded in Action History and can also appear as desktop notifications when a system tray is available. CPU/RAM values cover all local Mutagen processes.": "Upozornění se ukládají do Historie akcí a při dostupném systémovém panelu se mohou zobrazovat také jako oznámení na ploše. Hodnoty CPU/RAM zahrnují všechny místní procesy Mutagenu.",
     "Status: session needs attention": "Stav: relace vyžaduje pozornost",
+    "Status: confirmed session issue; remaining session data unverified": "Stav: potvrzený problém relace; část údajů není ověřena",
     "Status: session paused": "Stav: relace pozastavena",
     "Status: connecting or scanning": "Stav: připojování nebo kontrola",
     "Status: sessions active": "Stav: relace aktivní",

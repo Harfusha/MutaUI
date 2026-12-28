@@ -18,6 +18,7 @@ def update_tray_status(
 ) -> None:
     daemon_online = bool(snapshot.daemon)
     daemon_state = getattr(snapshot, "daemon_state", None)
+    sessions_stale = bool(getattr(snapshot, "sessions_stale", False))
     tooltip = None
     if not daemon_online and daemon_state != "stopped":
         # Unconfigured, checking or failed/unknown observations do not prove
@@ -30,9 +31,11 @@ def update_tray_status(
     else:
         status = worst_tray_status(
             daemon_online=daemon_online,
-            sessions_stale=bool(getattr(snapshot, "sessions_stale", False)),
+            sessions_stale=sessions_stale,
             states=states.values(),
         )
+        if status == "issue" and sessions_stale:
+            tooltip = "Status: confirmed session issue; remaining session data unverified"
     set_localized_tooltip(
         tray,
         tooltip or {

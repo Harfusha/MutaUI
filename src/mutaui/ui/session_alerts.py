@@ -62,7 +62,9 @@ def check_alerts(
     new_states.update(observed_states)
     updater = getattr(window, "update_tray_status", None)
     if updater is not None:
-        updater(snapshot, new_states)
+        # History is retained for incident continuity below, not for current
+        # tray evidence. Only rows admitted by this observation may be red.
+        updater(snapshot, observed_states)
     if window.previous_states is not None:
         transitions = insights.state_transitions(window.previous_states, new_states)
         remaining_by_kind: dict[str, set[str]] = {}
