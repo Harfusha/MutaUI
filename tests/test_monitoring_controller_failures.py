@@ -210,6 +210,97 @@ def test_leaving_monitor_does_not_restart_coalesced_query(qapp):
     assert not host._stats_pending
 
 
+@pytest.mark.parametrize("succeeds", [True, False])
+def test_pause_retires_pending_automatic_chart_but_not_statistics(qapp, succeeds):
+    host = MonitoringHost(SimpleNamespace(path="history.sqlite3"))
+    host.monitor_live_button = QPushButton()
+    chart_results = []
+    chart_errors = []
+    statistics_results = []
+    host.apply_monitor_chart_data = lambda rows, hours: chart_results.append((rows, hours))
+    host.show_chart_history_error = lambda error, hours: chart_errors.append((error, hours))
+    host.apply_statistics = lambda data, hours: statistics_results.append((data, hours))
+    host.refresh_charts()
+    chart, statistics = host.tasks
+    host.toggle_charts()
+
+    if succeeds:
+        chart[1]([{"receipt": "old automatic"}])
+    else:
+        chart[2]("old automatic error")
+    chart[3]()
+    statistics[1]({"receipt": "statistics"})
+    statistics[3]()
+    assert host.chart_frozen
+    assert chart_results == []
+    assert chart_errors == []
+    assert statistics_results == [({"receipt": "statistics"}, 1.0)]
+    assert not host._chart_query_pending
+    assert len(host.tasks) == 2
+
+    host.toggle_charts()
+    assert not host.chart_frozen
+    host.tasks[2][1]([{"receipt": "new resumed"}])
+    host.tasks[2][3]()
+    assert chart_results == [([{"receipt": "new resumed"}], 1.0)]
+
+
+def test_explicit_same_range_while_paused_adopts_pending_read_once(qapp):
+    host = MonitoringHost(SimpleNamespace(path="history.sqlite3"))
+    host.monitor_live_button = QPushButton()
+    results = []
+    host.apply_monitor_chart_data = lambda rows, hours: results.append((rows, hours))
+    host.refresh_charts()
+    chart = host.tasks[0]
+    host.toggle_charts()
+    host.refresh_charts(force=True)
+    assert len(host.tasks) == 2
+    chart[1]([{"receipt": "explicit"}])
+    chart[3]()
+    assert results == [([{"receipt": "explicit"}], 1.0)]
+    assert not host._chart_query_pending
+
+
+def test_new_pause_invalidates_previous_explicit_grant(qapp):
+    host = MonitoringHost(SimpleNamespace(path="history.sqlite3"))
+    host.monitor_live_button = QPushButton()
+    results = []
+    host.apply_monitor_chart_data = lambda rows, hours: results.append((rows, hours))
+    host.toggle_charts()
+    host.refresh_charts(force=True)
+    chart = host.tasks[0]
+    host.toggle_charts()
+    host.toggle_charts()
+    chart[1]([{"receipt": "old pause"}])
+    chart[3]()
+    assert results == []
+    assert len(host.tasks) == 2
+
+
+def test_distinct_explicit_period_hands_off_while_paused(qapp):
+    host = MonitoringHost(SimpleNamespace(path="history.sqlite3"))
+    host.monitor_live_button = QPushButton()
+    results = []
+    host.apply_monitor_chart_data = lambda rows, hours: results.append((rows, hours))
+    host.refresh_charts()
+    old_chart, old_statistics = host.tasks
+    host.toggle_charts()
+    host.hours = 2.0
+    host.refresh_charts(force=True)
+    assert len(host.tasks) == 2
+    old_chart[1]([{"receipt": "old range"}])
+    old_chart[3]()
+    assert len(host.tasks) == 3
+    assert results == []
+    host.tasks[2][1]([{"receipt": "explicit new range"}])
+    host.tasks[2][3]()
+    assert results == [([{"receipt": "explicit new range"}], 2.0)]
+    assert host.chart_frozen
+    assert not host._chart_query_pending
+    old_statistics[3]()
+    assert len(host.tasks) == 4
+
+
 def test_current_database_errors_are_visible_and_allow_another_query(qapp):
     host = MonitoringHost(SimpleNamespace(path="history.sqlite3"))
     host.refresh_charts()

@@ -568,6 +568,13 @@ class MonitoringMixin:
                 self._chart_query_token = owner
                 self._chart_query_pending_scope = scope
                 self._chart_query_requested_scope = None
+                # A force requested during this pause may show the explicitly
+                # chosen range. A live read that was already running may not.
+                self._chart_query_paused_generation = (
+                    getattr(self, "_chart_pause_generation", 0)
+                    if force and self.chart_frozen
+                    else None
+                )
 
                 def current_chart_scope() -> bool:
                     return (
@@ -575,6 +582,11 @@ class MonitoringMixin:
                         and not getattr(self, "_shutdown_pending", False)
                         and self.pages.currentIndex() == 6
                         and (self.history.path, float(self.monitor_range.currentData())) == scope
+                        and (
+                            not self.chart_frozen
+                            or self._chart_query_paused_generation
+                            == getattr(self, "_chart_pause_generation", 0)
+                        )
                     )
 
                 def finished_query(*, allow_handoff: bool = True) -> None:
@@ -585,6 +597,7 @@ class MonitoringMixin:
                     self._chart_query_token = None
                     self._chart_query_pending_scope = None
                     self._chart_query_requested_scope = None
+                    self._chart_query_paused_generation = None
                     if (
                         allow_handoff
                         and latest is not None
@@ -622,6 +635,12 @@ class MonitoringMixin:
                 if self._chart_query_pending_scope == scope:
                     # Repeated periodic ticks (and A -> B -> A) can use the
                     # pending read. Do not restart a slow full history scan.
+                    # An explicit same-range operation while paused can adopt
+                    # this read, but only for the current pause generation.
+                    if force and self.chart_frozen:
+                        self._chart_query_paused_generation = getattr(
+                            self, "_chart_pause_generation", 0
+                        )
                     self._chart_query_requested_scope = None
                 else:
                     previous = self._chart_query_requested_scope
@@ -1009,6 +1028,8 @@ class MonitoringMixin:
 
     def toggle_charts(self: Any) -> None:
         self.chart_frozen = not self.chart_frozen
+        if self.chart_frozen:
+            self._chart_pause_generation = getattr(self, "_chart_pause_generation", 0) + 1
         set_localized_text(
             self.monitor_live_button,
             "Resume live charts" if self.chart_frozen else "Pause live charts",
