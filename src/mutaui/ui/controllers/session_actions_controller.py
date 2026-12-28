@@ -78,6 +78,7 @@ from mutaui.services.replacement_command import (
 )
 from mutaui.services.session_configuration import build_session_configuration_proposal
 from mutaui.services.session_doctor import FRESHNESS_SECONDS
+from mutaui.services.snapshot_status import session_detail_observation, staging_progress_projection
 from mutaui.services.sync_configuration import (
     SYNC_CONFIG_FIELDS,
     SyncConfigField,
@@ -279,15 +280,21 @@ class SessionActionsMixin:
         state, description = classify(sess, kind)
         language = active_language()
         title.setText(sess.get("name") or translate_text("Untitled Session", language))
-        set_localized_text(tag, description)
-        tag_color = {"error": RED, "active": TEAL, "paused": AMBER}.get(state, BLUE)
+        observation = session_detail_observation(self.snapshot, kind, demo=self.demo)
+        scope = observation.label.cs if language.startswith("cs") else observation.label.en
+        set_localized_text(
+            tag, f"{description} · {observation.label.en}",
+            czech=f"{translate_text(description, 'cs')} · {observation.label.cs}",
+        )
+        tag_color = ({"error": RED, "active": TEAL, "paused": AMBER}.get(state, BLUE)
+                     if observation.current else AMBER)
         set_themed_style(tag, f"color:{tag_color}")
         first = endpoint_text(sess.get("alpha" if kind == "sync" else "source"), kind)
         second = endpoint_text(sess.get("beta" if kind == "sync" else "destination"), kind)
         sep = "─" * 44
         lines = [
             f"Session name\n{sess.get('name') or translate_text('Untitled Session', language)}",
-            f"Session status\n{translate_text(description, language)}",
+            f"Session status\n{translate_text(description, language)} · {scope}",
             sep,
             f"IDENTIFIER\n{sess.get('identifier', '—')}",
             sep,
@@ -316,18 +323,25 @@ class SessionActionsMixin:
                     transfer_label = translate_text("Transfer to {target}", language).format(
                         target=target
                     )
-                    expected_size = int(prog.get("expectedSize") or 0)
-                    if expected_size:
-                        percentage = min(
-                            100, round(100 * float(prog.get("receivedSize") or 0) / expected_size)
-                        )
-                        progress_bar.setValue(percentage)
+                    projection = staging_progress_projection(prog)
+                    if observation.current and projection.percentage is not None:
+                        progress_bar.setValue(projection.percentage)
                         progress_bar.setFormat(f"{transfer_label}: %p %")
                         progress_bar.show()
-                    expected = max(1, prog.get("expectedSize", 0))
+                    czech = language.startswith("cs")
+                    unknown = "neznámé" if czech else "unknown"
+                    received = (human_bytes(projection.received_size)
+                                if projection.received_size is not None else unknown)
+                    expected = (human_bytes(projection.expected_size)
+                                if projection.expected_size is not None else unknown)
+                    if projection.percentage is not None:
+                        percentage_label = f"{projection.percentage} %"
+                    elif projection.estimate_exceeded:
+                        percentage_label = "Odhad velikosti překročen" if czech else "Expected size exceeded"
+                    else:
+                        percentage_label = "Procenta neznámá" if czech else "Percentage unknown"
                     lines.append(
-                        f"{transfer_label}: {prog.get('path', '')} · {100 * prog.get('receivedSize', 0) / expected:.0f} % "
-                        f"({human_bytes(prog.get('receivedSize', 0))} / {human_bytes(prog.get('expectedSize', 0))})"
+                        f"{transfer_label}: {prog.get('path', '')} · {percentage_label} ({received} / {expected})"
                     )
             confs = sess.get("conflicts") or []
             if confs:

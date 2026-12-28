@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Literal
@@ -533,6 +533,54 @@ def _short_kind_state(status: str, observed_at: datetime | None) -> LocalizedPai
         return LocalizedPair("Unavailable", "Nedostupný")
     return LocalizedPair("Unverified", "Neověřený")
 
+
+
+@dataclass(frozen=True, slots=True)
+class SessionDetailObservation:
+    label: LocalizedPair
+    current: bool
+
+
+@dataclass(frozen=True, slots=True)
+class StagingProgressProjection:
+    received_size: int | None
+    expected_size: int | None
+    percentage: int | None
+    estimate_exceeded: bool
+
+
+def session_detail_observation(
+    snap: Any, kind: str, *, demo: bool,
+) -> SessionDetailObservation:
+    """Describe the selected kind's own receipt, not the other kind's health."""
+    status = getattr(snap, f"{kind}_status", "unknown")
+    observed_at = getattr(snap, f"{kind}_observed_at", None)
+    observed_at = observed_at if isinstance(observed_at, datetime) else None
+    current = getattr(snap, "daemon", False) is True and status == "fresh" and observed_at is not None
+    if status == "fresh" and not current:
+        status = "stale" if observed_at is not None else "unknown"
+    label = _short_kind_state(status, observed_at)
+    if demo:
+        label = LocalizedPair(f"Simulated data · {label.en}", f"Simulovaná data · {label.cs}")
+    return SessionDetailObservation(label, current)
+
+
+def staging_progress_projection(progress: Mapping[str, Any]) -> StagingProgressProjection:
+    """Admit native byte counters without inventing a missing/zero total."""
+    def counter(key: str) -> int | None:
+        value = progress.get(key)
+        return value if type(value) is int and 0 <= value <= 2**64 - 1 else None
+
+    received = counter("receivedSize")
+    expected = counter("expectedSize")
+    percentage = None
+    exceeded = bool(received is not None and expected is not None and expected > 0 and received > expected)
+    if received is not None and expected is not None and expected > 0 and not exceeded:
+        whole, remainder = divmod(100 * received, expected)
+        # Match normal nearest-even percent rounding without a float overflow
+        # or rounding a native uint64 counter before computing the fraction.
+        percentage = whole + int(2 * remainder > expected or (2 * remainder == expected and whole % 2 == 1))
+    return StagingProgressProjection(received, expected, percentage, exceeded)
 
 
 def _session_list_status(snap: Any, kind: str) -> str:
