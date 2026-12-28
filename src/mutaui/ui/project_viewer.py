@@ -1052,6 +1052,21 @@ class NativeProjectActionDialog(QDialog):
         self._start_worker(do_action, on_success, on_error)
 
 
+def _same_project_observation(
+    previous: NativeProjectSnapshot | None, observed: NativeProjectSnapshot,
+) -> bool:
+    # Failed reads can have the same digest as real empty files, and oversized
+    # reads have no complete digest. Compare the observation state as well.
+    return (
+        previous is not None
+        and previous.path == observed.path
+        and previous.sha256 == observed.sha256
+        and (previous.raw_text is None) == (observed.raw_text is None)
+        and previous.valid == observed.valid
+        and previous.error == observed.error
+    )
+
+
 class NativeProjectViewerDialog(QDialog):
     def __init__(
         self,
@@ -1094,7 +1109,7 @@ class NativeProjectViewerDialog(QDialog):
         self._worker_error_callback: Callable[[str], None] | None = None
         self.baseline: NativeProjectSnapshot | None = None
         self.current: NativeProjectSnapshot | None = None
-        self._last_seen_hash = ""
+        self._current_read_failed = False
         initial_path = Path(path)
         set_localized_title(self, "Native Mutagen Project Inspector")
         available = self.screen().availableGeometry()
@@ -1172,16 +1187,25 @@ class NativeProjectViewerDialog(QDialog):
         self.tabs.setFocus()
         self._load_project(initial_path, purpose="initial")
 
+    def _can_accept_baseline(self) -> bool:
+        return (
+            not self._closed
+            and not self._loading
+            and not self._current_read_failed
+            and self.current is not None
+            and self.current.raw_text is not None
+        )
+
     def _set_controls_enabled(self, enabled: bool) -> None:
         self.open_button.setEnabled(True)
         for control in (
             self.reference_button,
             self.refresh_button,
-            self.baseline_button,
             self.edit_button,
             self.actions_button,
         ):
             control.setEnabled(enabled)
+        self.baseline_button.setEnabled(enabled and self._can_accept_baseline())
 
     def _disconnect_load_worker(self) -> None:
         for connection in self._worker_connections:
@@ -1217,7 +1241,8 @@ class NativeProjectViewerDialog(QDialog):
             snapshot = value
             assert isinstance(snapshot, NativeProjectSnapshot)
             self._loading = False
-            if purpose == "external" and snapshot.sha256 == self._last_seen_hash:
+            self._current_read_failed = False
+            if purpose == "external" and _same_project_observation(self.current, snapshot):
                 self.status.clear()
                 self.status.setAccessibleName("")
                 self._watch_current_project()
@@ -1238,7 +1263,6 @@ class NativeProjectViewerDialog(QDialog):
             if purpose in {"initial", "open", "editor"} and not editor_conflict:
                 self.baseline = snapshot
                 self.current = snapshot
-                self._last_seen_hash = snapshot.sha256
                 self.diff.setPlainText(
                     translate_text(
                         "Project YAML saved. Review and run project actions separately.",
@@ -1261,7 +1285,6 @@ class NativeProjectViewerDialog(QDialog):
                 except ValueError as exc:
                     change = str(exc)
                 self.current = snapshot
-                self._last_seen_hash = snapshot.sha256
                 if editor_conflict:
                     change = (
                         translate_text(
@@ -1296,6 +1319,8 @@ class NativeProjectViewerDialog(QDialog):
             if self._closed or generation != self._load_generation:
                 return
             self._loading = False
+            if self.current is not None and self.current.path == path.expanduser().absolute():
+                self._current_read_failed = True
             set_localized_text(
                 self.status,
                 f"Project could not be loaded: {error}",
@@ -1565,7 +1590,7 @@ class NativeProjectViewerDialog(QDialog):
         self._load_project(self.current.path, purpose="external" if external else "refresh")
 
     def accept_current_baseline(self) -> None:
-        if self.current is None or self._loading:
+        if not self._can_accept_baseline():
             return
         self.baseline = self.current
         self.diff.setPlainText(

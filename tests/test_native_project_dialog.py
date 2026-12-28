@@ -2360,3 +2360,114 @@ def test_new_project_invalid_preview_blocks_creation_until_changed(tmp_path):
     assert dialog._preview_input is None
     assert dialog.create_button.isEnabled()
     dialog.close()
+
+
+def _viewer_without_background_reads(project, monkeypatch):
+    # Exercise the actual load/observation path deterministically; separately
+    # tested watch/poll routes must not schedule an extra read during this fixture.
+    monkeypatch.setattr(NativeProjectViewerDialog, "_watch_current_project", lambda _self: None)
+    monkeypatch.setattr(NativeProjectViewerDialog, "_ensure_polling", lambda _self: None)
+    return _viewer(project)
+
+
+def test_project_viewer_distinguishes_empty_source_from_missing_and_restored(tmp_path, monkeypatch):
+    _app()
+    project = tmp_path / "empty.yml"
+    project.write_bytes(b"")
+    viewer = _viewer_without_background_reads(project, monkeypatch)
+    baseline = viewer.baseline
+    assert viewer.current.valid and viewer.current.raw_text == ""
+    assert viewer.baseline_button.isEnabled()
+
+    project.unlink()
+    viewer.refresh_project(external=True)
+    _wait_viewer(viewer)
+    assert viewer.current.sha256 == baseline.sha256  # Actual legacy loader digest.
+    assert not viewer.current.valid and viewer.current.raw_text is None
+    assert viewer.baseline is baseline and not viewer.baseline_button.isEnabled()
+    viewer.accept_current_baseline()
+    assert viewer.baseline is baseline
+
+    project.write_bytes(b"")
+    viewer.refresh_project(external=True)
+    _wait_viewer(viewer)
+    assert viewer.current.valid and viewer.current.raw_text == ""
+    assert viewer.baseline_button.isEnabled()
+    viewer.accept_current_baseline()
+    assert viewer.baseline is viewer.current
+    viewer.close()
+
+
+def test_project_viewer_recovers_initial_missing_to_real_empty_source(tmp_path, monkeypatch):
+    _app()
+    project = tmp_path / "appears-empty.yml"
+    viewer = _viewer_without_background_reads(project, monkeypatch)
+    assert not viewer.current.valid and viewer.current.raw_text is None
+    assert not viewer.baseline_button.isEnabled()
+    project.write_bytes(b"")
+    viewer.refresh_project(external=True)
+    _wait_viewer(viewer)
+    assert viewer.current.valid and viewer.current.raw_text == ""
+    assert viewer.baseline_button.isEnabled()
+    viewer.close()
+
+
+def test_project_viewer_accepts_observed_invalid_text_but_not_failed_current_read(
+    tmp_path, monkeypatch,
+):
+    _app()
+    project = tmp_path / "mutagen.yml"
+    project.write_bytes(b"sync: {}\n")
+    viewer = _viewer_without_background_reads(project, monkeypatch)
+    baseline = viewer.baseline
+    project.write_bytes(b"sync: [\n")
+    viewer.refresh_project(external=True)
+    _wait_viewer(viewer)
+    observed = viewer.current
+    assert not observed.valid and observed.raw_text == "sync: [\n"
+    assert viewer.baseline_button.isEnabled()
+    original_load = project_viewer_module.load_native_project
+
+    def failed(_path):
+        raise OSError("synthetic read failure")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(project_viewer_module, "load_native_project", failed)
+        viewer.refresh_project()
+        _wait_viewer(viewer)
+        assert viewer.current is observed and viewer.baseline is baseline
+        assert not viewer.baseline_button.isEnabled()
+        viewer.accept_current_baseline()
+        assert viewer.baseline is baseline
+
+    assert project_viewer_module.load_native_project is original_load
+    viewer.refresh_project(external=True)
+    _wait_viewer(viewer)
+    assert viewer.current is observed  # Same complete observation skips rerender.
+    assert viewer.baseline_button.isEnabled()
+    viewer.accept_current_baseline()
+    assert viewer.baseline is observed
+    viewer.close()
+
+
+def test_project_viewer_failed_open_other_path_keeps_last_observed_baseline_control(
+    tmp_path, monkeypatch,
+):
+    _app()
+    project = tmp_path / "mutagen.yml"
+    project.write_bytes(b"sync: {}\n")
+    viewer = _viewer_without_background_reads(project, monkeypatch)
+    observed = viewer.current
+    other = tmp_path / "other.yml"
+
+    def failed(_path):
+        raise OSError("synthetic different path failure")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(project_viewer_module, "load_native_project", failed)
+        viewer._load_project(other, purpose="open")
+        _wait_viewer(viewer)
+    assert viewer.current is observed and viewer.baseline_button.isEnabled()
+    viewer.accept_current_baseline()
+    assert viewer.baseline is observed
+    viewer.close()
