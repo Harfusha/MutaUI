@@ -357,6 +357,26 @@ class ServerSelectorRecoveryTest(unittest.TestCase):
         self.host.apply_sessions([self.a, self.b])
         self.assertEqual(self.host.server_selector.currentData(), KEY_A)
 
+    def test_ssh_config_port_and_forced22_never_substitute_action_scope(self):
+        h = self.host
+        implicit_key = "ssh:synthetic-a:default"
+        implicit = session("SYNTHETIC-A", "implicit", port=0)
+        h.apply_sessions([self.a, self.b, implicit])
+        h.choose(KEY_A)
+        self.assertEqual(h.server_selector.currentText(), "synthetic-a:22")
+        self.assertEqual([row["identifier"] for row in h.server_targets("sync", "server")], ["a"])
+        h.choose(implicit_key)
+        self.assertEqual(h.server_selector.currentText(), "synthetic-a")
+        self.assertEqual([row["identifier"] for row in h.server_targets("sync", "server")], ["implicit"])
+        self.assertEqual([row["identifier"] for row in h.server_targets("sync", "all")], ["a", "b", "implicit"])
+        h.apply_sessions([self.a, self.b])
+        self.assertEqual(h.server_selector.currentData(), UNAVAILABLE)
+        self.assertEqual(h.server_targets("sync", "server"), [])
+        self.assertFalse(any(h.enabled()))
+        h.apply_sessions([self.a, self.b, implicit])
+        self.assertEqual(h.server_selector.currentData(), implicit_key)
+        self.assertEqual([row["identifier"] for row in h.server_targets("sync", "server")], ["implicit"])
+
     def test_explicit_all_selection_wins_even_if_old_key_returns(self):
         self.lose_a()
         self.host.choose("__all__")

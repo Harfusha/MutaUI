@@ -236,7 +236,7 @@ def test_reviewed_group_action_targets_only_eligible_exact_ids(window, monkeypat
         },
     ]
     window.snapshot.sync = rows
-    window.server_selector.addItem("Reviewed server", "ssh:reviewed.example:22")
+    window.server_selector.addItem("Reviewed server", "ssh:reviewed.example:default")
     window.server_selector.setCurrentIndex(window.server_selector.count() - 1)
     prompts, calls, refreshed = [], [], []
     monkeypatch.setattr(

@@ -104,7 +104,7 @@ def test_server_tables_restore_selected_key_and_clear_removed_current_index(view
     view.update_server_groups()
     view.update_server_details()
     for table, expected in (
-        (view.server_overview, "ssh:b-host:22"), (view.server_sync_table, "second")
+        (view.server_overview, "ssh:b-host:default"), (view.server_sync_table, "second")
     ):
         assert table.currentRow() == 2 and table.currentColumn() == 2
         assert table.selectionModel().isSelected(table.currentIndex())

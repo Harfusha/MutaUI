@@ -266,7 +266,7 @@ class SyncServerFilterScopeTest(unittest.TestCase):
         a2 = session("synthetic-a", "a-returned")
         h.apply_sessions([a2, self.b])
         self.assertEqual(h.sync_server_filter.currentData(), KEY_A)
-        self.assertEqual(h.sync_server_filter.currentText(), "synthetic-a")
+        self.assertEqual(h.sync_server_filter.currentText(), "synthetic-a:22")
         self.assertEqual(h.sync_table.visible_identifiers(), ["a-returned"])
 
     def test_repeated_missing_group_does_not_rebuild_or_refilter(self):
@@ -296,6 +296,21 @@ class SyncServerFilterScopeTest(unittest.TestCase):
         self.assertEqual(h.sync_server_filter.currentData(), KEY_A)
         self.assertEqual(h.sync_table.visible_identifiers(), [])
         self.assertEqual(h.sync_server_filter.currentText(), MISSING)
+
+    def test_ssh_config_port_does_not_match_forced22_filter(self):
+        h = self.holder
+        implicit = session("SYNTHETIC-A", "implicit", port=0)
+        implicit_key = "ssh:synthetic-a:default"
+        h.apply_sessions([self.a, implicit, self.b])
+        self.assertEqual(h.sync_table.visible_identifiers(), ["a"])
+        h.choose(implicit_key)
+        self.assertEqual(h.sync_table.visible_identifiers(), ["implicit"])
+        h.apply_sessions([self.a, self.b])
+        self.assertEqual(h.sync_server_filter.currentData(), implicit_key)
+        self.assertEqual(h.sync_server_filter.currentText(), MISSING)
+        self.assertEqual(h.sync_table.visible_identifiers(), [])
+        h.apply_sessions([self.a, implicit, self.b])
+        self.assertEqual(h.sync_table.visible_identifiers(), ["implicit"])
 
     def test_missing_label_localizes_without_changing_key(self):
         h = self.holder

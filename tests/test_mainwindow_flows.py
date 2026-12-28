@@ -3712,19 +3712,19 @@ def test_basic_advanced_switch_preserves_server_scope_selection(window):
         "status": 6,
     }
     window.apply_snapshot(_app_Snapshot(binary=window.client.binary, sync=[session]))
-    server_index = window.server_selector.findData("ssh:prod.example.com:22")
+    server_index = window.server_selector.findData("ssh:prod.example.com:default")
     assert server_index >= 0
     window.server_selector.setCurrentIndex(server_index)
 
     window.set_ui_mode("basic")
     assert window.pages.currentIndex() == 0
     assert window.nav[servers_page].isHidden()
-    assert window.server_selector.currentData() == "ssh:prod.example.com:22"
+    assert window.server_selector.currentData() == "ssh:prod.example.com:default"
 
     window.set_ui_mode("advanced")
     assert not window.nav[servers_page].isHidden()
     window.set_page(servers_page)
-    assert window.server_selector.currentData() == "ssh:prod.example.com:22"
+    assert window.server_selector.currentData() == "ssh:prod.example.com:default"
 
 
 def test_basic_mode_hides_empty_advanced_navigation_sections(window):

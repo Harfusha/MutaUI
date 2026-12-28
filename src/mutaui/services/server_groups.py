@@ -15,26 +15,37 @@ def _remote_key(endpoint: dict[str, Any]) -> tuple[str, str] | None:
     if not isinstance(endpoint, dict):
         return None
     protocol = endpoint.get("protocol", 0)
-    try:
-        number = int(protocol)
-    except (TypeError, ValueError):
-        number = {"ssh": 1, "docker": 11}.get(str(protocol).lower(), 0)
-    host = str(endpoint.get("host") or "").strip()
-    if not host or number not in (1, 11):
+    if type(protocol) is int:
+        number = protocol
+    elif isinstance(protocol, str):
+        number = {"1": 1, "ssh": 1, "11": 11, "docker": 11}.get(protocol.lower(), 0)
+    else:
+        return None
+    host = endpoint.get("host")
+    if (
+        not isinstance(host, str)
+        or not host
+        or "\x00" in host
+        or any(char.isspace() for char in host)
+        or number not in (1, 11)
+    ):
+        return None
+    # Mutagen's URL.port is a native uint32, omitted when zero. A missing/
+    # zero SSH port leaves -p unspecified, allowing SSH config to choose
+    # it. It is not evidence that the peer is on explicit port 22.
+    port = endpoint.get("port", 0)
+    if type(port) is not int or not 0 <= port <= 65535:
         return None
     if number == 1:
         host = host.lower()
-        port = endpoint.get("port") or 22
-        try:
-            port = int(port)
-        except (ValueError, TypeError):
-            port = 22
-        # Group by server, not by SSH user, session path or display name.
-        return (f"ssh:{host}:{port}", f"{host}:{port}" if port != 22 else host)
-    # Docker container names/IDs are exact endpoint identities, unlike SSH hosts.
-    # Do not merge differently cased or malformed container identifiers.
-    raw_host = endpoint.get("host")
-    if not isinstance(raw_host, str) or raw_host != host:
+        # Group by configured server identity, not SSH user, path or
+        # display name. Do not resolve the actual remote network address.
+        if port == 0:
+            return (f"ssh:{host}:default", host)
+        return (f"ssh:{host}:{port}", f"{host}:{port}")
+    # Docker's native URL does not carry a TCP port. Container names/IDs
+    # remain exact and case sensitive.
+    if port != 0:
         return None
     return (f"docker:{host}", f"Docker · {host}")
 
