@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from functools import partial
 from typing import Any
 
-from PySide6.QtCore import QItemSelectionModel, QModelIndex, QSignalBlocker, Qt
+from PySide6.QtCore import QItemSelectionModel, QModelIndex, QSignalBlocker, Qt, QTimer
 from PySide6.QtGui import QStandardItem, QStandardItemModel
 from PySide6.QtWidgets import (
     QComboBox,
@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
 from mutaui.adapters.mutagen_client import Snapshot, classify, endpoint_text, human_bytes
 from mutaui.services.endpoint_inspector import session_counter_text, summary as inspect_session
 from mutaui.services.server_groups import group_servers, session_servers
+from mutaui.services.session_doctor import FRESHNESS_SECONDS
 from mutaui.services.snapshot_status import session_detail_observation
 from mutaui.ui.formatters import _czech_plural, separator
 from mutaui.ui.localization import (
@@ -643,6 +644,10 @@ class ServersEndpointsMixin:
     def servers_page(self: Any) -> QScrollArea:
         """Server grouping is based exclusively on endpoint URLs in local Mutagen data."""
         page = QScrollArea()
+        self._server_expiry_timer = QTimer(page)
+        self._server_expiry_timer.setSingleShot(True)
+        self._server_expiry_timer.setTimerType(Qt.TimerType.PreciseTimer)
+        self._server_expiry_timer.timeout.connect(self.update_server_groups)
         page.setWidgetResizable(True)
         page.setAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
         page.setFrameShape(QFrame.Shape.NoFrame)
@@ -820,6 +825,18 @@ class ServersEndpointsMixin:
             kind: _server_kind_source(self, kind, now=now)
             for kind in ("sync", "forward")
         }
+        # A stalled or paused refresh must not leave the last snapshot actionable.
+        timer = getattr(self, "_server_expiry_timer", None)
+        if timer is not None:
+            timer.stop()
+            ages = [
+                (now - getattr(self.snapshot, f"{kind}_observed_at")).total_seconds()
+                for kind, source in sources.items()
+                if source in ("fresh", "incomplete")
+            ]
+            if ages:
+                # The exact freshness boundary is inclusive.
+                timer.start(int((FRESHNESS_SECONDS - max(ages)) * 1000) + 1)
         groups = group_servers(self.snapshot.sync, self.snapshot.forward)
         self._server_groups = {g.key: g for g in groups}
         current = self.server_selector.currentData()

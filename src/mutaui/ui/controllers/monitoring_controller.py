@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from shiboken6 import isValid
 
 from mutaui.adapters.mutagen_client import human_bytes
 from mutaui.services.alert_engine import observed_metric
@@ -213,7 +214,8 @@ class MonitoringMixin:
 
         def is_current() -> bool:
             return (
-                self._resource_refresh_owner is owner
+                isValid(self)
+                and self._resource_refresh_owner is owner
                 and not getattr(self, "_shutdown_pending", False)
             )
 
@@ -1038,7 +1040,7 @@ class MonitoringMixin:
             self.refresh_charts(force=True)
 
     def refresh_resource_alert_label(self: Any) -> None:
-        if not hasattr(self, "alert_runtime_label"):
+        if not hasattr(self, "alert_runtime_label") or not isValid(self.alert_runtime_label):
             return
         language = getattr(self, "ui_language", active_language())
         if getattr(self, "_test_resource_alert_active", False):
