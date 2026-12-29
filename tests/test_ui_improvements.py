@@ -217,12 +217,26 @@ def test_tray_controller_lifecycle_and_notifications(tmp_path: Any, monkeypatch:
     window._last_notification_session_keys = ()
     window.open_notified_issue()
 
-    # open_notified_issue: single key -> routes open_session
+    # Single and grouped notifications belong to the client that emitted them.
+    info_shown: list[str] = []
+    monkeypatch.setattr(
+        _app_QMessageBox, "information", lambda *_args: info_shown.append(str(_args))
+    )
+    monkeypatch.setattr(window.client, "binary", "demo-mutagen")
+    scope = (window.client, window.client.binary)
+    window._last_notification_scope = scope
     routed: list[dict[str, Any]] = []
     monkeypatch.setattr(window, "handle_launch_request", routed.append)
     window._last_notification_session_keys = (("sync", "s-1"),)
     window.open_notified_issue()
-    assert routed == [{"command": "open_session", "session_id": "s-1"}]
+    assert routed == [
+        {
+            "command": "open_notification_session",
+            "session_kind": "sync",
+            "session_id": "s-1",
+            "notification_scope": scope,
+        }
+    ]
 
     # open_notified_issue: multiple keys -> QInputDialog accepted
     routed.clear()
@@ -231,7 +245,14 @@ def test_tray_controller_lifecycle_and_notifications(tmp_path: Any, monkeypatch:
         _app_QInputDialog, "getItem", lambda *_args, **_kwargs: ("forward: f-1", True)
     )
     window.open_notified_issue()
-    assert routed == [{"command": "open_session", "session_id": "f-1"}]
+    assert routed == [
+        {
+            "command": "open_notification_session",
+            "session_kind": "forward",
+            "session_id": "f-1",
+            "notification_scope": scope,
+        }
+    ]
 
     # open_notified_issue: multiple keys -> QInputDialog rejected
     routed.clear()
@@ -240,10 +261,7 @@ def test_tray_controller_lifecycle_and_notifications(tmp_path: Any, monkeypatch:
     assert routed == []
 
     # quit_app with pending action blocks quit and warns
-    info_shown: list[str] = []
-    monkeypatch.setattr(
-        _app_QMessageBox, "information", lambda *_args: info_shown.append(str(_args))
-    )
+    assert info_shown == []
     window.pending_action = True
     window.quit_app()
     assert len(info_shown) == 1
@@ -880,7 +898,14 @@ def test_troubleshooter_export_report_edge_cases(tmp_path: Any, monkeypatch: Any
         lambda *_args: QMessageBox.StandardButton.Yes,
     )
 
-    # Markdown generation with 0 issues in english and czech
+    # A report without freshness evidence must not claim current health.
+    dlg._czech = False
+    assert "Current session health is unverified." in dlg._generate_diagnostic_report("markdown")
+    dlg._czech = True
+    assert "Aktuální stav relace není ověřen." in dlg._generate_diagnostic_report("markdown")
+
+    # Markdown generation with a current snapshot and zero issues in English and Czech.
+    monkeypatch.setattr(dlg, "_snapshot_is_current", lambda session: session is sess)
     dlg._czech = False
     md_en = dlg._generate_diagnostic_report("markdown")
     assert "No active issues detected." in md_en
@@ -948,17 +973,21 @@ def test_session_double_click_and_filter_status(tmp_path: Any, monkeypatch: Any)
     window.apply_snapshot(window.snapshot)
 
     # 1. Double click on invalid index -> nothing happens
-    from PySide6.QtCore import QModelIndex
+    from PySide6.QtCore import QModelIndex, Qt
 
-    opened: list[str] = []
-    monkeypatch.setattr(window, "open_session_preferences", lambda kind: opened.append(kind))
+    opened: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        window,
+        "open_session_preferences",
+        lambda kind, *, session: opened.append((kind, session["identifier"])),
+    )
     window.session_double_click("sync", QModelIndex())
     assert opened == []
 
     # 2. Double click on valid row -> opens session preferences
     valid_index = window.sync_table.model().index(0, 0)
     window.session_double_click("sync", valid_index)
-    assert opened == ["sync"]
+    assert opened == [("sync", valid_index.data(Qt.ItemDataRole.UserRole))]
 
     # 3. Filter count stays next to the table and follows the language.
     window.apply_ui_language("en")

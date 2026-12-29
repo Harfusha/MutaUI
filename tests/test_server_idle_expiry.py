@@ -15,6 +15,18 @@ from mutaui.ui.controllers import servers_endpoints_controller as controller
 from mutaui.ui.preferences import active_language, set_active_language
 
 
+def test_unknown_server_counts_localize_unverified_rows():
+    for count, en, cs in (
+        (1, "1 unverified row", "1 neověřený řádek"),
+        (2, "2 unverified rows", "2 neověřené řádky"),
+        (5, "5 unverified rows", "5 neověřených řádků"),
+    ):
+        assert controller._server_count_pair("sync", count, "unknown") == (
+            f"Sync: count unavailable ({en})",
+            f"Synchronizace: počet nedostupný ({cs})",
+        )
+
+
 def test_server_scope_expires_each_kind_without_refresh(tmp_path, monkeypatch):
     monkeypatch.setenv("MUTAGEN_CONTROL_CONFIG_DIR", str(tmp_path / "config"))
     monkeypatch.setenv("MUTAGEN_DATA_DIRECTORY", str(tmp_path / "data"))

@@ -23,7 +23,7 @@ from types import SimpleNamespace
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QThreadPool, Qt
 from PySide6.QtCore import QTimer as _app_QTimer
 from PySide6.QtWidgets import QApplication, QMessageBox
 from PySide6.QtWidgets import QTableWidgetItem as _app_QTableWidgetItem
@@ -60,6 +60,8 @@ def window(tmp_path, monkeypatch, qapp):
     instance.timer.stop()
     instance.metric_timer.stop()
     instance.tail_timer.stop()
+    assert QThreadPool.globalInstance().waitForDone(10_000)
+    qapp.processEvents()
     instance._allow_exit = True
     instance.close()
     instance.history.close()
@@ -953,8 +955,9 @@ def test_m54_autosafe_does_not_record_premature_success_during_pending_poll(wind
     ]
     window.snapshot.binary = "mutagen.exe"
     window.snapshot.daemon = True
-    # This failure predates any authoritative list refresh; do not inherit demo freshness.
-    window.snapshot.sync_observed_at = None
+    window.snapshot.sync[0].update(status="halted-on-root-emptied", lastError="synthetic failure")
+    window.snapshot.sync_observed_at = window.snapshot.forward_observed_at = datetime.now(UTC)
+    window.snapshot.forward = []
 
     # Simulate 3 confirmed errors to make it eligible
     for i in range(3):
@@ -998,8 +1001,9 @@ def test_m54_autosafe_reserves_attempt_until_fresh_snapshot_verifies_outcome(win
     ]
     window.snapshot.binary = "mutagen.exe"
     window.snapshot.daemon = True
-    # The explicit fresh snapshot below is the only evidence allowed to verify recovery.
-    window.snapshot.sync_observed_at = None
+    window.snapshot.sync[0].update(status="halted-on-root-emptied", lastError="synthetic failure")
+    window.snapshot.sync_observed_at = window.snapshot.forward_observed_at = datetime.now(UTC)
+    window.snapshot.forward = []
 
     for i in range(3):
         window.health_tracker.observe(
@@ -1013,39 +1017,41 @@ def test_m54_autosafe_reserves_attempt_until_fresh_snapshot_verifies_outcome(win
             now=now + i * 50,
         )
 
-    refreshed = False
+    callbacks = []
 
-    def mock_refresh(*, force=False):
-        nonlocal refreshed
-        assert force
-        refreshed = True
+    def capture_submit(work, on_result=None, on_error=None, on_done=None):
+        callbacks.append((on_result, on_done))
 
-    monkeypatch.setattr(window, "refresh", mock_refresh)
-
-    # Run update_diagnostics
+    monkeypatch.setattr(window, "submit", capture_submit)
+    monkeypatch.setattr(window, "demo", False)
+    monkeypatch.setattr(window.client, "binary", window.snapshot.binary)
     window.update_diagnostics(window.snapshot)
-    assert refreshed
-    tickets = window._pending_autosafe_sessions
-    assert [ticket.session_identifier for ticket in tickets] == ["sync_err_2"]
+    (on_result, on_done), = callbacks
     state = window.health_tracker._states["sync_err_2"]
     assert len(state.attempts) == 1
     assert state.attempts[0][1] is False
 
-    # Now snapshot arrives
-    fresh_snap = Snapshot(binary="mutagen.exe")
-    fresh_snap.daemon = True
-    fresh_snap.sync_status = "fresh"
-    fresh_snap.sync_observed_at = datetime.now(UTC)
-    fresh_snap.sync = [
-        {
+    stamp = datetime.now(UTC)
+    fresh_snap = Snapshot(
+        binary=window.snapshot.binary,
+        daemon=True,
+        daemon_state="running",
+        sync=[{
             "identifier": "sync_err_2",
-            "status": 6,
+            "status": "watching",
             "alpha": {"path": "/a"},
             "beta": {"path": "/b"},
             "paused": False,
-        }
-    ]
-    window.apply_snapshot(fresh_snap)
+        }],
+        forward=[],
+        sync_status="fresh",
+        forward_status="fresh",
+        sync_observed_at=stamp,
+        forward_observed_at=stamp,
+    )
+    on_result(fresh_snap)
+    on_done()
+    assert not window.pending_poll
 
     # The existing attempt is completed once, not counted a second time.
     state = window.health_tracker._states["sync_err_2"]

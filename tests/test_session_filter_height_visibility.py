@@ -83,12 +83,22 @@ class _Table:
             self.hidden.discard(row)
 
     def currentIndex(self):
+        row = self.selected
         return SimpleNamespace(
-            isValid=lambda: self.selected is not None, row=lambda: self.selected
+            isValid=lambda: row is not None,
+            row=lambda: row,
+            model=self.model,
+            siblingAtColumn=lambda column: SimpleNamespace(
+                data=lambda role: self.entries[row][0]
+                if column == 0 and role == Qt.ItemDataRole.UserRole else None
+            ),
         )
 
+    def row_for_identifier(self, identifier):
+        return next((i for i, entry in enumerate(self.entries) if entry[0] == identifier), None)
+
     def selectionModel(self):
-        return SimpleNamespace(clear=self.clear)
+        return SimpleNamespace(clear=self.clear, isSelected=lambda index: index.row() == self.selected)
 
     def clear(self):
         self.selected = None
@@ -176,7 +186,8 @@ def test_filter_height_uses_new_visibility_and_preserves_selection(monkeypatch):
     table.hidden_checks = 0
     table.height_order.clear()
     SessionTableMixin.filter_table(holder, "sync")
-    assert table.hidden_checks == 13
+    assert table.hidden_checks == 14  # 12 rows, current row, selection hint
+    assert not holder.sync_selection_hint.visible
     assert table.cleared == 1 and table.selected == 10
     assert table.height_order == [1, 10] and table.height == 167
 

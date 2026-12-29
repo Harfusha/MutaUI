@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
 from shiboken6 import isValid
 
 import mutaui.adapters.mutagen_client as client_module
+import mutaui.adapters.settings as settings_module
 import mutaui.services.sync_configuration as sync_configuration_module
 import mutaui.ui.controllers.command_controller as command_module
 import mutaui.ui.controllers.diagnostics_controller as diagnostics_module
@@ -343,6 +344,7 @@ def test_onboarding_worker_delivers_only_to_current_open_wizard(
     effects, errors, qt_errors = [], [], []
     pool = QThreadPool()
     window.pool = pool
+    window.demo = False
     monkeypatch.setattr(window, "report_error", errors.append)
     monkeypatch.setattr(
         sys, "excepthook", lambda _type, error, _traceback: qt_errors.append(str(error))
@@ -360,7 +362,20 @@ def test_onboarding_worker_delivers_only_to_current_open_wizard(
             else "old operation finished"
         )
 
-    client = SimpleNamespace(binary="reviewed-mutagen", command=delayed)
+    client = window.client
+    client.binary = sys.executable
+    client.action_planner = window.action_planner
+    monkeypatch.setattr(
+        client, "prepare_daemon_plan", lambda _operation: SimpleNamespace(state="planned", plan_id="synthetic-plan")
+    )
+    monkeypatch.setattr(
+        client,
+        "consent_action_plan",
+        lambda plan, *, consent: SimpleNamespace(
+            state="consented" if consent else "planned", plan_id=plan.plan_id
+        ),
+    )
+    monkeypatch.setattr(client, "execute", delayed)
     window.client = client
     monkeypatch.setattr(onboarding_module, "run_isolated_local_sync_test", delayed)
     monkeypatch.setattr(onboarding_module, "inspect_cli", delayed)
@@ -409,17 +424,19 @@ def test_onboarding_worker_delivers_only_to_current_open_wizard(
     assert not window.workers
     assert not errors
     assert not qt_errors
+    expected_result = (
+        "onboarding native reply unavailable"
+        if failed
+        else {
+            "daemon": "Mutagen daemon started successfully.",
+            "local_test": "old operation finished",
+            "cli_check": "0.18.1",
+        }[operation]
+    )
     if closed_state == "current":
-        expected_result = (
-            "onboarding native reply unavailable"
-            if failed
-            else {
-                "daemon": "Mutagen daemon started successfully.",
-                "local_test": "old operation finished",
-                "cli_check": "0.18.1",
-            }[operation]
-        )
         assert expected_result in current_label.text()
+    elif closed_state in {"reopened", "client_changed"}:
+        assert expected_result not in current_label.text()
     elif closed_state != "deleted":
         assert current_label.text() == expected_text
     if isValid(window.onboarding_wizard):
@@ -427,7 +444,7 @@ def test_onboarding_worker_delivers_only_to_current_open_wizard(
 
 
 @pytest.mark.parametrize("kind", ["sync", "forward"])
-def test_session_note_save_failure_preserves_persisted_and_visible_metadata(
+def test_session_note_rejects_unreviewed_settings_without_mutation(
     window, monkeypatch, kind
 ):
     session = {"identifier": f"{kind}-exact", "name": "Reviewed session"}
@@ -444,15 +461,54 @@ def test_session_note_save_failure_preserves_persisted_and_visible_metadata(
         buttons.button(QDialogButtonBox.StandardButton.Save).click()
         return dialog.result()
 
-    def reject_write(_candidate):
-        raise OSError("settings volume unavailable")
-
     monkeypatch.setattr(QDialog, "exec", accept_note)
-    monkeypatch.setattr(session_module, "write_settings", reject_write)
 
     window.open_session_preferences(kind, session=session)
 
-    assert errors == ["settings volume unavailable"]
+    assert errors == [
+        "Settings or the session changed after opening. Copy your draft and reopen the review."
+    ]
+    assert window.conf == before
+    assert not refreshes
+
+
+@pytest.mark.parametrize("kind", ["sync", "forward"])
+def test_session_note_save_failure_preserves_persisted_and_visible_metadata(
+    window, tmp_path, monkeypatch, kind
+):
+    session = getattr(window.snapshot, kind)[0]
+    identifier = session["identifier"]
+    window.conf["session_prefs"] = {identifier: {"note": "saved note"}}
+    path = tmp_path / "settings.json"
+    settings_module.write_settings(path, window.conf)
+    persisted = path.read_bytes()
+    before = copy.deepcopy(window.conf)
+    warnings, refreshes, writes = [], [], []
+
+    def reject_write(target, payload):
+        writes.append((target, json.loads(payload)["session_prefs"][identifier]["note"]))
+        raise OSError("settings volume unavailable")
+
+    def accept_note(dialog):
+        note = next(field for field in dialog.findChildren(QLineEdit) if not field.isReadOnly())
+        assert note.text() == "saved note"
+        note.setText("new local draft")
+        buttons = dialog.findChild(QDialogButtonBox)
+        buttons.button(QDialogButtonBox.StandardButton.Save).click()
+        assert dialog.result() != QDialog.DialogCode.Accepted
+        assert note.text() == "new local draft"
+        return dialog.result()
+
+    monkeypatch.setattr(settings_module, "_atomic_write_bytes", reject_write)
+    monkeypatch.setattr(QMessageBox, "warning", lambda *_args: warnings.append(_args[-1]))
+    monkeypatch.setattr(window, "refresh_detail", refreshes.append)
+    monkeypatch.setattr(QDialog, "exec", accept_note)
+
+    window.open_session_preferences(kind, session=session)
+
+    assert writes == [(path, "new local draft")]
+    assert warnings == ["settings volume unavailable"]
+    assert path.read_bytes() == persisted
     assert window.conf == before
     assert not refreshes
 
@@ -488,12 +544,17 @@ def test_quick_ignore_draft_does_not_change_native_snapshot_when_dialog_is_cance
     dialogs = []
     warnings = []
     monkeypatch.setattr(QMessageBox, "warning", lambda *_args: warnings.append(_args[-1]))
+    monkeypatch.setattr(
+        window,
+        "_capture_session_preferences_review",
+        lambda *_args: SimpleNamespace(identifier=session["identifier"], settings=window.conf),
+    )
     monkeypatch.setattr(QDialog, "exec", lambda dialog: dialogs.append(dialog) or 0)
     monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *_args: (str(selected), ""))
     monkeypatch.setattr(
         session_module,
-        "write_settings",
-        lambda *_args: pytest.fail("unaccepted ignore draft must not write settings"),
+        "write_settings_if_unchanged",
+        lambda *_args, **_kwargs: pytest.fail("unaccepted ignore draft must not write settings"),
     )
     window.open_session_preferences("sync", session=session)
     dialog = dialogs.pop()

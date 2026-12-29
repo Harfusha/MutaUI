@@ -1225,12 +1225,12 @@ def test_refresh_resources_uses_demo_values_and_localizes_worker_errors(monkeypa
     tooltips = []
     worker = SimpleNamespace(sample_detailed=lambda: "sample")
 
+    done_callbacks = []
+
     def submit(function, on_result, on_error=None, on_done=None):
         sampled.append(function())
         error_callbacks.append(on_error)
-        on_result("metrics")
-        if on_done:
-            on_done()
+        done_callbacks.append(on_done)
 
     live_window = SimpleNamespace(
         demo=False,
@@ -1238,11 +1238,13 @@ def test_refresh_resources_uses_demo_values_and_localizes_worker_errors(monkeypa
         sampler=worker,
         submit=submit,
         footer=SimpleNamespace(setToolTip=tooltips.append),
-        apply_resource_metrics=lambda values: sampled.append(values),
+        apply_resource_metrics=lambda values, **_kwargs: sampled.append(values),
     )
     app_module.MainWindow.refresh_resources(live_window)
     error_callbacks[0]("unavailable")
-    assert sampled == ["sample", "metrics"]
+    done_callbacks[0]()
+    assert sampled[0] == "sample"
+    assert sampled[1]["cpu"] is None
     assert live_window._resource_pending is False
     assert tooltips == ["Process monitoring: unavailable"]
 
@@ -2100,7 +2102,9 @@ def test_settings_exposes_ssh_and_portable_data_tools(window):
     assert "Import and Export" in {widget.text() for widget in window.findChildren(_app_QLabel)}
 
 
-def test_health_settings_persist_and_update_tracker_without_running_recovery(window):
+def test_health_settings_persist_and_update_tracker_without_running_recovery(window, monkeypatch):
+    saved = []
+    monkeypatch.setattr(pages_controller_module, "write_settings", lambda values: saved.append(values))
     page = window.alerts_page()
     window.health_mode.setCurrentIndex(window.health_mode.findData("assisted"))
     window.health_failure_count.setValue(4)
@@ -2111,6 +2115,7 @@ def test_health_settings_persist_and_update_tracker_without_running_recovery(win
 
     window.save_alert_rules()
 
+    assert saved[-1]["health_mode"] == "assisted"
     assert window.conf["health_mode"] == "assisted"
     assert window.health_tracker.policy.mode == "assisted"
     assert window.health_tracker.policy.failure_count_threshold == 4
@@ -3339,6 +3344,18 @@ def test_global_yaml_rechecks_target_and_draft_after_save_consent(
     assert not window.global_config_editor.isReadOnly()
 
 
+def _select_preferences_session(window, monkeypatch, session, kind="sync"):
+    window.conf = _app_read_settings()
+    window.snapshot = replace(window.snapshot, binary=window.client.binary, **{kind: [session]})
+    monkeypatch.setattr(window, "report_error", pytest.fail)
+    monkeypatch.setattr(
+        window, "selected_session", lambda selected: session if selected == kind else None
+    )
+    monkeypatch.setattr(
+        QMessageBox, "warning", lambda _parent, title, message: pytest.fail(f"{title}: {message}")
+    )
+
+
 def test_advanced_session_settings_show_full_raw_native_json(window, monkeypatch):
     session = {
         "identifier": "exact-session-id",
@@ -3346,7 +3363,7 @@ def test_advanced_session_settings_show_full_raw_native_json(window, monkeypatch
         "paused": False,
         "futureNativeOption": {"preserved": [1, 2]},
     }
-    monkeypatch.setattr(window, "selected_session", lambda _kind: session)
+    _select_preferences_session(window, monkeypatch, session)
     dialogs = []
     monkeypatch.setattr(_app_QDialog, "exec", lambda dialog: dialogs.append(dialog) or 0)
 
@@ -3380,11 +3397,9 @@ def test_session_settings_save_uses_controller_for_typed_proposal(window, monkey
         "name": "Example",
         "watch": {"pollingInterval": 20},
     }
-    window.conf = {"session_prefs": {}}
-    monkeypatch.setattr(window, "selected_session", lambda _kind: session)
+    _select_preferences_session(window, monkeypatch, session)
     monkeypatch.setattr(window, "refresh_detail", lambda _kind: None)
     monkeypatch.setattr(window, "add_log", lambda _message: None)
-    monkeypatch.setattr(session_actions_controller_module, "write_settings", lambda _settings: None)
 
     def save(dialog):
         table = next(
@@ -3840,7 +3855,7 @@ def test_sync_session_settings_show_native_and_proposed_config_read_only(monkeyp
         "watch": {"mode": 1, "pollingInterval": 20},
         "scanMode": 2,
     }
-    monkeypatch.setattr(window, "selected_session", lambda _kind: session)
+    _select_preferences_session(window, monkeypatch, session)
     observed = {}
 
     def inspect_dialog(dialog):
@@ -3872,7 +3887,7 @@ def test_forward_session_settings_save_socket_proposal_only(monkeypatch, window)
         "name": "Local Socket",
         "destination": {"socket": {"overwriteMode": "leave"}},
     }
-    monkeypatch.setattr(window, "selected_session", lambda _kind: session)
+    _select_preferences_session(window, monkeypatch, session, "forward")
     monkeypatch.setattr(window, "refresh_detail", lambda _kind: None)
 
     def propose_overwrite(dialog):
@@ -3890,8 +3905,7 @@ def test_forward_session_settings_save_socket_proposal_only(monkeypatch, window)
     monkeypatch.setattr(QDialog, "exec", propose_overwrite)
     window.open_session_preferences("forward")
 
-    stored = _app_load_settings(_app_settings_path()).values
-    assert stored["session_prefs"]["exact-forward-id"]["forward_configuration_proposal"] == {
+    assert window.conf["session_prefs"]["exact-forward-id"]["forward_configuration_proposal"] == {
         "destination.socket.overwriteMode": "overwrite"
     }
     assert session["destination"]["socket"]["overwriteMode"] == "leave"
@@ -3945,7 +3959,7 @@ def test_language_switch_updates_navigation_page_header_and_returns_to_english(
     forwarding_model = window.forward_table.model()
     assert forwarding_model.headerData(0, _app_Qt.Orientation.Horizontal) == "NÁZEV"
     assert forwarding_model.data(forwarding_model.index(0, 1)) == "Přesměrování aktivní"
-    assert "přesměrování" in window.forward_summary.text()
+    assert window.forward_summary.text() == "Načtené relace: 1 · Simulovaná data"
     favorite_button = next(
         button
         for button in window.findChildren(_app_QPushButton)
@@ -4203,7 +4217,7 @@ def test_window_state_change_refreshes_polling_mode(window, monkeypatch):
     assert calls == [True]
 
 
-def test_manual_release_check_requires_opt_in_and_uses_public_metadata(window, monkeypatch):
+def test_manual_release_check_is_one_time_consent_and_uses_public_metadata(window, monkeypatch):
     from mutaui.services.update_checker import UpdateCheckResult
 
     window.demo = False
@@ -4233,14 +4247,14 @@ def test_manual_release_check_requires_opt_in_and_uses_public_metadata(window, m
     monkeypatch.setattr(window, "submit", inline_submit)
 
     window.check_for_release_update()
-    assert requests == []
-    assert window.update_check_button.isEnabled() is False
+    assert requests == [(_app_APP_VERSION, True)]
+    assert window.update_check_button.isEnabled() is True
 
     window.check_updates_on_startup.setChecked(True)
     assert window.update_check_button.isEnabled() is True
     window.check_for_release_update()
 
-    assert requests == [(_app_APP_VERSION, True)]
+    assert requests == [(_app_APP_VERSION, True), (_app_APP_VERSION, True)]
     assert window.update_status_label.text() == "A newer release is available: v8.3.0."
 
 
@@ -4692,7 +4706,9 @@ def test_apply_snapshot_updates_optional_diagnostics_and_missing_version(window,
     observed = []
     window.diagnostics_view = object()
     window.pages.setCurrentIndex(7)
-    monkeypatch.setattr(window, "update_diagnostics", lambda snapshot: observed.append(snapshot))
+    monkeypatch.setattr(
+        window, "update_diagnostics", lambda snapshot, **_kwargs: observed.append(snapshot)
+    )
     snapshot = _app_Snapshot(binary=window.client.binary)
 
     window.apply_snapshot(snapshot)
@@ -5303,11 +5319,17 @@ def test_sync_startup_toggle_confirms_native_lifecycle_semantics(
     monkeypatch, paused, registration, answer, expected_call
 ):
     calls = []
+    session = {"identifier": "sync-1", "paused": paused}
+    client = SimpleNamespace(binary="mutagen")
     controller = SimpleNamespace(
         demo=False,
         pending_action=False,
-        selected_session=lambda _kind: {"identifier": "sync-1", "paused": paused},
-        snapshot=SimpleNamespace(registration=registration),
+        client=client,
+        action_planner=object(),
+        selected_session=lambda _kind: session,
+        _reviewed_session=lambda *_args: session,
+        _session_review_changed=lambda: None,
+        snapshot=SimpleNamespace(registration=registration, binary="mutagen"),
         run_command=lambda *args, **kwargs: calls.append((args, kwargs)),
     )
     response = {
@@ -5343,8 +5365,9 @@ def test_ignore_import_is_cancel_safe_and_merges_previewed_rules(window, tmp_pat
     formats = []
     monkeypatch.setattr(
         session_dialog_module,
-        "parse_ignore_file",
-        lambda content, *, source_format: formats.append((content, source_format)) or object(),
+        "load_ignore_file",
+        lambda source, *, source_format: formats.append((Path(source).read_bytes(), source_format))
+        or object(),
     )
 
     class AcceptedPreview:
@@ -5388,7 +5411,7 @@ def test_ignore_import_reports_oversized_source_and_cancelled_conversion(
     path.write_text("new/\n", encoding="utf-8")
     monkeypatch.setattr(
         session_dialog_module,
-        "parse_ignore_file",
+        "load_ignore_file",
         lambda *_args, **_kwargs: object(),
     )
 
@@ -6910,10 +6933,13 @@ def test_sync_startup_actions_respect_pause_and_registration(
 ):
     calls = []
     window.demo = False
+    window.client.binary = "mutagen.exe"
     window.snapshot.registration = registration
-    monkeypatch.setattr(
-        window, "selected_session", lambda _kind: {"identifier": "sync-1", "paused": paused}
-    )
+    window.snapshot.binary = window.client.binary
+    session = {"identifier": "sync-1", "paused": paused}
+    monkeypatch.setattr(window, "_reviewed_session", lambda *_args: session)
+    monkeypatch.setattr(window, "_session_review_changed", lambda: None)
+    monkeypatch.setattr(window, "selected_session", lambda _kind: session)
     monkeypatch.setattr(
         window, "run_command", lambda *args, **kwargs: calls.append((args[0], args[1], kwargs))
     )
@@ -7385,29 +7411,43 @@ def test_new_current_session_routes_only_sync_and_forward_pages(page, expected_k
 
 @pytest.mark.parametrize("session", [None, {}])
 def test_toggle_favorite_ignores_missing_selection_or_identifier(monkeypatch, session):
-    writes = []
     monkeypatch.setattr(
-        settings_bundle_controller_module, "write_settings", lambda conf: writes.append(conf)
+        session_actions_controller_module,
+        "settings_path",
+        lambda: pytest.fail("unexpected settings access"),
     )
     fake_window = SimpleNamespace(selected_session=lambda _kind: session)
-
     app_module.MainWindow.toggle_favorite(fake_window, "sync")
 
-    assert writes == []
+
+@pytest.fixture
+def favorite_settings(tmp_path, monkeypatch):
+    from mutaui.adapters.settings import write_settings
+
+    path = tmp_path / "settings.json"
+    monkeypatch.setattr(session_actions_controller_module, "settings_path", lambda: path)
+
+    def initialize(sync_ids):
+        write_settings(path, {"favorites": {"sync": sync_ids, "forward": []}})
+        return _app_load_settings(path).values
+
+    return path, initialize
 
 
 @pytest.mark.parametrize(("already_favorite", "expected_favorite"), [(False, True), (True, False)])
 def test_toggle_favorite_adds_or_removes_exact_id_and_refreshes_views(
-    monkeypatch, already_favorite, expected_favorite
+    favorite_settings, already_favorite, expected_favorite
 ):
     events = []
+    path, initialize = favorite_settings
     favorites = {"sync": {"sync-1"} if already_favorite else set(), "forward": set()}
     sync_table = object()
     snapshot = SimpleNamespace(sync=("sync-row",), forward=("forward-row",))
     fake_window = SimpleNamespace(
         selected_session=lambda _kind: {"identifier": "sync-1"},
         favorites=favorites,
-        conf={},
+        demo=False,
+        conf=initialize(sorted(favorites["sync"])),
         _table_signatures={"sync": "old", "dashboard": "old"},
         sync_table=sync_table,
         forward_table=object(),
@@ -7415,10 +7455,6 @@ def test_toggle_favorite_adds_or_removes_exact_id_and_refreshes_views(
         fill_table=lambda *args: events.append(("fill", args)),
         filter_table=lambda kind: events.append(("filter", kind)),
         refresh_detail=lambda kind: events.append(("detail", kind)),
-    )
-    writes = []
-    monkeypatch.setattr(
-        session_actions_controller_module, "write_settings", lambda conf: writes.append(conf.copy())
     )
 
     app_module.MainWindow.toggle_favorite(fake_window, "sync")
@@ -7428,32 +7464,37 @@ def test_toggle_favorite_adds_or_removes_exact_id_and_refreshes_views(
         "sync": ["sync-1"] if expected_favorite else [],
         "forward": [],
     }
-    assert writes == [fake_window.conf]
+    assert _app_load_settings(path).values == fake_window.conf
     assert "sync" not in fake_window._table_signatures
     assert "dashboard" not in fake_window._table_signatures
     assert [event[0] for event in events] == ["fill", "filter", "detail"]
     assert events[0][1] == (sync_table, snapshot.sync, "sync")
 
 
-def test_toggle_favorite_preserves_view_on_settings_write_failure(monkeypatch):
+def test_toggle_favorite_preserves_view_on_settings_write_failure(monkeypatch, favorite_settings):
+    path, initialize = favorite_settings
+    conf = initialize([])
+    before = _app_load_settings(path).values
     errors = []
     fake_window = SimpleNamespace(
         selected_session=lambda _kind: {"identifier": "sync-1"},
         favorites={"sync": set(), "forward": set()},
-        conf={},
+        demo=False,
+        conf=conf,
         report_error=errors.append,
     )
 
-    def fail_write(_conf):
+    def fail_write(_path, _conf, *, expected_sha256):
         raise OSError("disk full")
 
-    monkeypatch.setattr(session_actions_controller_module, "write_settings", fail_write)
+    monkeypatch.setattr(session_actions_controller_module, "write_settings_if_unchanged", fail_write)
 
     app_module.MainWindow.toggle_favorite(fake_window, "sync")
 
     assert errors == ["disk full"]
     assert fake_window.favorites["sync"] == set()
-    assert fake_window.conf == {}
+    assert fake_window.conf == before
+    assert _app_load_settings(path).values == before
 
 
 def test_copy_session_id_copies_only_a_selected_session(monkeypatch):
@@ -7486,6 +7527,7 @@ def test_export_session_json_handles_cancel_success_and_write_failure(monkeypatc
         selected_session=lambda _kind: {"identifier": "sync-1", "secret_endpoint": "example"},
         add_log=logs.append,
         report_error=errors.append,
+        history=SimpleNamespace(path=tmp_path / "history.sqlite"),
     )
     monkeypatch.setattr(_app_QFileDialog, "getSaveFileName", lambda *_args: ("", ""))
 
@@ -7506,8 +7548,8 @@ def test_export_session_json_handles_cancel_success_and_write_failure(monkeypatc
     assert logs == ["Session JSON export complete"]
 
     monkeypatch.setattr(
-        _app_Path,
-        "write_text",
+        session_actions_controller_module,
+        "write_text_export",
         lambda *_args, **_kwargs: (_ for _ in ()).throw(OSError("read-only")),
     )
     app_module.MainWindow.export_session_json(fake_window, "sync")
@@ -7582,6 +7624,9 @@ def test_session_context_menu_lists_kind_and_state_actions(
     table = SimpleNamespace(
         itemAt=lambda _point: row,
         selectRow=lambda index: events.append(("select", index)),
+        currentIndex=lambda: SimpleNamespace(isValid=lambda: True, row=lambda: 2),
+        isRowHidden=lambda _row: False,
+        selectionModel=lambda: SimpleNamespace(hasSelection=lambda: True),
         viewport=lambda: SimpleNamespace(mapToGlobal=lambda point: ("global", point)),
     )
     identifier = "session-1"
@@ -7593,7 +7638,11 @@ def test_session_context_menu_lists_kind_and_state_actions(
         favorites={kind: {identifier} if favorite else set()},
         demo=demo,
         pending_action=pending_action,
-        snapshot=SimpleNamespace(registration=registration),
+        client=SimpleNamespace(binary="mutagen.exe"),
+        action_planner=object(),
+        _reviewed_session=lambda *_args: session,
+        _session_review_changed=lambda: None,
+        snapshot=SimpleNamespace(registration=registration, binary="mutagen.exe"),
         toggle_favorite=lambda selected_kind: events.append(("favorite", selected_kind)),
         copy_session_id=lambda selected_kind: events.append(("copy", selected_kind)),
         export_session_json=lambda selected_kind: events.append(("export", selected_kind)),
@@ -7652,13 +7701,20 @@ def test_session_context_menu_troubleshoot_action(monkeypatch):
         sync_table=SimpleNamespace(
             itemAt=lambda p: SimpleNamespace(row=lambda: 0),
             selectRow=lambda r: None,
+            currentIndex=lambda: SimpleNamespace(isValid=lambda: True, row=lambda: 0),
+            isRowHidden=lambda _row: False,
+            selectionModel=lambda: SimpleNamespace(hasSelection=lambda: True),
             viewport=lambda: SimpleNamespace(mapToGlobal=lambda p: p),
         ),
         selected_session=lambda k: {"identifier": "sess-xyz"},
         favorites={"sync": set()},
         demo=False,
         pending_action=False,
-        snapshot=SimpleNamespace(registration="unsupported"),
+        client=SimpleNamespace(binary="mutagen.exe"),
+        action_planner=object(),
+        _reviewed_session=lambda *_args: {"identifier": "sess-xyz"},
+        _session_review_changed=lambda: None,
+        snapshot=SimpleNamespace(registration="unsupported", binary="mutagen.exe"),
         toggle_favorite=lambda k: None,
         copy_session_id=lambda k: None,
         export_session_json=lambda k: None,
@@ -7706,6 +7762,7 @@ def test_open_session_requires_one_exact_latest_snapshot_match(monkeypatch):
         raise_=lambda: None,
         activateWindow=lambda: None,
         demo=False,
+        _launch_request_authoritative=lambda _message: not fake_window.snapshot.sessions_stale,
         _pending_launch_requests=[],
         pending_poll=False,
         _initial_refresh_pending=False,
@@ -7803,6 +7860,7 @@ def test_session_launch_route_waits_for_first_authoritative_snapshot(monkeypatch
         activateWindow=lambda: None,
         demo=False,
         client=SimpleNamespace(binary="synthetic-cli"),
+        _launch_request_authoritative=lambda _message: not fake_window.snapshot.sessions_stale,
         pending_poll=False,
         _initial_refresh_pending=False,
         _pending_launch_requests=[],
@@ -7877,6 +7935,7 @@ def test_pending_session_route_reports_refresh_failure_and_clears(monkeypatch):
     request = {"command": "open_session", "session_id": "exact-startup-id"}
     fake_window = SimpleNamespace(
         demo=False,
+        _launch_request_authoritative=lambda _message: False,
         _pending_launch_requests=[request],
         snapshot=SimpleNamespace(
             sync=(),
@@ -7932,6 +7991,7 @@ def test_open_folder_rejects_missing_or_ambiguous_sync_root(monkeypatch, matches
         raise_=lambda: None,
         activateWindow=lambda: None,
         demo=False,
+        _launch_request_authoritative=lambda _message: True,
         pending_poll=False,
         _initial_refresh_pending=False,
         _pending_launch_requests=[],
@@ -8354,8 +8414,7 @@ def test_advanced_sync_settings_exposes_optional_performance_assistant(
     window.demo = False
     window.ui_mode = "advanced"
     window.snapshot.sessions_stale = False
-    window.conf = {}
-    monkeypatch.setattr(window, "selected_session", lambda _kind: session)
+    _select_preferences_session(window, monkeypatch, session)
     monkeypatch.setattr(window, "refresh_detail", lambda _kind: None)
     monkeypatch.setattr(window, "add_log", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(settings_bundle_controller_module, "write_settings", lambda _settings: None)
@@ -8476,7 +8535,7 @@ def test_check_alerts_requires_session_and_tray_preferences(
 ):
     from mutaui.services import insights
 
-    ticks = iter((100.0, 110.0))
+    ticks = iter((100.0, 130.0))
     monkeypatch.setattr(_app_time, "monotonic", lambda: next(ticks))
     monkeypatch.setattr(
         snapshot_controller_module, "quiet_hours_active", lambda *_args, **_kwargs: quiet
@@ -8505,6 +8564,7 @@ def test_check_alerts_requires_session_and_tray_preferences(
         daemon=True,
         sync=[{"identifier": "exact-id", "name": "Exact session"}],
     )
+    snapshot.daemon_state = "running"
     monkeypatch.setattr(snapshot_controller_module, "classify", lambda *_args: ("error", "Failed"))
     monkeypatch.setattr(
         insights,
@@ -8539,6 +8599,9 @@ def test_grouped_session_notification_localizes_interpolated_count(monkeypatch):
     )
     snapshot = _app_Snapshot(
         daemon=True,
+        daemon_state="running",
+        sync_status="fresh",
+        forward_status="fresh",
         sync=[
             {"identifier": "session-a", "name": "Alpha"},
             {"identifier": "session-b", "name": "Beta"},
@@ -8592,7 +8655,13 @@ def test_check_alerts_logs_non_error_state_transitions(monkeypatch, previous, st
 
     app_module.MainWindow.check_alerts(
         fake,
-        _app_Snapshot(daemon=True, sync=[{"identifier": "state-id", "name": "State"}]),
+        _app_Snapshot(
+            daemon=True,
+            daemon_state="running",
+            sync_status="fresh",
+            forward_status="fresh",
+            sync=[{"identifier": "state-id", "name": "State"}],
+        ),
     )
 
     assert any(expected in message for message in messages)
@@ -8609,7 +8678,9 @@ def test_check_alerts_logs_daemon_outage_without_changing_session_states():
         add_log=messages.append,
     )
 
-    app_module.MainWindow.check_alerts(fake, _app_Snapshot(daemon=False))
+    app_module.MainWindow.check_alerts(
+        fake, _app_Snapshot(daemon=False, daemon_state="stopped")
+    )
 
     assert messages == ["WARNING: Daemon is not responding"]
     assert fake.previous_states is previous_states
@@ -8617,31 +8688,57 @@ def test_check_alerts_logs_daemon_outage_without_changing_session_states():
 
 def test_clicked_session_notification_opens_its_exact_session():
     requests = []
+    client = SimpleNamespace(binary="mutagen.exe")
     fake = SimpleNamespace(
         _last_notification_session_keys=(("sync", "native-exact-id"),),
+        _last_notification_scope=(client, "mutagen.exe"),
+        client=client,
+        show_window=lambda: None,
         handle_launch_request=requests.append,
     )
 
     app_module.MainWindow.open_notified_issue(fake)
 
-    assert requests == [{"command": "open_session", "session_id": "native-exact-id"}]
+    assert requests == [
+        {
+            "command": "open_notification_session",
+            "session_kind": "sync",
+            "session_id": "native-exact-id",
+            "notification_scope": (client, "mutagen.exe"),
+        }
+    ]
 
 
 def test_clicked_grouped_notification_asks_for_exact_session(monkeypatch):
     requests = []
+    client = SimpleNamespace(binary="mutagen.exe")
     fake = SimpleNamespace(
         _last_notification_session_keys=(("sync", "sync-id"), ("forward", "forward-id")),
+        _last_notification_scope=(client, "mutagen.exe"),
+        client=client,
+        show_window=lambda: None,
+        snapshot=SimpleNamespace(
+            sync=({"identifier": "sync-id", "name": "Sync"},),
+            forward=({"identifier": "forward-id", "name": "Forward"},),
+        ),
         handle_launch_request=requests.append,
     )
     monkeypatch.setattr(
         _app_QInputDialog,
         "getItem",
-        lambda *_args, **_kwargs: ("forward: forward-id", True),
+        lambda *_args, **_kwargs: (_args[3][-1], True),
     )
 
     app_module.MainWindow.open_notified_issue(fake)
 
-    assert requests == [{"command": "open_session", "session_id": "forward-id"}]
+    assert requests == [
+        {
+            "command": "open_notification_session",
+            "session_kind": "forward",
+            "session_id": "forward-id",
+            "notification_scope": (client, "mutagen.exe"),
+        }
+    ]
 
 
 def test_tray_status_updates_icon_and_localized_tooltip(monkeypatch):
@@ -8713,14 +8810,22 @@ def test_session_preferences_invalid_proposal_is_rejected_then_valid_draft_saves
         "alpha": {"protocol": 0, "path": "C:/missing-alpha"},
         "beta": {"protocol": 0, "path": "C:/missing-beta"},
     }
-    monkeypatch.setattr(window, "selected_session", lambda _kind: session)
+    _select_preferences_session(window, monkeypatch, session)
     warnings = []
     monkeypatch.setattr(
         _app_QMessageBox,
         "warning",
         lambda _parent, _title, message: warnings.append(message),
     )
-    window.conf["session_prefs"] = {"prefs-exact-id": {"configuration_proposal": "malformed"}}
+    with monkeypatch.context() as mismatch:
+        errors = []
+        mismatch.setattr(window, "report_error", errors.append)
+        mismatch.setitem(window.conf, "session_prefs", {
+            "prefs-exact-id": {"configuration_proposal": "malformed"}
+        })
+        mismatch.setattr(_app_QDialog, "exec", lambda _: pytest.fail("Unexpected dialog"))
+        window.open_session_preferences("sync")
+        assert len(errors) == 1
 
     def invalid_draft(dialog):
         table = dialog.findChild(QTableWidget)
@@ -8734,7 +8839,8 @@ def test_session_preferences_invalid_proposal_is_rejected_then_valid_draft_saves
     monkeypatch.setattr(_app_QDialog, "exec", invalid_draft)
     window.open_session_preferences("sync")
     assert warnings and "not-an-integer" in warnings[0]
-    assert window.conf["session_prefs"]["prefs-exact-id"]["configuration_proposal"] == "malformed"
+    assert "prefs-exact-id" not in window.conf["session_prefs"]
+    assert "prefs-exact-id" not in _app_read_settings()["session_prefs"]
 
     def valid_draft(dialog):
         table = dialog.findChild(QTableWidget)
@@ -8749,6 +8855,7 @@ def test_session_preferences_invalid_proposal_is_rejected_then_valid_draft_saves
     window.open_session_preferences("sync")
 
     saved = window.conf["session_prefs"]["prefs-exact-id"]["configuration_proposal"]
+    assert _app_read_settings()["session_prefs"]["prefs-exact-id"]["configuration_proposal"] == saved
     assert saved["watch.pollingInterval"] == 10
     assert saved["ignore.paths"] == ["*.log"]
     assert saved["ignore.vcs"] is True
@@ -8769,7 +8876,7 @@ def test_session_quick_ignore_requires_local_root_and_adds_path_aware_draft(
         "beta": {"protocol": "ssh", "path": "/remote"},
         "ignore": {"paths": ["existing/"]},
     }
-    monkeypatch.setattr(window, "selected_session", lambda _kind: session)
+    _select_preferences_session(window, monkeypatch, session)
     messages = []
     logs = []
     monkeypatch.setattr(window, "add_log", logs.append)
@@ -9792,22 +9899,27 @@ def test_portable_export_cleans_temporary_file_when_atomic_replace_fails(
     tmp_path, window, monkeypatch
 ):
     destination = tmp_path / "export.json"
+    destination.write_bytes(b"old bundle")
     warnings = []
     monkeypatch.setattr(
         _app_QFileDialog,
         "getSaveFileName",
         lambda *_args: (str(destination), "JSON (*.json)"),
     )
-    monkeypatch.setattr(QMessageBox, "question", lambda *_args: QMessageBox.StandardButton.No)
-    monkeypatch.setattr(
-        _app_os, "replace", lambda *_args: (_ for _ in ()).throw(OSError("disk full"))
-    )
+    monkeypatch.setattr(QMessageBox, "question", lambda *_args: QMessageBox.StandardButton.Yes)
+
+    def fail_replace(source, target):
+        assert Path(target) == destination
+        raise OSError("disk full")
+
+    monkeypatch.setattr(_app_os, "replace", fail_replace)
+    monkeypatch.setattr(QMessageBox, "information", lambda *args: pytest.fail(args[2]))
     monkeypatch.setattr(QMessageBox, "warning", lambda *args: warnings.append(args[2]))
 
     window.export_portable_bundle()
 
     assert warnings == ["Could not save bundle: disk full"]
-    assert not destination.exists()
+    assert destination.read_bytes() == b"old bundle"
     assert list(tmp_path.glob(".*.tmp")) == []
 
 
@@ -10282,7 +10394,13 @@ def test_endpoint_details_explain_empty_snapshot(
     window.demo = False
     window.endpoint_combo.setCurrentIndex(-1)
     window.snapshot = _app_Snapshot(
-        binary="mutagen", daemon=daemon_running, sync_status="fresh", forward_status=forward_status
+        binary="mutagen",
+        daemon=daemon_running,
+        daemon_state="running" if daemon_running else "unavailable",
+        sync_status="fresh",
+        forward_status=forward_status,
+        sync_observed_at=_app_datetime.now(_app_UTC),
+        forward_observed_at=_app_datetime.now(_app_UTC),
     )
 
     window.update_endpoint_details()
@@ -10301,11 +10419,14 @@ def test_endpoint_details_distinguish_last_known_status_per_session_kind(window)
         forward=previous.forward,
         sync_status="stale",
         forward_status="fresh",
+        sync_observed_at=_app_datetime.now(_app_UTC),
+        forward_observed_at=_app_datetime.now(_app_UTC),
     )
     window.update_endpoint_sessions(window.snapshot)
     window.endpoint_combo.setCurrentIndex(0)
     window.update_endpoint_details()
-    assert window.endpoint_status.text().endswith("Unverified status")
+    assert "Unverified status" in window.endpoint_status.text()
+    assert "Last known" in window.endpoint_status.text()
     assert {card_widgets["conn"].text() for card_widgets in window.endpoint_cards.values()} == {
         "Connection unverified"
     }
@@ -10572,7 +10693,13 @@ def test_apply_ui_language_updates_dynamic_widget_text_and_accessibility(window,
     assert endpoint_updates == [window.snapshot, window.snapshot]
 
     window.demo = False
-    window.snapshot = SimpleNamespace(daemon=True, sessions_stale=False)
+    window.snapshot = _app_Snapshot(
+        binary="mutagen",
+        daemon=True,
+        daemon_state="running",
+        sync=[{"identifier": "fixture"}],
+        sync_status="fresh",
+    )
     window.previous_states = {("sync", "fixture"): "paused"}
     window.apply_ui_language("cs")
     assert window.tray.toolTip() == "Stav: relace pozastavena"
@@ -10917,6 +11044,7 @@ def test_on_select_preserves_or_updates_exact_selection_state(
         forward_table=SimpleNamespace(currentIndex=lambda: index),
         current_kind=current_kind,
         current_id="existing",
+        selected_session=lambda _kind: {"identifier": "selected-exact"} if valid else None,
         refresh_detail=lambda _kind: None,
     )
 
@@ -10926,7 +11054,8 @@ def test_on_select_preserves_or_updates_exact_selection_state(
     assert fake_window.current_kind == expected_kind
 
 
-def test_export_monitor_png_handles_cancel_failure_and_success(window, monkeypatch):
+def test_export_monitor_png_handles_cancel_failure_and_success(window, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
     events = []
     destinations = iter([("", ""), ("failed.png", ""), ("saved.png", "")])
     monkeypatch.setattr(
@@ -10992,7 +11121,10 @@ def test_poll_tail_handles_missing_empty_new_data_and_read_error():
     fake_window = SimpleNamespace(
         tail_file=None,
         stop_tail_file=lambda: events.append("stopped"),
-        tail_info=SimpleNamespace(setText=lambda text: events.append(text)),
+        tail_info=SimpleNamespace(
+            setProperty=lambda *_args: None,
+            setText=lambda text: events.append(text),
+        ),
         tail_lines=SimpleNamespace(epoch=0, extend=lambda lines: events.append(tuple(lines))),
         schedule_tail_render=lambda: events.append("scheduled"),
         submit=submit,
@@ -11001,18 +11133,28 @@ def test_poll_tail_handles_missing_empty_new_data_and_read_error():
     app_module.MainWindow.poll_tail(fake_window)
     assert events == []
 
-    fake_window.tail_file = SimpleNamespace(poll=lambda: [])
+    fake_window.tail_file = SimpleNamespace(
+        path="fixture.log",
+        last_poll_status="readable",
+        last_omitted_lines=0,
+        poll=lambda: [],
+    )
     app_module.MainWindow.poll_tail(fake_window)
-    assert events == []
+    assert events == ["Monitoring read-only: fixture.log"]
 
-    fake_window.tail_file = SimpleNamespace(poll=lambda: ["line one", "line two"])
+    fake_window.tail_file = SimpleNamespace(
+        path="fixture.log",
+        last_poll_status="readable",
+        last_omitted_lines=0,
+        poll=lambda: ["line one", "line two"],
+    )
     app_module.MainWindow.poll_tail(fake_window)
-    assert events == [("line one", "line two"), "scheduled"]
+    assert events[-3:] == ["Monitoring read-only: fixture.log", ("line one", "line two"), "scheduled"]
 
     def fail_read():
         raise OSError("permission denied" * 40)
 
-    fake_window.tail_file = SimpleNamespace(poll=fail_read)
+    fake_window.tail_file = SimpleNamespace(path="fixture.log", poll=fail_read)
     app_module.MainWindow.poll_tail(fake_window)
     assert events[-2] == "stopped"
     assert events[-1].startswith("Could not read log: ")
@@ -11300,7 +11442,6 @@ def test_sync_replacement_migrates_verified_provenance_preferences_and_favorite(
         lambda *_args, **_kwargs: receipt,
     )
     logs = []
-    saved_settings = []
     settings_file = tmp_path / "settings.json"
     write_settings(
         settings_file,
@@ -11313,8 +11454,8 @@ def test_sync_replacement_migrates_verified_provenance_preferences_and_favorite(
     monkeypatch.setattr(session_actions_controller_module, "settings_path", lambda: settings_file)
     monkeypatch.setattr(
         session_actions_controller_module,
-        "write_settings",
-        lambda data: saved_settings.append(data.copy()),
+        "write_settings_if_unchanged",
+        lambda *_args, **_kwargs: pytest.fail("unexpected second settings write"),
     )
     monkeypatch.setattr(window, "add_log", logs.append)
     errors = []
@@ -11341,7 +11482,7 @@ def test_sync_replacement_migrates_verified_provenance_preferences_and_favorite(
     # The service owns the durable commit. UI mirrors current disk values and
     # never writes its stale snapshot or creates a second provenance record.
     assert provenance == []
-    assert saved_settings == []
+    assert _app_load_settings(settings_file).values == committed
     assert finishes == [], "the service owns execution completion, including failures"
     if verified:
         assert window.conf["session_prefs"] == committed["session_prefs"]

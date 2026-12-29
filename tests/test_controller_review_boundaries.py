@@ -235,6 +235,8 @@ def test_reviewed_group_action_targets_only_eligible_exact_ids(window, monkeypat
             "beta": {"protocol": 1, "host": "other.example", "path": "/b"},
         },
     ]
+    window.client.binary = sys.executable
+    window.snapshot.binary = sys.executable
     window.snapshot.sync = rows
     window.server_selector.addItem("Reviewed server", "ssh:reviewed.example:default")
     window.server_selector.setCurrentIndex(window.server_selector.count() - 1)
@@ -250,7 +252,8 @@ def test_reviewed_group_action_targets_only_eligible_exact_ids(window, monkeypat
     monkeypatch.setattr(window, "refresh", lambda **_kwargs: refreshed.append(True))
 
     class Client:
-        def __init__(self, _binary, *, action_planner):
+        def __init__(self, binary, *, action_planner):
+            self.binary = binary
             self.action_planner = action_planner
 
         def execute_many(self, kind, requested_action, identifiers, **kwargs):

@@ -256,6 +256,9 @@ class _Label:
 
 def _monitor_scope():
     scope = {
+        # Pure Python stand-ins have no native Qt lifetime. Real deletion is
+        # covered separately in test_monitoring_shutdown.py.
+        "isValid": lambda obj: obj is not None,
         "Any": Any, "time": time, "sqlite3": __import__("sqlite3"), "datetime": datetime,
         "Sample": Sample, "active_language": lambda: "en",
         "translate_text": lambda text, lang: text,
