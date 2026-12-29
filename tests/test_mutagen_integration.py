@@ -281,7 +281,7 @@ def test_real_mutagen_safe_report_export_uses_isolated_cli_snapshot(
 
         exported = json.loads(destination.read_text(encoding="utf-8"))
         payload = json.dumps(exported, ensure_ascii=False)
-        assert exported["schema"] == "mutagen-control-safe-diagnostics-v1"
+        assert exported["schema"] == "mutagen-control-safe-diagnostics-v2"
         assert exported["daemon_running"] is True
         assert exported["mutagen_version"] != "unknown"
         assert str(binary) not in payload
@@ -506,6 +506,21 @@ def test_paused_local_session_stays_paused_after_daemon_restart(
         assert matches[0].get("paused") is True
         assert (beta / marker.name).read_text(encoding="utf-8") == "preserve this file"
         assert quarantine.read_text(encoding="utf-8") == "preserve this file"
+
+        quarantine.rename(marker)
+        marker.write_text("updated while paused", encoding="utf-8")
+        client.execute(
+            "sync",
+            "resume",
+            identifier,
+            operator_consent=True,
+            expected_preflight_fingerprint=client.session_preflight_fingerprint(matches),
+        )
+        client.command(["sync", "flush", identifier], timeout=45)
+        resumed = client.list_sessions_checked("sync")
+        matches = [row for row in resumed.sessions if row.get("identifier") == identifier]
+        assert not resumed.incomplete and len(matches) == 1 and matches[0].get("paused") is False
+        assert (beta / marker.name).read_text(encoding="utf-8") == "updated while paused"
     finally:
         with suppress(Exception):
             client.command(["daemon", "stop"], timeout=20)
