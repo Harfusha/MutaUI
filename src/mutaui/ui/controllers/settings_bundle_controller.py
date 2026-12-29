@@ -19,7 +19,11 @@ from mutaui import __version__
 from mutaui.adapters.cli_executor import MutagenCliExecutor
 from mutaui.adapters.mutagen_client import MutagenClient
 from mutaui.adapters.private_files import FileSizeLimitError, publish_private_file, read_private_bytes
-from mutaui.adapters.settings import load_settings
+from mutaui.adapters.settings import (
+    ConcurrentSettingsChange,
+    load_settings,
+    write_settings_if_unchanged,
+)
 from mutaui.adapters.settings import write_settings as save_settings_file
 from mutaui.projects.native_project import ProjectReferenceStore, load_project_references
 from mutaui.services.connection_profiles import (
@@ -45,8 +49,8 @@ from mutaui.services.portable_bundle import (
 from mutaui.services.portable_import import PortableImportError, staged_portable_import
 from mutaui.services.portable_projects import apply_project_import, project_reference_record
 from mutaui.ui.connection_profiles_dialog import ConnectionProfilesDialog
+from mutaui.ui.controllers.session_actions_controller import _load_reviewed_session_settings
 from mutaui.ui.formatters import get_settings_path as settings_path
-from mutaui.ui.formatters import write_settings
 from mutaui.ui.ignore_rules import IgnorePresetManagerDialog
 from mutaui.ui.portable_import_preview import PortableImportPreviewDialog
 from mutaui.ui.preferences import active_language, translate_text
@@ -592,25 +596,40 @@ class SettingsBundleMixin:
             )
             QMessageBox.warning(self, translate_text("Save Failed", language), message)
             return
-        # Prepare candidate dictionary without mutating active in-memory configuration (M30)
-        candidate_conf = dict(self.conf)
-        candidate_conf.update(
-            binary=binary,
-            interval=self.interval_input.value(),
-            metric_interval=self.metric_interval_input.currentData(),
-            eco_tray=self.eco_tray_input.isChecked(),
-            tray=self.tray_input.isChecked(),
-            alerts=self.alert_input.isChecked(),
-            adaptive_poll=self.adaptive_input.isChecked(),
-            adaptive_fast=self.fast_interval_input.value(),
-            adaptive_idle=self.idle_interval_input.value(),
-            adaptive_quiet=self.quiet_after_input.value(),
-            new_sync_profile=self.new_sync_profile_input.currentData(),
-            theme=self.theme_input.currentData(),
-            language=self.language_input.currentData(),
-        )
+        # Keep the draft controls and active configuration unchanged until the
+        # reviewed settings revision is saved under the existing CAS fence.
         try:
-            write_settings(candidate_conf)
+            path = settings_path()
+            candidate_conf, revision = _load_reviewed_session_settings(
+                path, self.conf, demo=self.demo
+            )
+            candidate_conf.update(
+                binary=binary,
+                interval=self.interval_input.value(),
+                metric_interval=self.metric_interval_input.currentData(),
+                eco_tray=self.eco_tray_input.isChecked(),
+                tray=self.tray_input.isChecked(),
+                alerts=self.alert_input.isChecked(),
+                adaptive_poll=self.adaptive_input.isChecked(),
+                adaptive_fast=self.fast_interval_input.value(),
+                adaptive_idle=self.idle_interval_input.value(),
+                adaptive_quiet=self.quiet_after_input.value(),
+                new_sync_profile=self.new_sync_profile_input.currentData(),
+                theme=self.theme_input.currentData(),
+                language=self.language_input.currentData(),
+            )
+            write_settings_if_unchanged(path, candidate_conf, expected_sha256=revision)
+        except ConcurrentSettingsChange:
+            language = active_language()
+            message = (
+                "Nastavení se změnilo. Rozpracované hodnoty nebyly uloženy; "
+                "před dalším uložením načtěte nastavení znovu."
+                if language.startswith("cs")
+                else "Settings changed. Your draft was not saved; "
+                "reload settings before saving again."
+            )
+            QMessageBox.critical(self, translate_text("Save Failed", language), message)
+            return
         except OSError as exc:
             QMessageBox.critical(self, translate_text("Save Failed", active_language()), str(exc))
             return
