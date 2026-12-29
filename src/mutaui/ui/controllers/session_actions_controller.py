@@ -1704,14 +1704,15 @@ class SessionActionsMixin:
             if scope == "all"
             else self.server_selector.currentText()
         )
-        body = translate_text(
-            "{action}\n\nScope: {scope}\nSessions affected: {count}", language
-        ).format(action=translate_text(action_name, language), scope=group_name, count=len(ids))
-        if scope == "all":
-            body += "\n" + translate_text("Table filters do not change this scope.", language)
+        action_label = translate_text(action_name, language)
         action_spec = ACTION_SPECS.get(f"{kind}_{action}")
         if action_spec is not None:
-            body += f"\n\n{translate_text(action_spec.description, language)} · {action_spec.risk}"
+            action_label += f" · {action_spec.risk}"
+        body = translate_text(
+            "{action}\n\nScope: {scope}\nSessions affected: {count}", language
+        ).format(action=action_label, scope=group_name, count=len(ids))
+        if scope == "all":
+            body += "\n" + translate_text("Table filters do not change this scope.", language)
         if action == "flush":
             body += "\n\n" + translate_text(
                 "This starts a sync cycle and does not wait for all transfers to finish.", language

@@ -330,12 +330,13 @@ class ConnectionProfileStore:
         self._source_bytes = payload_bytes
 
 
-def duplicate_profile(profile: ConnectionProfile, *, name: str | None = None) -> ConnectionProfile:
+def duplicate_profile(
+    profile: ConnectionProfile, *, name: str | None = None, suffix: str = " copy"
+) -> ConnectionProfile:
     now = _timestamp()
     if isinstance(name, str) and name.strip():
         duplicate_name = name.strip()
     else:
-        suffix = " copy"
         # A valid maximum-length name must still be duplicable through the
         # default action. Keep the suffix and the existing explicit-name policy.
         duplicate_name = profile.name[: _MAX_PROFILE_NAME_LENGTH - len(suffix)].rstrip() + suffix

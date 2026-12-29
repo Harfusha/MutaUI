@@ -408,7 +408,8 @@ def test_profile_manager_duplicate_reveals_copy_under_favorite_filter(
             assert manager.refresh_count == before
         else:
             assert len(store.profiles) == 3
-            duplicate = next(profile for profile in store.profiles if profile.name == "Work Build copy")
+            copy_name = "Work Build kopie" if language == "cs" else "Work Build copy"
+            duplicate = next(profile for profile in store.profiles if profile.name == copy_name)
             assert duplicate.id != original.id
             assert duplicate.tags == original.tags
             assert duplicate.defaults == original.defaults

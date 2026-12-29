@@ -1690,6 +1690,24 @@ _TEXT_CATALOG = {
     "Select or install the Mutagen CLI before starting the daemon.": "Před spuštěním démona vyberte nebo nainstalujte Mutagen CLI.",
     "Start Mutagen daemon": "Spustit službu Mutagen",
     "Starting Mutagen daemon…": "Spouštění démona Mutagen…",
+    "Simulated server groups. Double-click a server or press Enter to inspect it.": "Simulované skupiny serverů. Podrobnosti o serveru zobrazíte dvojklikem nebo klávesou Enter.",
+    "No server groups in simulated data.": "V simulovaných datech nejsou žádné skupiny serverů.",
+    "Preview setup…": "Náhled nastavení…",
+    "Waiting for the previous onboarding operation to finish…": "Čeká se na dokončení předchozího kroku úvodního nastavení…",
+    "Finish the active Mutagen action before starting the daemon.": "Před spuštěním démona dokončete probíhající akci Mutagenu.",
+    "Server groups may be partial or last known. Double-click or Enter to inspect.": "Skupiny serverů mohou být neúplné nebo odpovídat poslednímu známému stavu. Podrobnosti zobrazíte dvojklikem nebo klávesou Enter.",
+    "Test notification": "Zkušební oznámení",
+    "Previous": "Předchozí",
+    "No matching sessions. Change your search or clear the filters.": "Žádné relace neodpovídají výběru. Změňte hledaný výraz nebo vymažte filtry.",
+    "The test uses saved notification settings and quiet hours; live values stay unchanged.": "Test použije uložená nastavení oznámení a dobu klidu. Aktuální hodnoty zůstanou beze změny.",
+    "The setup action context changed. Review the selected executable again.": "Podmínky nastavení se změnily. Znovu zkontrolujte vybraný spustitelný soubor.",
+    "Complete server grouping cannot be verified from the session lists.": "Ze seznamů relací nelze ověřit úplnost seskupení serverů.",
+    "Import rules…": "Importovat pravidla…",
+    "File transfer status unavailable for this endpoint.": "Pro tento koncový bod není stav přenosu souborů dostupný.",
+    "Selected projects use the same local file. Choose distinct files or skip one.": "Vybrané projekty používají stejný místní soubor. Vyberte různé soubory nebo jeden projekt přeskočte.",
+    "Choose an available group.": "Vyberte dostupnou skupinu.",
+    "Ignore VCS folders": "Ignorovat složky systémů správy verzí",
+    "Previously selected group is no longer available": "Dříve vybraná skupina už není dostupná",
 }
 
 _TOOLTIP_CATALOG = {
@@ -1813,9 +1831,12 @@ _TOOLTIP_CATALOG = {
     "Check Mutagen connection and diagnose issues (Ctrl+D)": "Zkontrolovat spojení s daemonem a diagnostikovat potíže (Ctrl+D)",
     "Open Diagnostics to investigate CLI errors, timeouts, or unknown daemon status": "Otevřít Diagnostiku pro prozkoumání chyb CLI, vypršení limitů nebo neznámého stavu démona",
     "Permanently delete event history from the SQLite database": "Trvale smazat historii událostí z databáze SQLite",
+    "Import .gitignore/.dockerignore…": "Importovat .gitignore/.dockerignore…",
 }
 
 _PLACEHOLDER_CATALOG = {
+    "Choose an SSH alias": "Vyberte alias SSH",
+    "Search pages, sessions, and commands": "Hledat stránky, relace a příkazy",
     "Preview changes to see the YAML diff.": "Otevřete náhled změn pro porovnání YAML.",
     "Choose a directory and mutagen.yml filename": "Vyberte adresář a název souboru mutagen.yml",
     "Native Mutagen project YAML": "YAML nativního projektu Mutagenu",

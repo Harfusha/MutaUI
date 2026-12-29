@@ -44,8 +44,8 @@ def test_interpolated_status_and_confirmation_messages_have_czech_templates():
         ),
         "Invalid source retained unchanged: {error}": "Neplatný zdroj zůstává beze změny: parse error",
         "Host key SHA-256: {digest}": "SHA-256 klíče hostitele: abc123",
-        "Connect to {alias} now? OpenSSH may run local commands configured for this alias, such as Match exec or ProxyCommand. The test uses BatchMode and StrictHostKeyChecking=yes. It will not add or replace host keys.": (
-            "Připojit se nyní k devbox? OpenSSH může spustit místní příkazy nastavené pro tento alias, například Match exec nebo ProxyCommand. Test používá BatchMode a StrictHostKeyChecking=yes. Nepřidá ani nenahradí hostitelské klíče."
+        "Connect to {alias} now? The test uses BatchMode and strict target host-key checking. It opens a new target connection, disables automatic key updates and secondary IP-key checks, and clears configured port forwards. Configured helpers such as Match exec, ProxyCommand and ProxyJump can have their own effects.": (
+            "Připojit se nyní k devbox? Test používá BatchMode a přísné ověřování klíče cílového hostitele. Naváže nové spojení s cílem, zakáže automatické aktualizace klíčů i doplňkovou kontrolu klíče podle IP adresy a vynechá nastavená přesměrování portů. Nastavené pomocné příkazy, například Match exec, ProxyCommand a ProxyJump, mohou mít vlastní účinky."
         ),
     }
     values = {

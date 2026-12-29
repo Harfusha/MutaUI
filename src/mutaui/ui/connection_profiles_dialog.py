@@ -264,12 +264,12 @@ class ConnectionProfilesDialog(QDialog):
         self.table.setWordWrap(False)
         self.table.verticalHeader().hide()
         header = self.table.horizontalHeader()
-        header.setMinimumSectionSize(58)
+        header.setMinimumSectionSize(104)
         # Content sizing remeasures the visible rows for every cell update.
         metrics = self.table.fontMetrics()
         for column, values in ((1, ("Type", "Sync", "Forward")), (5, ("Favorite", "Yes"))):
             width = max(metrics.horizontalAdvance(translate_text(v, active_language())) for v in values)
-            self.table.setColumnWidth(column, width + 28)
+            self.table.setColumnWidth(column, width + 48)
         header.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         header.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
         self.table.setColumnWidth(0, 130)
@@ -555,7 +555,7 @@ class ConnectionProfilesDialog(QDialog):
         profile = self.selected_profile()
         if profile is None:
             return
-        duplicate = duplicate_profile(profile)
+        duplicate = duplicate_profile(profile, suffix=" kopie" if active_language().startswith("cs") else " copy")
         try:
             self.store.add(duplicate)
         except (ProfileStoreError, OSError) as exc:
