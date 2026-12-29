@@ -20,6 +20,7 @@ set "QT_QPA_PLATFORM=offscreen"
 ".venv\Scripts\python.exe" -m pytest -q tests\test_gui_smoke.py
 if errorlevel 1 goto :error
 set "QT_QPA_PLATFORM="
+if not defined PYINSTALLER_CONFIG_DIR set "PYINSTALLER_CONFIG_DIR=%~dp0build-debug\pyinstaller-config"
 ".venv\Scripts\python.exe" -m PyInstaller --noconfirm --clean --onedir --console --noupx --collect-all paramiko --paths "%~dp0src" --name MutagenControl-Debug --icon "%~dp0assets\mutagencontrol.ico" --version-file "%~dp0assets\version_info.txt" --distpath "dist-debug" --workpath "build-debug" "%~dp0app.py"
 if errorlevel 1 goto :error
 echo.
