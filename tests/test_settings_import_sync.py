@@ -67,9 +67,20 @@ def test_imported_alert_widgets_and_favorites_survive_follow_up_saves(monkeypatc
         check_updates_on_startup=_Check(),
     )
     monkeypatch.setattr(pages_controller, "write_settings", lambda value: saved.append(dict(value)))
-    monkeypatch.setattr(
-        session_actions_controller, "write_settings", lambda value: saved.append(dict(value))
-    )
+    host.demo = False
+    target = object()
+    monkeypatch.setattr(session_actions_controller, "settings_path", lambda: target)
+
+    def review(path, conf, *, demo):
+        assert path is target and not demo and conf == saved[-1]
+        return dict(conf), "a" * 64
+
+    def save(path, value, *, expected_sha256):
+        assert path is target and expected_sha256 == "a" * 64
+        saved.append(dict(value))
+
+    monkeypatch.setattr(session_actions_controller, "_load_reviewed_session_settings", review)
+    monkeypatch.setattr(session_actions_controller, "write_settings_if_unchanged", save)
 
     imported = {
         "cpu_alert_on": True,
@@ -79,6 +90,7 @@ def test_imported_alert_widgets_and_favorites_survive_follow_up_saves(monkeypatc
         "alert_hold": 45,
         "favorites": {"sync": ["sync_imported"], "forward": []},
     }
+    host.conf.update(imported)
     settings_bundle_controller.SettingsBundleMixin._sync_imported_preferences(
         host, imported, set(imported)
     )
@@ -90,6 +102,8 @@ def test_imported_alert_widgets_and_favorites_survive_follow_up_saves(monkeypatc
 
     session_actions_controller.SessionActionsMixin.toggle_favorite(host, "sync")
     assert saved[-1]["favorites"]["sync"] == ["added-after-import", "sync_imported"]
+    assert saved[-1]["cpu_alert_limit"] == 35
+    assert saved[-1]["ram_alert_limit"] == 2048
 
 
 def test_imported_favorites_update_without_optional_tables():

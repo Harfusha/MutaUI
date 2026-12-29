@@ -129,6 +129,19 @@ class CliScopeOwnershipTest(unittest.TestCase):
         self.writes, self.notices = [], []
         self.write_fails = False
 
+        target = object()
+        revision = "a" * 64
+
+        def load_reviewed(path, conf, *, demo):
+            self.assertIs(path, target)
+            self.assertFalse(demo)
+            return dict(conf), revision
+
+        def write_reviewed(path, conf, *, expected_sha256):
+            self.assertIs(path, target)
+            self.assertEqual(expected_sha256, revision)
+            write(conf)
+
         def write(conf):
             self.writes.append(dict(conf))
             if self.write_fails:
@@ -139,7 +152,9 @@ class CliScopeOwnershipTest(unittest.TestCase):
             patch.object(onboarding, "active_language", lambda: "en"),
             patch.object(polling, "MutagenClient", lambda binary, **_kw: SimpleNamespace(binary=binary)),
             patch.object(settings, "MutagenClient", lambda binary, **_kw: SimpleNamespace(binary=binary)),
-            patch.object(settings, "write_settings", write),
+            patch.object(settings, "settings_path", return_value=target),
+            patch.object(settings, "_load_reviewed_session_settings", load_reviewed),
+            patch.object(settings, "write_settings_if_unchanged", write_reviewed),
             patch.object(settings, "active_language", lambda: "en"),
             patch.object(settings, "QMessageBox", SimpleNamespace(
                 warning=lambda _parent, title, text: self.notices.append((title, text)),

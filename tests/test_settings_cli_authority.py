@@ -68,7 +68,15 @@ def _fixture(*, binary="alias-A", pending=False, fail_write=False, language="en"
         resolved = {"alias-A": "resolved-A", "alias-A-other": "resolved-A", "alias-B": "resolved-B", "missing": ""}[value]
         return SimpleNamespace(binary=resolved, action_planner=action_planner)
 
-    def write(conf):
+    target = object()
+    revision = "a" * 64
+
+    def review(path, conf, *, demo):
+        assert path is target and not demo
+        return dict(conf), revision
+
+    def write(path, conf, *, expected_sha256):
+        assert path is target and expected_sha256 == revision
         if fail_write:
             raise OSError("synthetic write failure")
         writes.append(dict(conf))
@@ -99,7 +107,9 @@ def _fixture(*, binary="alias-A", pending=False, fail_write=False, language="en"
         setattr(window, key + "_input", _Input(value))
 
     save = _compile(_method("settings_bundle_controller.py", "SettingsBundleMixin", "save_settings"), {
-        "Any": Any, "MutagenClient": make_client, "write_settings": write,
+        "Any": Any, "MutagenClient": make_client, "settings_path": lambda: target,
+        "_load_reviewed_session_settings": review, "write_settings_if_unchanged": write,
+        "ConcurrentSettingsChange": type("ConcurrentSettingsChange", (Exception,), {}),
         "QMessageBox": SimpleNamespace(warning=message, critical=message),
         "translate_text": lambda text, _language: text, "active_language": lambda: language,
     })

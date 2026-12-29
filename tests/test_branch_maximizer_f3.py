@@ -1273,7 +1273,8 @@ def test_snapshot_controller_branches(monkeypatch) -> None:
     assert any("forward listing incomplete" in message for message in ctrl.logs)
 
 
-def test_session_actions_controller_branches() -> None:
+def test_session_actions_controller_branches(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("MUTAGEN_CONTROL_CONFIG_DIR", str(tmp_path))
     _get_app()
     from mutaui.ui.controllers.session_actions_controller import SessionActionsMixin
 
@@ -1363,7 +1364,8 @@ def test_session_actions_controller_branches() -> None:
     act.toggle_favorite("sync")
 
     with patch(
-        "mutaui.ui.controllers.session_actions_controller.write_settings",
+        "mutaui.ui.controllers.session_actions_controller.write_settings_if_unchanged",
+        autospec=True,
         side_effect=OSError("Disk full"),
     ):
         act.toggle_favorite("sync")

@@ -240,6 +240,7 @@ def test_global_config_editor_branches(monkeypatch: pytest.MonkeyPatch, tmp_path
 def test_settings_bundle_controller_branches(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
+    monkeypatch.setenv("MUTAGEN_CONTROL_CONFIG_DIR", str(tmp_path))
     _get_app()
     monkeypatch.setattr(
         settings_bundle_controller_module, "settings_path", lambda: tmp_path / "settings.json"
@@ -307,10 +308,10 @@ def test_settings_bundle_controller_branches(
     assert exec_called == [True]
 
     # 3.5 save_settings failure (OSError)
-    def fail_write(_conf: Any) -> None:
+    def fail_write(_path: Path, _conf: Any, *, expected_sha256: str | None) -> None:
         raise OSError("Read-only file system")
 
-    monkeypatch.setattr(settings_bundle_controller_module, "write_settings", fail_write)
+    monkeypatch.setattr(settings_bundle_controller_module, "write_settings_if_unchanged", fail_write)
     window.binary_edit.setText("")
     window.save_settings()
     assert any("Read-only file system" in c for c in criticals)
