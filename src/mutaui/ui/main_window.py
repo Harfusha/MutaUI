@@ -43,7 +43,12 @@ from PySide6.QtWidgets import (
 from mutaui import __version__
 from mutaui.adapters.log_stream import FileTail, TrackedLogLines
 from mutaui.adapters.mutagen_client import MutagenClient, ProcessSampler, Snapshot, example_snapshot
-from mutaui.adapters.settings import SettingsLoad, load_settings
+from mutaui.adapters.settings import (
+    ConcurrentSettingsChange,
+    SettingsLoad,
+    load_settings,
+    write_settings_if_unchanged,
+)
 from mutaui.services.alert_engine import AlertEngine
 from mutaui.services.async_recorder import AsyncRecorder
 from mutaui.services.health_tracker import HealthTracker
@@ -68,8 +73,9 @@ from mutaui.ui.controllers import (
     SnapshotLifecycleMixin,
     TrayMixin,
 )
+from mutaui.ui.controllers.session_actions_controller import _load_reviewed_session_settings
 from mutaui.ui.formatters import get_settings_path as settings_path
-from mutaui.ui.formatters import settings_warning_message, write_settings
+from mutaui.ui.formatters import settings_warning_message
 from mutaui.ui.localization import (
     set_localized_accessible_name,
     set_localized_title,
@@ -438,9 +444,20 @@ class MainWindow(
                 system_is_light = False
             resolved = resolve_theme(theme, system_is_light=system_is_light)
         new_theme = "light" if resolved == "dark" else "dark"
-        candidate = {**self.conf, "theme": new_theme}
         try:
-            write_settings(candidate)
+            path = settings_path()
+            candidate, revision = _load_reviewed_session_settings(path, self.conf, demo=self.demo)
+            candidate["theme"] = new_theme
+            write_settings_if_unchanged(path, candidate, expected_sha256=revision)
+        except ConcurrentSettingsChange:
+            self.report_error(
+                "Nastavení se změnilo. Motiv nebyl uložen; "
+                "před dalším uložením načtěte nastavení znovu."
+                if self.ui_language.startswith("cs")
+                else "Settings changed. The theme was not saved; "
+                "reload settings before saving again."
+            )
+            return
         except OSError as exc:
             self.report_error(str(exc))
             return

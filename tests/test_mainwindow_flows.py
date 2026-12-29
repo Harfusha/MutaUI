@@ -5663,9 +5663,20 @@ def test_quick_theme_toggle_uses_live_theme_instead_of_saved_draft(window, monke
     window.set_page(5)
     window.theme_input.setCurrentIndex(window.theme_input.findData("dark"))
     saved = []
-    monkeypatch.setattr(
-        main_window_module, "write_settings", lambda value: saved.append(value.copy())
-    )
+    target = main_window_module.settings_path()
+    revision = "reviewed-theme-revision"
+
+    def review(path, conf, *, demo):
+        assert path == target
+        assert conf is window.conf and demo is window.demo
+        return conf.copy(), revision
+
+    def save(path, value, *, expected_sha256):
+        assert path == target and expected_sha256 == revision
+        saved.append(value.copy())
+
+    monkeypatch.setattr(main_window_module, "_load_reviewed_session_settings", review)
+    monkeypatch.setattr(main_window_module, "write_settings_if_unchanged", save)
 
     window.toggle_theme_quick()
 
@@ -5680,9 +5691,20 @@ def test_quick_theme_toggle_flips_displayed_system_theme(window, monkeypatch):
     window.apply_theme("system")
     displayed = window.property("mutauiResolvedTheme")
     saved = []
-    monkeypatch.setattr(
-        main_window_module, "write_settings", lambda value: saved.append(value.copy())
-    )
+    target = main_window_module.settings_path()
+    revision = "reviewed-theme-revision"
+
+    def review(path, conf, *, demo):
+        assert path == target
+        assert conf is window.conf and demo is window.demo
+        return conf.copy(), revision
+
+    def save(path, value, *, expected_sha256):
+        assert path == target and expected_sha256 == revision
+        saved.append(value.copy())
+
+    monkeypatch.setattr(main_window_module, "_load_reviewed_session_settings", review)
+    monkeypatch.setattr(main_window_module, "write_settings_if_unchanged", save)
 
     window.toggle_theme_quick()
 
@@ -5698,10 +5720,20 @@ def test_quick_theme_toggle_preserves_display_when_save_fails(window, monkeypatc
     window.theme_input.setCurrentIndex(window.theme_input.findData("dark"))
     errors = []
 
-    def fail_write(_value):
+    target = main_window_module.settings_path()
+    revision = "reviewed-theme-revision"
+
+    def review(path, conf, *, demo):
+        assert path == target
+        assert conf is window.conf and demo is window.demo
+        return conf.copy(), revision
+
+    def fail_write(path, _value, *, expected_sha256):
+        assert path == target and expected_sha256 == revision
         raise OSError("disk full")
 
-    monkeypatch.setattr(main_window_module, "write_settings", fail_write)
+    monkeypatch.setattr(main_window_module, "_load_reviewed_session_settings", review)
+    monkeypatch.setattr(main_window_module, "write_settings_if_unchanged", fail_write)
     monkeypatch.setattr(window, "report_error", errors.append)
 
     window.toggle_theme_quick()
