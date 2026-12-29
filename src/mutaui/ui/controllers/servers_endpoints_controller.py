@@ -138,9 +138,11 @@ def _server_count_pair(kind: str, count: int, source: str) -> tuple[str, str]:
         if source == "incomplete_stale":
             return f"{en} (last known)", f"{cs} (poslední známé)"
         return en, cs
+    row_en = "row" if count == 1 else "rows"
+    row_cs = _czech_plural(count, ("neověřený řádek", "neověřené řádky", "neověřených řádků"))
     return (
-        f"{label_en}: count unavailable" + (f" ({count} unverified rows)" if count else ""),
-        f"{label_cs}: počet nedostupný" + (f" ({count} neověřených řádků)" if count else ""),
+        f"{label_en}: count unavailable" + (f" ({count} unverified {row_en})" if count else ""),
+        f"{label_cs}: počet nedostupný" + (f" ({count} {row_cs})" if count else ""),
     )
 
 
