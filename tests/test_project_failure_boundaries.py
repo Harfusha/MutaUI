@@ -246,15 +246,15 @@ def test_recovery_refuses_replaced_original_lock_inode(tmp_path):
 def test_recovery_rejects_disappeared_receipt_without_publishing_or_cleaning(tmp_path, monkeypatch):
     path = _project(tmp_path)
     lease = _interrupted(path)
-    inventory = execution_module.pending_project_executions
+    inventory = execution_module.pending_project_receipts
 
     def remove_after_inventory(source):
         receipts = inventory(source)
         lease.receipt.unlink()
         return receipts
 
-    monkeypatch.setattr(execution_module, "pending_project_executions", remove_after_inventory)
-    with pytest.raises(ProjectExecutionError, match="receipt disappeared"):
+    monkeypatch.setattr(execution_module, "pending_project_receipts", remove_after_inventory)
+    with pytest.raises(ProjectExecutionError, match="receipt changed during recovery"):
         recover_project_execution(path, consent=True)
     assert read_project_identifier(path) == PROJECT_ID
     assert lease.snapshot.exists()

@@ -239,13 +239,12 @@ def test_mutagen_client_daemon_state_and_fingerprint_errors():
             "list_sessions",
             MagicMock(side_effect=mutagen_client.MutagenError("daemon down")),
         )
-        assert client._daemon_state() is False
+        assert client._daemon_state() is None
 
         mp.setattr(
             mutagen_client,
             "read_registration",
             lambda binary: ("unregistered", ""),
         )
-        fp = client._daemon_fingerprint("status", probe=True)
-        assert len(fp) == 64
-        assert isinstance(fp, str)
+        with pytest.raises(mutagen_client.MutagenError, match="state could not be verified"):
+            client._daemon_fingerprint("status", probe=True)

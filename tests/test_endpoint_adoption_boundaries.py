@@ -103,7 +103,7 @@ def test_cli_returned_id_cannot_select_a_different_named_session_from_the_fresh_
     plan = client.prepare_create_plan(kind, options)
     consented = client.consent_action_plan(plan, consent=True)
 
-    with pytest.raises(MutagenError, match="returned by CLI does not match observed session"):
+    with pytest.raises(MutagenError, match="requested name could not be verified"):
         client.execute(
             kind,
             "create",

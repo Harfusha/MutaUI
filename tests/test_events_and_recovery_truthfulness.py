@@ -172,7 +172,9 @@ def test_purge_keeps_history_visible_until_pending_delete_finishes(monkeypatch):
         logs=deque(["persisted row"]),
         log_view=view,
         log_count_label=SimpleNamespace(
-            text="1 entry", setText=lambda value: setattr(host.log_count_label, "text", value)
+            text="1 entry",
+            setText=lambda value: setattr(host.log_count_label, "text", value),
+            setProperty=lambda *_args: None,
         ),
         recorder=recorder,
         add_log=lambda message: host.logs.append(str(message)),
@@ -618,7 +620,7 @@ def test_m28_resource_alerts_visible_in_app_even_during_quiet_hours(tmp_path: Pa
     # Test test alert helper
     delivered, explanation = host.send_test_alert()
     assert delivered is False
-    assert "tray icon hidden" in explanation
+    assert "desktop notifications disabled in saved settings" in explanation
 
 
 # =========================================================================
@@ -653,6 +655,7 @@ def test_m30_save_settings_leaves_in_memory_conf_unchanged_on_disk_failure(
             from mutaui.services.action_planner import ActionPlanner
 
             self.action_planner = ActionPlanner(now=lambda: 0.0)
+            self.client = SimpleNamespace(binary="")
             self.conf = {"theme": "light", "interval": 5, "binary": ""}
             self.adaptive_policy = SimpleNamespace(fast=2, idle=10, quiet_after=30)
             self.binary_edit = SimpleNamespace(text=lambda: "")

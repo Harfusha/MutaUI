@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import json
 import os
+import time
 from datetime import datetime
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -265,8 +267,8 @@ def test_copy_diagnostics_defaults_to_safe(qapp: QApplication) -> None:
     clipboard_lines = clipboard_text.splitlines()
     assert "=== MutaUI Safe Diagnostic Summary (Sanitized) ===" in clipboard_lines
     assert "Application version: 9.8.0" in clipboard_lines
-    assert "Mutagen version: redacted (binary path redacted)" in clipboard_lines
-    assert "Daemon status: online (registration: unknown)" in clipboard_lines
+    assert "Mutagen version: unknown (binary path redacted)" in clipboard_lines
+    assert "Daemon status: unverified (registration: unknown)" in clipboard_lines
     assert (
         "System resource usage: unknown processes | CPU: unknown | RAM: unknown" in clipboard_lines
     )
@@ -298,6 +300,14 @@ def test_copy_safe_diagnostics_includes_measured_resource_metrics(
         "mutaui.ui.controllers.diagnostics_controller.active_language", lambda: language
     )
     host = DummyDiagnosticsHost()
+    host.client = SimpleNamespace(binary=host.snapshot.binary)
+    host._last_snapshot_received_monotonic = time.monotonic()
+    host.snapshot.daemon_state = "running"
+    host.snapshot.command_durations = {"sync list": 0.1, "forward list": 0.1}
+    host.snapshot.sync_status = "fresh"
+    host.snapshot.forward_status = "fresh"
+    host.snapshot.sync_observed_at = datetime.now().astimezone()
+    host.snapshot.forward_observed_at = datetime.now().astimezone()
     host.snapshot.resource_observed_at = datetime.now().astimezone()
     host.snapshot.processes = processes
 
@@ -324,10 +334,10 @@ def test_copy_safe_diagnostics_localizes_czech_summary(
     clipboard = QApplication.clipboard().text()
     assert "=== Bezpečný diagnostický souhrn MutaUI ===" in clipboard
     assert "Verze aplikace: 9.8.0" in clipboard
-    assert "Verze Mutagenu: skryta (cesta ke spustitelnému souboru je skrytá)" in clipboard
-    assert "Služba Mutagen běží (registrace není podporována)" in clipboard
+    assert "Verze Mutagenu: nezjištěna (cesta ke spustitelnému souboru je skrytá)" in clipboard
+    assert "Stav služby: neověřen" in clipboard
     assert "Využití prostředků: počet procesů neznámý | CPU: neznámé | RAM: neznámá" in clipboard
-    assert "synchronizace: 1 · přesměrování: 0" in clipboard
+    assert "Synchronizace: neznámý · Přesměrování: neznámý" in clipboard
     assert "[SKRYTO PRO BEZPEČNÉ SDÍLENÍ]" in clipboard
     for private in ("private-build", "0.18.1", "private-project", "private.ssh.internal"):
         assert private not in clipboard

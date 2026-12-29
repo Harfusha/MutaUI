@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -19,7 +20,8 @@ B = "synthetic-cli-b"
 def observed(binary, ids=()):
     return SimpleNamespace(
         binary=binary, daemon=True, sessions_stale=False,
-        sync_observed_at=object(), forward_observed_at=object(),
+        sync_status="fresh", forward_status="fresh",
+        sync_observed_at=datetime.now(UTC), forward_observed_at=datetime.now(UTC),
         sync=[{"identifier": identifier} for identifier in ids], forward=[],
     )
 
@@ -39,7 +41,7 @@ class FakeWindow(
     def __init__(self, *, initial=False):
         self.demo = False
         self.client = SimpleNamespace(binary=A)
-        self.action_planner = object()
+        self.action_planner = SimpleNamespace(has_active_mutations=lambda: False)
         self.conf = {"binary": A}
         self._onboarding_pending_client = None
         self.pending_poll = self.pending_action = False

@@ -71,6 +71,7 @@ def test_observed_manifest_change_never_supplies_recovery_details(
     substitute.write_bytes(_data("foreign"))
     original_read_text = Path.read_text
     original_fdopen = os.fdopen
+    original_read_private_bytes = resolver.read_private_bytes
     changed = False
 
     def mutate():
@@ -98,13 +99,21 @@ def test_observed_manifest_change_never_supplies_recovery_details(
             mutate()
         return original_fdopen(descriptor, *args, **kwargs)
 
-    monkeypatch.setattr(Path, "read_text", intercept_text)
-    monkeypatch.setattr(os, "fdopen", intercept_descriptor)
+    if change == "directory-replacement":
+        def intercept_private_read(path, *args, **kwargs):
+            if path == manifest:
+                mutate()
+            return original_read_private_bytes(path, *args, **kwargs)
+
+        monkeypatch.setattr(resolver, "read_private_bytes", intercept_private_read)
+    else:
+        monkeypatch.setattr(Path, "read_text", intercept_text)
+        monkeypatch.setattr(os, "fdopen", intercept_descriptor)
     result = _inspect(tmp_path, monkeypatch)
     assert changed
     assert result["mutaui-conflict-stable"].session_identifier == "sync-synthetic"
     if change == "directory-replacement":
-        assert "mutaui-conflict-changing" not in result
+        assert "mutaui-conflict-changing" not in result, sorted(path.name for path in tmp_path.iterdir())
     else:
         _incomplete(result["mutaui-conflict-changing"])
 

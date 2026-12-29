@@ -384,7 +384,9 @@ def test_diagnostics_controller_branches(monkeypatch: pytest.MonkeyPatch, tmp_pa
             raise OSError("Access denied exporting snapshot")
         return orig_write_text(self, *args, **kwargs)
 
-    monkeypatch.setattr(Path, "write_text", fail_write_snap)
+    monkeypatch.setattr(
+        "mutaui.ui.controllers.diagnostics_controller.write_text_export", fail_write_snap
+    )
     window.export_snapshot()
     assert any("Access denied exporting snapshot" in e for e in reported_errors)
 
@@ -392,7 +394,9 @@ def test_diagnostics_controller_branches(monkeypatch: pytest.MonkeyPatch, tmp_pa
     def fail_write_text(*args: Any, **kwargs: Any) -> Any:
         raise OSError("Disk quota exceeded for log snapshot")
 
-    monkeypatch.setattr(Path, "write_text", fail_write_text)
+    monkeypatch.setattr(
+        "mutaui.ui.controllers.diagnostics_controller.write_text_export", fail_write_text
+    )
     window.export_session_log_snapshot()
     assert any("Disk quota exceeded" in e for e in reported_errors)
 

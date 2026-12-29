@@ -554,6 +554,7 @@ def test_command_controller_preflight_and_provenance_branches(
             self.demo = False
             self.pending_action = False
             self._shutdown_pending = False
+            self.command_progress = QLabel()
             self.client = SimpleNamespace(
                 binary="mutagen",
                 last_created_session=("sync", "s-123", ("sync", "create", "/a", "/b")),
@@ -578,6 +579,9 @@ def test_command_controller_preflight_and_provenance_branches(
 
         def report_error(self, text: str) -> None:
             self.errors.append(text)
+
+        def _refresh_command_controls(self) -> None:
+            pass
 
         def submit(self, work, on_result=None, on_error=None, on_done=None) -> None:
             try:
@@ -838,18 +842,30 @@ def test_mutagen_client_edge_branches(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(sys, "platform", "linux")
     assert read_registration("/bin/mutagen") == ("unsupported", "")
 
+    import plistlib
+
     monkeypatch.setattr(sys, "platform", "darwin")
-    with patch.object(Path, "is_file", return_value=True):
-        with patch.object(Path, "read_text", return_value="<plist>/bin/mutagen</plist>"):
-            reg, _ = read_registration("/bin/mutagen")
-            assert reg == "registered"
-        with patch.object(Path, "read_text", return_value="<plist>other</plist>"):
-            reg, _ = read_registration("/bin/mutagen")
-            assert reg == "other"
-    with patch.object(Path, "is_file", return_value=False):
-        state, registration_path = read_registration("/bin/mutagen")
-        assert state == "unregistered"
-        assert registration_path.endswith("io.mutagen.mutagen.plist")
+    registration = {
+        "Label": "io.mutagen.mutagen",
+        "ProgramArguments": ["/bin/mutagen", "daemon", "run"],
+        "LimitLoadToSessionType": "Aqua",
+        "KeepAlive": True,
+    }
+    monkeypatch.setattr(
+        "mutaui.adapters.mutagen_client.read_private_bytes",
+        lambda *_args, **_kwargs: plistlib.dumps(registration),
+    )
+    reg, _ = read_registration("/bin/mutagen")
+    assert reg == "registered"
+
+    registration["ProgramArguments"] = ["/bin/other", "daemon", "run"]
+    reg, _ = read_registration("/bin/mutagen")
+    assert reg == "other"
+
+    monkeypatch.setattr("mutaui.adapters.mutagen_client.read_private_bytes", lambda *_args, **_kwargs: None)
+    state, registration_path = read_registration("/bin/mutagen")
+    assert state == "unregistered"
+    assert registration_path.endswith("io.mutagen.mutagen.plist")
 
 
 def test_session_dialog_forward_and_risky_modes(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1034,7 +1050,7 @@ def test_servers_endpoints_controller_branches() -> None:
         dummy.server_selector.clear()
         dummy.server_selector.addItem("All Sessions", "__all__")
         dummy.update_server_details()
-        assert btn.isEnabled()
+        assert not btn.isEnabled()  # unknown daemon observation must not authorize actions
 
         # Row 99 empty -> returns early
         dummy.open_group_session("sync", 99)
@@ -1099,6 +1115,7 @@ def test_snapshot_controller_branches(monkeypatch) -> None:
             self._last_snapshot_received_monotonic = None
             self._poll_started_at = 0.0
             self.health_tracker = SimpleNamespace(note_environment_event=MagicMock())
+            self.adaptive_policy = SimpleNamespace(observe=MagicMock())
             self.logs = []
             self.updated = QLabel()
             self.version_label = QLabel()

@@ -714,7 +714,7 @@ def test_cancelled_window_close_keeps_pending_yaml_preview(tmp_path, monkeypatch
 @pytest.mark.parametrize("phase", ["construct", "signals", "first_connect", "second_connect", "dispatch"])
 def test_worker_setup_failure_keeps_yaml_draft_editable_and_retriable(tmp_path, monkeypatch, operation, phase):
     app = QApplication.instance() or QApplication([])
-    path = tmp_path / "synthetic-project.yml"
+    path = tmp_path / "mutagen.yml"
     path.write_text(PROJECT, encoding="utf-8")
     dialog = ProjectYamlEditorDialog(load_native_project(path))
     dialog.editor.setPlainText(PROPOSAL)
@@ -776,6 +776,7 @@ def test_worker_setup_failure_keeps_yaml_draft_editable_and_retriable(tmp_path, 
         assert path.read_text(encoding="utf-8") == PROJECT
 
     # A new explicit preview request can use the normal worker after recovery.
+    monkeypatch.setattr(QMessageBox, "warning", lambda _parent, _title, message: warnings.append(message))
     dialog.stage_edit()
     _wait_for_editor_worker()
     assert dialog.preview is not None

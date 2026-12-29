@@ -26,7 +26,9 @@ def test_read_stdout_fails_on_empty_malformed_or_overlong_line(line: bytes) -> N
 
     process = Process()
     failures: list[object] = []
-    manager._processes[process] = SimpleNamespace(buffer=bytearray())
+    manager._processes[process] = SimpleNamespace(
+        buffer=bytearray(), failed=False, stopping=False
+    )
     manager._fail = failures.append
 
     manager._read_stdout(process)

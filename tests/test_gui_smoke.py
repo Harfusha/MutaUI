@@ -84,7 +84,7 @@ def test_demo_ui_can_render_all_pages_and_charts(tmp_path, monkeypatch):
         assert window.server_selector.count() >= 4
         assert window.server_overview.rowCount() >= 3
         assert window.server_sync_table.rowCount() == 3
-        assert "3 sync sessions · 1 port forward" in window.server_scope_label.text()
+        assert "3 sync sessions (simulated) · 1 port forward (simulated)" in window.server_scope_label.text()
         # The first server can legitimately have only port forwarding sessions.
         for index in range(1, window.server_selector.count()):
             window.server_selector.setCurrentIndex(index)
@@ -163,6 +163,7 @@ def test_demo_status_copy_is_localized(tmp_path, monkeypatch, language, expected
     try:
         window.apply_ui_language(language)
         window.apply_snapshot(window.snapshot)
+        window.update_diagnostics(window.snapshot)
         qapp.processEvents()
         state, summary, detail, diagnostic_demo, diagnostic_daemon = expected
         assert window.side_state.text() == state

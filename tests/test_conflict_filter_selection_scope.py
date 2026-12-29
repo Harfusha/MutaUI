@@ -115,6 +115,7 @@ class Harness:
     _selected = dialog.ConflictInspectorDialog._selected
     _show_details = dialog.ConflictInspectorDialog._show_details
     _update_detail_actions = dialog.ConflictInspectorDialog._update_detail_actions
+    _update_manual_resolution_action = dialog.ConflictInspectorDialog._update_manual_resolution_action
     _supports_manual_resolution = dialog.ConflictInspectorDialog._supports_manual_resolution
     _selected_artifact = dialog.ConflictInspectorDialog._selected_artifact
     _update_compare_enabled = dialog.ConflictInspectorDialog._update_compare_enabled
@@ -136,6 +137,7 @@ class Harness:
         self._session_labels = {r.session_identifier: r.session_name for r in records}
         self._empty_status = "No synthetic conflicts"
         self._recommendation_policy = None
+        self._recovery_pending = False
         self._on_manual_resolution = lambda _record: False
         self._audit_path = None
         self._inspection_task = None

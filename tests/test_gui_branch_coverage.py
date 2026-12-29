@@ -210,6 +210,9 @@ def test_onboarding_completion_updates_and_rolls_back_settings(
     edit = TextRecorder()
     messages = TextRecorder()
     dialog = SimpleNamespace(
+        demo=True,
+        client=SimpleNamespace(binary=""),
+        pending_action=False,
         action_planner=ActionPlanner(now=lambda: 1.0),
         conf={"check_updates_on_startup": False},
         _onboarding_pending_client=SimpleNamespace(binary="selected-mutagen"),
@@ -226,6 +229,9 @@ def test_onboarding_completion_updates_and_rolls_back_settings(
 
     # No binary edit widget, no optional update checkbox: both are safe.
     other = SimpleNamespace(
+        demo=True,
+        client=SimpleNamespace(binary=""),
+        pending_action=False,
         action_planner=ActionPlanner(now=lambda: 1.0),
         conf={"check_updates_on_startup": False},
         _onboarding_pending_client=SimpleNamespace(binary="headless-mutagen"),
@@ -268,14 +274,23 @@ def test_log_tail_picker_cancel_selection_and_render_coalescing(
     requests: list[str] = []
     messages = TextRecorder()
     lines = TextRecorder()
+    lines.capacity = 2000
     dialog = SimpleNamespace(
         tail_file=None,
         tail_timer=SimpleNamespace(start=lambda value: started.append(value)),
         tail_lines=lines,
+        tail_view=TextRecorder(),
         tail_info=messages,
+        clear_tail=lambda: None,
+        render_tail=lambda: None,
         poll_tail=lambda: requests.append("poll"),
         _tail_render_pending=False,
         _render_pending_tail=lambda: None,
+    )
+    monkeypatch.setattr(
+        pages_controller_module,
+        "set_localized_text",
+        lambda target, text, **_kwargs: target.setText(text),
     )
     monkeypatch.setattr(_app_QFileDialog, "getOpenFileName", lambda *_args: (selected[0], ""))
     monkeypatch.setattr(
@@ -311,6 +326,7 @@ def test_log_tail_export_cancel_success_and_io_error(
     errors: list[str] = []
     dialog = SimpleNamespace(
         tail_view=SimpleNamespace(toPlainText=lambda: "local diagnostic data"),
+        history=SimpleNamespace(path=tmp_path / "history.sqlite"),
         report_error=lambda error: errors.append(error),
     )
     monkeypatch.setattr(_app_QFileDialog, "getSaveFileName", lambda *_args: (destination[0], ""))
@@ -419,9 +435,11 @@ def test_tray_notification_empty_and_cancelled_selection(monkeypatch: pytest.Mon
 
     grouped = SimpleNamespace(
         _last_notification_session_keys=(("sync", "sync-id"), ("forward", "forward-id")),
+        show_window=lambda: shown.append(True),
         handle_launch_request=requests.append,
     )
     monkeypatch.setattr(_app_QInputDialog, "getItem", lambda *_args, **_kwargs: ("", False))
+    monkeypatch.setattr(_app_QMessageBox, "information", lambda *_args, **_kwargs: None)
     app_module.MainWindow.open_notified_issue(grouped)
     assert requests == []
 
