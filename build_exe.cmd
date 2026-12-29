@@ -49,6 +49,7 @@ if errorlevel 1 goto :error
 set "QT_QPA_PLATFORM="
 
 echo [5/5] Building EXE (the first launch will unpack Qt)...
+if not defined PYINSTALLER_CONFIG_DIR set "PYINSTALLER_CONFIG_DIR=%~dp0build\pyinstaller-config"
 ".venv\Scripts\python.exe" -m PyInstaller --noconfirm --clean --onefile --windowed --noupx --collect-all paramiko --paths "%~dp0src" --name MutagenControl --icon "%~dp0assets\mutagencontrol.ico" --version-file "%~dp0assets\version_info.txt" --distpath "dist" --workpath "build" "%~dp0app.py"
 if errorlevel 1 goto :error
 if not exist "dist\MutagenControl.exe" goto :error

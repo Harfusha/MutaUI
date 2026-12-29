@@ -89,7 +89,6 @@ from mutaui.ui.formatters import get_settings_path as settings_path
 from mutaui.ui.formatters import (
     readable_record_lines,
     session_detail_html,
-    write_settings,
 )
 from mutaui.ui.localization import (
     set_localized_accessible_name,
@@ -139,6 +138,25 @@ def _session_preferences_changed_message() -> str:
         if active_language().startswith("cs")
         else "Settings or the session changed after opening. Copy your draft and reopen the review."
     )
+
+
+def _load_reviewed_session_settings(
+    path: Path, conf: dict[str, Any], *, demo: bool
+) -> tuple[dict[str, Any], str | None]:
+    loaded, revision = load_settings_with_revision(path)
+    memory = validate_settings_for_review(conf)
+    # MainWindow marks an upgraded existing deployment as onboarded in
+    # memory before the next settings save. Preserve only that known overlay.
+    disk_values = dict(loaded.values)
+    if (
+        not demo and not disk_values.get("onboarding_completed")
+        and memory.values.get("onboarding_completed") is True
+        and memory.values.get("binary")
+    ):
+        disk_values["onboarding_completed"] = True
+    if loaded.warnings or memory.warnings or memory.values != disk_values:
+        raise ConcurrentSettingsChange(_session_preferences_changed_message())
+    return memory.values, revision
 
 
 class SessionActionsMixin:
@@ -476,21 +494,9 @@ class SessionActionsMixin:
         if kind not in ("sync", "forward") or not identifier:
             raise ConcurrentSettingsChange(_session_preferences_changed_message())
         path = settings_path()
-        loaded, revision = load_settings_with_revision(path)
-        memory = validate_settings_for_review(self.conf)
-        # MainWindow marks an upgraded existing deployment as onboarded in
-        # memory before the next settings save. Preserve only that known overlay.
-        disk_values = dict(loaded.values)
-        if (
-            not self.demo and not disk_values.get("onboarding_completed")
-            and memory.values.get("onboarding_completed") is True
-            and memory.values.get("binary")
-        ):
-            disk_values["onboarding_completed"] = True
-        if loaded.warnings or memory.warnings or memory.values != disk_values:
-            raise ConcurrentSettingsChange(_session_preferences_changed_message())
+        reviewed, revision = _load_reviewed_session_settings(path, self.conf, demo=self.demo)
         review = _SessionPreferencesReview(
-            path, self.client, self.client.binary, self.conf, memory.values,
+            path, self.client, self.client.binary, self.conf, reviewed,
             revision, kind, identifier, session_preflight_fingerprint([session]),
             self.snapshot.binary, bool(self.demo),
         )
@@ -1345,15 +1351,26 @@ class SessionActionsMixin:
         identifier = str(session.get("identifier") or "")
         if not identifier:
             return
-        favorites = {key: set(ids) for key, ids in self.favorites.items()}
-        favorite_ids = favorites[kind]
-        if identifier in favorite_ids:
-            favorite_ids.remove(identifier)
-        else:
-            favorite_ids.add(identifier)
-        candidate = {**self.conf, "favorites": {key: sorted(ids) for key, ids in favorites.items()}}
         try:
-            write_settings(candidate)
+            path = settings_path()
+            reviewed, revision = _load_reviewed_session_settings(path, self.conf, demo=self.demo)
+            favorites = {key: set(ids) for key, ids in self.favorites.items()}
+            if favorites != {key: set(ids) for key, ids in reviewed["favorites"].items()}:
+                raise ConcurrentSettingsChange(_session_preferences_changed_message())
+            favorite_ids = favorites[kind]
+            if identifier in favorite_ids:
+                favorite_ids.remove(identifier)
+            else:
+                favorite_ids.add(identifier)
+            candidate = {**reviewed, "favorites": {key: sorted(ids) for key, ids in favorites.items()}}
+            write_settings_if_unchanged(path, candidate, expected_sha256=revision)
+        except ConcurrentSettingsChange:
+            self.report_error(
+                "Nastavení se změnilo. Načtěte je znovu před úpravou oblíbených relací."
+                if active_language().startswith("cs")
+                else "Settings changed. Reload them before editing session favorites."
+            )
+            return
         except OSError as exc:
             self.report_error(str(exc))
             return
