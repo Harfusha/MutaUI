@@ -218,7 +218,7 @@ def test_unacknowledged_stop_keeps_diagnostic_data(tmp_path: Path, monkeypatch) 
     ([None, None, None], "stop_failed"),
     ([None, False], "stopped"),
 ])
-def test_unknown_stop_probe_cannot_authorize_fixture_cleanup(monkeypatch, observations, expected):
+def test_unknown_stop_probe_cannot_authorize_fixture_cleanup(tmp_path, monkeypatch, observations, expected):
     from tests.support import mutagen_daemon
 
     daemon = object.__new__(IsolatedMutagenDaemon)
@@ -226,8 +226,8 @@ def test_unknown_stop_probe_cannot_authorize_fixture_cleanup(monkeypatch, observ
     daemon.diagnostics = mutagen_daemon.DaemonDiagnostics(phase="running")
     daemon._started = daemon._start_attempted = True
     daemon.stop_timeout = 0.4
-    daemon._owned_root = Mock()
-    daemon._owned_root.is_dir.return_value = True
+    daemon._owned_root = tmp_path
+    daemon.data_dir = tmp_path / "data"
     daemon.client = Mock()
     daemon.client.command.return_value = "stop acknowledged"
     daemon.client._daemon_state.side_effect = observations
@@ -248,6 +248,32 @@ def test_unknown_stop_probe_cannot_authorize_fixture_cleanup(monkeypatch, observ
     else:
         cleanup.assert_not_called()
         assert daemon.client._daemon_state.call_count == 3
+
+
+@pytest.mark.parametrize("running,socket_remains", [(True, False), (False, True), (False, False)])
+def test_unknown_stop_requires_exit_and_socket_removal(tmp_path, monkeypatch, running, socket_remains):
+    daemon = IsolatedMutagenDaemon("synthetic", tmp_path, stop_timeout=0)
+    daemon._started = daemon._start_attempted = True
+    socket = daemon.data_dir / "daemon" / "daemon.sock"
+    socket.parent.mkdir(parents=True)
+    socket.touch()
+    child = Mock()
+    child.is_running.return_value = running
+    monkeypatch.setattr(daemon, "_owned_daemon", lambda: child)
+    monkeypatch.setattr(daemon.client, "_daemon_state", lambda: None)
+
+    def acknowledge(args, **kwargs):
+        assert args == ["daemon", "stop"]
+        if not socket_remains:
+            socket.unlink()
+
+    monkeypatch.setattr(daemon.client, "command", acknowledge)
+    try:
+        daemon.stop()
+        assert daemon._owned_root.exists() == (running or socket_remains)
+    finally:
+        if daemon._owned_root.exists():
+            shutil.rmtree(daemon._owned_root)
 
 
 def test_delayed_child_shutdown_keeps_cleanup_safe(tmp_path: Path, monkeypatch) -> None:

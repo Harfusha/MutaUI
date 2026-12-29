@@ -17,6 +17,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import psutil
+
 from mutaui.adapters.mutagen_client import MutagenClient, MutagenError
 
 
@@ -143,6 +145,21 @@ class IsolatedMutagenDaemon:
             f"Last error: {last_error}"
         )
 
+    def _owned_daemon(self) -> psutil.Process | None:
+        """Pin the exact disposable child before requesting its shutdown."""
+        matches = []
+        for process in psutil.process_iter(["name"]):
+            if process.info["name"] != Path(self.binary).name:
+                continue
+            with suppress(psutil.Error, OSError):
+                if (
+                    process.cmdline()[1:] == ["daemon", "run"]
+                    and process.environ().get("MUTAGEN_DATA_DIRECTORY") == str(self.data_dir)
+                    and Path(process.exe()).samefile(self.binary)
+                ):
+                    matches.append(process)
+        return matches[0] if len(matches) == 1 else None
+
     def stop(self) -> None:
         """Stop only this disposable daemon; never delete data on an uncertain stop."""
         was_failed = self.phase == "failed"
@@ -151,6 +168,8 @@ class IsolatedMutagenDaemon:
             self.diagnostics.phase = "stopping"
         self.diagnostics.stop_time = time.monotonic()
 
+        socket = self.data_dir / "daemon" / "daemon.sock"
+        child = self._owned_daemon() if self._started and socket.exists() else None
         stop_acknowledged = not self._start_attempted
         if self._start_attempted:
             try:
@@ -166,7 +185,14 @@ class IsolatedMutagenDaemon:
         if stop_acknowledged:
             deadline = time.monotonic() + self.stop_timeout
             while True:
-                if self.client._daemon_state() is False:
+                # A stopped Windows daemon can report a connection timeout.
+                # Keep that result unknown unless the exact child exited and
+                # its previously observed socket disappeared after the ACK.
+                state = self.client._daemon_state()
+                if state is False or (
+                    state is None and child is not None
+                    and not child.is_running() and not socket.exists()
+                ):
                     daemon_stopped = True
                     break
                 if time.monotonic() >= deadline:
