@@ -135,10 +135,15 @@ def test_m02_onboarding_save_failure_keeps_memory_client_intact(qapp: QApplicati
     new_candidate = MutagenClient("new_mutagen.exe")
     new_candidate.binary = "synthetic-new-mutagen.exe"
     mixin._onboarding_pending_client = new_candidate
+    mixin.demo = False
 
-    with patch(
-        "mutaui.ui.controllers.onboarding_controller.write_settings",
-        side_effect=OSError("Disk full"),
+    with (
+        patch("mutaui.ui.controllers.onboarding_controller.get_settings_path",
+              return_value=Path("fixture-settings.json")),
+        patch("mutaui.ui.controllers.onboarding_controller._load_reviewed_session_settings",
+              return_value=(dict(mixin.conf), "fixture-revision")),
+        patch("mutaui.ui.controllers.onboarding_controller.write_settings_if_unchanged",
+              side_effect=OSError("Disk full")),
     ):
         assert mixin.complete_onboarding() is False
 

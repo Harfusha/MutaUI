@@ -203,9 +203,16 @@ def test_onboarding_completion_updates_and_rolls_back_settings(
 ) -> None:
     written: list[dict[str, object]] = []
     monkeypatch.setattr(
+        onboarding_controller_module, "get_settings_path", lambda: Path("fixture-settings.json")
+    )
+    monkeypatch.setattr(
+        onboarding_controller_module, "_load_reviewed_session_settings",
+        lambda _path, conf, *, demo: (dict(conf), "fixture-revision"),
+    )
+    monkeypatch.setattr(
         onboarding_controller_module,
-        "write_settings",
-        lambda conf: written.append(dict(conf)),
+        "write_settings_if_unchanged",
+        lambda _path, conf, *, expected_sha256: written.append(dict(conf)),
     )
     edit = TextRecorder()
     messages = TextRecorder()
@@ -242,6 +249,7 @@ def test_onboarding_completion_updates_and_rolls_back_settings(
     assert other.conf["onboarding_completed"] is True
 
     missing = SimpleNamespace(
+        demo=True,
         conf={"check_updates_on_startup": False},
         _onboarding_pending_client=None,
         statusBar=lambda: messages,
@@ -250,11 +258,12 @@ def test_onboarding_completion_updates_and_rolls_back_settings(
     assert missing.conf["onboarding_completed"] is True
     assert "binary" not in missing.conf
 
-    def fail_save(_conf: object) -> None:
+    def fail_save(_path: Path, _conf: object, *, expected_sha256: str | None) -> None:
         raise OSError("read-only profile")
 
-    monkeypatch.setattr(onboarding_controller_module, "write_settings", fail_save)
+    monkeypatch.setattr(onboarding_controller_module, "write_settings_if_unchanged", fail_save)
     failed_dialog = SimpleNamespace(
+        demo=True,
         conf={"onboarding_completed": False, "check_updates_on_startup": False},
         _onboarding_pending_client=None,
         onboarding_update_check=SimpleNamespace(isChecked=lambda: True),

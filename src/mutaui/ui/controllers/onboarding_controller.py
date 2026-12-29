@@ -21,12 +21,14 @@ from shiboken6 import isValid
 
 from mutaui import __version__ as APP_VERSION
 from mutaui.adapters.mutagen_client import MutagenClient
+from mutaui.adapters.settings import ConcurrentSettingsChange, write_settings_if_unchanged
 from mutaui.services.update_checker import (
     RELEASES_URL,
     UpdateCheckResult,
     check_for_update,
 )
-from mutaui.ui.formatters import write_settings
+from mutaui.ui.controllers.session_actions_controller import _load_reviewed_session_settings
+from mutaui.ui.formatters import get_settings_path, write_settings
 from mutaui.ui.localization import (
     set_localized_text,
     set_localized_title,
@@ -621,28 +623,42 @@ class OnboardingMixin:
                 error_label.setText(message)
                 error_label.show()
             return False
-        staged_conf = dict(self.conf)
-        staged_conf["onboarding_completed"] = True
         update_check = getattr(self, "onboarding_update_check", None)
-        if update_check is not None:
-            staged_conf["check_updates_on_startup"] = update_check.isChecked()
-        if candidate is not None:
-            staged_conf["binary"] = candidate.binary
         try:
-            write_settings(staged_conf)
-        except OSError as exc:
-            language = active_language()
-            message = translate_text("Could not save onboarding status: {error}", language).format(
-                error=exc
+            path = get_settings_path()
+            staged_conf, revision = _load_reviewed_session_settings(
+                path, self.conf, demo=self.demo
             )
+            staged_conf["onboarding_completed"] = True
+            if update_check is not None:
+                staged_conf["check_updates_on_startup"] = update_check.isChecked()
+            if candidate is not None:
+                staged_conf["binary"] = candidate.binary
+            write_settings_if_unchanged(path, staged_conf, expected_sha256=revision)
+        except (ConcurrentSettingsChange, OSError) as exc:
+            language = active_language()
+            if isinstance(exc, ConcurrentSettingsChange):
+                message = (
+                    "Nastavení se změnilo. Rozpracovaná nastavení nebyla uložena."
+                    if language.startswith("cs")
+                    else "Settings changed. Your onboarding draft has not been saved."
+                )
+                retry_message = (
+                    "Před dalším uložením načtěte aktuální nastavení znovu."
+                    if language.startswith("cs")
+                    else "Reload the current settings before saving again."
+                )
+            else:
+                message = translate_text(
+                    "Could not save onboarding status: {error}", language
+                ).format(error=exc)
+                retry_message = translate_text(
+                    "Fix the settings location and choose Finish again.", language
+                )
             self.statusBar().showMessage(message, 10000)
             error_label = getattr(self, "onboarding_save_error", None)
             if error_label is not None and isValid(error_label):
-                error_label.setText(
-                    message
-                    + "\n"
-                    + translate_text("Fix the settings location and choose Finish again.", language)
-                )
+                error_label.setText(message + "\n" + retry_message)
                 error_label.show()
             return False
         error_label = getattr(self, "onboarding_save_error", None)
