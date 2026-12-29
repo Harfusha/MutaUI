@@ -640,15 +640,20 @@ def test_m30_save_settings_leaves_in_memory_conf_unchanged_on_disk_failure(
     from PySide6.QtWidgets import QMessageBox
 
     import mutaui.ui.controllers.settings_bundle_controller as sbc
-    import mutaui.ui.formatters as formatters
+    errors = []
+    monkeypatch.setattr(QMessageBox, "critical", lambda *args: errors.append(args[-1]))
+    target = tmp_path / "settings.json"
+    monkeypatch.setattr(sbc, "settings_path", lambda: target)
+    monkeypatch.setattr(
+        sbc, "_load_reviewed_session_settings", lambda path, conf, *, demo: (conf.copy(), "a" * 64)
+    )
 
-    monkeypatch.setattr(QMessageBox, "critical", lambda *a, **k: None)
-
-    def failing_write_settings(data):
+    def failing_write_settings(path, data, *, expected_sha256):
+        assert path == target and expected_sha256 == "a" * 64
+        assert data["theme"] == "dark"
         raise OSError("Simulated disk error: permission denied")
 
-    monkeypatch.setattr(sbc, "write_settings", failing_write_settings)
-    monkeypatch.setattr(formatters, "write_settings", failing_write_settings)
+    monkeypatch.setattr(sbc, "write_settings_if_unchanged", failing_write_settings)
 
     class FakeSettingsHost(SettingsBundleMixin):
         def __init__(self):
@@ -673,7 +678,9 @@ def test_m30_save_settings_leaves_in_memory_conf_unchanged_on_disk_failure(
             self.language_input = SimpleNamespace(currentData=lambda: "cs")
 
     host = FakeSettingsHost()
+    host.demo = False
     host.save_settings()
+    assert len(errors) == 1 and "permission denied" in errors[0]
 
     # In-memory config must be UNCHANGED because save failed!
     assert host.conf["theme"] == "light"

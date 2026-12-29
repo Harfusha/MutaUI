@@ -5618,11 +5618,15 @@ def test_settings_save_persists_and_refreshes(window, monkeypatch):
     window.set_page(5)
     saved = []
     refreshes = []
-    monkeypatch.setattr(
-        settings_bundle_controller_module,
-        "write_settings",
-        lambda value: saved.append(value.copy()),
-    )
+    target = settings_bundle_controller_module.settings_path()
+    _, revision = session_actions_controller_module.load_settings_with_revision(target)
+
+    def save(path, value, *, expected_sha256):
+        assert path == target
+        assert expected_sha256 == revision
+        saved.append(value.copy())
+
+    monkeypatch.setattr(settings_bundle_controller_module, "write_settings_if_unchanged", save)
     monkeypatch.setattr(window, "refresh", lambda **kwargs: refreshes.append(kwargs))
     window.interval_input.setValue(9)
     window.metric_interval_input.setCurrentIndex(window.metric_interval_input.findData(5))
@@ -5642,7 +5646,8 @@ def test_invalid_binary_does_not_save_settings(window, monkeypatch):
     writes = []
     monkeypatch.setattr(QMessageBox, "warning", lambda *args: warnings.append(args[1]))
     monkeypatch.setattr(
-        settings_bundle_controller_module, "write_settings", lambda value: writes.append(value)
+        settings_bundle_controller_module, "write_settings_if_unchanged",
+        lambda *args, **kwargs: writes.append((args, kwargs)),
     )
     window.binary_edit.setText("missing-mutagen.exe")
 
@@ -7411,13 +7416,100 @@ def test_new_current_session_routes_only_sync_and_forward_pages(page, expected_k
 
 @pytest.mark.parametrize("session", [None, {}])
 def test_toggle_favorite_ignores_missing_selection_or_identifier(monkeypatch, session):
+    writes = []
     monkeypatch.setattr(
-        session_actions_controller_module,
-        "settings_path",
-        lambda: pytest.fail("unexpected settings access"),
+        session_actions_controller_module, "write_settings_if_unchanged",
+        lambda *args, **kwargs: writes.append((args, kwargs)),
+    )
+    monkeypatch.setattr(
+        session_actions_controller_module, "_load_reviewed_session_settings",
+        lambda *args, **kwargs: pytest.fail("Missing session must not review settings"),
     )
     fake_window = SimpleNamespace(selected_session=lambda _kind: session)
+
     app_module.MainWindow.toggle_favorite(fake_window, "sync")
+
+    assert writes == []
+
+
+@pytest.mark.parametrize(("already_favorite", "expected_favorite"), [(False, True), (True, False)])
+def test_toggle_favorite_adds_or_removes_exact_id_and_refreshes_views(
+    monkeypatch, already_favorite, expected_favorite
+):
+    events = []
+    favorites = {"sync": {"sync-1"} if already_favorite else set(), "forward": set()}
+    sync_table = object()
+    snapshot = SimpleNamespace(sync=("sync-row",), forward=("forward-row",))
+    fake_window = SimpleNamespace(
+        selected_session=lambda _kind: {"identifier": "sync-1"},
+        favorites=favorites,
+        conf={"favorites": {key: sorted(ids) for key, ids in favorites.items()}},
+        demo=False,
+        _table_signatures={"sync": "old", "dashboard": "old"},
+        sync_table=sync_table,
+        forward_table=object(),
+        snapshot=snapshot,
+        fill_table=lambda *args: events.append(("fill", args)),
+        filter_table=lambda kind: events.append(("filter", kind)),
+        refresh_detail=lambda kind: events.append(("detail", kind)),
+    )
+    writes = []
+    target, revision = Path("synthetic-settings.json"), "a" * 64
+    monkeypatch.setattr(session_actions_controller_module, "settings_path", lambda: target)
+
+    def review(path, conf, *, demo):
+        assert path == target and conf is fake_window.conf and demo is False
+        return conf.copy(), revision
+
+    def save(path, conf, *, expected_sha256):
+        assert path == target and expected_sha256 == revision
+        writes.append(conf.copy())
+
+    monkeypatch.setattr(session_actions_controller_module, "_load_reviewed_session_settings", review)
+    monkeypatch.setattr(session_actions_controller_module, "write_settings_if_unchanged", save)
+
+    app_module.MainWindow.toggle_favorite(fake_window, "sync")
+
+    assert ("sync-1" in favorites["sync"]) is expected_favorite
+    assert fake_window.conf["favorites"] == {
+        "sync": ["sync-1"] if expected_favorite else [],
+        "forward": [],
+    }
+    assert writes == [fake_window.conf]
+    assert "sync" not in fake_window._table_signatures
+    assert "dashboard" not in fake_window._table_signatures
+    assert [event[0] for event in events] == ["fill", "filter", "detail"]
+    assert events[0][1] == (sync_table, snapshot.sync, "sync")
+
+
+def test_toggle_favorite_preserves_view_on_settings_write_failure(monkeypatch):
+    errors = []
+    fake_window = SimpleNamespace(
+        selected_session=lambda _kind: {"identifier": "sync-1"},
+        favorites={"sync": set(), "forward": set()},
+        conf={"favorites": {"sync": [], "forward": []}},
+        demo=False,
+        report_error=errors.append,
+    )
+    target, revision = Path("synthetic-settings.json"), "a" * 64
+    monkeypatch.setattr(session_actions_controller_module, "settings_path", lambda: target)
+
+    def review(path, conf, *, demo):
+        assert path == target and conf is fake_window.conf and demo is False
+        return conf.copy(), revision
+
+    def fail_write(path, _conf, *, expected_sha256):
+        assert path == target and expected_sha256 == revision
+        raise OSError("disk full")
+
+    monkeypatch.setattr(session_actions_controller_module, "_load_reviewed_session_settings", review)
+    monkeypatch.setattr(session_actions_controller_module, "write_settings_if_unchanged", fail_write)
+
+    app_module.MainWindow.toggle_favorite(fake_window, "sync")
+
+    assert errors == ["disk full"]
+    assert fake_window.favorites["sync"] == set()
+    assert fake_window.conf == {"favorites": {"sync": [], "forward": []}}
 
 
 @pytest.fixture
@@ -7435,7 +7527,7 @@ def favorite_settings(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize(("already_favorite", "expected_favorite"), [(False, True), (True, False)])
-def test_toggle_favorite_adds_or_removes_exact_id_and_refreshes_views(
+def test_persisted_toggle_favorite_adds_or_removes_exact_id_and_refreshes_views(
     favorite_settings, already_favorite, expected_favorite
 ):
     events = []
@@ -7471,7 +7563,7 @@ def test_toggle_favorite_adds_or_removes_exact_id_and_refreshes_views(
     assert events[0][1] == (sync_table, snapshot.sync, "sync")
 
 
-def test_toggle_favorite_preserves_view_on_settings_write_failure(monkeypatch, favorite_settings):
+def test_persisted_toggle_favorite_preserves_view_on_settings_write_failure(monkeypatch, favorite_settings):
     path, initialize = favorite_settings
     conf = initialize([])
     before = _app_load_settings(path).values
@@ -8417,7 +8509,6 @@ def test_advanced_sync_settings_exposes_optional_performance_assistant(
     _select_preferences_session(window, monkeypatch, session)
     monkeypatch.setattr(window, "refresh_detail", lambda _kind: None)
     monkeypatch.setattr(window, "add_log", lambda *_args, **_kwargs: None)
-    monkeypatch.setattr(settings_bundle_controller_module, "write_settings", lambda _settings: None)
     monkeypatch.setattr(
         _app_QDialog,
         "exec",
@@ -11265,7 +11356,6 @@ def test_forward_controller_real_planner_and_backend_verify_or_restore(
     monkeypatch.setattr(
         session_actions_controller_module, "settings_path", lambda: tmp_path / "settings.json"
     )
-    monkeypatch.setattr(session_actions_controller_module, "write_settings", lambda _data: None)
     monkeypatch.setattr(
         _app_QMessageBox, "question", lambda *_args: _app_QMessageBox.StandardButton.Yes
     )
@@ -11715,8 +11805,8 @@ def test_forward_replacement_applies_proposal_and_migrates_verified_metadata(
         settings_file.write_text("{broken", encoding="utf-8")
     monkeypatch.setattr(
         session_actions_controller_module,
-        "write_settings",
-        lambda data: saved_settings.append(data),
+        "write_settings_if_unchanged",
+        lambda _path, data, *, expected_sha256: saved_settings.append(data),
     )
     monkeypatch.setattr(
         _app_QMessageBox,
